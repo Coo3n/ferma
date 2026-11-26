@@ -143,6 +143,7 @@ function activeOffline() {
 }
 
 function startStream() {
+    if (window.cancelScreenGesture) window.cancelScreenGesture();
     const empty = $('scrEmpty');
     /* «Выбрать на ферме» — только когда телефон не выбран: у открытого
        телефона кнопка звала бы туда, откуда только что пришли. */
@@ -239,6 +240,8 @@ async function act(payload) {
         toast('телефон не выбран', 'bad');
         return;
     }
+    const serial = S.active;
+    const recording = window.REC && REC.on ? {steps: REC.steps, edit: REC.edit} : null;
     /* «Указать на экране» в конструкторе: нажатие выбирает ориентир шага и
        на телефон не уходит. */
     if (window.REC && REC.on && REC.scopePick && window.recScopeTap && recScopeTap(payload)) return;
@@ -248,7 +251,8 @@ async function act(payload) {
         const result = await (syncRoute(payload) || actSend(S.active, payload));
         /* Единственная точка перехвата: через act() идут не только жесты,
            но и launch/stop/url со вкладки «Устройство». */
-        if (window.REC && REC.on) recNote(payload);
+        if (recording && window.REC && REC.on && S.active === serial
+            && REC.steps === recording.steps && REC.edit === recording.edit) recNote(payload);
         return result;
     } catch (e) {
         toast(e.message, 'bad');
@@ -364,6 +368,21 @@ function tapRipple(stage, at) {
 (function initGestures() {
     const stage = document.querySelector('.stage');
     let down = null, timer = null, longFired = false, trail = null, downPx = null, downPx0 = null;
+    const pointers = new Set();
+    let pointerId = null, screen = null, serial = null;
+    const cancel = () => {
+        clearTimeout(timer);
+        trail?.remove();
+        trail = down = downPx = downPx0 = null;
+        const id = pointerId;
+        pointerId = null;
+        if (id !== null && stage.hasPointerCapture(id)) stage.releasePointerCapture(id);
+    };
+    window.cancelScreenGesture = cancel;
+    const current = () => down && S.view === 'device' && S.active === serial && $('screen') === screen
+        && canInteract() && !activeOffline() && !document.hidden
+        && !$('modal').classList.contains('on');
+    const send = payload => { Promise.resolve(act(payload)).catch(() => {}); };
 
     const normalize = ev => {
         const rect = $('screen').getBoundingClientRect();
@@ -380,25 +399,38 @@ function tapRipple(stage, at) {
         return {x: ev.clientX - rect.left, y: ev.clientY - rect.top};
     };
 
-    stage.addEventListener('mousedown', ev => {
+    window.addEventListener('pointerdown', ev => {
+        pointers.add(ev.pointerId);
+        if (pointers.size > 1) cancel();
+    }, true);
+    stage.addEventListener('pointerdown', ev => {
+        if (pointers.size > 1 || !ev.isPrimary || ev.button !== 0) return;
         if (ev.target.id !== 'screen' || !S.active) return;
         ev.preventDefault();
         if (!canInteract()) {
             offerScrcpy();
             return;
         }
+        cancel();
+        pointerId = ev.pointerId;
+        screen = $('screen');
+        serial = S.active;
+        stage.setPointerCapture(pointerId);
         down = {...normalize(ev), t: Date.now()};
         longFired = false;
         downPx = stagePoint(ev);
         downPx0 = downPx;
         trail = gestureTrailStart(stage, downPx);
         timer = setTimeout(() => {
+            if (!current()) return cancel();
             longFired = true;
-            act({type: 'long_tap', x: down.x, y: down.y, duration: LONG_TAP_DURATION});
+            send({type: 'long_tap', x: down.x, y: down.y, duration: LONG_TAP_DURATION});
         }, LONG_TAP_MS);
     });
 
-    window.addEventListener('mousemove', ev => {
+    window.addEventListener('pointermove', ev => {
+        if (ev.pointerId !== pointerId) return;
+        if (!current()) return cancel();
         if (!down || !trail) return;
         gestureTrailMove(trail, downPx, stagePoint(ev));
         /* Палец поехал — это прокрутка, а не долгое нажатие: без этого
@@ -409,7 +441,10 @@ function tapRipple(stage, at) {
         }
     });
 
-    window.addEventListener('mouseup', ev => {
+    window.addEventListener('pointerup', ev => {
+        pointers.delete(ev.pointerId);
+        if (ev.pointerId !== pointerId) return;
+        if (!current()) return cancel();
         if (!down) return;
         clearTimeout(timer);
         gestureTrailEnd(trail);
@@ -421,17 +456,25 @@ function tapRipple(stage, at) {
 
         if (!longFired) {
             if (distance > SWIPE_MIN_DISTANCE) {
-                act({
+                send({
                     type: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y,
                     duration: Math.min(SWIPE_MAX_DURATION, Math.max(SWIPE_MIN_DURATION, elapsed))
                 });
             } else {
                 tapRipple(stage, downPx0);
-                act({type: 'tap', x: down.x, y: down.y});
+                send({type: 'tap', x: down.x, y: down.y});
             }
         }
-        down = null;
+        cancel();
     });
+    window.addEventListener('pointercancel', ev => {
+        pointers.delete(ev.pointerId);
+        if (ev.pointerId === pointerId) cancel();
+    });
+    stage.addEventListener('lostpointercapture', ev => { if (ev.pointerId === pointerId) cancel(); });
+    window.addEventListener('blur', () => { pointers.clear(); cancel(); });
+    window.addEventListener('hashchange', cancel);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { pointers.clear(); cancel(); } });
 })();
 
 /* ------------------------------------------------------------ живая клавиатура */
@@ -544,7 +587,7 @@ document.addEventListener('change', ev => {
     liveKeysSyncState();
 });
 /* Клик по экрану возвращает ввод в телефон. */
-document.querySelector('.stage').addEventListener('mouseup', () => setTimeout(liveKeysFocus, 0));
+document.querySelector('.stage').addEventListener('pointerup', () => setTimeout(liveKeysFocus, 0));
 
 /* Запасной путь: фокус не на скрытом поле (клик по кнопке, вкладка). Чекбокс
    и кнопки не мешают — раньше после клика по «Живой клавиатуре» фокус

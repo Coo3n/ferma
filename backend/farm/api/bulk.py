@@ -17,6 +17,7 @@ import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
@@ -301,17 +302,23 @@ def bulk_display(serials: list[str] = Body(..., embed=True)):
 @router.post("/text_lines")
 def text_lines(serials: list[str] = Body(...), lines: list[str] = Body(...),
                mode: str = Body("order"), separator: str = Body(""),
-               template: str = Body(""), clear: bool = Body(False)):
+               template: str = Body(""), clear: bool = Body(False),
+               assignments: Annotated[dict[str, str | None] | None, Body()] = None):
     """«Каждому своё»: строка файла — на свой телефон. Телефоны без строки
     попадают в итог ошибкой «не хватило строк», а не пропадают молча."""
     rows = lines_mod.clean_rows(lines)
     if not rows:
         raise HTTPException(400, "в файле нет ни одной строки")
     targets = _online(serials)
-    try:
-        plan = lines_mod.assign(targets, rows, mode)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    if assignments is not None:
+        # Назначение уже выбрано клиентом для первого запуска. Отключение
+        # соседнего телефона или повтор не должны сдвигать его строки.
+        plan = {s: assignments.get(s) for s in targets}
+    else:
+        try:
+            plan = lines_mod.assign(targets, rows, mode)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     texts = {s: lines_mod.render(template, lines_mod.split_row(row, separator))
              for s, row in plan.items() if row is not None}
 

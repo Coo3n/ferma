@@ -14,7 +14,10 @@ async function loadSchedules() {
         SCH.items = await api('/api/schedules');
         SCH.loaded = true;
     } catch (e) {
-        if (!SCH.loaded) toast('расписание: ' + e.message, 'bad');
+        if (!SCH.loaded) setHTML($('schList'), emptyBig({
+            art: 'job', title: t('common.load_error'), text: t('common.load_error_hint'),
+            action: {label: t('common.retry'), icon: 'refresh', onClick: 'loadSchedules()'},
+        }));
         return;
     }
     renderSchedules();
@@ -79,7 +82,7 @@ function renderSchedules() {
         setHTML(box, emptyBig({
             art: 'job',
             title: 'Смен пока нет',
-            text: 'Сценарий по расписанию, каждый телефон — в своё случайное время.',
+            text: t('schedule.empty_hint'),
             action: {label: 'Новая смена', icon: 'plus', onClick: 'schEdit()'},
         }));
         return;
@@ -110,12 +113,12 @@ function schCardHtml(s) {
           <span class="dim">${esc(s.scenario_name)}${s.scenario_missing ? ' <em class="sch-bad">— сценарий удалён</em>' : ''}</span>
         </div>
         <div class="sch-next${s.enabled && s.next_at ? '' : ' dim'}">
-          <span class="dim">Следующий запуск</span><b${s.enabled && s.next_at ? ` class="sch-when" data-at="${esc(s.next_at)}"` : ''}>${next}</b></div>
+          <span class="dim">Следующий запуск</span><b${s.enabled && s.next_at ? ` class="sch-when" data-at="${esc(s.next_at)}" title="${esc(new Date(s.next_at * 1000).toLocaleString('ru-RU', {timeZoneName: 'short'}))}"` : ''}>${next}</b></div>
       </div>
       <div class="sch-facts">
         <span>${schTargetText(s.target)}</span>
         <span>${schDaysText(s.days)}</span>
-        <span>с ${esc(s.window.from)} до ${esc(s.window.to)}</span>
+        <span title="${esc(t('schedule.server_time'))}">с ${esc(s.window.from)} до ${esc(s.window.to)}</span>
         <span>${runs} в день на телефон</span>
       </div>
       <div class="sch-acts">
@@ -228,16 +231,17 @@ function schDeviceGroups() {
 
 function schEdit(id, scenarioKey) {
     const s = id ? SCH.items.find(x => x.id === id) : null;
-    if (!S.scenarios.length) return toast('сначала создайте сценарий', 'bad');
+    if (!s && !S.scenarios.length) return toast('сначала создайте сценарий', 'bad');
     const cur = s || {name: '', scenario: scenarioKey || S.scenario || S.scenarios[0].key, params: {}, target: {kind: 'all', value: null},
         days: [0, 1, 2, 3, 4, 5, 6], window: {from: '10:00', to: '14:00'}, runs_per_day: 1};
     const groups = schDeviceGroups(), tags = schDeviceTags();
     const kind = cur.target.kind;
     const sel = cur.target.kind === 'serials' ? new Set(cur.target.value) : new Set();
     $('mTitle').textContent = s ? 'Изменить смену' : 'Новая смена';
-    $('mBody').innerHTML = `<div class="sch-form" id="schForm" data-id="${esc(id || '')}">
+    $('mBody').innerHTML = `<div class="sch-form" id="schForm" data-id="${esc(id || '')}" oninput="schScopeRender()" onchange="schScopeRender()">
       <label class="bulk-row">Название <input id="schName" value="${esc(cur.name)}" placeholder="например, «Утренний прогрев»" autocomplete="off"></label>
-      <label class="bulk-row">Сценарий <select id="schScen" onchange="schParamsRender()">${S.scenarios.map(x =>
+      <label class="bulk-row">Сценарий <select id="schScen" onchange="schParamsRender()">${!S.scenarios.some(x => x.key === cur.scenario)
+          ? `<option value="${esc(cur.scenario)}" selected disabled>${esc(t('schedule.scenario_missing', {name: cur.scenario_name || cur.scenario}))}</option>` : ''}${S.scenarios.map(x =>
           `<option value="${esc(x.key)}"${x.key === cur.scenario ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
       <div class="sch-params" id="schParams"></div>
       <div class="bulk-row">На каких телефонах
@@ -246,32 +250,41 @@ function schEdit(id, scenarioKey) {
               `<button type="button" class="sm${k === kind ? ' on' : ''}" role="radio" aria-checked="${k === kind}"
                        data-kind="${k}" onclick="schKind('${k}')">${w}</button>`).join('')}
         </div>
-        <select id="schGroup" ${kind === 'group' ? '' : 'hidden'} aria-label="Группа">${groups.length
+        <select id="schGroup" ${kind === 'group' ? '' : 'hidden'} aria-label="Группа">${kind === 'group' && !groups.includes(cur.target.value)
+            ? `<option value="${esc(cur.target.value)}" selected>${esc(t('schedule.group_missing', {name: cur.target.value}))}</option>` : ''}${groups.length
             ? groups.map(g => `<option${kind === 'group' && cur.target.value === g ? ' selected' : ''}>${esc(g)}</option>`).join('')
             : '<option value="">групп пока нет</option>'}</select>
-        <select id="schTag" ${kind === 'tag' ? '' : 'hidden'} aria-label="Тег">${tags.length
+        <select id="schTag" ${kind === 'tag' ? '' : 'hidden'} aria-label="Тег">${kind === 'tag' && !tags.includes(cur.target.value)
+            ? `<option value="${esc(cur.target.value)}" selected>${esc(t('schedule.tag_missing', {name: cur.target.value}))}</option>` : ''}${tags.length
             ? tags.map(t => `<option${kind === 'tag' && cur.target.value === t ? ' selected' : ''}>${esc(t)}</option>`).join('')
             : '<option value="">тегов пока нет</option>'}</select>
-        <div class="sch-phones" id="schPhones" ${kind === 'serials' ? '' : 'hidden'}>${S.devices.map(d =>
+        <div class="sch-phones" id="schPhones" tabindex="-1" ${kind === 'serials' ? '' : 'hidden'}>${S.devices.map(d =>
             `<label><input type="checkbox" value="${esc(d.serial)}"${sel.has(d.serial) ? ' checked' : ''}> ${esc(d.name)}</label>`).join('')
             || '<span class="dim">телефонов не видно</span>'}</div>
       </div>
       <div class="bulk-row">Дни
-        <div class="sch-days" role="group" aria-label="Дни недели">${SCH_DAYS.map((w, i) =>
+        <div class="sch-days" id="schDays" tabindex="-1" role="group" aria-label="Дни недели">${SCH_DAYS.map((w, i) =>
             `<button type="button" class="sm${cur.days.includes(i) ? ' on' : ''}" aria-pressed="${cur.days.includes(i)}"
                      data-day="${i}" onclick="schDay(this)">${w}</button>`).join('')}</div>
       </div>
+      <p class="sch-hint dim">${esc(t('schedule.server_time'))}</p>
       <div class="sch-inline">
         <label class="bulk-row">С <input type="time" id="schFrom" value="${esc(cur.window.from)}"></label>
         <label class="bulk-row">До <input type="time" id="schTo" value="${esc(cur.window.to)}"></label>
         <label class="bulk-row">Раз в день <input type="number" id="schRuns" min="1" max="10" value="${cur.runs_per_day}"></label>
       </div>
-      <p class="sch-hint dim">Каждый телефон — в случайное время внутри окна, не чаще раза в 20 мин.</p>
+      <p class="sch-scope" id="schScope" role="status" aria-live="polite"></p>
+      <details><summary>${esc(t('schedule.how_it_runs'))}</summary>
+        <p class="sch-hint dim">${esc(t('schedule.timing_hint'))}</p>
+        <p class="sch-hint dim">${esc(t('schedule.scope_note'))}</p>
+      </details>
+      <p class="sch-error" id="schFormError" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
       <button class="primary" id="schSave" onclick="schSave(this)">${s ? 'Сохранить' : 'Создать смену'}</button>`;
     SCH.formParams = {scenario: cur.scenario, values: cur.params || {}};
     schParamsRender();
+    schScopeRender();
     openModal();
     $('schName').focus();
 }
@@ -281,6 +294,7 @@ function schEdit(id, scenarioKey) {
 function schParamsRender() {
     const key = $('schScen').value;
     const sc = S.scenarios.find(x => x.key === key);
+    disableWithReason($('schSave'), !sc || $('schForm')?.dataset.saving === 'true', t('schedule.choose_scenario'));
     const values = SCH.formParams && SCH.formParams.scenario === key ? SCH.formParams.values : null;
     const html = paramsFormHtml(sc, values, 'schp_');
     $('schParams').innerHTML = html ? `<div class="sch-params-h">Настройки сценария</div>${html}` : '';
@@ -295,15 +309,35 @@ function schKind(kind) {
     $('schGroup').hidden = kind !== 'group';
     $('schTag').hidden = kind !== 'tag';
     $('schPhones').hidden = kind !== 'serials';
+    schScopeRender();
 }
 
 function schDay(btn) {
     const on = !btn.classList.contains('on');
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', on);
+    schScopeRender();
+}
+
+function schScopeRender() {
+    const box = $('schScope'), form = $('schForm');
+    if (!box || !form) return;
+    const kind = form.querySelector('.sch-kind .on')?.dataset.kind || 'all';
+    const count = kind === 'serials' ? form.querySelectorAll('#schPhones input:checked').length
+        : S.devices.filter(d => kind === 'group' ? d.group === $('schGroup').value
+            : kind === 'tag' ? (d.tags || []).includes($('schTag').value) : true).length;
+    const days = form.querySelectorAll('.sch-days .on').length;
+    const runs = Number($('schRuns').value);
+    box.textContent = t('schedule.scope', {n: count,
+        runs: Number.isInteger(runs) && runs >= 1 && runs <= 10 && days ? count * runs : 0});
 }
 
 async function schSave(btn) {
+    if (btn.disabled || $('schForm')?.dataset.saving === 'true') return;
+    if (!S.scenarios.some(x => x.key === $('schScen').value)) {
+        disableWithReason(btn, true, t('schedule.choose_scenario'));
+        return toast(t('schedule.choose_scenario'), 'bad');
+    }
     const form = $('schForm');
     const id = form.dataset.id;
     const kind = (form.querySelector('.sch-kind button.on') || {}).dataset?.kind || 'all';
@@ -318,9 +352,38 @@ async function schSave(btn) {
         target: {kind, value},
         days: [...form.querySelectorAll('.sch-days button.on')].map(b => +b.dataset.day),
         window: {from: $('schFrom').value, to: $('schTo').value},
-        runs_per_day: +$('schRuns').value || 1,
+        runs_per_day: Number($('schRuns').value),
     };
+    const errors = [
+        [!data.name, 'schName', t('schedule.name_required')],
+        [kind === 'group' && !value, 'schGroup', t('schedule.group_required')],
+        [kind === 'tag' && !value, 'schTag', t('schedule.tag_required')],
+        [kind === 'serials' && !value.length, 'schPhones', t('schedule.phones_required')],
+        [!data.days.length, 'schDays', t('schedule.days_required')],
+        [!data.window.from || !data.window.to || data.window.from >= data.window.to, 'schTo', t('schedule.window_invalid')],
+        [!Number.isInteger(data.runs_per_day) || data.runs_per_day < 1 || data.runs_per_day > 10, 'schRuns', t('schedule.runs_invalid')],
+    ];
+    form.querySelectorAll('[aria-invalid="true"]').forEach(el => {
+        el.removeAttribute('aria-invalid');
+        el.removeAttribute('aria-describedby');
+    });
+    const errorBox = $('schFormError');
+    if (errorBox) { errorBox.hidden = true; errorBox.textContent = ''; }
+    const invalid = errors.find(([bad]) => bad);
+    if (invalid) {
+        const field = $(invalid[1]);
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', 'schFormError');
+        if (errorBox) {
+            errorBox.hidden = false;
+            errorBox.textContent = invalid[2];
+            field.insertAdjacentElement('afterend', errorBox);
+        }
+        field.focus();
+        return;
+    }
     btn.disabled = true;
+    form.dataset.saving = 'true';
     try {
         if (id) {
             await api(`/api/schedules/${encodeURIComponent(id)}`, {
@@ -329,13 +392,18 @@ async function schSave(btn) {
         } else {
             await post('/api/schedules', data);
         }
-        closeModal();
+        if ($('schForm') === form && $('modal').classList.contains('on')) closeModal();
         toast(id ? 'смена сохранена' : 'смена создана', 'ok');
         delete SCH.plans[id];
         await loadSchedules();
     } catch (e) {
-        toast(e.message, 'bad');
+        if ($('schForm') === form && errorBox) {
+            errorBox.hidden = false;
+            errorBox.textContent = e.message;
+            form.appendChild(errorBox);
+        } else toast(e.message, 'bad');
     } finally {
+        delete form.dataset.saving;
         btn.disabled = false;
     }
 }

@@ -275,16 +275,19 @@ async function agentOpen() {
     agentActs();
     modalSheet('agent');
     openModal();
+    const loading = $('mBody').firstElementChild;
+    const ownsDialog = () => run === AGENT.run && $('modal').classList.contains('on')
+        && $('mBody').firstElementChild === loading;
     let vlm;
     try {
         vlm = await api('/api/vlm');
     } catch (e) {
-        if (run !== AGENT.run) return;
+        if (!ownsDialog()) return;
         $('mBody').innerHTML = emptyBig({art: 'calm', title: esc(t('agent.ne_zagruzilos')), text: esc(e.message),
             action: {label: esc(t('agent.povtorit')), onClick: 'agentOpen()'}});
         return;
     }
-    if (run !== AGENT.run) return;
+    if (!ownsDialog()) return;
     AGENT.vlm = vlm;
     if (!(vlm.enabled && vlm.configured)) {
         $('mBody').innerHTML = emptyBig({art: 'calm', title: esc(t('agent.vykl_title')), text: esc(t('agent.vykl_text')),

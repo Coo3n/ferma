@@ -263,13 +263,7 @@
     box-shadow: 0 0 0 1px var(--accent), var(--e2);
 }
 
-.tile.off {
-    opacity: .62
-}
-
-.tile.off:hover {
-    opacity: .85
-}
+/* Offline is conveyed by its placeholder and status, not by fading readable metadata. */
 
 /* ------------------------------------------------------------- превью */
 
@@ -402,7 +396,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--s2);
-    color: var(--off);
+    color: var(--dim);
     font-size: var(--fs-1);
     font-family: var(--sans);
     background: repeating-linear-gradient(
@@ -679,6 +673,8 @@
 
 .tile .metrics .tagchip {
     flex: 0 1 auto;
+    font-size: var(--fs-1);
+    line-height: calc(var(--s5) - var(--s1));
     min-width: 0;
     padding: 0 var(--s2);
     border-radius: var(--pill);
@@ -1073,4 +1069,20 @@
 
 .tile .shot .sleepy[data-mode="locked"] .ic {
     display: none;
+}
+
+/* Display preferences and rare group launch share the native disclosure. */
+#view-fleet .fleet-more > summary { color: var(--text2); }
+#view-fleet .fleet-more .recmore-pop {
+    gap: var(--s2);
+    padding: var(--s3);
+    box-shadow: none;
+}
+#view-fleet .fleet-more .recmore-pop > label { padding: 0; color: var(--dim); font-size: var(--fs-2); }
+#view-fleet .fleet-more select { width: 100%; }
+#fleetViewCount { color: var(--accent); }
+#fleetShown:empty { display: none; }
+@media (max-width: 600px) {
+    #view-fleet > .bar .find { flex: 1 0 100%; min-width: 0; }
+    #view-fleet > .bar .find input { width: 100%; min-width: 0; }
 }

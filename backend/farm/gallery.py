@@ -18,8 +18,18 @@ from .recorder import save as saver, steps as schema
 log = logging.getLogger("farm.gallery")
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-_WANTED = ("NAME", "DESCRIPTION", "GALLERY", "STEPS")
+_WANTED = ("NAME", "DESCRIPTION", "GALLERY", "STEPS", "PACKAGE")
 RECIPE_SUFFIX = ".recipe.json"
+
+
+def _literal(node, constants):
+    """Литералы и ссылки на уже прочитанные константы, без исполнения кода."""
+    if isinstance(node, ast.Name) and node.id in constants:
+        return constants[node.id]
+    if isinstance(node, ast.Dict):
+        return {_literal(k, constants): _literal(v, constants)
+                for k, v in zip(node.keys, node.values)}
+    return ast.literal_eval(node)
 
 
 def _meta(path):
@@ -34,18 +44,34 @@ def _meta(path):
         if (isinstance(node, ast.Assign) and len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in _WANTED):
             try:
-                found[node.targets[0].id] = ast.literal_eval(node.value)
-            except ValueError:
+                found[node.targets[0].id] = _literal(node.value, found)
+            except (ValueError, TypeError):
                 continue
     doc = ast.get_docstring(tree) or ""
     found["_doc"] = doc.strip().splitlines()[0] if doc.strip() else ""
     return found
 
 
+def _added_key(key: str) -> str | None:
+    """Существующая копия: сначала оригинал, затем минимальный номер."""
+    pattern = re.compile(rf"^{re.escape(key)}(?:_(\d+))?$")
+    copies = []
+    for path in config.SCENARIOS_DIR.glob("*.py"):
+        match = pattern.fullmatch(path.stem)
+        if match and path.is_file():
+            copies.append((0 if path.stem == key else 1,
+                           int(match[1] or 0), path.stem))
+    return min(copies)[2] if copies else None
+
+
 def _added(key: str) -> bool:
-    """Есть ли в «Моих» копия: сам ключ или ключ_N."""
-    pattern = re.compile(rf"^{re.escape(key)}(_\d+)?$")
-    return any(pattern.match(p.stem) for p in config.SCENARIOS_DIR.glob("*.py"))
+    return _added_key(key) is not None
+
+
+def _copy_state(key: str) -> dict:
+    target = _added_key(key)
+    # added остаётся bool для старых клиентов; новое поле только у копий.
+    return {"added": target is not None, **({"added_key": target} if target else {})}
 
 
 def _code_steps(value) -> list:
@@ -67,7 +93,7 @@ def _code_card(path):
         "platform": str(tag.get("platform", "")),
         "verified": bool(tag.get("verified", False)),
         "package": str(tag.get("package", "")),
-        "added": _added(path.stem),
+        **_copy_state(path.stem),
         "kind": "code",
         "editable": False,
         "steps_text": _code_steps(meta.get("STEPS")),
@@ -114,7 +140,7 @@ def _recipe_card(path):
         "platform": str(tag.get("platform", "")),
         "verified": bool(tag.get("verified", False)),
         "package": str(tag.get("package", "")),
-        "added": _added(key),
+        **_copy_state(key),
         "kind": "recipe",
         "editable": True,
         "steps_text": steps_text.describe(steps),
@@ -168,8 +194,19 @@ def add(key: str) -> str:
         raise KeyError(key)
     target = key
     n = 1
-    while (config.SCENARIOS_DIR / f"{target}.py").exists():
-        n += 1
-        target = f"{key}_{n}"
-    shutil.copyfile(src, config.SCENARIOS_DIR / f"{target}.py")
-    return target
+    with src.open("rb") as source:
+        while True:
+            dest = config.SCENARIOS_DIR / f"{target}.py"
+            try:
+                output = dest.open("xb")  # резервируем имя атомарно, без перезаписи
+            except FileExistsError:
+                n += 1
+                target = f"{key}_{n}"
+                continue
+            try:
+                with output:
+                    shutil.copyfileobj(source, output)
+            except BaseException:
+                dest.unlink(missing_ok=True)
+                raise
+            return target

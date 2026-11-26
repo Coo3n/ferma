@@ -10,6 +10,7 @@ network.json
 .superpowers/
 .ux/
 .playwright-mcp/
+.playwright-cli/
 .idea/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
@@ -57,3 +58,10 @@ backend/scenarios/*
 # сами скачанные run.sh/run.bat инструменты (adb, scrcpy)
 .deps/
 /run-log.txt
+
+# локальные результаты проверок и зависимости браузерных инструментов
+/artifacts/
+/output/
+/ux-audit-*/
+/node_modules/
+/relative-farm-data/

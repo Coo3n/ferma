@@ -1,7 +1,7 @@
 'use strict';
 
 /* ИИ-мастер сюжетов: Описание → Шаги и ревью → Проверка на телефоне → Улучшения.
-   Контракт API — docs/superpowers/specs/2026-11-06-ai-wizard-design.md (/api/ai/*).
+   Справочник API — docs/public-api.md (/api/ai/*).
    Редактор не дублируем: сохранение — POST /api/recorder/save, глубокая правка —
    editScenario() из recorder.js. Чистые функции (aiApplyFix, aiAccept, ...) проверяет
    backend/tests/test_ai_wizard_js.py; UI ниже них трогает DOM только внутри функций. */
@@ -33,6 +33,11 @@ function aiIsActive(status) {
 function aiStepLabel(step) {
     if (!step || typeof step !== 'object') return 'Шаг';
     const a = step.args && typeof step.args === 'object' ? step.args : {};
+    // Use the builder's human labels for recipe kinds (sleep, launch_app, blocks…).
+    // Older AI responses used args.text instead of the recipe's args.value.
+    if (typeof recLabel === 'function' && !(step.kind === 'type' && typeof a.text === 'string' && a.value === undefined)) {
+        return recLabel(Object.assign({}, step, {args: a}));
+    }
     const head = AI_KIND[step.kind] || String(step.kind || 'Шаг');
     let tail = '';
     const sel = step.selector && typeof step.selector.args === 'string'
@@ -47,8 +52,9 @@ function aiStepLabel(step) {
 }
 
 function aiTextArg(step) {
-    return step && step.kind === 'type' && step.args && typeof step.args.text === 'string'
-        ? 'text' : null;
+    if (!step || step.kind !== 'type' || !step.args) return null;
+    if (typeof step.args.value === 'string') return 'value';
+    return typeof step.args.text === 'string' ? 'text' : null;
 }
 
 /* Одна правка: replace/insert/delete по индексу (0-based). Не мутирует вход.
@@ -191,13 +197,13 @@ async function aiCall(method, path, body) {
         res = await fetch('/api/ai' + path, {method, headers: {'Content-Type': 'application/json'},
             body: body === undefined ? undefined : JSON.stringify(body)});
     } catch (e) {
-        throw Object.assign(new Error('нет связи с фермой — программа фермы запущена?'), {status: 0});
+        throw Object.assign(new Error(t('ai.connection_error')), {status: 0});
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const d = data && data.detail;
         const msg = typeof d === 'string' ? d
-            : res.status === 404 ? 'на ферме пока нет этой функции ИИ-мастера (обновите программу фермы)'
+            : res.status === 404 ? t('ai.feature_missing')
             : res.status >= 500 ? 'ошибка на ферме или в модели, попробуйте ещё раз' : 'запрос отклонён';
         throw Object.assign(new Error(msg), {status: res.status, body: data});
     }
@@ -214,7 +220,7 @@ function aiTouch(clearFindings) {
     W.analysis = null;
     if (clearFindings) {
         W.findings = null;
-        W.reviewMsg = 'Шаги изменились — запустите ревью заново.';
+        W.reviewMsg = t('ai.steps_changed');
     }
 }
 
@@ -240,10 +246,11 @@ function aiOpen() {
         });
     }
     aiRender();
+    if (W.run && aiIsActive(W.run.status) && W.stage >= 2) aiPollStart();
 }
 
 function aiClose() {
-    if (W.dirty && W.steps.length && !confirm('В мастере есть несохранённые шаги. Закрыть без сохранения?')) return;
+    if (W.dirty && !confirm(t('ai.close_unsaved'))) return;
     aiPollStop();
     W.open = false;
     $('view-scen').classList.remove('ai-on');
@@ -259,15 +266,26 @@ function aiIc(id) {
 function aiRender() {
     const box = $('aiWiz');
     if (!box || !W.open) return;
-    const had = document.activeElement && box.contains(document.activeElement)
-        ? document.activeElement.getAttribute('data-focus') : null;
+    const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
+    const identity = focused && ['data-focus', 'data-in', 'data-in-phone', 'data-act'].find(k => focused.hasAttribute(k));
+    const value = identity && focused.getAttribute(identity);
+    const index = focused && focused.getAttribute('data-i');
+    const selection = focused && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : null;
+    const phoneScroll = box.querySelector('.ai-phones')?.scrollTop || 0;
     const [body, side] = [aiStage0, aiStage1, aiStage2, aiStage3][W.stage]();
     box.innerHTML = aiHeader() + aiStepper() + `<div class="ai-grid${side ? '' : ' ai-solo'}">
         <div class="ai-body">${body}</div>${side ? `<aside class="ai-side" aria-label="Сводка">${side}</aside>` : ''}</div>
         <div id="aiLive" class="ai-sr" role="status" aria-live="polite"></div>`;
-    if (had) {
-        const el = box.querySelector(`[data-focus="${had}"]`);
-        if (el) el.focus();
+    const phones = box.querySelector('.ai-phones');
+    if (phones) phones.scrollTop = phoneScroll;
+    if (identity) {
+        const el = [...box.querySelectorAll(`[${identity}]`)].find(el => el.getAttribute(identity) === value
+            && (index === null || el.getAttribute('data-i') === index)
+            && (identity !== 'data-in-phone' || el.value === focused.value));
+        if (el && !el.disabled) {
+            el.focus({preventScroll: true});
+            if (selection) el.setSelectionRange(...selection);
+        } else box.querySelector('[aria-current="step"]')?.focus({preventScroll: true});
     }
 }
 
@@ -276,7 +294,7 @@ function aiHeader() {
     const saved = W.saved && !W.dirty;
     // Две плашки вместо четырёх: «сохранено/черновик» и состояние проверки. Этап виден в степпере,
     // версия — в подсказке (она нужна, чтобы понимать, к чему относится проверка).
-    const ver = W.version ? ` title="Версия шагов ${esc(W.version)} — неизменяемый снимок, к нему привязаны запуски"` : '';
+    const ver = W.version ? ` title="${esc(t('ai.version_hint', {version: W.version}))}"` : '';
     return `<header class="ai-head">
       <div class="ai-bar">
         <button class="sm ghost" data-act="close">${aiIc('back')}<span>Сценарии</span></button>
@@ -291,7 +309,8 @@ function aiHeader() {
 
 function aiStepper() {
     const can = [true, W.steps.length > 0, W.steps.length > 0, W.steps.length > 0];
-    return `<ol class="ai-stepper" aria-label="Этапы">${AI_STAGES.map((s, i) => `
+    const stages = AI_STAGES.map((s, i) => i === 2 ? t('ai.check_phone') : s);
+    return `<ol class="ai-stepper" aria-label="Этапы">${stages.map((s, i) => `
       <li><button class="sm" data-act="stage" data-i="${i}" data-focus="st${i}" ${can[i] ? '' : 'disabled title="Сначала нужны шаги"'}
         ${can[i] ? `title="${['Описание задачи', 'Шаги и замечания', 'Проверка на телефоне', 'Улучшения и повторная проверка'][i]}"` : ''}
         ${i === W.stage ? 'aria-current="step"' : ''}><b>${i + 1}</b><span>${esc(s)}</span></button></li>`).join('')}</ol>`;
@@ -313,7 +332,7 @@ function aiStage0() {
       <label>Задача
         <textarea data-in="task" rows="4" placeholder="Открыть настройки и вернуться домой" ${busy ? 'disabled' : ''}>${esc(W.task)}</textarea></label>
       <label>Телефон
-        <select data-in="serial" title="С телефоном модель видит экран. Без него шаги строятся только по тексту.">
+        <select data-in="serial" title="${esc(t('ai.phone_context'))}">
           <option value="">Без телефона</option>
           ${phones.map(d => `<option value="${esc(d.serial)}" ${d.serial === W.serial ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
         </select></label>
@@ -339,7 +358,7 @@ function aiStage1() {
     const list = steps.length ? `<ol class="ai-steps">${steps.map((s, i) => {
         const tx = aiTextArg(s);
         return `<li class="ai-st"><span class="ai-n">${i + 1}</span>
-          <span class="ai-lab">${tx ? `<input data-in="st${i}" data-act-input="text" data-i="${i}" value="${esc(s.args.text)}" aria-label="Текст шага ${i + 1}">` : esc(aiStepLabel(s))}</span>
+          <span class="ai-lab">${tx ? `<input data-in="st${i}" data-act-input="text" data-i="${i}" value="${esc(s.args[tx])}" aria-label="Текст шага ${i + 1}">` : esc(aiStepLabel(s))}</span>
           <span class="ai-acts">
             <button class="sm ghost" data-act="up" data-i="${i}" aria-label="Выше" ${i ? '' : 'disabled'}>↑</button>
             <button class="sm ghost" data-act="down" data-i="${i}" aria-label="Ниже" ${i < steps.length - 1 ? '' : 'disabled'}>↓</button>
@@ -353,8 +372,9 @@ function aiStage1() {
       ${screen}${notes}${list}
       ${aiErr(W.saveMsg)}
       <div class="ai-row">
-        <button class="primary" data-act="save" ${W.busy.save ? 'disabled' : ''} data-focus="save">Сохранить</button>
-        <button data-act="review" ${W.busy.review || !steps.length ? 'disabled' : ''}>${W.busy.review ? 'Проверяю…' : 'Проверить'}</button>
+        <button class="primary" data-act="save" ${W.busy.save || !steps.length ? 'disabled' : ''} ${!steps.length ? `title="${esc(t('ai.need_steps'))}"` : ''} data-focus="save">${esc(aiRunBadge(W.runs, W.dirty, !!steps.length).kind === 'ok' ? t('apk.sohranit') : t('ai.save_draft'))}</button>
+        <button data-act="review" ${W.busy.review || !steps.length ? 'disabled' : ''}>${W.busy.review ? 'Проверяю…' : esc(t('ai.check_logic'))}</button>
+        <button data-act="stage" data-i="2" ${steps.length ? '' : 'disabled'}>${esc(t('ai.check_phone'))}</button>
         <span class="ai-spacer"></span>
         <button class="ghost" data-act="savecopy" title="Сохранить как новый сюжет" ${W.busy.save || !steps.length ? 'disabled' : ''}>Копией</button>
         <button class="ghost" data-act="builder" ${W.saved && W.key ? '' : 'disabled title="Сначала сохраните"'}>В конструктор</button>
@@ -396,8 +416,17 @@ function aiFindingHtml(f, stale) {
       ${diff}${acts}</li>`;
 }
 
+function aiPhoneMatches(d, query) {
+    const words = String(query || '').toLocaleLowerCase('ru').trim().split(/\s+/).filter(Boolean);
+    const text = [d.name, d.serial, d.group].filter(Boolean).join(' ').toLocaleLowerCase('ru');
+    return words.every(word => text.includes(word));
+}
+
 function aiStage2() {
     const devs = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.enabled !== false && !(S.hidden && S.hidden.has(d.serial)));
+    const shown = devs.filter(d => aiPhoneMatches(d, W.phoneQuery));
+    const selected = devs.find(d => d.serial === W.serial);
+    const canRun = selected && selected.online;
     const busy = W.busy.run;
     const needSave = !W.saved || W.dirty;
     const risky = W.risky ? `<div class="ai-card ai-risky" role="alertdialog" aria-labelledby="aiRiskT">
@@ -408,14 +437,20 @@ function aiStage2() {
         <button class="danger" data-act="risk-yes">Да, запустить</button></div></div>` : '';
     const main = `<section class="ai-card">
       <h3>Телефон</h3>
-      ${devs.length ? `<div class="ai-phones" role="radiogroup" aria-label="Телефон для проверки">${devs.map(d => `
+      ${devs.length ? `<label>${esc(t('ai.phone_search'))}<input type="search" data-in="phoneQuery" value="${esc(W.phoneQuery || '')}" autocomplete="off"></label>` : ''}
+      <div class="ai-phone-choice">
+        <p class="ai-note" role="status">${esc(selected ? t('ai.phone_selected', {name: selected.name || selected.serial}) : t('ai.phone_choose'))}</p>
+        ${selected?.busy_job ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_queued'))}</p>` : ''}
+        ${selected && !selected.online ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_offline'))}</p>` : ''}
+        ${aiErr(W.runMsg)}
+        <div class="ai-row"><button class="primary" data-act="run" data-focus="run" ${busy || !canRun ? 'disabled' : ''}>
+          ${busy ? 'Запускаю…' : needSave ? 'Сохранить и запустить' : esc(t('ai.check_phone'))}</button></div>
+      </div>
+      ${devs.length ? `<div class="ai-phones" role="radiogroup" aria-label="Телефон для проверки">${shown.map(d => `
         <label class="ai-ph" data-off="${d.online ? 0 : 1}"><input type="radio" name="aiPhone" data-in-phone value="${esc(d.serial)}"
           ${W.serial === d.serial ? 'checked' : ''} ${d.online ? '' : 'disabled'}>
-          <span><b>${esc(d.name)}</b><small>${d.online ? (d.busy_job ? 'занят другим запуском' : 'в сети') : 'не в сети'}</small></span></label>`).join('')}</div>`
+          <span><b>${esc(d.name)}</b><small>${d.online ? (d.busy_job ? t('run.zanyat') : 'в сети') : 'не в сети'}</small></span></label>`).join('')}</div>${shown.length ? '' : `<p class="ai-note" role="status">${esc(t('ai.phone_not_found'))}</p>`}`
         : '<p class="ai-msg" data-kind="warn">Нет телефонов. Подключите по USB.</p>'}
-      ${aiErr(W.runMsg)}
-      <div class="ai-row"><button class="primary" data-act="run" data-focus="run" title="Рискованные шаги спросят подтверждение" ${busy || !W.serial ? 'disabled' : ''}>
-        ${busy ? 'Запускаю…' : needSave ? 'Сохранить и запустить' : 'Запустить'}</button></div>
     </section>${risky}${aiRunPanel()}`;
     return [main, aiSideSteps() + aiHistory()];
 }
@@ -497,11 +532,11 @@ function aiStage3() {
               <h4>Правки</h4>${aiFindingsBlock(a.suggestions, '', stale)}`;
         }
     }
-    const main = `<section class="ai-card"><h3>Улучшения</h3>${aiErr(W.analysisMsg)}${body}
-      <div class="ai-row"><button data-act="stage" data-i="2">Проверить снова</button>
+    const main = `<section class="ai-card"><h3>Улучшения</h3>${aiErr(W.analysisMsg)}${aiErr(W.saveMsg)}${body}
+      <div class="ai-row"><button data-act="stage" data-i="2">${esc(last ? t('ai.check_again') : t('ai.check_phone'))}</button>
       <span class="ai-spacer"></span>
-      <button class="ghost" data-act="save" ${W.dirty ? '' : 'disabled'}>Сохранить</button>
-      <button class="ghost" data-act="savecopy" title="Сохранить как новый сюжет">Копией</button></div></section>`;
+       <button class="ghost" data-act="save" ${W.dirty && !W.busy.save ? '' : 'disabled'}>Сохранить</button>
+       <button class="ghost" data-act="savecopy" ${W.busy.save ? 'disabled' : ''} title="Сохранить как новый сюжет">Копией</button></div></section>`;
     return [main, aiSideSteps() + aiHistory()];
 }
 
@@ -510,12 +545,18 @@ function aiStage3() {
 function aiInput(e) {
     const el = e.target, k = el.dataset.in;
     if (k === 'task') W.task = el.value;
-    else if (k === 'name') W.name = el.value;
+    else if (k === 'phoneQuery') { W.phoneQuery = el.value; aiRender(); }
+    else if (k === 'name') {
+        W.name = el.value;
+        W.dirty = true;
+        W.editSeq++;
+        aiRefreshHead();
+    }
     else if (k && k.startsWith('ans')) W.answers[Number(el.dataset.i)] = el.value;
     else if (el.dataset.actInput === 'text') {
         const s = W.steps[Number(el.dataset.i)];
         if (s) {
-            s.args = Object.assign({}, s.args, {text: el.value});
+            s.args = Object.assign({}, s.args, {[aiTextArg(s) || 'value']: el.value});
             aiTouch(true);
             aiRefreshHead();
         }
@@ -562,7 +603,7 @@ function aiClick(e) {
             return aiLive('Шаг удалён');
         case 'save': return aiSave(false);
         case 'savecopy': return aiSave(true);
-        case 'builder': return typeof editScenario === 'function' && W.key ? editScenario(W.key) : undefined;
+        case 'builder': return aiOpenBuilder();
         case 'review': return aiReview();
         case 'accept': return aiAcceptFinding(id);
         case 'reject': return aiMarkFinding(id, 'rejected');
@@ -580,6 +621,12 @@ function aiDefaultPhone() {
     if (d.length === 1) W.serial = d[0].serial;
 }
 
+async function aiOpenBuilder() {
+    if (W.busy.save || !W.key || typeof editScenario !== 'function') return;
+    if (W.dirty && !await aiSave(false)) return;
+    return editScenario(W.key);
+}
+
 function aiMove(i, dir) {
     const j = i + dir;
     if (j < 0 || j >= W.steps.length) return;
@@ -587,13 +634,14 @@ function aiMove(i, dir) {
     aiTouch(true);
     aiRender();
     aiLive(`Шаг перемещён на позицию ${j + 1}`);
-    const el = document.querySelector(`#aiWiz [data-act="${dir < 0 ? 'up' : 'down'}"][data-i="${j}"]`);
+    const el = document.querySelector(`#aiWiz [data-act="${j === 0 ? 'down' : 'up'}"][data-i="${j}"]`);
     if (el && !el.disabled) el.focus();
 }
 
 /* ------------------------------------------------------------------- шаг 0: черновик */
 
 async function aiDraft(withAnswers) {
+    if (W.busy.draft) return;
     const task = (W.task || '').trim();
     if (!task) {
         W.draftMsg = 'Опишите, что должен делать сюжет.';
@@ -631,17 +679,19 @@ async function aiDraft(withAnswers) {
             W.stage = 1;
             aiLive('Шаги составлены');
         } else {
-            W.draftMsg = 'Модель вернула пустой ответ. Уточните описание и попробуйте ещё раз.';
+            W.draftMsg = t('ai.no_steps_reply');
         }
     } catch (e) {
         if (aiAccept(W, tok, {})) W.draftMsg = e.message;
+    } finally {
+        if (W.req.draft === tok.n) W.busy.draft = false;
+        aiRender();
     }
-    if (W.req.draft === tok.n) W.busy.draft = false;
-    aiRender();
 }
 
 async function aiLoad(key) {
     if (!key) return;
+    if (W.dirty && !confirm(t('ai.replace_unsaved'))) return;
     W.loadMsg = '';
     try {
         const r = await api('/api/recorder/recipe/' + encodeURIComponent(key));
@@ -654,7 +704,8 @@ async function aiLoad(key) {
         await aiSnapshot();
         await aiRefreshRuns();
     } catch (e) {
-        W.loadMsg = e.message;
+        if (W.stage === 1) W.saveMsg = e.message;
+        else W.loadMsg = e.message;
     }
     aiRender();
 }
@@ -668,7 +719,8 @@ async function aiSnapshot() {
 }
 
 async function aiSave(copy) {
-    if (!W.steps.length) return;
+    if (!W.steps.length || W.busy.save) return false;
+    const seq = W.editSeq;
     const name = (W.name || '').trim() || 'Сюжет из ИИ-мастера';
     const newKey = copy || !W.key;
     const key = newKey ? aiKeyFromName() : W.key;
@@ -682,11 +734,11 @@ async function aiSave(copy) {
     try {
         await api('/api/recorder/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         W.key = key;
-        W.name = body.meta.name;
+        if (W.editSeq === seq) W.name = body.meta.name;
         W.recipe = Object.assign({}, rec, {meta: body.meta, params: body.params});
         W.saved = true;
-        W.dirty = false;
-        await aiSnapshot();
+        W.dirty = W.editSeq !== seq;
+        if (!W.dirty) await aiSnapshot();
         await aiRefreshRuns();
         toast(copy ? 'сохранено копией' : 'сюжет сохранён', 'ok');
         if (window.loadScenarios) loadScenarios(true);
@@ -716,11 +768,11 @@ async function aiReview() {
             const ok = all.filter(f => aiFindingValid(f, W.steps.length));
             W.findings = ok.map(f => Object.assign({}, f, {state: 'pending'}));
             W.dropped = (r.dropped || 0) + (all.length - ok.length);
-            W.reviewMsg = ok.length ? '' : 'Замечаний нет — шаги выглядят целыми.';
-            aiLive(`Ревью готово: замечаний ${ok.length}`);
+            W.reviewMsg = ok.length ? '' : t('ai.no_findings');
+            aiLive(t('ai.review_done', {n: ok.length}));
         }
     } catch (e) {
-        if (aiAccept(W, tok, {})) W.reviewMsg = 'Ревью не удалось: ' + e.message;
+        if (aiAccept(W, tok, {})) W.reviewMsg = t('ai.review_failed', {reason: e.message});
     }
     if (W.req.review === tok.n) W.busy.review = false;
     aiRender();
@@ -752,7 +804,7 @@ function aiAcceptFinding(id) {
     W.dirty = true;
     W.version = null;
     aiRender();
-    aiLive('Правка применена. Нужна новая проверка на телефоне.');
+    aiLive(t('ai.fix_applied'));
 }
 
 /* ------------------------------------------------------------------- запуск на телефоне */
@@ -772,7 +824,7 @@ async function aiRun(confirmRisky) {
     W.runMsg = '';
     const dev = (typeof S !== 'undefined' ? S.devices : []).find(d => d.serial === W.serial);
     if (dev && !dev.online) {
-        W.runMsg = 'Телефон не в сети: выберите другой или включите этот.';
+        W.runMsg = t('ai.phone_offline');
         return aiRender();
     }
     W.busy.run = true;
@@ -969,7 +1021,7 @@ function aiLocalCard() {
     if (!o.installed) state = `<p class="ai-msg" data-kind="warn">Ollama не найдена. Установите и запустите её.</p>
       <div class="ai-row"><a class="ai-link" href="${esc(o.url || o.download_url || 'https://ollama.com/download')}" target="_blank" rel="noopener">Скачать Ollama</a>
       <button class="sm" data-sact="localreload">Проверить снова</button></div>`;
-    else if (!o.running) state = `<p class="ai-msg" data-kind="warn">Ollama установлена, но не запущена.</p><div class="ai-row"><button class="sm" data-sact="localreload">Проверить снова</button></div>`;
+    else if (!o.running) state = `<p class="ai-msg" data-kind="warn">${esc(t('ai.ollama_stopped'))}</p><div class="ai-row"><button class="sm" data-sact="localreload">Проверить снова</button></div>`;
     else state = `<span class="ai-chip" data-kind="ok">Ollama работает</span>`;
     const have = (L.models || []).map(x => `<li>${esc(x.name)} <small>${x.size_gb} ГБ</small>
         <button class="sm" data-sact="connect" data-m="${esc(x.name)}">Подключить</button></li>`).join('');
@@ -980,10 +1032,10 @@ function aiLocalCard() {
             ${r.fits ? '' : '<span class="ai-chip" data-kind="warn">может не потянуть</span>'}</div>
           <p class="ai-note">${esc(r.why || '')}</p>
           <p class="ai-dim">≈ ${r.download_gb} ГБ загрузка · ≈ ${r.ram_gb_est} ГБ памяти</p>
-          ${asked ? `<p class="ai-msg" data-kind="warn">Будет скачано около ${r.download_gb} ГБ в папку ${esc(L.install_path || 'Ollama')}. Продолжить?</p>
-            <div class="ai-row"><button class="primary" data-sact="pull" data-m="${esc(r.id)}" data-gb="${r.download_gb}">Да, скачать</button>
+          ${asked ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.download_confirm', {gb: r.download_gb, path: L.install_path || 'Ollama'}))}</p>
+            <div class="ai-row"><button class="primary" data-sact="pull" data-m="${esc(r.id)}" data-gb="${r.download_gb}">${esc(t('jobs.skachat'))}</button>
             <button data-sact="pullno">Отмена</button></div>`
-          : `<button class="sm" data-sact="pullask" data-m="${esc(r.id)}" ${o.running && !(task && ['queued', 'running'].includes(task.state)) ? '' : 'disabled'}>Скачать…</button>`}</li>`;
+          : `<button class="sm" data-sact="pullask" data-m="${esc(r.id)}" ${o.running && !(task && ['queued', 'running'].includes(task.state)) ? '' : 'disabled'}>${esc(t('jobs.skachat'))}</button>`}</li>`;
     }).join('');
     const prog = task ? `<div class="ai-prog" role="status" aria-live="polite">
         ${p.kind === 'real' ? `<progress max="100" value="${p.value}"></progress>` : p.kind === 'indeterminate' ? '<progress></progress>' : ''}

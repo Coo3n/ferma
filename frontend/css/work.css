@@ -142,12 +142,6 @@
     border: none
 }
 
-.badge {
-    font: 700 var(--fs-1) var(--sans);
-    padding: 2px 8px;
-    border-radius: var(--pill);
-}
-
 .b-queued {
     background: var(--panel3);
     color: var(--text2)
@@ -1032,6 +1026,48 @@ button.held-shot:hover {
 .inbox-item h4 { margin: 0 0 var(--s2); font-size: var(--fs-3); }
 .inbox-failed p { margin: 0 0 var(--s2); color: var(--bad); font-size: var(--fs-2); }
 .inbox-acts { display: flex; gap: var(--s2); flex-wrap: wrap; }
+
+.inbox-sheet .inbox { max-height: none; overflow: visible; gap: var(--s4); }
+.inbox-sheet .inbox-item { padding: var(--s4); background: var(--panel); }
+.inbox-sheet .inbox-item h4 { color: var(--text2); font-weight: 500; }
+.inbox-sheet .inbox-reason { color: var(--text); font-size: var(--fs-4); font-weight: 600; margin: var(--s3) 0 var(--s2); }
+.inbox-sheet .inbox-next { color: var(--text2); line-height: var(--lh); }
+.inbox-sheet .inbox-acts { margin-top: var(--s4); gap: var(--s2); }
+.inbox-sheet .inbox-dismiss { margin-left: auto; }
+.job-error-details { margin-top: var(--s3); color: var(--dim); font-size: var(--fs-2); }
+.job-error-details summary { cursor: pointer; padding-block: var(--s2); }
+.job-error-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-1)/var(--lh) var(--mono); padding: var(--s3); background: var(--well); border-radius: var(--r1); }
+#jobRepair { padding: var(--s3) var(--s3) 0; }
+#jobRepair:empty { display: none; }
+#jobRepair .dvn-repair { margin: 0; }
+#jobRepair button { min-height: var(--ctl); }
+.job-repair-unavailable { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); color: var(--text2); font-size: var(--fs-2); }
+#view-jobs .logwrap { overflow-y: auto; }
+#view-jobs .logwrap > div { flex-shrink: 0; }
+#view-jobs pre.log { flex: 0 0 auto; min-height: 0; max-height: 40vh; line-height: 1.4; }
+
+/* Журнал: содержательная шапка и компактный отчёт вместо пустой панели. */
+#view-jobs .jobs-toolbar { padding: var(--s2) var(--s3); gap: var(--s3); }
+#view-jobs .jobs-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s3); min-width: 0; margin-right: auto; }
+#view-jobs .jobs-heading h2 { margin: 0; font-size: var(--fs-3); font-weight: 600; }
+#view-jobs .jobs-summary { color: var(--dim); font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+#view-jobs .jobs-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); }
+#view-jobs .jobs-actions > .dl-menu > summary { background: transparent; color: var(--text2); }
+#view-jobs .jobs-actions > .dl-menu > summary:hover,
+#view-jobs .jobs-actions > .dl-menu[open] > summary { background: var(--panel2); color: var(--text); }
+#view-jobs .job-error-details { margin-top: var(--s2); border-top: 1px solid var(--line-soft); }
+#view-jobs .job-error-details summary { padding: var(--s2) 0; color: var(--text2); }
+#view-jobs .job-error-details pre { margin: 0; padding: var(--s2); max-height: 16rem; overflow: auto; line-height: 1.4; }
+#view-jobs .arts { padding: var(--s2) var(--s3); gap: var(--s2) var(--s3); overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+    #view-jobs .jobs-toolbar { flex-wrap: wrap; }
+    #view-jobs .jobs-heading { flex-basis: 100%; }
+    #view-jobs .jobs-actions { width: 100%; }
+}
+.scenario-create { display: grid; gap: var(--s3); padding-block: var(--s3); }
+.scenario-create button { padding: var(--s4); gap: var(--s3); text-align: left; justify-content: flex-start; background: var(--panel); }
+.scenario-create button > span { display: grid; gap: var(--s1); }
+.scenario-create small { color: var(--text2); font-size: var(--fs-2); font-weight: 400; white-space: normal; }
 
 /* Советы перед первой записью. */
 

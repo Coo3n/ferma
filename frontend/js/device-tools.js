@@ -101,16 +101,27 @@ function devOut(text) {
     if (box) box.textContent = text;
 }
 
+/* Вывод общий для четырёх команд. Применяется только последний запрос
+   того же телефона и того же окна; «Очистить» тоже отменяет старый вывод. */
+let devOutRequest = 0;
+function devOutOwner() {
+    const request = ++devOutRequest, serial = S.active, box = $('devOut');
+    return () => request === devOutRequest && serial === S.active
+        && box === $('devOut') && $('modal').classList.contains('on');
+}
+
 async function loadPackages() {
     if (!S.active) return;
+    const current = devOutOwner();
     try {
         const list = await appChoices(S.active);
+        if (!current()) return;
         const options = $('pkgList');
         if (options) options.innerHTML = list.map(a => `<option value="${esc(a.label)}" label="${esc(a.package)}">`).join('');
         devOut(list.map(a => `${a.label} — ${a.package}`).join('\n'));
         toast(`приложений: ${list.length}`, 'ok');
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
     }
 }
 
@@ -132,32 +143,38 @@ function openUrl() {
 async function runShell() {
     const command = $('shellInput').value.trim();
     if (!command) return;
+    const current = devOutOwner();
     try {
         const result = await act({type: 'shell', cmd: command});
-        devOut(result.output || '(пусто)');
+        if (current()) devOut(result.output || '(пусто)');
     } catch (e) {
-        devOut(e.message);
+        if (current()) devOut(e.message);
     }
 }
 
 function clearDevOut() {
+    ++devOutRequest;
     devOut('');
 }
 
 async function dumpUi() {
     if (!S.active) return;
+    const current = devOutOwner();
     try {
-        devOut(await api(`/api/devices/${S.active}/hierarchy`));
+        const result = await api(`/api/devices/${S.active}/hierarchy`);
+        if (current()) devOut(result);
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
     }
 }
 
 async function showLogcat() {
     if (!S.active) return;
+    const current = devOutOwner();
     try {
-        devOut(await api(`/api/devices/${S.active}/logcat?lines=${LOGCAT_LINES}`));
+        const result = await api(`/api/devices/${S.active}/logcat?lines=${LOGCAT_LINES}`);
+        if (current()) devOut(result);
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
     }
 }

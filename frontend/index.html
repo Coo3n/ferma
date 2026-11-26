@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="css/screen.css">
     <link rel="stylesheet" href="css/recorder.css">
     <link rel="stylesheet" href="css/work.css">
+    <link rel="stylesheet" href="css/jobs.css">
     <link rel="stylesheet" href="css/bulk.css">
     <link rel="stylesheet" href="css/overlays.css">
     <link rel="stylesheet" href="css/repair.css">
@@ -191,25 +192,28 @@
                        onkeydown="if(event.key==='Escape'){this.value='';filterDevices('')}" data-t-placeholder="fleet.imya_ili_nomer_telefona" data-t-aria-label="fleet.poisk_po_telefonam">
             </div>
 
-            <!-- Фильтр по состоянию — это карточки обзора ниже; отдельные
-                 чипы повторяли их один в один. Здесь — только группа. -->
-            <select id="groupFilter" class="sm" aria-label="Группа" hidden
-                    onchange="setGroupFilter(this.value)" data-t-aria-label="fleet.gruppa"></select>
-            <select id="tagFilter" class="sm" aria-label="Тег" hidden
-                    onchange="setTagFilter(this.value)" data-t-aria-label="fleet.teg"></select>
-
-            <button class="sm" id="groupRunBtn" hidden onclick="openRunDialog({mode: 'groups'})"
+            <details class="recmore fleet-more">
+                <summary><span data-t="fleet.view">Вид</span><span id="fleetViewCount" class="tnum" hidden></span></summary>
+                <div class="recmore-pop">
+                <select id="groupFilter" class="sm" aria-label="Группа" hidden
+                        onchange="setGroupFilter(this.value)" data-t-aria-label="fleet.gruppa"></select>
+                <select id="tagFilter" class="sm" aria-label="Тег" hidden
+                        onchange="setTagFilter(this.value)" data-t-aria-label="fleet.teg"></select>
+                <label for="fleetDensity" data-t="fleet.razmer_plitok">Размер плиток</label>
+                <select id="fleetDensity" onchange="setDensity(this.value)" aria-label="Размер плиток" data-t-aria-label="fleet.razmer_plitok">
+                    <option value="l" data-t="fleet.density_large">Крупно</option>
+                    <option value="m" data-t="fleet.density_medium">Обычно</option>
+                    <option value="s" data-t="fleet.density_overview">Обзор</option>
+                </select>
+            <button class="sm" id="groupRunBtn" hidden onclick="this.closest('details').open=false;openRunDialog({mode: 'groups'})"
                     title="Каждой группе — свой сценарий, одним запуском" data-t="fleet.po_gruppam" data-t-title="fleet.kazhdoy_gruppe_svoy_stsenariy">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-play"/>
                 </svg>
                 По группам
             </button>
-            <div class="seg" role="group" aria-label="Размер плиток" data-t-aria-label="fleet.razmer_plitok">
-                <button class="sm" data-density-btn="l" onclick="setDensity('l')" title="Крупно — видно экран" data-t-title="fleet.krupno_vidno_ekran">L</button>
-                <button class="sm" data-density-btn="m" onclick="setDensity('m')" title="Средне" data-t-title="fleet.sredne">M</button>
-                <button class="sm" data-density-btn="s" onclick="setDensity('s')" title="Мелко — 40+ телефонов на одном экране" data-t-title="fleet.melko_40_telefonov_na">S</button>
-            </div>
+                </div>
+            </details>
 
             <span class="sp"></span>
 
@@ -248,7 +252,6 @@
         <div class="runbar" id="runbar" hidden>
             <span class="count" id="runCount"></span>
             <span class="sp"></span>
-            <button class="sm" onclick="selectAll(false)" data-t="fleet.otmena">Отмена</button>
             <button id="runSync" onclick="startSync()" title="Клик на одном телефоне — повтор на всех выбранных" data-t="fleet.sinhronno" data-t-title="fleet.klik_na_odnom_telefone">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-crosshair"/>
@@ -291,16 +294,15 @@
             <div class="col build">
                 <div class="recbar">
                     <div class="recbar-row">
-                        <!-- Крошка: откуда пришли и где мы. Заряд, температура
-                             и версия Android ушли в подсказку — на виду они
-                             дублировали плитку фермы, а строку занимали. -->
-                        <button class="sm ghost crumb" onclick="showView('fleet')"
-                                title="Вернуться к ферме"
-                                aria-label="Вернуться к ферме" data-t-title="device.vernutsya_k_ferme" data-t-aria-label="device.vernutsya_k_ferme">
+                        <!-- Назад к пульту без ухода с телефона: pultBack ставит
+                             запись на паузу и сохраняет текущие шаги/правку. -->
+                        <button class="sm ghost" id="btnPultBack" onclick="pultBack()"
+                                title="Пульт телефона" aria-label="Пульт телефона"
+                                data-t-title="pult.pult_telefona" data-t-aria-label="pult.pult_telefona">
                             <svg class="ic" aria-hidden="true">
                                 <use href="#i-back"/>
                             </svg>
-                            <span data-t="device.ferma">Ферма</span>
+                            <span data-t="pult.pult_telefona">Пульт телефона</span>
                         </button>
                         <strong class="crumb-name" id="scrTitle" data-t="device.ekran">Экран</strong>
                         <!-- Сменить телефон, не уходя со страницы: запись и правку
@@ -620,18 +622,19 @@
                     <button class="dk" data-live onclick="sendKey('back')" title="Назад" aria-label="Назад" data-t-title="pult.nazad" data-t-aria-label="pult.nazad"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="dk-l" data-t="pult.nazad">Назад</span></button>
                     <button class="dk" data-live onclick="sendKey('home')" title="Домой" aria-label="Домой" data-t-title="pult.domoy" data-t-aria-label="pult.domoy"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span class="dk-l" data-t="pult.domoy">Домой</span></button>
                     <button class="dk" data-live onclick="sendKey('recents')" title="Недавние" aria-label="Недавние" data-t-title="pult.nedavnie" data-t-aria-label="pult.nedavnie"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="dk-l" data-t="pult.nedavnie">Недавние</span></button>
-                    <span class="dk-sep" aria-hidden="true"></span>
-                    <button class="dk" data-live onclick="sendKey('volume_down')" title="Тише" aria-label="Тише" data-t-title="pult.tishe" data-t-aria-label="pult.tishe"><svg class="ic" aria-hidden="true"><use href="#i-volume-low"/></svg></button>
-                    <button class="dk" data-live onclick="sendKey('volume_up')" title="Громче" aria-label="Громче" data-t-title="pult.gromche" data-t-aria-label="pult.gromche"><svg class="ic" aria-hidden="true"><use href="#i-volume-high"/></svg></button>
-                    <button class="dk" data-live onclick="pultRotate()" title="Повернуть" aria-label="Повернуть" data-t-title="pult.povernut" data-t-aria-label="pult.povernut"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg></button>
-                    <span class="dk-sep" aria-hidden="true"></span>
-                    <button class="dk" data-live onclick="doUnlock()" title="Разбудить" aria-label="Разбудить" data-t-title="pult.razbudit" data-t-aria-label="pult.razbudit"><svg class="ic" aria-hidden="true"><use href="#i-unlock"/></svg><span class="dk-l" data-t="pult.razbudit">Разбудить</span></button>
-                    <button class="dk" data-live onclick="act({type:'screen_off'})" title="Погасить" aria-label="Погасить" data-t-title="pult.pogasit" data-t-aria-label="pult.pogasit"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="dk-l" data-t="pult.pogasit">Погасить</span></button>
-                    <span class="dk-sep" aria-hidden="true"></span>
                     <button class="dk" data-live onclick="pultShot()" title="Скриншот" aria-label="Скриншот" data-t-title="pult.skrinshot" data-t-aria-label="pult.skrinshot"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="dk-l" data-t="pult.skrinshot">Скриншот</span></button>
                     <button class="dk" id="btnPultRec" data-live onclick="pultRecord()" title="Видео экрана" aria-label="Видео экрана" data-t-title="pult.video_ekrana" data-t-aria-label="pult.video_ekrana"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span></span><span class="dk-l" data-t="pult.video_ekrana">Видео экрана</span></button>
-                    <span class="dk-sep" aria-hidden="true"></span>
+                    <details class="recmore pult-more">
+                        <summary data-t="device.esche">Ещё</summary>
+                        <div class="recmore-pop">
+                    <button class="dk" data-live onclick="sendKey('volume_down')" title="Тише" aria-label="Тише" data-t-title="pult.tishe" data-t-aria-label="pult.tishe"><svg class="ic" aria-hidden="true"><use href="#i-volume-low"/></svg><span data-t="pult.tishe">Тише</span></button>
+                    <button class="dk" data-live onclick="sendKey('volume_up')" title="Громче" aria-label="Громче" data-t-title="pult.gromche" data-t-aria-label="pult.gromche"><svg class="ic" aria-hidden="true"><use href="#i-volume-high"/></svg><span data-t="pult.gromche">Громче</span></button>
+                    <button class="dk" data-live onclick="pultRotate()" title="Повернуть" aria-label="Повернуть" data-t-title="pult.povernut" data-t-aria-label="pult.povernut"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg><span data-t="pult.povernut">Повернуть</span></button>
+                    <button class="dk" data-live onclick="doUnlock()" title="Разбудить" aria-label="Разбудить" data-t-title="pult.razbudit" data-t-aria-label="pult.razbudit"><svg class="ic" aria-hidden="true"><use href="#i-unlock"/></svg><span class="dk-l" data-t="pult.razbudit">Разбудить</span></button>
+                    <button class="dk" data-live onclick="act({type:'screen_off'})" title="Погасить" aria-label="Погасить" data-t-title="pult.pogasit" data-t-aria-label="pult.pogasit"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="dk-l" data-t="pult.pogasit">Погасить</span></button>
                     <span class="pult-slot dk-slot" data-slot="stream"></span>
+                        </div>
+                    </details>
                 </div>
                 <div class="pad" id="padKeys">
                     <button class="key" data-live onclick="sendKey('back')" data-t="device.nazad">
@@ -794,15 +797,16 @@
                         onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
                 <button class="sm" role="tab" aria-selected="false"
                         onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
+                <button class="sm" role="tab" aria-selected="false"
+                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
             </div>
             <span class="sp"></span>
             <button class="sm ghost" onclick="recTipsOpen()" data-t="tips.link"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg>Советы</button>
-            <button class="sm" id="btnAiWizard" onclick="aiOpen()" title="Описать сюжет словами, проверить и улучшить с помощью ИИ">ИИ-мастер</button>
-            <button class="sm accent" id="btnScenRecord" onclick="recNew(false)" data-t="scen.sozdat_zapisyu">
+            <button class="sm primary" id="btnScenRecord" onclick="scenarioCreateOpen()" data-t="scen.create">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-record"/>
                 </svg>
-                Создать записью
+                Создать сценарий
             </button>
         </div>
         <div class="split">
@@ -828,6 +832,8 @@
                         onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
                 <button class="sm" role="tab" aria-selected="false"
                         onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
+                <button class="sm on" role="tab" aria-selected="true"
+                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
             </div>
             <span class="sp"></span>
             <button class="sm" id="btnApkAdd" onclick="apkPick()" data-t="apk.dobavit">
@@ -853,6 +859,8 @@
                         onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
                 <button class="sm on" role="tab" aria-selected="true"
                         onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
+                <button class="sm" role="tab" aria-selected="false"
+                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
             </div>
         </div>
         <div class="gal-bar">
@@ -872,27 +880,31 @@
 
     <!-- ========================================================== ЗАДАЧИ -->
     <section class="view" id="view-jobs" aria-label="Запуски" data-t-aria-label="jobs.zapuski">
-        <div class="bar">
-            <span class="sp"></span>
+        <div class="bar jobs-toolbar">
+            <div class="jobs-heading">
+                <h2 data-t="jobs.history_title">История запусков</h2>
+                <span id="jobsSummary" class="jobs-summary"></span>
+            </div>
+            <div class="jobs-actions">
             <!-- Одна кнопка «Скачать» с выбором, что именно: две кнопки
                  «Скачать таблицу» и «Таблица по шагам» рядом читались как одно. -->
-            <details class="dl-menu">
-                <summary class="btn sm"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span data-t="jobs.skachat">Скачать</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
-                <div class="dl-pop" role="menu">
-                    <a role="menuitem" href="/api/jobs/export.csv" download onclick="this.closest('details').open=false">
+            <details class="dl-menu runs-more" data-runs-menu>
+                <summary class="btn sm"><span data-t="fleet.deystviya">Действия</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+                <div class="runs-more-body">
+                    <a href="/api/jobs/export.csv" download onclick="this.closest('details').open=false">
                         <svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>
                         <span><b data-t="jobs.dl_runs_t">Запуски</b><small data-t="jobs.dl_runs">Строка на запуск: сценарий, телефон, итог</small></span></a>
-                    <a role="menuitem" href="/api/jobs/steps.csv" download onclick="this.closest('details').open=false">
+                    <a href="/api/jobs/steps.csv" download onclick="this.closest('details').open=false">
                         <svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>
                         <span><b data-t="jobs.dl_steps_t">Шаги</b><small data-t="jobs.dl_steps">Каждый шаг; у упавшего — ссылка на снимок</small></span></a>
-                </div>
-            </details>
-            <button class="sm" id="btnClearJobs" onclick="clearJobs()" data-t="jobs.ochistit_zavershennye">
+            <button class="sm ghost" id="btnClearJobs" onclick="clearJobs()" data-t="jobs.ochistit_zavershennye">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-trash"/>
                 </svg>
                 Очистить завершённые
             </button>
+                </div>
+            </details>
             <button class="sm danger" id="btnCancelAll" onclick="cancelAll(event)"
                     title="Остановить запуски, поставить смены на паузу и отменить отложенные действия"
                     data-t-title="jobs.ostanovit_vse_podskazka">
@@ -901,6 +913,7 @@
                 </svg>
                 <span data-t="jobs.ostanovit_vse_zapuski">Остановить всё</span>
             </button>
+            </div>
         </div>
         <div class="batchbar" id="jobBatch" hidden></div>
         <div class="split">
@@ -938,6 +951,9 @@
             <div class="hs-legend" id="dvnKinds" role="group" aria-label="Тип проблемы" data-t-aria-label="problems.tip_problemy"></div>
             <span class="stat" id="dvnCount"></span>
             <span class="sp"></span>
+            <details class="runs-more" data-runs-menu ontoggle="if(this.open)vlmChipRefresh()">
+                <summary class="btn sm" data-t="fleet.deystviya">Действия</summary>
+                <div class="runs-more-body">
             <button class="sm vlm-chip" id="vlmChip" onclick="vlmOpen()" data-t-title="vlm.chip_podskazka"
                     title="Помощник-нейросеть: настройки">
                 <span class="vlm-dot" aria-hidden="true"></span><span id="vlmChipText"></span>
@@ -954,6 +970,8 @@
                 </svg>
                 Очистить список
             </button>
+                </div>
+            </details>
         </div>
         <div class="scroll" id="dvnList"></div>
     </section>
@@ -971,6 +989,8 @@
                         onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
                 <button class="sm" role="tab" aria-selected="false"
                         onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
+                <button class="sm" role="tab" aria-selected="false"
+                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
             </div>
             <span class="stat" id="schCount"></span>
             <span class="sp"></span>
@@ -995,6 +1015,10 @@
                        aria-label="Поиск по аккаунтам" oninput="accFilter()" data-t-placeholder="accounts.login_proksi_telefon" data-t-aria-label="accounts.poisk_po_akkauntam">
             </div>
             <span class="sp"></span>
+            <details class="acc-tools" id="accTools">
+                <summary data-t="accounts.more">Ещё</summary>
+                <div class="acc-tools-menu" id="accToolsMenu"></div>
+            </details>
             <div class="acc-add-control">
             <button class="sm primary" id="btnAccAdd" onclick="accAddMenuToggle()" aria-expanded="false" aria-controls="accAddMenu" data-t="accounts.dobavit">
                 <svg class="ic" aria-hidden="true">

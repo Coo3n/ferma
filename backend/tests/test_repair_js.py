@@ -504,14 +504,17 @@ def test_no_retry_on_404_load_but_retry_on_other_errors():
         const p = open('fail');
         H.settle('api:' + RK, RECIPE()); H.settle('api:/dump', {__http: st, detail: 'нет снимка'});
         await p; await tick();
-        out.push([$('mBody').innerHTML.includes('нет снимка'), $('mActs').innerHTML.includes('rpRetry'),
-                  $('mTitle').textContent]);
+        out.push([$('mBody').innerHTML.includes(st === 404
+                    ? t('repair.missing_snapshot') : t('repair.load_failed', {reason: 'нет снимка'})),
+                  $('mActs').innerHTML.includes('rpRetry'), $('mTitle').textContent,
+                  $('mActs').innerHTML.includes('rpEdit')]);
         closeModal();
     }
     console.log(JSON.stringify(out));""")
     assert got[0][0] and got[0][1] is False
     assert got[1][0] and got[1][1] is True
     assert got[0][2] == "Починка шага 1"          # короткий заголовок, не текст ошибки
+    assert got[0][3] and got[1][3]               # редактор доступен и без снимка
 
 
 def test_hold_decide_network_failure_says_outcome_unknown():

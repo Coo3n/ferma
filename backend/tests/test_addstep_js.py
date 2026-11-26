@@ -97,3 +97,55 @@ def test_addstep_plan():
     node = require_node()
     res = subprocess.run([node, "-e", SCRIPT, str(JS)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
+
+
+def test_if_not_only_negates_successfully_created_block():
+    node = require_node()
+    script = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ctx = {document: {addEventListener() {}, querySelector() { return null; }}, t: k => k, toast() {}, closeModal() {}};
+ctx.window = ctx;
+vm.createContext(ctx);
+for (const name of ['recorder.js', 'blocks.js'])
+    vm.runInContext(fs.readFileSync(process.argv[1] + '/' + name, 'utf8'), ctx);
+vm.runInContext(`
+this.renders = 0; this.saves = 0;
+recRender = () => { renders++; recBlocksFix(); }; recSave = () => { saves++; };
+recFirstHint = (key, long) => long;
+`, ctx);
+const run = code => vm.runInContext(code, ctx);
+const plain = value => JSON.parse(JSON.stringify(value));
+for (const wrap of [true, false]) {
+    run(`REC.steps = [
+        {id: 1, kind: 'if_seen', parent: null, args: {negate: false}},
+        {id: 2, kind: 'loop', parent: 1, args: {times: 2}},
+        {id: 3, kind: 'chance', parent: 2, args: {percent: 10}},
+        {id: 4, kind: 'sleep', parent: 3, args: {seconds: 1}}
+    ]; REC.nextId = 5; REC.open = 1;
+    REC.sel = new Set(${wrap ? '[4]' : '[]'}); REC.insertAfter = 4;`);
+    const before = plain(ctx.REC.steps);
+    ctx.renders = 0; ctx.saves = 0;
+    run("recAddPick('if_not')");
+    assert.deepStrictEqual(plain(ctx.REC.steps), before, 'failed creation must not mutate steps');
+    assert.strictEqual(ctx.REC.open, 1);
+    assert.strictEqual(ctx.REC.insertAfter, 4, 'refusal must preserve insertion cursor');
+    assert.strictEqual(ctx.REC.nextId, 5, 'refusal must not consume ids');
+    assert.strictEqual(ctx.renders, 0, 'refusal must not render partial state');
+    assert.strictEqual(ctx.saves, 0, 'refusal must not save a draft');
+    run("recPush({kind: 'sleep', args: {seconds: 2}})");
+    assert.strictEqual(ctx.REC.steps[4].id, 5);
+    assert.strictEqual(ctx.REC.steps[4].parent, 3);
+    assert.strictEqual(ctx.REC.insertAfter, 5);
+}
+for (const wrap of [true, false]) {
+    run(`REC.steps = [{id: 1, kind: 'sleep', parent: null, args: {seconds: 1}}];
+        REC.nextId = 2; REC.open = 1; REC.insertAfter = null;
+        REC.sel = new Set(${wrap ? '[1]' : '[]'}); recAddPick('if_not');`);
+    const head = ctx.REC.steps.find(s => s.id === ctx.REC.open);
+    assert.strictEqual(head.kind, 'if_seen');
+    assert.strictEqual(head.args.negate, true);
+    if (wrap) assert.strictEqual(ctx.REC.steps[1].parent, head.id);
+}
+"""
+    res = subprocess.run([node, "-e", script, str(JS.parent)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr

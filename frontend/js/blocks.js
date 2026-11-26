@@ -206,11 +206,11 @@ function blockUndoIfTooDeep(snap) {
 }
 
 /* Рецепт с сервера: span → ссылки на блоки. */
-function recBlocksFromSpan() {
+function recBlocksFromSpan(steps = REC.steps, parent = null) {
     const open = [];   // [id, индекс последнего шага блока]
-    REC.steps.forEach((step, i) => {
+    steps.forEach((step, i) => {
         while (open.length && i > open[open.length - 1][1]) open.pop();
-        step.parent = open.length ? open[open.length - 1][0] : null;
+        step.parent = open.length ? open[open.length - 1][0] : parent;
         if (blockIsHead(step)) {
             open.push([step.id, i + (Number(step.args.span) || 0)]);
             delete step.args.span;

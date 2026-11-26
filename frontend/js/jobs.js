@@ -2,9 +2,103 @@
 
 /* Журнал задач: список, живой лог, артефакты, отмена и удаление. */
 
-const JOBS_LIMIT = 80;
+const JOBS_LIMIT = 1000;
 const BATCH_LIMIT = 1000;
 const AUTOSCROLL_SLACK = 40;
+const JOB_FILTER = {query: '', status: ''};
+const JOB_PENDING = new Set();
+let jobsRequest = 0;
+
+/* Only the two toolbar overlays behave as popup menus. Other runs-more
+   disclosures (files, card details) stay in flow and retain their state. */
+function runsMenuPlace(menu) {
+    const pop = menu.querySelector('.runs-more-body');
+    if (!menu.open || !pop) return;
+    pop.style.setProperty('--runs-menu-shift', '0px');
+    const r = pop.getBoundingClientRect();
+    const shift = Math.max(8 - r.left, Math.min(0, window.innerWidth - 8 - r.right));
+    pop.style.setProperty('--runs-menu-shift', shift + 'px');
+}
+
+function runsMenuClose(menu, restoreFocus = false) {
+    menu.open = false;
+    if (restoreFocus) menu.querySelector('summary').focus({preventScroll: true});
+}
+
+function runsMenuPointer(ev) {
+    document.querySelectorAll('details[data-runs-menu][open]').forEach(menu => {
+        // Do not move focus on outside input: the clicked control owns it.
+        if (!menu.contains(ev.target)) runsMenuClose(menu);
+    });
+}
+
+function runsMenuKey(ev) {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || document.querySelector('#modal.on')) return;
+    const menu = ev.target.closest('details[data-runs-menu][open]');
+    if (!menu) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    runsMenuClose(menu, true);
+}
+
+function runsMenuAction(ev) {
+    const action = ev.target.closest('button, a[href]');
+    const menu = action && action.closest('details[data-runs-menu][open]');
+    if (!menu || action.disabled || action.getAttribute('aria-disabled') === 'true') return;
+    // Close before the action opens a dialog, so its return target is the
+    // visible summary, not a now-hidden button. Never override dialog focus.
+    runsMenuClose(menu, menu.contains(document.activeElement));
+}
+
+if (document.addEventListener && window.addEventListener) {
+    document.addEventListener('pointerdown', runsMenuPointer, true);
+    document.addEventListener('keydown', runsMenuKey);
+    document.addEventListener('click', runsMenuAction, true);
+    document.addEventListener('toggle', ev => {
+        if (ev.target.matches('details[data-runs-menu]')) runsMenuPlace(ev.target);
+    }, true);
+    window.addEventListener('resize', () => {
+        document.querySelectorAll('details[data-runs-menu][open]').forEach(runsMenuPlace);
+    });
+}
+
+function runMoreHtml(content, label) {
+    return content ? `<details class="runs-more"><summary class="btn sm ghost">${esc(label || t('held.eshe'))}</summary><div class="runs-more-body">${content}</div></details>` : '';
+}
+
+/* Keep whole batches: filtering their children would falsify totals and retries. */
+function filteredJobs(jobs) {
+    const query = JOB_FILTER.query.trim().toLocaleLowerCase();
+    const matches = j => (!JOB_FILTER.status || j.status === JOB_FILTER.status)
+        && (!query || [j.scenario_name, j.device_name, j.batch, j.id]
+            .some(v => String(v || '').toLocaleLowerCase().includes(query)));
+    const batches = new Set(jobs.filter(matches).map(j => j.batch).filter(Boolean));
+    return jobs.filter(j => j.batch ? batches.has(j.batch) : matches(j));
+}
+
+function jobFiltersEnsure() {
+    if ($('jobFilters')) return;
+    const bar = $('jobBatch');
+    if (!bar) return;
+    bar.insertAdjacentHTML('beforebegin', `<div id="jobFilters" class="bar jobs-filters">
+      <input id="jobSearch" type="search" aria-label="${esc(t('jobs.search'))}" placeholder="${esc(t('jobs.search'))}" oninput="setJobFilter('query',this.value)">
+      <select id="jobStatusFilter" aria-label="${esc(t('jobs.status_filter'))}" onchange="setJobFilter('status',this.value)">
+        <option value="">${esc(t('jobs.all_statuses'))}</option>${['held','failed','running','queued','passed','cancelled'].map(s => `<option value="${s}">${esc(jobStatusWord(s))}</option>`).join('')}
+      </select><button class="sm ghost" id="jobFilterReset" onclick="resetJobFilters()" hidden>${esc(t('jobs.reset_filters'))}</button>
+    </div>`);
+}
+
+function setJobFilter(key, value) {
+    JOB_FILTER[key] = value;
+    renderJobs();
+}
+
+function resetJobFilters() {
+    JOB_FILTER.query = JOB_FILTER.status = '';
+    if ($('jobSearch')) $('jobSearch').value = '';
+    if ($('jobStatusFilter')) $('jobStatusFilter').value = '';
+    renderJobs();
+}
 /* Журнал не выбран — не ошибка и не пустота: слева есть что выбрать.
    Поэтому шагов и кнопки нет, только объяснение, что здесь будет. */
 function jobLogEmptyHtml() {
@@ -42,13 +136,14 @@ const JOB_DECISIONS = [
    решения, но подписи про экран, а не про шаг. */
 const LOST_WORDS = {
     retry: ['я поправил — продолжить', 'Экран снова свой — работать дальше'],
-    skip: ['не обращать внимания', 'Идти дальше как есть'],
     drop: ['завершить', 'Засчитать как сбой'],
 };
 
 function jobDecisions(kind) {
     const list = JOB_DECISIONS.filter(([код]) => код !== 'go' || kind === 'blind');
-    return kind === 'lost' ? list.map(([код, ...rest]) => [код, ...(LOST_WORDS[код] || rest)]) : list;
+    return list.map(([code, ...words]) => code === 'skip'
+        ? [code, t('held.skip_step'), kind === 'lost' ? t('held.skip_lost_consequence') : t('held.skip_consequence')]
+        : [code, ...(kind === 'lost' ? LOST_WORDS[code] || words : words)]);
 }
 
 /* «Дошло, но не совсем»: цель нашлась запасным слоем резолвера (картинка,
@@ -73,13 +168,13 @@ function jobCardAction(job) {
              onclick="event.stopPropagation();deleteJob('${job.id}')">✕</button>`;
 }
 
-function jobCard(job) {
+function jobCard(job, grouped = false) {
     const remove = jobCardAction(job);
     return `<div class="job ${S.job === job.id ? 'on' : ''}" data-kbd tabindex="0" role="button"
-         aria-label="${esc(job.scenario_name + ' · ' + job.device_name + ' · ' + jobStatusWord(job.status))}"
+         aria-label="${esc(job.device_name + ' · ' + job.scenario_name + ' · ' + jobStatusWord(job.status))}"
          onclick="pickJob('${job.id}')">
     <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span>${jobDegradedBadge(job)}
-    <span class="nm">${esc(job.scenario_name)} · ${esc(job.device_name)}${window.jobProgressHtml ? jobProgressHtml(job) : ''}</span>
+    <span class="nm" title="${esc(job.device_name + ' · ' + job.scenario_name)}">${esc(job.device_name || job.serial)}${grouped ? '' : ' · ' + esc(job.scenario_name)}${window.jobProgressHtml ? jobProgressHtml(job) : ''}</span>
     <span class="jdur" data-job="${esc(job.id)}" style="color:var(--dim)"></span>
     ${remove}${jobWhyHtml(job)}
   </div>`;
@@ -102,7 +197,7 @@ function refreshJobDurations(list) {
    этого приходилось открывать каждую задачу, чтобы понять, одна ли причина. */
 function jobWhereStopped(job) {
     if (!job || job.status !== 'failed') return '';
-    const info = job.error_info || (job.error ? {title: job.error} : null);
+    const info = job.error_info || job.error ? jobFailureInfo(job) : null;
     const why = info && info.title ? info.title : '';
     const step = Number.isInteger(job.step_index) && job.step_index >= 0 ? job.step_index + 1 : 0;
     if (step && why) return t('jobs.vstal_na_shage', {n: step, why});
@@ -113,6 +208,26 @@ function jobWhereStopped(job) {
 function jobWhyHtml(job) {
     const where = jobWhereStopped(job);
     return where ? `<small class="jwhy" title="${esc(where)}">${esc(where)}</small>` : '';
+}
+
+/* The server's explanation is authoritative; older journal entries may only
+   contain the exception. Never use that exception as the user-facing title. */
+function jobFailureInfo(job) {
+    const info = job.error_info || {};
+    if (info.kind === 'not_found' || /цель не найдена ни одним слоем/.test(job.error || '')) {
+        const canRepair = job.scenario_key && Number.isInteger(job.step_index) && job.step_index >= 0
+            && ['99_failure.jpg', 'failure_hierarchy.xml', 'failure_size.json'].every(name => (job.artifacts || []).includes(name));
+        return {title: t('job.target_missing'), hint: canRepair ? t('job.target_missing_hint') : t('job.target_missing_no_snapshot')};
+    }
+    if (info.title && info.kind !== 'other') return info;
+    if (!info.title && /^[А-Яа-яЁё][А-Яа-яЁё\s.,!?—-]{0,199}$/.test(job.error || '')) {
+        return {title: job.error, hint: t('job.failed_hint')};
+    }
+    return {title: t('job.failed_title'), hint: t('job.failed_hint')};
+}
+
+function jobErrorDetails(job) {
+    return job.error ? `<details class="job-error-details"><summary>${esc(t('job.technical_details'))}</summary><pre>${esc(job.error)}</pre></details>` : '';
 }
 
 /* «Перезапустить упавшие»: тот же сценарий с теми же параметрами, только на
@@ -152,6 +267,7 @@ async function rerunFailed(batch) {
 }
 
 async function pollJobs() {
+    const request = ++jobsRequest, batch = S.runBatch;
     let list;
     try {
         /* Запуск на 100 телефонов не влезает в общий лимит — его задачи
@@ -159,14 +275,37 @@ async function pollJobs() {
         list = await api(S.runBatch
             ? `/api/jobs?limit=${BATCH_LIMIT}&batch=${encodeURIComponent(S.runBatch)}`
             : `/api/jobs?limit=${JOBS_LIMIT}`);
+        if (batch) {
+            const recent = await api(`/api/jobs?limit=${JOBS_LIMIT}`);
+            const ids = new Set(list.map(j => j.id));
+            list = list.concat(recent.filter(j => !ids.has(j.id)));
+        }
     } catch (e) {
+        if (request !== jobsRequest || batch !== S.runBatch) return;
+        if (!S.jobsLoaded) setHTML($('jobList'), emptyBig({
+            art: 'job', title: t('common.load_error'), text: t('common.load_error_hint'),
+            action: {label: t('common.retry'), icon: 'refresh', onClick: 'pollJobs()'},
+        }));
         return;
     }
+    if (request !== jobsRequest || batch !== S.runBatch) return;
     S.jobs = list;
     S.jobsLoaded = true;
     if (window.syncInteractive) syncInteractive();
     if (window.rdTrialNotice) rdTrialNotice(list);
-    const shown = S.runBatch ? list.filter(j => j.batch === S.runBatch) : list;
+    renderJobs();
+}
+
+function renderJobs() {
+    const list = S.jobs || [];
+    jobFiltersEnsure();
+    if ($('jobFilterReset')) $('jobFilterReset').hidden = !(JOB_FILTER.query || JOB_FILTER.status);
+    const batchJobs = S.runBatch ? list.filter(j => j.batch === S.runBatch) : list;
+    const shown = filteredJobs(batchJobs);
+    const summary = $('jobsSummary');
+    if (summary) {
+        setText(summary, S.runBatch ? '' : t('jobs.summary_recent', {n: shown.length}));
+    }
     /* Пустой журнал: справа нечего «выбирать слева», а кнопки чистки и
        отмены работать не с чем — объясняем, а не молчим. */
     $('view-jobs').classList.toggle('no-jobs', !list.length);
@@ -176,11 +315,14 @@ async function pollJobs() {
     $('btnCancelAll').hidden = !list.some(j => isActive(j.status));
     const dl = document.querySelector('#view-jobs .dl-menu');
     if (dl) dl.hidden = !list.length;   // скачивать нечего, пока запусков не было
-    renderBatchBar(shown);
+    renderBatchBar(batchJobs);
     setHTML($('jobList'), shown.length
-        ? (S.runBatch ? shown.map(jobCard).join('')
+        ? (S.runBatch ? shown.map(job => jobCard(job, true)).join('')
             : runGroupsHtml(shown))
-        : emptyBig({
+        : (JOB_FILTER.query || JOB_FILTER.status) ? emptyBig({
+            art: 'job', title: t('jobs.no_matches'), text: t('jobs.no_matches_hint'),
+            action: {label: t('jobs.reset_filters'), icon: 'refresh', onClick: 'resetJobFilters()'},
+        }) : emptyBig({
             art: 'job',
             title: 'Запусков пока не было',
             text: 'Запустите сценарий на телефонах — здесь будет журнал.',
@@ -222,40 +364,55 @@ function runGroupHtml(g) {
     const done = g.jobs.filter(j => j.status === 'passed').length;
     const fail = g.jobs.filter(j => j.status === 'failed').length;
     const held = g.jobs.filter(j => j.status === 'held').length;
+    const cancelled = g.jobs.filter(j => j.status === 'cancelled').length;
     const live = g.jobs.filter(j => isActive(j.status)).length;
+    const running = g.jobs.filter(j => j.status === 'running').length;
+    const queued = g.jobs.filter(j => j.status === 'queued').length;
+    const cancelling = g.jobs.filter(j => j.status === 'cancelling').length;
     const open = RUNS_OPEN.has(g.batch) || g.jobs.some(j => j.id === S.job);
     const trial = g.jobs[0].trial;
     /* Пока остальные ждут пробы, «на 1 телефоне» врало бы о размере запуска. */
     const phones = Math.max(new Set(g.jobs.map(j => j.serial)).size, trial ? trial.rest + 1 : 0);
-    const st = held ? 'held' : live ? 'running' : fail ? 'failed' : 'passed';
+    const st = held ? 'held' : live ? 'running' : fail ? 'failed' : cancelled ? 'cancelled' : 'passed';
     return `<section class="rgroup rg-${st}${open ? ' open' : ''}">
-    <button class="rg-head" aria-expanded="${open}" onclick="toggleRunGroup('${esc(g.batch)}')">
+    <button class="rg-head" aria-expanded="${open}" aria-controls="rg-${esc(g.batch)}" onclick="toggleRunGroup('${esc(g.batch)}')">
       <span class="rg-title"><b>${esc(g.jobs[0].scenario_name)}</b> на ${phones} ${declOfNum(phones, ['телефоне', 'телефонах', 'телефонах'])}</span>
+      ${g.jobs[0].created_at ? `<time class="rg-date" datetime="${new Date(g.jobs[0].created_at * 1000).toISOString()}">${esc(new Date(g.jobs[0].created_at * 1000).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}))}</time>` : ''}
       <span class="rg-counts">
         ${done ? `<span class="ok">${done} готово</span>` : ''}
         ${fail ? `<span class="bad">${fail} ${declOfNum(fail, ['сбой', 'сбоя', 'сбоев'])}</span>` : ''}
         ${held ? `<span class="warn">${held} ждёт</span>` : ''}
-        ${live - held > 0 ? `<span class="busy">${live - held} идёт</span>` : ''}
+        ${cancelled ? `<span>${esc(t('jobs.cancelled_count', {n: cancelled}))}</span>` : ''}
+        ${running ? `<span class="busy">${esc(t('jobs.running_count', {n: running}))}</span>` : ''}
+        ${queued ? `<span>${esc(t('jobs.queued_count', {n: queued}))}</span>` : ''}
+        ${cancelling ? `<span>${esc(t('jobs.cancelling_count', {n: cancelling}))}</span>` : ''}
       </span>
-      <span class="bb-track" aria-hidden="true"><i class="ok" style="width:${done / n * 100}%"></i><i class="bad" style="width:${fail / n * 100}%"></i></span>
+      <span class="rg-toggle"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>${esc(open ? t('jobs.collapse_batch') : t('jobs.expand_batch', {n}))}</span>
     </button>
     ${window.rdTrialBarHtml ? rdTrialBarHtml(g.jobs) : ''}
-    ${open ? `<div class="rg-body">${g.jobs.map(jobCard).join('')}
+    <div class="rg-body" id="rg-${esc(g.batch)}"${open ? '' : ' hidden'}>${open ? `${g.jobs.map(job => jobCard(job, true)).join('')}
       <div class="rg-acts">${rerunFailedButton(g.batch, g.jobs)}
-      <button class="sm ghost" onclick="showRuns('${esc(g.batch)}')">Только этот запуск</button>
-      <a class="btn sm ghost" href="/api/batches/${encodeURIComponent(g.batch)}/report.html" target="_blank">${esc(t('jobs.otchet_po_pachke'))}</a></div></div>` : ''}
+       ${runMoreHtml(`<button class="sm ghost" onclick="showRuns('${esc(g.batch)}')">${esc(t('runs.only_batch'))}</button>
+        <a class="btn sm ghost" href="/api/batches/${encodeURIComponent(g.batch)}/report.html" target="_blank">${esc(t('jobs.otchet_po_pachke'))}</a>`)}</div>` : ''}</div>
   </section>`;
 }
 
 function toggleRunGroup(batch) {
     if (RUNS_OPEN.has(batch)) RUNS_OPEN.delete(batch); else RUNS_OPEN.add(batch);
-    pollJobs();
+    if ((S.jobs || []).some(j => j.batch === batch && j.id === S.job) && !RUNS_OPEN.has(batch)) resetJobView();
+    renderJobs();
+    document.querySelectorAll('#jobList .rg-head').forEach(btn => {
+        if (btn.getAttribute('onclick') === `toggleRunGroup('${batch}')`) btn.focus({preventScroll:true});
+    });
 }
 
 /* «Запуски» после нажатия «Запустить» — про этот запуск, а не про всю
    историю: «auth на 40: 12 готово · 1 сбой · 27 в работе». */
 function showRuns(batch) {
     S.runBatch = batch || '';
+    JOB_FILTER.query = JOB_FILTER.status = '';
+    if ($('jobSearch')) $('jobSearch').value = '';
+    if ($('jobStatusFilter')) $('jobStatusFilter').value = '';
     showView('jobs');
     pollJobs();
 }
@@ -264,7 +421,11 @@ function renderBatchBar(jobs) {
     const bar = $('jobBatch');
     if (!bar) return;
     if (!S.runBatch || !jobs.length) {
-        if (S.runBatch && !jobs.length && S.jobs.length) S.runBatch = '';   // запуск ушёл из истории
+        if (S.runBatch) {
+            bar.hidden = false;
+            setHTML(bar, `<span>${esc(t('jobs.batch_missing'))}</span><button class="sm" onclick="showRuns()">${esc(t('jobs.all_runs'))}</button>`);
+            return;
+        }
         bar.hidden = true;
         return;
     }
@@ -275,10 +436,9 @@ function renderBatchBar(jobs) {
     const phones = Math.max(new Set(jobs.map(j => j.serial)).size, trial ? trial.rest + 1 : 0);
     bar.hidden = false;
     setHTML(bar, `<span class="bb-title"><b>${esc(jobs[0].scenario_name)}</b> на ${phones} тел.</span>
-      <span class="bb-n ok"><b>${done}</b> готово</span>
+      ${done ? `<span class="bb-n ok"><b>${done}</b> готово</span>` : ''}
       ${fail ? `<span class="bb-n bad"><b>${fail}</b> сбой</span>` : ''}
       ${live ? `<span class="bb-n busy"><b>${live}</b> в работе</span>` : ''}
-      <span class="bb-track" aria-hidden="true"><i class="ok" style="width:${done / jobs.length * 100}%"></i><i class="bad" style="width:${fail / jobs.length * 100}%"></i></span>
       <span class="sp"></span>
       ${rerunFailedButton(S.runBatch, jobs)}
       <button class="sm" onclick="showRuns()">Показать все запуски</button>
@@ -289,6 +449,13 @@ function renderBatchBar(jobs) {
    «Проблем»: падение уже лежит там отклонением со скрином и шагом. */
 function jobRepairHtml(job) {
     if (job.status !== 'failed' || !window.deviationRepairButton) return '';
+    /* A JPEG alone cannot repair a target: the picker also needs the tree
+       and original screen size. Old/cleaned runs used to offer a dead end. */
+    if (Array.isArray(job.artifacts) && !['99_failure.jpg', 'failure_hierarchy.xml', 'failure_size.json']
+        .every(name => job.artifacts.includes(name))) {
+        return job.scenario_key ? `<div class="job-repair-unavailable">
+          <button class="sm" onclick="editScenario('${esc(job.scenario_key)}')">${esc(t('repair.open_editor'))}</button></div>` : '';
+    }
     const item = (S.deviations || []).find(d => d.job_id === job.id && d.kind === 'fail');
     if (!item) {
         /* Отклонения грузятся только на «Проблемах» — подтягиваем один раз
@@ -303,6 +470,10 @@ function jobRepairHtml(job) {
 }
 
 function pickJob(id) {
+    if (S.job !== id) {
+        resetJobView();
+        $('jobLogEmpty').innerHTML = `<p role="status">${esc(t('jobs.loading_report'))}</p>`;
+    }
     S.job = id;
     pollJobs();
     refreshJobLog();
@@ -371,20 +542,22 @@ function heldChoiceHtml(job, opts) {
     /* Одна главная кнопка — по тому, что вообще возможно (см. выше). */
     const главное = lost && job.held_obstacle ? {onclick: `teachDetour('${esc(job.id)}','${esc(job.held_obstacle)}')`,
         icon: 'crosshair', label: t('held.pokazat_kak'), code: 'teach'}
+        : lost && o.open ? {onclick: o.open, icon: 'phone', label: t('held.otkryt_telefon'), code: 'open'}
         : lost ? {onclick: decide('retry'), icon: 'check', label: t('held.popravil'), code: 'retry'}
         : blind ? {onclick: decide('go'), icon: 'check', label: t('held.ekran_nuzhnyy'), code: 'go'}
         : o.repair ? {onclick: o.repair, icon: 'crosshair', label: t('held.ukazat'), code: 'repair'}
         : o.open ? {onclick: o.open, icon: 'phone', label: t('held.otkryt_telefon'), code: 'open'}
         : {onclick: decide('retry'), icon: 'refresh', label: t('held.povtorit'), code: 'retry'};
     /* Рядом — не больше двух простых ответов; редкое и необратимое — в «⋯». */
-    const простые = решения.filter(([код]) => код !== 'drop' && код !== 'go' && код !== главное.code)
+    const простые = решения.filter(([код]) => код !== 'drop' && !(код === 'skip' && o.open) && код !== 'go' && код !== главное.code)
         .slice(0, 2)
         .map(([код, подпись, зачем]) => `<button class="sm" title="${esc(зачем)}" onclick="${decide(код)}">${esc(подпись)}</button>`);
     const меню = [];
+    const skip = решения.find(([code]) => code === 'skip');
+    if (skip && o.open) меню.push(`<button type="button" title="${esc(skip[2])}" onclick="${decide('skip')}">${esc(skip[1])}</button>`);
     /* Окно-помеха: научить ферму закрывать его — прямо отсюда, на экране
        этого телефона (он сейчас держит это окно). */
     if (job.serial && window.popNew) меню.push(`<button type="button" onclick="popNew('', '${esc(job.serial)}')">${recIcon('layers')}${esc(t('held.meshaet_okno'))}</button>`);
-    if (o.open && главное.code !== 'open') меню.push(`<button type="button" onclick="${o.open}">${recIcon('phone')}${esc(t('held.otkryt_telefon'))}</button>`);
     (o.extra || []).forEach(([label, onclick, icon]) =>
         меню.push(`<button type="button" onclick="${onclick}">${recIcon(icon || 'external')}${esc(label)}</button>`));
     const уронить = решения.find(([код]) => код === 'drop');
@@ -400,9 +573,10 @@ function heldChoiceHtml(job, opts) {
       ${job.held_hint ? `<p class="held-hint"><b>${esc(t('vlm.podskazka'))}</b> ${esc(job.held_hint)}</p>` : ''}
       <div class="held-acts">
         <button class="sm primary held-main" onclick="${главное.onclick}">${recIcon(главное.icon)}${esc(главное.label)}</button>
+        ${o.open && главное.code !== 'open' ? `<button class="sm" onclick="${o.open}">${recIcon('phone')}${esc(t('held.otkryt_telefon'))}</button>` : ''}
         ${простые.join('')}
         ${меню.length ? `<details class="held-more"><summary class="sm ghost" aria-label="${esc(t('held.eshe'))}" title="${esc(t('held.eshe'))}">${recIcon('more')}</summary>
-          <div class="held-pop" role="menu">${меню.join('')}</div></details>` : ''}
+          <div class="held-pop">${меню.join('')}</div></details>` : ''}
       </div>
     </div>`;
 }
@@ -450,7 +624,7 @@ function decisionBar(job, opts) {
     <div class="held-body">
       ${jobHeldShotHtml(job, repair)}
       <div class="held-text">
-        ${heldChoiceHtml(job, {repair, open: onDevice ? '' : `openDevice('${esc(job.serial)}')`})}
+        ${heldChoiceHtml(job, {repair, open: onDevice ? '' : (opts && opts.open) || `openDevice('${esc(job.serial)}')`})}
       </div>
     </div>
   </div>`;
@@ -480,21 +654,14 @@ function renderArtifacts(job) {
         || job.status === 'held';
     const отменяется = isCancelling(job.status);
 
-    if (job.artifacts && job.artifacts.length) {
-        box.style.display = 'flex';
-        setHTML(box, job.artifacts.map(name =>
-                `<a href="/api/jobs/${job.id}/artifacts/${encodeURIComponent(name)}"
-          target="_blank">${esc(name)}</a>`).join('')
-            + reportLinks(job) + teachLink(job)
-            + (running ? cancelLink(job, 'остановить') : '')
-            + (отменяется ? cancellingNote() : ''));
-        return;
-    }
-
     const rl = reportLinks(job);
-    box.style.display = (running || отменяется || rl) ? 'flex' : 'none';
-    setHTML(box, rl + (running ? cancelLink(job, 'остановить запуск')
-        : отменяется ? cancellingNote() : ''));
+    const files = (job.artifacts || []).map(name => `<a href="/api/jobs/${job.id}/artifacts/${encodeURIComponent(name)}" target="_blank">${esc(name)}</a>`).join('');
+    const report = rl ? `<a href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : '';
+    const download = rl ? `<a href="/api/jobs/${encodeURIComponent(job.id)}/report.html?download=1">${esc(t('jobs.skachat_otchet'))}</a>` : '';
+    box.hidden = !(running || отменяется || rl || files);
+    box.style.display = box.hidden ? 'none' : 'flex';
+    setHTML(box, report + runMoreHtml(download + files + teachLink(job), t('runs.files'))
+        + (running ? cancelLink(job, 'остановить запуск') : отменяется ? cancellingNote() : ''));
 }
 
 /* Живой экран задачи не пересоздаётся на каждый опрос (раз в POLL_JOBS_MS) —
@@ -539,12 +706,28 @@ async function refreshJobLog() {
     try {
         job = await api('/api/jobs/' + wanted);
     } catch (e) {
+        if (S.job === wanted) {
+            $('jobLogEmpty').innerHTML = emptyBig({art:'job', title:t('common.load_error'), text:t('common.load_error_hint'),
+                action:{label:t('common.retry'), icon:'refresh', onClick:'refreshJobLog()'}});
+        }
         return;
     }
     if (S.job !== wanted) return;   // пока ждали ответ, выбрали другую задачу
     syncJobLive(job);
 
     const pre = $('jobLog');
+    /* Raw log is secondary to the human-readable step report. Keep its node
+       intact so polling preserves selection and scroll inside the disclosure. */
+    if (!$('jobLogDetails') && document.createElement && pre.parentNode) {
+        const details = document.createElement('details');
+        details.id = 'jobLogDetails';
+        const summary = document.createElement('summary');
+        summary.textContent = t('runs.log');
+        details.appendChild(summary);
+        pre.parentNode.insertBefore(details, pre);
+        details.appendChild(pre);
+    }
+    if ($('jobLogDetails')) $('jobLogDetails').hidden = false;
     /* Заглушку прячем до замера прокрутки: пока журнал скрыт, его
        scrollHeight равен нулю, и atBottom вышел бы ложным. */
     $('jobLogEmpty').innerHTML = '';
@@ -574,25 +757,46 @@ function resetJobView() {
     }
     jobLiveFor = null;
     setHTML($('jobHeld'), '');
+    setHTML($('jobRepair'), '');
+    setHTML($('jobSteps'), '');
     $('jobLog').textContent = '';
     $('jobLog').hidden = true;
+    if ($('jobLogDetails')) $('jobLogDetails').hidden = true;
     $('jobLogEmpty').innerHTML = jobLogEmptyHtml();
     $('jobArts').style.display = 'none';
+    $('jobArts').hidden = true;
     setHTML($('jobArts'), '');
 }
 
 /* 409 здесь не ошибка интерфейса, а опоздание: пока человек читал, истёк
    HOLD_TIMEOUT или ответил кто-то другой. Говорим это прямо. */
 function decideJob(id, decision) {
+    if (JOB_PENDING.has(id)) return Promise.resolve();
+    JOB_PENDING.add(id);
+    jobPendingControls(id, true);
     return post(`/api/jobs/${id}/decide`, {decision})
         .then(() => {
             pollJobs();
             if (window.pollDeviations && S.view === 'deviations') pollDeviations();
         })
-        .catch(e => toast(e.message, 'bad'));
+        .catch(e => toast(e.message, 'bad'))
+        .finally(() => { JOB_PENDING.delete(id); jobPendingControls(id, false); });
+}
+
+function jobPendingControls(id, pending) {
+    document.querySelectorAll('button[onclick]').forEach(btn => {
+        const action = btn.getAttribute('onclick') || '';
+        if (action.includes(`decideJob('${esc(id)}'`) || action.includes(`cancelJob('${id}'`)) {
+            btn.disabled = pending;
+            btn.setAttribute('aria-busy', String(pending));
+        }
+    });
 }
 
 function cancelJob(id) {
+    if (JOB_PENDING.has(id)) return Promise.resolve();
+    JOB_PENDING.add(id);
+    jobPendingControls(id, true);
     /* Работающая задача отменяется не мгновенно: поток прерывается на
        ближайшей проверке отмены. Обещать «отменено» до этого нельзя — статус
        в списке ещё не тот, и человек решает, что кнопка не сработала. */
@@ -603,7 +807,8 @@ function cancelJob(id) {
             : 'запуск уже завершён или останавливается');
         pollJobs();
         if (S.job === id) refreshJobLog();
-    }).catch(e => toast(e.message, 'bad'));
+    }).catch(e => toast(e.message, 'bad'))
+        .finally(() => { JOB_PENDING.delete(id); jobPendingControls(id, false); });
 }
 
 /* Аварийная остановка: запуски, включённые смены и отложенные массовые

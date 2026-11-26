@@ -14,15 +14,17 @@ function healthRows(devices) {
         if (d.battery != null && d.battery <= HEALTH_LIMITS.battery) bad.push('battery');
         if (d.rom_used != null && d.rom_used >= HEALTH_LIMITS.rom) bad.push('rom');
         if (d.ram_free != null && d.ram_free <= HEALTH_LIMITS.ramFree) bad.push('ram');
-        return {name: d.name, battery: d.battery, temp: d.temperature,
+        return {serial: d.serial, name: d.name || d.serial, battery: d.battery, temp: d.temperature,
                 rom: d.rom_used, ram: d.ram_free, cpu: d.cpu, bad};
-    }).sort((a, b) => b.bad.length - a.bad.length || String(a.name).localeCompare(String(b.name), 'ru'));
+    }).sort((a, b) => b.bad.length - a.bad.length || String(a.name).localeCompare(String(b.name), 'ru', {numeric: true}));
 }
 
 function healthOpen() {
     const rows = healthRows(S.devices || []);
     const warnings = {battery: t('health.low_battery'), temp: t('health.hot'),
         rom: t('health.low_storage'), ram: t('health.low_memory')};
+    const advice = {battery: t('health.advice_battery'), temp: t('health.advice_temp'),
+        rom: t('health.advice_rom'), ram: t('health.advice_ram')};
     const cell = (row, key, value, suffix) =>
         `<td${row.bad.includes(key) ? ' class="bad"' : ''}>${value == null ? '—' : esc(value) + suffix}${
             row.bad.includes(key) ? `<span class="health-warning">${esc(warnings[key])}</span>` : ''}</td>`;
@@ -31,7 +33,7 @@ function healthOpen() {
       <div class="tool-table-scroll" role="region" tabindex="0" aria-label="${t('health.title')}">
       <table class="tool-table">
         <thead><tr><th>${t('health.phone')}</th><th>${t('health.battery')}</th><th>${t('health.temperature')}</th><th>${t('health.storage')}</th><th>${t('health.memory')}</th><th>${t('health.cpu')}</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td>
+        <tbody>${rows.map(r => `<tr><td><button class="sm" data-serial="${esc(r.serial)}" onclick="closeModal();openDevice(this.dataset.serial)">${esc(r.name)}</button>${r.bad.map(k => `<span class="health-warning">${esc(advice[k])}</span>`).join('')}</td>
           ${cell(r, 'battery', r.battery, '%')}${cell(r, 'temp', r.temp, '°C')}
           ${cell(r, 'rom', r.rom, '%')}${cell(r, 'ram', r.ram, '%')}${cell(r, 'cpu', r.cpu, '%')}</tr>`).join('')}</tbody>
       </table></div>`

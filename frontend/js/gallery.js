@@ -5,8 +5,8 @@
    Шапка: поиск, чипы платформ со счётчиками, «N из M». Карточка: плитка
    платформы, название, строка описания, бейджи (правится в конструкторе /
    только параметры / не проверено), «Что делает» — сворачиваемый список шагов,
-   метки полей формы. Единственный основной ярлык карточки — «Добавить в мои».
-   После добавления тост с «Открыть», карточка становится «Уже в моих · Открыть».
+   метки полей формы. Карточка сначала раскрывает сюжет; «Добавить в мои»
+   доступно в одном раскрытом сюжете. После добавления — «Уже в моих · Открыть».
 
    Клавиатура (roving tabindex): стрелки — между карточками, Enter/Пробел —
    «Что делает», A — добавить, O — открыть добавленное. */
@@ -75,40 +75,40 @@ function galleryCard(item, state) {
     const tab = st.focus ? 0 : -1;
     const steps = item.steps_text || [];
     const params = item.params || [];
-    /* Один ярлык максимум: «Правится». «Не проверено» и «только параметры» —
-       в подсказке, а не жёлтой плашкой на каждой карточке. */
-    const badge = item.editable
-        ? `<span class="gal-badge ok" title="${esc(t('gallery.pravitsya_d'))}">${esc(t('gallery.pravitsya'))}</span>` : '';
-    const tip = [item.verified ? '' : t('gallery.ne_proveren') + '. ' + t('gallery.ne_proveren_d'),
-        item.editable ? '' : t('gallery.tolko_parametry') + '. ' + t('gallery.tolko_parametry_d'),
+    /* Подсказка относится к метке, а не ко всей карточке: иначе она
+       заслоняла описание и раскрытые шаги при любом движении мыши. */
+    const editHint = item.editable ? t('gallery.pravitsya_d') : t('gallery.tolko_parametry_d');
+    const editLabel = item.editable ? t('gallery.pravitsya') : t('gallery.tolko_parametry');
+    const tip = [editHint,
+        item.verified ? '' : t('gallery.ne_proveren') + '. ' + t('gallery.ne_proveren_d'),
         params.length ? t('gallery.polya_d') + ': ' + params.map(p => p.label || p.name).join(', ') : '']
         .filter(Boolean).join('\n');
-    const what = steps.length ? `
-        <button type="button" class="gal-what" tabindex="${tab}" aria-expanded="${st.open ? 'true' : 'false'}"
-                aria-controls="galSteps_${key}" onclick="galleryToggle('${key}')">
+    const badge = `<span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}">${esc(editLabel)}</span>`;
+    const what = `
+        <button type="button" class="${steps.length ? 'gal-what' : 'gal-more'}" tabindex="${tab}" aria-expanded="${st.open ? 'true' : 'false'}"
+                 aria-controls="galSteps_${key}" onclick="galleryToggle('${key}')">
           <svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg>
-          <span>${esc(t('gallery.chto_delaet'))}</span><b>${steps.length}</b>
-        </button>` : '<span></span>';
-    const list = steps.length ? `
-        <div class="gal-steps" id="galSteps_${key}" role="region" aria-label="${esc(t('gallery.chto_delaet'))}">
-          <div><ol>${galleryStepsHtml(steps)}</ol></div>
-        </div>` : '';
+          <span>${esc(t('gallery.details'))}</span>
+        </button>`;
     const action = item.added
         ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryOpenMine('${key}')">
              <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>${esc(t('gallery.uzhe_otkryt'))}</button>`
         : `<button type="button" class="sm primary" tabindex="${tab}" ${st.busy ? 'disabled' : ''}
              onclick="galleryAdd('${key}')">${esc(t('gallery.dobavit'))}</button>`;
     const letter = esc(String(item.platform || item.name || '?').trim().charAt(0).toUpperCase());
+    const list = `<div class="gal-steps" id="galSteps_${key}" role="region" aria-label="${esc(t('gallery.chto_delaet'))}"${st.open ? '' : ' hidden'}>
+        ${item.added ? '' : `<div class="gal-detail-action">${action}</div>`}
+        ${steps.length ? `<ol>${galleryStepsHtml(steps)}</ol>` : ''}</div>`;
     return `<article class="gal-card" data-key="${key}" data-open="${st.open ? '1' : '0'}" tabindex="${tab}"
-             aria-label="${esc(item.name)}"${tip ? ` title="${esc(tip)}"` : ''}>
+             aria-label="${esc(item.name)}">
         <header>
           <span class="gal-tile" data-tone="${galleryTone(item.platform)}" aria-hidden="true">${letter}</span>
           <div class="gal-head"><b title="${esc(item.name)}">${esc(item.name)}</b>
             <span class="gal-sub"><span class="gal-plat">${esc(item.platform)}</span>${badge}</span></div>
         </header>
         <p>${esc(item.description)}</p>
+        <footer>${item.added ? action : what}</footer>
         ${list}
-        <footer>${what}${action}</footer>
       </article>`;
 }
 /* ---------------------------------------------------------------- отрисовка */
@@ -125,6 +125,7 @@ async function galleryLoad() {
         GALLERY.error = '';
     } catch (e) {
         GALLERY.error = e.message || String(e);
+        if (GALLERY.list) toast(GALLERY.error, 'bad');
     }
     galleryRender();
 }
@@ -147,8 +148,9 @@ function gallerySkeleton() {
 function galleryChipsHtml() {
     const list = GALLERY.list || [];
     const all = galleryPlatforms(list);
-    const hits = new Map(galleryPlatforms(galleryFilter(list, GALLERY.query, '')));
-    const total = [...hits.values()].reduce((a, b) => a + b, 0);
+    const matches = galleryFilter(list, GALLERY.query, '');
+    const hits = new Map(galleryPlatforms(matches));
+    const total = matches.length;
     const chip = (name, label, n) => `<button type="button" class="gal-pill${GALLERY.platform === name ? ' on' : ''}"
         aria-pressed="${GALLERY.platform === name}" data-n="${n}" onclick="galleryPick('${esc(name)}')">
         ${esc(label)}<b>${n}</b></button>`;
@@ -158,6 +160,10 @@ function galleryChipsHtml() {
 function galleryRender() {
     const box = $('galList');
     if (!box) return;
+    const active = document.activeElement;
+    const focusedCard = active && active.closest && active.closest('#galList .gal-card[data-key]');
+    const focusedKey = focusedCard && focusedCard.dataset.key;
+    const focusedButton = focusedCard ? [...focusedCard.querySelectorAll('button')].indexOf(active) : -1;
     const list = GALLERY.list;
     const chips = $('galChips');
     const count = $('galCount');
@@ -196,6 +202,13 @@ function galleryRender() {
         focus: item.key === GALLERY.focus,
         busy: GALLERY.busy.has(item.key),
     })).join('')}</div>`);
+    if (focusedKey && !active.isConnected) {
+        const card = galleryCards().find(el => el.dataset.key === focusedKey);
+        if (card) {
+            const button = card.querySelectorAll('button')[focusedButton];
+            (button && !button.disabled ? button : card).focus();
+        }
+    }
 }
 
 function gallerySearch(value) {
@@ -204,8 +217,11 @@ function gallerySearch(value) {
 }
 
 function galleryPick(platform) {
+    const chips = $('galChips');
+    const index = chips ? [...chips.querySelectorAll('button')].indexOf(document.activeElement) : -1;
     GALLERY.platform = GALLERY.platform === platform ? '' : platform;
     galleryRender();
+    if (index >= 0) chips.querySelectorAll('button')[index]?.focus();
 }
 
 function galleryReset() {
@@ -214,6 +230,7 @@ function galleryReset() {
     const input = $('galSearch');
     if (input) input.value = '';
     galleryRender();
+    if (input) input.focus();
 }
 
 /* ----------------------------------------------------------------- действия */
@@ -231,10 +248,24 @@ function galleryToggle(key) {
     const card = document.querySelector(`#galList .gal-card[data-key="${CSS.escape(key)}"]`);
     if (!card) return;
     const open = !GALLERY.open.has(key);
+    if (open) {
+        for (const otherKey of GALLERY.open) {
+            if (otherKey === key) continue;
+            const other = document.querySelector(`#galList .gal-card[data-key="${CSS.escape(otherKey)}"]`);
+            if (!other) continue;
+            other.dataset.open = '0';
+            (other.querySelector('.gal-what') || other.querySelector('.gal-more'))?.setAttribute('aria-expanded', 'false');
+            const details = other.querySelector('.gal-steps');
+            if (details) details.hidden = true;
+        }
+        GALLERY.open.clear();
+    }
     if (open) GALLERY.open.add(key); else GALLERY.open.delete(key);
     card.dataset.open = open ? '1' : '0';
-    const button = card.querySelector('.gal-what');
+    const button = card.querySelector('.gal-what') || card.querySelector('.gal-more');
     if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const steps = card.querySelector('.gal-steps');
+    if (steps) steps.hidden = !open;
     galleryHtmlSync();
 }
 
@@ -260,9 +291,12 @@ async function galleryAdd(key) {
     }
     GALLERY.busy.delete(key);
     GALLERY.mine[key] = (res && res.key) || key;
-    const active = document.activeElement;
-    const hadFocus = !!(active && active.closest &&
-        active.closest(`#galList .gal-card[data-key="${CSS.escape(key)}"]`));
+    const item = (GALLERY.list || []).find(i => i.key === key);
+    if (item) {
+        item.added = true;
+        item.added_key = GALLERY.mine[key];
+    }
+    galleryRender();
     try {
         await loadScenarios(true);
         GALLERY.list = await api('/api/gallery');
@@ -270,7 +304,6 @@ async function galleryAdd(key) {
         toast(e.message, 'bad');
     }
     galleryRender();
-    if (hadFocus) galleryFocusCard(key, true);
     toast(t('gallery.dobavlen'), 'ok', {label: t('gallery.otkryt'), onClick: () => galleryOpenMine(key)});
 }
 
@@ -278,7 +311,10 @@ async function galleryAdd(key) {
    сценариев), код — выбрать в «Сценариях». */
 async function galleryOpenMine(key) {
     const item = (GALLERY.list || []).find(i => i.key === key);
-    const target = GALLERY.mine[key] || key;
+    const remembered = GALLERY.mine[key];
+    const stillExists = remembered && (S.scenarios || []).some(s => s.key === remembered);
+    // После перезагрузки ключ даёт сервер; удалённая копия из памяти не важнее его.
+    const target = (stillExists && remembered) || (item && item.added_key) || remembered || key;
     if (item && item.kind === 'recipe') {
         await editScenario(target);
         return;

@@ -36,16 +36,26 @@ function setDeviationFilter(kind) {
     renderDeviations();
 }
 
+function toggleDeviationUnseen() {
+    DVN.unseenOnly = !DVN.unseenOnly;
+    renderDeviations();
+}
+
+function resetDeviationFilters() {
+    DVN.kind = '';
+    DVN.unseenOnly = false;
+    renderDeviations();
+}
+
 function renderDeviationKinds(list) {
     const box = $('dvnKinds');
     if (!box) return;
     const counts = {};
     list.forEach(d => { counts[d.kind] = (counts[d.kind] || 0) + 1; });
     const kinds = Object.keys(DEVIATION_KIND).filter(k => counts[k]);
-    setHTML(box, kinds.length > 1 || DVN.kind ? `<button class="hs-f${DVN.kind ? '' : ' on'}" aria-pressed="${!DVN.kind}"
-        onclick="setDeviationFilter('')">Все <b>${list.length}</b></button>` + kinds.map(k => `
-      <button class="hs-f dk-${k}${DVN.kind === k ? ' on' : ''}" aria-pressed="${DVN.kind === k}"
-        onclick="setDeviationFilter('${k}')"><i aria-hidden="true"></i>${DEVIATION_KIND[k].many} <b>${counts[k]}</b></button>`).join('') : '');
+    setHTML(box, `<select aria-label="${esc(t('problems.tip_problemy'))}" onchange="setDeviationFilter(this.value)">
+        <option value="">${esc(t('runs.all_problems', {n:list.length}))}</option>${kinds.map(k => `<option value="${k}"${DVN.kind === k ? ' selected' : ''}>${esc(DEVIATION_KIND[k].many)} · ${counts[k]}</option>`).join('')}</select>`
+        + `<button class="hs-f${DVN.unseenOnly ? ' on' : ''}" aria-pressed="${DVN.unseenOnly}" onclick="toggleDeviationUnseen()">${esc(t('problems.unseen_only'))}</button>`);
 }
 
 function deviationAge(at) {
@@ -60,21 +70,23 @@ function deviationAge(at) {
    обучать нечему, а кнопка, ведущая в никуда, хуже её отсутствия. */
 function deviationActions(item) {
     const out = [];
+    const secondary = [];
     /* Запуск ещё ждёт — «Показать, как быть» в полосе решения делает то же
        и вдобавок продолжает запуск; вторая кнопка обучения была бы дублем. */
     if (item.obstacle_file && item.job_id && !(item.kind === 'hold' && stillHeld(item))) {
         out.push(`<button class="sm accent" onclick="teachDeviation('${item.id}')">Научить закрывать это окно</button>`);
     }
     if (item.job_id) {
-        out.push(`<a href="#" onclick="deviationToJob('${item.id}');return false">к запуску</a>`);
+        out.push(`<button class="sm" onclick="deviationToJob('${item.id}')">${esc(t('inbox.open_run'))}</button>`);
     }
     if (item.scenario_key) {
-        out.push(`<a href="#" onclick="deviationToScenario('${item.id}');return false">к сценарию</a>`);
+        secondary.push(`<button class="sm" onclick="deviationToScenario('${item.id}')">${esc(t('repair.open_editor'))}</button>`);
     }
     if (!item.seen) {
-        out.push(`<a href="#" class="dim" onclick="deviationSeen('${item.id}');return false">отметить прочитанным</a>`);
+        secondary.push(`<button class="sm" onclick="deviationSeen('${item.id}')">${esc(t('runs.mark_read'))}</button>`);
     }
-    return out.join('');
+    secondary.push(`<button class="sm danger" onclick="deviationDelete('${item.id}')">${esc(t('runs.remove_problem'))}</button>`);
+    return out.join('') + runMoreHtml((item.detail ? `<p>${esc(item.detail)}</p>` : '') + secondary.join(''));
 }
 
 /* Задача ещё стоит и ждёт ответа? Решать можно только пока держится
@@ -162,6 +174,7 @@ function holdActions(item) {
     const extra = [];
     if (item.job_id) extra.push([t('held.k_zapusku'), `deviationToJob('${item.id}')`, 'activity']);
     if (item.scenario_key) extra.push([t('held.k_stsenariyu'), `deviationToScenario('${item.id}')`, 'scroll']);
+    extra.push([t('runs.remove_problem'), `deviationDelete('${item.id}')`, 'x']);
     return heldChoiceHtml(задача || {id: item.job_id, step_index: item.step_index}, {
         /* repairable — вердикт сервера по рецепту (runner.hold_repairable). */
         repair: deviationRepairMode(item) === 'hold' && задача && задача.repairable
@@ -312,7 +325,10 @@ function deviationGroupToggle(gid, count) {
     const opened = el.classList.toggle('open');
     if (opened) DVN_OPEN.add(gid); else DVN_OPEN.delete(gid);
     const btn = el.querySelector('.dvn-group-toggle');
-    if (btn) setText(btn, opened ? 'свернуть' : `+ ${count} похожих`);
+    if (btn) {
+        setText(btn, opened ? 'свернуть' : `+ ${count} похожих`);
+        btn.setAttribute('aria-expanded', String(opened));
+    }
 }
 
 function deviationGroupCard(group) {
@@ -323,10 +339,10 @@ function deviationGroupCard(group) {
     const opened = DVN_OPEN.has(gid);
     return `<div class="dvn-group${opened ? ' open' : ''}" id="${gid}">
     ${main}
-    <button type="button" class="sm dvn-group-toggle"
+    <button type="button" class="sm dvn-group-toggle" aria-expanded="${opened}" aria-controls="${gid}-more"
             onclick="deviationGroupToggle('${gid}', ${group.extra.length})">
       ${opened ? 'свернуть' : `+ ${group.extra.length} похожих`}</button>
-    <div class="dvn-group-more">${more}</div>
+    <div class="dvn-group-more" id="${gid}-more">${more}</div>
   </div>`;
 }
 
@@ -348,16 +364,13 @@ function deviationCard(item) {
     return `<article class="dvn dvn--${esc(item.kind)} ${item.seen ? 'seen' : ''} ${thumb ? 'has-shot' : ''}">
     ${thumb}
     <div class="dvn-main">
-      <div class="dvn-kind" title="${esc(kind.hint)}"><i aria-hidden="true"></i>${esc(kind.label)}${item.seen ? '' : ' <span class="dvn-new">новое</span>'}</div>
+      <div class="dvn-kind" title="${esc(kind.hint)}"><i aria-hidden="true"></i>${esc(kind.label)}</div>
       ${waiting ? `<h3 class="dvn-title">${esc(item.scenario_name || '')}</h3>` : `<h3 class="dvn-title">${esc(item.title)}</h3>`}
       ${dvnMeta(item, waiting, phones, step)}
-      ${!waiting && item.detail ? `<p class="dvn-detail">${esc(item.detail)}</p>` : ''}
       ${deviationRepairButton(item)}
       ${holdActions(item)}
       ${waiting ? '' : `<div class="dvn-acts">${deviationActions(item)}</div>`}
     </div>
-    <button class="xdel" title="Убрать из списка" aria-label="Убрать проблему из списка"
-            onclick="deviationDelete('${item.id}')">✕</button>
   </article>`;
 }
 
@@ -387,14 +400,17 @@ async function pollDeviations() {
     try {
         data = await api(`/api/deviations?limit=${DEVIATIONS_LIMIT}`);
     } catch (e) {
+        if (!S.deviationsLoaded) setHTML($('dvnList'), emptyBig({art:'job', title:t('common.load_error'), text:t('common.load_error_hint'),
+            action:{label:t('common.retry'), icon:'refresh', onClick:'pollDeviations()'}}));
         return;
     }
     /* Кнопки решения зависят от статуса задачи, а не от строки отклонения:
        без свежего журнала они висели бы над задачей, которая давно упала. */
     if (!(S.jobs || []).length) await pollJobs();
     S.deviations = data.deviations;
+    S.deviationsLoaded = true;
     /* Число непрочитанных уже на вкладке «Проблемы» — здесь только «всего». */
-    setText($('dvnCount'), data.deviations.length ? `всего: ${data.deviations.length}` : '');
+    setText($('dvnCount'), '');
     renderDeviations();
     refreshDeviationAges();
     /* Счётчик помощника живой, но только пока раздел на экране: в фоне
@@ -406,12 +422,15 @@ async function pollDeviations() {
 function renderDeviations() {
     const all = S.deviations || [];
     renderDeviationKinds(all);
-    const list = DVN.kind ? all.filter(d => d.kind === DVN.kind) : all;
+    const list = all.filter(d => (!DVN.kind || d.kind === DVN.kind) && (!DVN.unseenOnly || !d.seen));
     setHTML($('dvnList'), list.length
         ? groupDeviations(list).map(deviationGroupCard).join('')
         /* Пусто здесь значит «всё хорошо» — единственная заглушка без
            кнопки и шагов: звать никуда не надо, отклонения приходят сами. */
-        : emptyBig({
+        : (DVN.kind || DVN.unseenOnly) ? emptyBig({
+            art:'calm', title:t('problems.no_matches'), text:t('problems.no_matches_hint'),
+            action:{label:t('jobs.reset_filters'), icon:'refresh', onClick:'resetDeviationFilters()'},
+        }) : emptyBig({
             art: 'calm',
             title: 'Проблем нет',
             text: 'Сюда попадут падения и незнакомые экраны.',
@@ -448,16 +467,17 @@ function teachDeviation(id) {
     teachDetour(item.job_id, item.obstacle_file);
 }
 
-function deviationToJob(id) {
+async function deviationToJob(id) {
     const item = findDeviation(id);
     if (!item) return;
     /* Журнал задач держит последние сотни: задача могла из него вытесниться,
        а отклонение — остаться. Молчать в этом случае нельзя. */
-    if (!(S.jobs || []).some(job => job.id === item.job_id)) {
-        toast('этого запуска уже нет в журнале', 'bad');
-        return;
+    let job = (S.jobs || []).find(job => job.id === item.job_id);
+    if (!job) {
+        try { job = await api('/api/jobs/' + encodeURIComponent(item.job_id)); }
+        catch (e) { toast(e.message, 'bad'); return; }
     }
-    showView('jobs');
+    showRuns(job.batch);
     pickJob(item.job_id);
 }
 

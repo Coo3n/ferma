@@ -1,0 +1,91 @@
+/* Run history: local controls and long operator-supplied names. */
+#view-jobs .jobs-filters { gap: 8px; flex-wrap: wrap; }
+#view-jobs #jobSearch { flex: 1 1 260px; min-width: 160px; }
+#view-jobs #jobStatusFilter { max-width: 220px; }
+#view-jobs .rg-head { flex-wrap: wrap; }
+#view-jobs .rg-title { min-width: 0; overflow-wrap: anywhere; }
+#view-jobs .rg-date { color: var(--dim); font-size: var(--fs-1); white-space: nowrap; }
+#view-jobs .rg-counts { flex-wrap: wrap; }
+#view-jobs .rg-toggle { display: flex; align-items: center; gap: 6px; font-size: var(--fs-1); }
+#view-jobs .rg-head[aria-expanded="true"] .rg-toggle .ic { transform: rotate(180deg); }
+#view-jobs .rg-cancelled { border-color: var(--line); }
+#view-jobs .bb-title { min-width: 0; overflow-wrap: anywhere; }
+#view-jobs .job .nm { min-width: 0; overflow-wrap: anywhere; }
+#view-jobs .job-error-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-sheet .inbox-item h4,
+.inbox-sheet .inbox-reason,
+.inbox-sheet .inbox-next { overflow-wrap: anywhere; }
+#view-deviations .dvn-title,
+#view-deviations .dvn-detail,
+#view-deviations .dvn-meta { overflow-wrap: anywhere; }
+
+/* Secondary work is disclosed locally; status badges and timeline tracks
+   deliberately retain their independently verified geometry below. */
+#view-jobs .runs-more,
+#view-deviations .runs-more,
+.inbox-sheet .runs-more { position: relative; min-width: 0; }
+#view-jobs .runs-more-body,
+#view-deviations .runs-more-body,
+.inbox-sheet .runs-more-body {
+    display: flex; flex-direction: column; align-items: stretch;
+    gap: var(--s2); padding: var(--s2); max-width: min(340px, calc(100vw - 48px));
+    background: var(--panel2); border-radius: var(--r2); overflow-wrap: anywhere;
+}
+#view-jobs .runs-more-body a,
+#view-deviations .runs-more-body a,
+.inbox-sheet .runs-more-body a { display: flex; align-items: center; gap: var(--s2); }
+#view-jobs .runs-more-body small { display: block; color: var(--dim); }
+#view-jobs .jobs-toolbar .runs-more-body,
+#view-deviations > .bar .runs-more-body {
+    position: absolute; right: 0; top: 100%; z-index: 20;
+    width: 280px; min-width: 0; max-width: calc(100vw - 32px); box-sizing: border-box;
+    transform: translateX(var(--runs-menu-shift, 0px));
+    border: 1px solid var(--line);
+}
+/* Wrapped toolbar actions start at the left edge, not the desktop right edge. */
+@media (max-width: 640px) {
+    #view-jobs .jobs-toolbar .runs-more-body,
+    #view-deviations > .bar .runs-more-body { left: 0; right: auto; }
+}
+#view-jobs #jobLogDetails { padding: var(--s2) var(--s3); color: var(--dim); }
+#view-jobs #jobLogDetails > summary { cursor: pointer; }
+#view-jobs #jobLogDetails .log { margin-top: var(--s2); max-height: 280px; }
+#view-deviations #dvnKinds { background: transparent; gap: var(--s2); flex-wrap: wrap; min-width: 0; }
+#view-deviations #dvnKinds select { max-width: 220px; min-width: 0; }
+.inbox-sheet .inbox-item .held-bar { border: 0; background: transparent; padding: 0; margin: 0; }
+.inbox-sheet .inbox-item .held-body { padding: 0; }
+.inbox-sheet .inbox-acts { align-items: start; }
+
+
+/* Report-local geometry: steptools also renders rows outside this view.
+   Reserve the same status column in every row; no empty thumbnail track. */
+#view-jobs #jobSteps .jsteps { container: job-timeline / inline-size; }
+#view-jobs #jobSteps .jhead {
+    display: grid;
+    grid-template-columns: 3ch minmax(0, 1fr) 10ch minmax(12ch, max-content);
+    align-items: baseline;
+    gap: var(--s2);
+}
+#view-jobs #jobSteps .jhead:has(> .jthumb) {
+    grid-template-columns: 3ch minmax(0, 1fr) 10ch minmax(12ch, max-content) auto;
+}
+#view-jobs #jobSteps .jl { min-width: 0; overflow-wrap: anywhere; }
+#view-jobs #jobSteps .jhead > small { text-align: right; white-space: nowrap; }
+#view-jobs #jobSteps .jtime { white-space: nowrap; }
+
+@container job-timeline (max-width: 480px) {
+    #view-jobs #jobSteps .jhead,
+    #view-jobs #jobSteps .jhead:has(> .jthumb) {
+        grid-template-columns: 3ch minmax(0, 1fr) max-content;
+        grid-template-areas: "number label label" ". status time";
+        row-gap: var(--s1);
+    }
+    #view-jobs #jobSteps .jhead:has(> .jthumb) {
+        grid-template-areas: "number label label" ". status time" ". thumbnail thumbnail";
+    }
+    #view-jobs #jobSteps .jn { grid-area: number; }
+    #view-jobs #jobSteps .jl { grid-area: label; }
+    #view-jobs #jobSteps .jhead > small { grid-area: status; text-align: left; }
+    #view-jobs #jobSteps .jtime { grid-area: time; }
+    #view-jobs #jobSteps .jthumb { grid-area: thumbnail; justify-self: start; }
+}

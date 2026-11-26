@@ -8,7 +8,7 @@ JS = Path(__file__).resolve().parents[2] / "frontend" / "js"
 
 SCRIPT = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
-const ctx = {window: {}, t: (k, v) => k + (v ? ' ' + JSON.stringify(v) : ''), esc: s => String(s)};
+const ctx = {window: {}, document: {}, t: (k, v) => k + (v ? ' ' + JSON.stringify(v) : ''), esc: s => String(s)};
 vm.createContext(ctx);
 for (const f of process.argv.slice(1)) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx);
 vm.runInContext('window.jobWhereStopped = jobWhereStopped; this.h={rdTrialPlan,rdTrialView,rdTrialBarHtml,rdTrialPending,rerunFailedPlan,jobWhereStopped}', ctx);
@@ -81,4 +81,3 @@ def test_runsafe_helpers():
     res = subprocess.run([node, "-e", SCRIPT, str(JS / "rundialog.js"), str(JS / "jobs.js")],
                          capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
-

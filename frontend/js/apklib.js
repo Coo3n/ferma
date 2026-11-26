@@ -4,7 +4,7 @@
    готово»). Одно приложение — один файл: новый APK того же приложения
    заменяет старый, и сценарии сразу ставят новую версию. */
 
-const APK_LIB = {list: null, busy: false};
+const APK_LIB = {list: null, busy: false, file: null, error: '', message: ''};
 
 async function apkList(force) {
     if (APK_LIB.list && !force) return APK_LIB.list;
@@ -14,44 +14,66 @@ async function apkList(force) {
 
 function apkShow() {
     apkRender();
-    apkList(true).then(apkRender).catch(e => toast(e.message, 'bad'));
+    return apkList(true).then(() => {
+        if (!APK_LIB.file) APK_LIB.error = '';
+        apkRender();
+    }).catch(e => {
+        if (!APK_LIB.list) setHTML($('apkList'), emptyBig({
+            art: 'scenario', title: t('common.load_error'), text: t('common.load_error_hint'),
+            action: {label: t('common.retry'), icon: 'refresh', onClick: 'apkShow()'},
+        }));
+        else toast(e.message, 'bad');
+    });
 }
 
 function apkSize(bytes) {
     return t('apk.mb', {n: Math.max(1, Math.round((bytes || 0) / 1048576))});
 }
 
-/* Что делает раздел — тремя шагами: «Добавьте APK» в пустом экране не
-   объясняло, зачем он нужен. Зона перетаскивания — сразу здесь. */
+/* Подробная инструкция по запросу; пустой экран сразу ведёт к загрузке. */
 function apkHowHtml() {
-    const step = (n, icon, title, text) => `<li><span class="apk-how-n">${n}</span>
-        <svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg><b>${esc(title)}</b><span>${esc(text)}</span></li>`;
-    return `<ol class="apk-how">
-        ${step(1, 'upload', t('apk.how1_t'), t('apk.how1'))}
-        ${step(2, 'check-square', t('apk.how2_t'), t('apk.how2'))}
-        ${step(3, 'refresh', t('apk.how3_t'), t('apk.how3'))}
-      </ol>`;
+    const step = (title, text) => `<li><b>${esc(title)}</b> <span>${esc(text)}</span></li>`;
+    return `<details class="apk-help"><summary>${esc(t('apk.how_title'))}</summary><ol class="apk-how">
+        ${step(t('apk.how1_t'), t('apk.how1'))}
+        ${step(t('apk.how2_t'), t('apk.how2'))}
+        ${step(t('apk.how3_t'), t('apk.how3'))}
+      </ol></details>`;
 }
 
 function apkDropHtml(big) {
-    return `<button type="button" class="apk-drop ${big ? 'big' : ''}" onclick="apkPick()">
+    return `<button type="button" class="apk-drop ${big ? 'big' : ''}" onclick="apkPick()" ${APK_LIB.busy ? 'disabled' : ''}>
         <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>
         <span><b>${esc(t('apk.drop_t'))}</b> ${esc(t('apk.drop'))}</span></button>`;
+}
+
+function apkStatusHtml() {
+    if (APK_LIB.busy) return `<p class="apk-status" role="status">${esc(t('apk.uploading_file', {name: APK_LIB.file ? APK_LIB.file.name : ''}))}</p>`;
+    if (APK_LIB.error) return `<div class="apk-status" role="alert"><p>${esc(APK_LIB.error)}</p>
+        <button class="sm" onclick="${APK_LIB.file ? 'apkRetryUpload()' : 'apkShow()'}">${esc(t('common.retry'))}</button></div>`;
+    return APK_LIB.message ? `<p class="apk-status" role="status">${esc(APK_LIB.message)}</p>` : '';
+}
+
+function apkRetryUpload() {
+    return apkUpload(APK_LIB.file);
 }
 
 function apkRender() {
     const box = $('apkList');
     if (!box) return;
     const list = APK_LIB.list;
+    const status = apkStatusHtml();
     document.querySelectorAll('[data-count="apps"]').forEach(el => setText(el, list && list.length ? String(list.length) : ''));
-    if (!list) return;
+    if (!list) {
+        setHTML(box, status || `<p class="apk-status" role="status">${esc(t('common.loading'))}</p>`);
+        return;
+    }
     if (!list.length) {
-        box.innerHTML = `<div class="apk-empty"><h3>${esc(t('apk.pusto'))}</h3>
-            <p>${esc(t('apk.pusto_d'))}</p>${apkHowHtml()}${apkDropHtml(true)}</div>`;
+        setHTML(box, `<div class="apk-empty"><h3>${esc(t('apk.pusto'))}</h3>
+            <p>${esc(t('apk.pusto_d'))}</p>${status}${apkDropHtml(true)}${apkHowHtml()}</div>`);
         return;
     }
     const avatar = a => window.pultAvatar ? pultAvatar(a.name, a.package) : '';
-    box.innerHTML = `<div class="apk-wrap"><div class="apk-list">${list.map(a => `
+    setHTML(box, `<div class="apk-wrap">${status}<div class="apk-list">${list.map(a => `
       <div class="apk-row">
         <span class="apk-av">${avatar(a)}</span>
         <div class="apk-main">
@@ -59,12 +81,11 @@ function apkRender() {
           <span title="${esc(a.package)}">${esc(t('apk.versiya', {v: a.version_name || a.version_code}))}
             · ${esc(apkSize(a.size))}${a.used ? ' · ' + esc(t('apk.v_stsenariyah', {n: a.used})) : ''}</span>
         </div>
-        <span class="apk-acts">
+        <details class="apk-menu"><summary aria-label="${esc(t('apk.actions_for', {name: a.name}))}">${esc(t('apk.actions'))}</summary><div class="apk-acts">
           <button class="sm ghost" onclick="apkRename('${esc(a.package)}')">${esc(t('apk.pereimenovat'))}</button>
-          <button class="sm ghost" onclick="apkPick()">${esc(t('apk.zamenit'))}</button>
           <button class="sm ghost danger" onclick="apkRemove(this, '${esc(a.package)}')"><span>${esc(t('apk.udalit'))}</span></button>
-        </span>
-      </div>`).join('')}</div>${apkDropHtml(false)}</div>`;
+        </div></details>
+      </div>`).join('')}</div><p class="apk-replace-note">${esc(t('apk.replace_via_add'))}</p>${apkHowHtml()}</div>`);
 }
 
 function apkPick() {
@@ -82,20 +103,37 @@ function apkDrop(ev) {
 async function apkUpload(file) {
     if (!file) return;
     if (APK_LIB.busy) return toast(t('apk.uzhe_gruzim'), 'bad');
+    if (!/\.apk$/i.test(file.name)) return toast(t('apk.tolko_apk'), 'bad');
+    const active = document.activeElement;
+    const hadFocus = active && active.closest && active.closest('#view-apps');
     APK_LIB.busy = true;
+    APK_LIB.file = file;
+    APK_LIB.error = '';
+    APK_LIB.message = '';
+    apkRender();
     const btn = $('btnApkAdd');
     disableWithReason(btn, true, t('apk.gruzim'));
     try {
         const res = await api('/api/apks?name=' + encodeURIComponent(file.name), {method: 'POST', body: file});
         const words = {name: res.name, v: res.version_name};
-        toast(res.replaced ? t('apk.zamenen', words) : t('apk.dobavlen', words), 'ok');
-        await apkList(true);
-        apkRender();
+        APK_LIB.message = res.replaced ? t('apk.zamenen', words) : t('apk.dobavlen', words);
+        APK_LIB.file = null; // upload committed: a failed list refresh must not offer a second POST
+        toast(APK_LIB.message, 'ok');
+        try {
+            await apkList(true);
+        } catch (e) {
+            APK_LIB.error = t('apk.refresh_failed') + ' ' + e.message;
+        }
     } catch (e) {
+        APK_LIB.error = t('apk.upload_failed', {name: file.name}) + ' ' + e.message;
         toast(e.message, 'bad');
     } finally {
         APK_LIB.busy = false;
         disableWithReason(btn, false);
+        apkRender();
+        if (hadFocus && document.activeElement === document.body && $('view-apps')?.classList.contains('on')) {
+            ($('apkList').querySelector('.apk-status button, .apk-drop') || $('btnApkAdd'))?.focus();
+        }
     }
 }
 
@@ -115,13 +153,18 @@ function apkRename(pkg) {
 }
 
 async function apkRemove(btn, pkg) {
+    if (btn.disabled) return;
     const a = (APK_LIB.list || []).find(x => x.package === pkg);
     if (!armConfirm(btn, a && a.used ? t('apk.udalit_used', {n: a.used}) : t('apk.udalit_tochno'))) return;
+    disableWithReason(btn, true, t('apk.udalit'));
     try {
         await api('/api/apks/' + encodeURIComponent(pkg), {method: 'DELETE'});
+        APK_LIB.message = '';
         toast(t('apk.udaleno', {name: a ? a.name : pkg}), 'ok');
-        apkShow();
+        await apkShow();
     } catch (e) {
         toast(e.message, 'bad');
+    } finally {
+        disableWithReason(btn, false);
     }
 }

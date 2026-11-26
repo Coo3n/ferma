@@ -130,13 +130,19 @@ body > header h1 .wm {
 }
 
 .badge {
-    min-width: 17px;
-    height: 17px;
-    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: calc(var(--s5) - var(--s1));
+    min-height: calc(var(--s5) - var(--s1));
+    padding: 0 var(--s2);
     border-radius: var(--pill);
     background: var(--busy);
     color: var(--bg);
-    font: 700 var(--fs-1)/17px var(--sans);
+    font: 700 var(--fs-1)/var(--lh) var(--sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     text-align: center;
 }
 
@@ -730,6 +736,15 @@ body:has(#view-device.on) #stJobs {
 
 /* Чип открытого телефона: подпись «Телефон:» объясняет, что это и зачем крестик. */
 .ctx-lbl { color: var(--text2); font-size: var(--fs-1); margin-right: 2px; }
+
+/* Имя цели важнее служебной подписи и сводки запусков. */
+#navDevice { flex: 0 0 auto; }
+#navDevice .ctx-go { min-width: 0; }
+#navDeviceName { flex: 0 1 auto; }
+@media (min-width: 901px) and (max-width: 1360px) {
+    #navDevice .ctx-lbl { display: none; }
+    body:has(#navDevice:not([hidden])) #stJobs { display: none; }
+}
 
 /* Карточка «ждёт решения» и плашка «Правка…» вместе — два сообщения подряд там,
    где человеку нужно одно: пока задача ждёт, плашка режима уступает место. */

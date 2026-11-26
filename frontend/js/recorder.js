@@ -73,6 +73,7 @@ window.REC = {
     lib: null,
     packages: null,
     dump: null,
+    dumpSeq: 0,         // поколение inspect: поздний ответ не принадлежит новому экрану
     screenWidth: null,  // ширина устройства записи — нужна для масштаба шаблона
     teach: null,        // слепок преграды, когда учим её обходить
     edit: null,         // {key, meta} — правим уже сохранённый сценарий
@@ -103,6 +104,7 @@ function recOpen(keepSteps) {
         showView('fleet');
         return;
     }
+    REC.dumpSeq++;
     REC.builder = true;
     showView('device');
     if (!keepSteps) recRestore();
@@ -216,6 +218,8 @@ async function recStart() {
 
 function recPause() {
     REC.on = false;
+    REC.dumpSeq++;
+    REC.stale = false;
     if (REC.insertAfter) {
         REC.insertAfter = null;
         recBanner(REC.bannerBefore || '', REC.bannerBeforeTone);   // вернуть плашку правки, если была
@@ -227,11 +231,16 @@ function recPause() {
 
 async function recLoadDump() {
     if (!S.active) return;
+    const serial = S.active;
+    const seq = REC.dumpSeq = (REC.dumpSeq || 0) + 1;
+    const current = () => S.active === serial && REC.dumpSeq === seq;
     REC.stale = true;
     recOverlayOff();
     recSync();
     try {
-        REC.dump = await api(`/api/devices/${S.active}/inspect`);
+        const dump = await api(`/api/devices/${serial}/inspect`);
+        if (!current()) return;
+        REC.dump = dump;
         /* Ширина УСТРОЙСТВА, а не скриншота: скриншот отмасштабирован до 1080,
            а на прогоне масштаб шаблона считается от реального разрешения.
            Запоминаем отдельно — к моменту сохранения дамп может смениться. */
@@ -240,6 +249,7 @@ async function recLoadDump() {
             ? ''
             : 'кнопки не распознаются — шаги запишутся как нажатия в точку');
     } catch (e) {
+        if (!current()) return;
         REC.dump = null;
         recBanner('не удалось разобрать экран — шаги запишутся как нажатия в точку: ' + e.message);
     }
@@ -474,6 +484,12 @@ function recRecordAfter(id) {
     REC.insertAfter = id;
     recBanner(`Запись после шага ${index + 1}. Пауза — вернуться в конец.`);
     if (!REC.on) recStart();
+}
+
+/* Глубина места вставки до присвоения id, render и сохранения черновика. */
+function recInsertDepth() {
+    const prev = REC.insertAfter ? recFind(REC.insertAfter) : null;
+    return prev ? blockDepth(prev) + (blockIsHead(prev) ? 1 : 0) : 0;
 }
 
 function recPush(step) {
@@ -2510,10 +2526,11 @@ function recAddPick(key) {
     }
     if (BLOCK_KINDS[key] || key === 'if_not') {
         const kind = key === 'if_not' ? 'if_seen' : key;
+        const before = REC.open;
         if (REC.sel && REC.sel.size) recSelBlock(kind);
         else recBlockNew(kind);
         if (key === 'if_not') {
-            const head = recFind(REC.open);
+            const head = REC.open !== before ? recFind(REC.open) : null;
             if (head && head.kind === 'if_seen') {
                 head.args.negate = true;
                 recRender();
@@ -2532,16 +2549,15 @@ function recAddPick(key) {
 function recBlockNew(kind) {
     /* Пустая рамка, без паузы-заготовки: её приходилось удалять руками, а
        удаление уносило весь блок. Внутри — подсказка «запишите сюда». */
+    if (recInsertDepth() >= BLOCK_DEPTH_MAX) {
+        toast(t('rec.slishkom_gluboko', {n: BLOCK_DEPTH_MAX}), 'bad');
+        return;
+    }
     const head = recPush({kind, args: BLOCK_KINDS[kind].defaults()});
     if (kind === 'until' || kind === 'if_seen') head.any = [];
-    if (blockDepth(head) >= BLOCK_DEPTH_MAX) {
-        REC.steps = REC.steps.filter(s => s !== head);
-        toast(t('rec.slishkom_gluboko', {n: BLOCK_DEPTH_MAX}), 'bad');
-    } else {
-        REC.open = head.id;
-        /* Запись не уходит внутрь молча: туда пишет только «Записать сюда». */
-        toast(recFirstHint('block-' + kind, blockAddedHint(kind), t('rec.blok_dobavlen')));
-    }
+    REC.open = head.id;
+    /* Запись не уходит внутрь молча: туда пишет только «Записать сюда». */
+    toast(recFirstHint('block-' + kind, blockAddedHint(kind), t('rec.blok_dobavlen')));
     recRender();
     recSave();
 }
@@ -2620,24 +2636,32 @@ function recLibPick(index) {
     modalSheet();
     $('mTitle').textContent = preset.title;
     $('mBody').innerHTML = preset.inputs.map(input => input.choices ? `
-      <div class="row"><label>${esc(input.label)}</label>
+      <div class="row"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
         <select class="grow" id="lib_${esc(input.name)}">${Object.entries(input.choices).map(([v, label]) =>
             `<option value="${esc(v)}">${esc(label)}</option>`).join('')}</select>
       </div>` : input.packages ? `
-      <div class="row"><label>${esc(input.label)}</label>${appPickHtml('lib_' + input.name, input.default)}</div>` : `
-      <div class="row"><label>${esc(input.label)}</label>
+      <div class="row"><label for="lib_${esc(input.name)}_select">${esc(input.label)}</label>${appPickHtml('lib_' + input.name, input.default)}</div>` : `
+      <div class="row"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
         <input type="${input.number ? 'number' : 'text'}" step="any" class="grow"
                id="lib_${esc(input.name)}" placeholder="${esc(input.hint || '')}"
                value="${esc(input.default ?? '')}"
                onkeydown="if(event.key==='Enter')recLibSubmit(${index})">
-      </div>`).join('')
-;
+      </div>`).join('') + '<p id="libError" role="alert" hidden></p>';
     $('mActs').innerHTML = `<button class="sm" onclick="recLibOpen()">← ${esc(t('rec.dob_nazad'))}</button>`
         + '<span class="sp"></span>'
         + `<button class="primary" onclick="recLibSubmit(${index})">Добавить</button>`;
-    const first = $('lib_' + preset.inputs[0].name);
-    if (first && first.tagName === 'INPUT') first.focus();
+    preset.inputs.filter(i => i.packages).forEach(i => {
+        const select = $('lib_' + i.name)?.querySelector('select');
+        if (select) select.id = 'lib_' + i.name + '_select';
+    });
+    const first = recLibField(preset.inputs[0]);
+    if (first) first.focus();
     preset.inputs.filter(i => i.packages).forEach(i => appPickFill('lib_' + i.name));
+}
+
+function recLibField(input) {
+    const el = $('lib_' + input.name);
+    return input.packages ? el?.querySelector('select:not([hidden]), input:not([hidden])') : el;
 }
 
 function recLibSubmit(index) {
@@ -2647,9 +2671,18 @@ function recLibSubmit(index) {
         const value = input.packages ? appPickValue('lib_' + input.name)
             : ($('lib_' + input.name).value || '').trim();
         if (!value && !input.optional) {
+            const field = recLibField(input), error = $('libError');
+            if (error) { error.hidden = false; error.textContent = t('rec.required_field', {name: input.label}); }
+            if (field) {
+                field.setAttribute('aria-invalid', 'true');
+                field.setAttribute('aria-describedby', 'libError');
+                field.focus();
+            }
             toast(`не заполнено: ${input.label}`, 'bad');
             return;
         }
+        recLibField(input)?.removeAttribute('aria-invalid');
+        recLibField(input)?.removeAttribute('aria-describedby');
         values[input.name] = value;
     }
     recLibAdd(preset, values);
@@ -2672,7 +2705,24 @@ function recFill(preset, values) {
 }
 
 function recLibAdd(preset, values) {
-    recFill(preset, values).forEach(step => recPush(step));
+    const steps = recFill(preset, values);
+    const depth = recInsertDepth(), open = [];
+    /* Проверяем всю пачку по span до первого recPush: отказ атомарный. */
+    for (let i = 0; i < steps.length; i++) {
+        while (open.length && i > open[open.length - 1]) open.pop();
+        if (!blockIsHead(steps[i])) continue;
+        if (depth + open.length + 1 > BLOCK_DEPTH_MAX) {
+            toast(t('rec.slishkom_gluboko', {n: BLOCK_DEPTH_MAX}), 'bad');
+            return;
+        }
+        open.push(i + (Number(steps[i].args.span) || 0));
+    }
+    const added = steps.map(step => recPush(step));
+    /* span относится только к пачке пресета, не к уже правленному сценарию.
+       Верхний уровень пачки остаётся в блоке места вставки. */
+    recBlocksFromSpan(added, added[0]?.parent ?? null);
+    recRender();
+    recSave();
     addStepRecentPush(preset.key);
     closeModal();
     toast(`добавлено: ${preset.title}`, 'ok');
@@ -4018,32 +4068,37 @@ function recSaveForm() {
     const ключ = правка ? REC.edit.key : recSlug(имя);
     const popups = meta.watch_popups === undefined ? true : !!meta.watch_popups;
     const human = meta.human === undefined ? true : !!meta.human;
+    const command = meta.command === undefined ? !!REC.command : !!meta.command;
 
     $('mTitle').textContent = правка ? 'Сохранить изменения' : 'Сохранить сценарий';
     $('mBody').innerHTML = `
-    <div class="row"><label>Название</label>
+    <div class="row"><label for="recName">Название</label>
       <input type="text" id="recName" value="${esc(имя)}"
              ${правка ? '' : `oninput="$('recKey').value = recSlug(this.value)"`}></div>
-    <div class="row"><label>Имя файла</label>
-      <input type="text" id="recKey" value="${esc(ключ)}" ${правка ? 'readonly' : ''}></div>
-    <div class="row"><label>Описание</label>
+    <div class="row"><label for="recDesc">Описание</label>
       <input type="text" id="recDesc" value="${esc(meta.description || '')}"
-             placeholder="что делает сценарий"></div>
+              placeholder="что делает сценарий"></div>
+    <details class="rec-save-options" ${command ? 'open' : ''}>
+    <summary>${esc(t('rec.save_options'))}</summary>
+    <div class="row"><label for="recKey">Имя файла</label>
+      <input type="text" id="recKey" value="${esc(ключ)}" ${правка ? 'readonly' : ''}></div>
     <div class="row"><label class="kb" title="${esc(t('cmd.hint'))}">
-      <input type="checkbox" id="recCmd" ${(meta.command || REC.command) ? 'checked' : ''} style="accent-color:var(--accent)">
+      <input type="checkbox" id="recCmd" ${command ? 'checked' : ''} style="accent-color:var(--accent)">
       ${esc(t('cmd.eto_komanda'))}</label></div>
     <div class="row"><label class="kb">
       <input type="checkbox" id="recPopups" ${popups ? 'checked' : ''} style="accent-color:var(--accent)">
       закрывать всплывающие диалоги</label></div>
     <div class="row"><label class="kb" title="Паузы, разброс тапов, живые свайпы и печать">
       <input type="checkbox" id="recHuman" ${human ? 'checked' : ''} style="accent-color:var(--accent)">
-      человечный режим (паузы, промахи, живые движения)</label></div>
+       человечный режим (паузы, промахи, живые движения)</label></div>
+    </details>
     <div class="row"><label class="kb" title="Сразу проверить сценарий на телефоне">
       <input type="checkbox" id="recStay" ${recRunAfterPending() ? 'checked' : ''} style="accent-color:var(--accent)">
       остаться в конструкторе</label></div>
     ${recRunAfterPending() && !правка ? `<div class="row dim">${esc(t('rec.sohranit_dlya_proverki'))}</div>` : ''}
     ${правка ? `<div class="warn"><svg class="ic"><use href="#i-alert"/></svg>
-      <span>«${esc(ключ)}» перезапишется — ручные правки в коде пропадут.</span></div>` : ''}`;
+      <span>«${esc(ключ)}» перезапишется — ручные правки в коде пропадут.</span></div>` : ''}
+      <div id="recSaveError" role="alert" hidden></div>`;
     $('mActs').innerHTML = '<span class="sp"></span>'
         + '<button class="sm" onclick="closeModal()">Отмена</button>'
         + `<button class="primary" onclick="recSubmit(${правка ? 'true' : 'false'})">`
@@ -4122,27 +4177,59 @@ async function recTeachSubmit() {
 }
 
 async function recSubmit(overwrite) {
+    if (REC.submitting) return;
     const key = REC.edit ? REC.edit.key : $('recKey').value.trim();
     const body = recPayload(recMeta());
+    /* Пока запрос идёт, Escape разрешает вернуться в редактор или открыть
+       другой сценарий. Ответ сохраняет отправленную версию, не нынешнюю:
+       ни чужой черновик, ни более новые правки сбрасывать нельзя. */
+    const revision = JSON.stringify(body);
+    const owner = {edit: REC.edit, teach: REC.teach, steps: REC.steps, params: REC.params,
+        builder: REC.builder, form: $('recName'),
+        view: typeof S !== 'undefined' ? S.view : null,
+        serial: typeof S !== 'undefined' ? S.active : null};
+    const current = () => REC.edit === owner.edit && REC.teach === owner.teach
+        && REC.steps === owner.steps && REC.params === owner.params && REC.builder === owner.builder
+        && $('recName') === owner.form
+        && (typeof S === 'undefined' || S.view === owner.view && S.active === owner.serial)
+        && JSON.stringify(recPayload(recMeta())) === revision;
     body.key = key;
     body.overwrite = !!overwrite;
     const правка = !!REC.edit;
     const stay = !!($('recStay') && $('recStay').checked);
-
+    const errorBox = $('recSaveError');
+    const buttons = [...$('mActs').querySelectorAll('button'), ...(errorBox ? errorBox.querySelectorAll('button') : [])];
+    REC.submitting = true;
+    buttons.forEach(b => { b.disabled = true; });
+    if (errorBox) errorBox.hidden = true;
     try {
         await post('/api/recorder/save', body);
     } catch (e) {
-        if (!overwrite && /уже существует/.test(e.message)) {
-            confirmModal('Такой сценарий уже есть',
-                `<p>Сценарий <b>${esc(key)}</b> уже есть.
-                 Заменить его новым?</p>`,
-                'Заменить', () => recSubmit(true), true);
+        if (!current()) {
+            toast(e.message, 'bad');
             return;
         }
+        if (!overwrite && /уже существует/.test(e.message)) {
+            const options = document.querySelector('.rec-save-options');
+            if (options) options.open = true;
+            if (errorBox) {
+                errorBox.hidden = false;
+                errorBox.innerHTML = `<p>${esc(e.message)}</p><button class="danger" onclick="recSubmit(true)">${esc(t('device.zamenit'))}</button>`;
+            }
+            return;
+        }
+        if (errorBox) { errorBox.hidden = false; errorBox.textContent = e.message; }
         toast(e.message, 'bad');
         return;
+    } finally {
+        REC.submitting = false;
+        buttons.forEach(b => { b.disabled = false; });
     }
 
+    if (!current()) {
+        await loadScenarios(true);
+        return;
+    }
     if (stay) {
         await recStayAfterSave(key, body.meta, правка);
         return;

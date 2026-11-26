@@ -63,3 +63,18 @@ def test_предпросмотр_совпадает_с_сервером(acc_fil
     assert next(r for r in ok if r["login"] == "spaced")["password"] == "  pw  "
     assert sum(r["kind"] == "dup" for r in plan) == report["duplicates"]
     assert [r["n"] for r in plan if r["kind"] == "bad"] == report["bad_lines"]
+
+
+@pytest.mark.parametrize("text", [":secret", "   :secret"])
+def test_preview_rejects_empty_login(text):
+    out = subprocess.run([require_node(), "-e", SCRIPT, str(JS),
+                          json.dumps({"items": [], "text": text})],
+                         capture_output=True, text=True, check=True)
+    assert [r["kind"] for r in json.loads(out.stdout)] == ["bad"]
+
+
+@pytest.mark.parametrize("text", [":secret", "   :secret"])
+def test_server_rejects_empty_login(acc_file, text):
+    assert accounts.import_report(text, "vk") == {
+        "created": [], "duplicates": 0, "bad_lines": [1]}
+    assert accounts.all_accounts() == []

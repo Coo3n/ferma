@@ -11,7 +11,7 @@ def test_run_dialog_invalidates_old_preflight_and_ignores_late_errors():
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={rdGo:{disabled:false},rdCheck:{},rdScen:{value:'one'},
- modal:{classList:{contains:()=>true}},rdTrialRow:{hidden:true},rdTrial:{checked:false},rdRepeat:{value:'1'}};
+ modal:{classList:{contains:()=>true}},rdTrialRow:{hidden:true},rdTrial:{checked:false},rdRepeat:{value:'1',removeAttribute(){},setAttribute(){},focus(){}}};
 const requests=[],runs=[],runResponses=[];
 const ctx={window:{},S:{scenarios:[{key:'one',params:{}},{key:'two',params:{}}],
  devices:[{serial:'a',online:true},{serial:'b',online:true}],hidden:new Set()},
@@ -87,7 +87,7 @@ def test_missing_scenario_clears_step_and_popup_details():
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={scParams:{innerHTML:'old'},scSteps:{innerHTML:'old steps',hidden:false},
  scPopups:{innerHTML:'old rules',hidden:false}};
-const ctx={window:{},S:{scenario:null,scenarios:[]},POP:{scenKey:'deleted'},$:id=>nodes[id]};
+const ctx={window:{},S:{scenario:null,scenarios:[]},POP:{scenKey:'deleted'},$:id=>nodes[id],setHTML:(el,s)=>el.innerHTML=s};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 ctx.renderParams();
 assert.equal(nodes.scParams.innerHTML,'');

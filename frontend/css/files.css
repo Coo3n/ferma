@@ -31,5 +31,5 @@
 .mbody.drag .files-drop { display: flex; }
 .btn-like { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; }
 .pult-files { width: 100%; margin-top: var(--s2); justify-content: center; }
-@media (max-width: 760px) { .files { grid-template-columns: 1fr; } .files-side { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line-soft); }
+@media (max-width: 760px) { .files { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .files-side { flex-direction: row; align-items: flex-start; border-right: 0; border-bottom: 1px solid var(--line-soft); }
     .files-row { grid-template-columns: 28px minmax(0, 1fr) 70px; } .files-row small:last-child { display: none; } }

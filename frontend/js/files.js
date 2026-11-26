@@ -4,6 +4,7 @@
 
 const FILES = {serial: '', path: '', places: [], items: [], sel: new Set(), shown: 0, root: '/sdcard', busy: false};
 const FILES_PAGE = 200;
+let filesRequest = 0;
 const FILES_PLACE_ICON = {camera: 'camera', screenshots: 'image', downloads: 'download',
     pictures: 'image', movies: 'video'};
 function filesPlaceName(id) {
@@ -12,8 +13,8 @@ function filesPlaceName(id) {
 }
 const FILES_IMG = /\.(jpe?g|png|webp|gif|bmp)$/i;
 
-function filesUrl(tail, query) {
-    return `/api/devices/${FILES.serial}/fs${tail}` + (query ? '?' + query : '');
+function filesUrl(tail, query, serial = FILES.serial) {
+    return `/api/devices/${serial}/fs${tail}` + (query ? '?' + query : '');
 }
 
 function filesSize(n) {
@@ -29,8 +30,10 @@ function filesOpen() {
     const keep = FILES.serial === device.serial ? FILES.path : '';
     FILES.serial = device.serial;
     FILES.path = keep;
+    FILES.places = [];
+    FILES.root = '/sdcard';
     FILES.sel.clear();
-    $('mTitle').textContent = t('files.razdel');
+    $('mTitle').textContent = `${t('files.razdel')} — ${device.name || device.serial}`;
     modalSheet('wide', 'files-sheet');
     $('mBody').innerHTML = '<div class="files" id="files"></div>';
     $('mActs').innerHTML = `
@@ -43,20 +46,27 @@ function filesOpen() {
     openModal();
     filesDrop($('mBody'));
     filesGo(keep);
+    const box = $('files'), serial = FILES.serial, request = filesRequest;
+    const current = () => $('files') === box && FILES.serial === serial && $('modal').classList.contains('on');
     api(filesUrl('/places')).then(r => {
+        if (!current()) return;
         FILES.places = r.places;
         FILES.root = r.root;
-        if (!FILES.path) filesGo(r.places.find(p => p.id === 'camera')?.path || r.root);
+        if (!FILES.path && request === filesRequest) filesGo(r.places.find(p => p.id === 'camera')?.path || r.root);
         else filesRender();
-    }).catch(() => { FILES.places = []; filesRender(); });
+    }).catch(() => { if (current()) { FILES.places = []; filesRender(); } });
 }
 
 async function filesGo(path) {
     if (!path) path = FILES.root;
+    const request = ++filesRequest, serial = FILES.serial, box = $('files');
+    const current = () => request === filesRequest && serial === FILES.serial
+        && box === $('files') && $('modal').classList.contains('on');
     FILES.busy = true;
     FILES.sel.clear();
     try {
         const r = await api(filesUrl('', 'path=' + encodeURIComponent(path)));
+        if (!current()) return;
         FILES.path = r.path;
         FILES.parent = r.parent;
         FILES.items = r.items;
@@ -64,6 +74,7 @@ async function filesGo(path) {
         FILES.error = '';
         FILES.shown = FILES_PAGE;
     } catch (e) {
+        if (!current()) return;
         FILES.path = path;
         FILES.parent = path === FILES.root ? null : path.replace(/\/[^/]*$/, '') || FILES.root;
         FILES.items = [];
@@ -168,6 +179,8 @@ function filesSelSync() {
 
 function filesPreview(it) {
     const list = $('filesList');
+    if (!list) return;
+    $('filesPrev')?.remove();
     const url = filesUrl('/preview', 'path=' + encodeURIComponent(it.path));
     list.insertAdjacentHTML('afterbegin', `<div class="files-prev" id="filesPrev">
       <button class="sm" onclick="$('filesPrev').remove()" aria-label="${esc(t('files.zakryt'))}"><svg class="ic"><use href="#i-x"/></svg></button>
@@ -185,36 +198,47 @@ function filesDownload() {
 }
 
 async function filesUpload(files) {
-    if (FILES.busy) return;
+    if (FILES.busy || FILES.uploading) return;
+    const serial = FILES.serial, path = FILES.path, box = $('files'), request = filesRequest;
+    const batch = [...files];
+    FILES.uploading = true;
     FILES.busy = true;
     let ok = 0;
-    for (const file of files) {
+    for (const file of batch) {
         toast(t('files.zagruzhayu', {file: file.name}));
         try {
-            await api(filesUrl('/upload', `path=${encodeURIComponent(FILES.path)}&name=${encodeURIComponent(file.name)}`),
+            await api(filesUrl('/upload', `path=${encodeURIComponent(path)}&name=${encodeURIComponent(file.name)}`, serial),
                 {method: 'POST', body: file});
             ok++;
         } catch (e) {
             toast(t('files.ne_udalos', {error: e.message}), 'bad');
         }
     }
-    FILES.busy = false;
+    FILES.uploading = false;
     if (ok) toast(t('files.zagruzheno', {n: ok}), 'ok');
-    filesGo(FILES.path);
+    if (serial === FILES.serial && path === FILES.path && box === $('files') && request === filesRequest
+        && $('modal').classList.contains('on')) {
+        FILES.busy = false;
+        filesGo(path);
+    }
 }
 
 function filesMkdir() {
+    const serial = FILES.serial, path = FILES.path;
+    let prompt;
     promptModal(t('files.novaya_papka'), t('files.imya_papki'), '', t('files.sozdat'), async value => {
         const name = String(value || '').trim().replace(/[\\/]/g, '');
         if (!name) return;
         try {
-            await post(filesUrl('/mkdir'), {path: FILES.path + '/' + name});
+            await post(filesUrl('/mkdir', '', serial), {path: path + '/' + name});
             toast(t('files.sozdana'), 'ok');
         } catch (e) {
             toast(e.message, 'bad');
         }
-        filesOpenAgain();
+        if (S.active === serial && !$('modal').classList.contains('on')
+            && $('mBody').firstElementChild === prompt) filesOpenAgain();
     });
+    prompt = $('mBody').firstElementChild;
 }
 
 /* promptModal занимает то же окно — возвращаем файлы на то же место. */
@@ -223,15 +247,20 @@ function filesOpenAgain() {
 }
 
 async function filesDelete(btn) {
-    if (!FILES.sel.size || !armConfirm(btn, t('files.tochno'))) return;
+    if (btn.disabled || !FILES.sel.size || !armConfirm(btn, t('files.tochno'))) return;
+    const serial = FILES.serial, path = FILES.path, box = $('files'), request = filesRequest;
+    btn.disabled = true;
     try {
         const r = await post(filesUrl('/delete'), {paths: [...FILES.sel]});
         toast(r.failed.length ? t('files.ne_udalos', {error: r.failed[0].error}) : t('files.udaleno', {n: r.deleted}),
             r.failed.length ? 'bad' : 'ok');
     } catch (e) {
         toast(e.message, 'bad');
+    } finally {
+        btn.disabled = false;
     }
-    filesGo(FILES.path);
+    if (serial === FILES.serial && path === FILES.path && box === $('files')
+        && request === filesRequest && $('modal').classList.contains('on')) filesGo(path);
 }
 
 /* Файлы можно бросить прямо на окно: они уйдут в открытую папку. */

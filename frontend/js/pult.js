@@ -88,11 +88,12 @@ function pultRender() {
     $('pultName').title = device.name;
     const bits = [];
     if (device.battery != null) bits.push(`${device.battery}%${device.charging ? ' ⚡' : ''}`);
-    if (device.temperature != null) bits.push(`${Math.round(device.temperature)}°`);
+    if (device.temperature != null && device.temperature >= 40) bits.push(`${Math.round(device.temperature)}°`);
     if (device.group) bits.push(device.group);
     (device.accounts || []).forEach(a => bits.push(PLATFORM_NAMES[a.platform] || a.platform));
     if (device.rest) bits.unshift(t('power.pult_otdyhaet', {reason: device.rest}));
     if (!device.online) bits.unshift(t('pult.ne_v_seti'));
+    else if (heldHere()) bits.unshift(t('pult.waiting_decision'));
     else if (device.busy_job) bits.unshift(t('pult.idet_zapusk'));
     setText($('pultMeta'), bits.join(' · '));
     $('pultMeta').title = bits.join(' · ');
@@ -374,6 +375,8 @@ async function pultRotate() {
 
 /* Буфер обмена компьютера → поле на телефоне. Браузер спросит разрешение. */
 async function pultPaste() {
+    const serial = S.active;
+    if (!serial) return;
     let value = '';
     try {
         value = await navigator.clipboard.readText();
@@ -381,6 +384,7 @@ async function pultPaste() {
         toast(t('pult.bufer_nedostupen'), 'bad');
         return;
     }
+    if (S.active !== serial) return;
     if (!value) return toast(t('pult.bufer_pust'), 'bad');
     await act({type: 'text', value});
     toast(t('pult.vstavleno'));
@@ -403,28 +407,41 @@ function pultFiles(files) {
     if (S.active && files && files.length) uploadFiles([S.active], [...files]);
 }
 
+let pultRecRequest = 0;
 async function pultRecord() {
     const btn = $('btnPultRec');
-    if (!S.active) return;
+    const serial = S.active;
+    if (!serial || PULT.recStarting) return;
     if (PULT.rec) {
         if (PULT.recStopping) return;   // стоп уже летит: второй дёрнул бы pull/rm того же файла
+        const recording = PULT.rec, request = ++pultRecRequest;
+        const current = () => request === pultRecRequest && S.active === serial;
         PULT.recStopping = true;
         clearInterval(PULT.recTimer);
         btn.disabled = true;
         setText(btn.querySelector('span'), t('pult.sohranyayu'));
         try {
-            const res = await post(`/api/devices/${PULT.rec}/record/stop`);
+            const res = await post(`/api/devices/${recording}/record/stop`);
             pultDownload(res.url);
             toast(t('pult.video_sohraneno'), 'ok');
+            if (current()) pultRecReset();
         } catch (e) {
             toast(e.message, 'bad');
+            if (current()) {
+                PULT.recStopping = false;
+                btn.disabled = false;
+                setText(btn.querySelector('span'), t('pult.ostanovit_video', {time: ''}));
+            }
         }
-        pultRecReset();
         return;
     }
+    const request = ++pultRecRequest;
+    PULT.recStarting = true;
+    btn.disabled = true;
     try {
-        const res = await post(`/api/devices/${S.active}/record`);
-        PULT.rec = S.active;
+        const res = await post(`/api/devices/${serial}/record`);
+        if (request !== pultRecRequest || S.active !== serial) return;
+        PULT.rec = serial;
         PULT.recStart = Date.now();
         PULT.recLimit = res.limit || 180;
         btn.classList.add('on');
@@ -432,24 +449,25 @@ async function pultRecord() {
         pultRecTick();
     } catch (e) {
         toast(e.message, 'bad');
+    } finally {
+        PULT.recStarting = false;
+        if (request === pultRecRequest) btn.disabled = false;
     }
 }
 
 /* Запись могла начаться до перезагрузки страницы или на другом телефоне —
    спрашиваем сервер, иначе кнопка «Видео» упиралась бы в «запись уже идёт». */
 async function pultRecRestore(serial) {
+    const request = ++pultRecRequest;
     PULT.recFor = serial;
-    if (PULT.rec && PULT.rec !== serial) {
-        clearInterval(PULT.recTimer);
-        PULT.rec = null;
-    }
+    if (PULT.rec !== serial) pultRecReset();
     let st;
     try {
         st = await api(`/api/devices/${serial}/record`);
     } catch (e) {
         return;
     }
-    if (S.active !== serial) return;
+    if (S.active !== serial || request !== pultRecRequest) return;
     if (!st.recording) {
         if (!PULT.recStopping) pultRecReset();
         return;
@@ -500,6 +518,30 @@ function pultDropZone(el) {
 
 pultDropZone($('pultDrop'));
 pultDropZone(document.querySelector('#mirror .stage'));
+
+/* В коротком окне меню над доком выходило за прокручиваемый #work:
+   громкость и поворот оставались в DOM, но попадали под шапку. Выбираем
+   сторону с местом и прокручиваем само меню, не уменьшая кнопки. */
+function pultMoreFit() {
+    const more = document.querySelector('#pultDock .pult-more');
+    if (!more || !more.open) return;
+    const menu = more.querySelector('.recmore-pop');
+    const anchor = more.getBoundingClientRect(), work = $('work').getBoundingClientRect();
+    const gap = 8;
+    const above = anchor.top - Math.max(0, work.top) - gap * 2;
+    const below = Math.min(innerHeight, work.bottom) - anchor.bottom - gap * 2;
+    const up = above >= below;
+    menu.style.top = up ? 'auto' : 'calc(100% + var(--s2))';
+    menu.style.bottom = up ? 'calc(100% + var(--s2))' : 'auto';
+    menu.style.maxHeight = Math.max(50, up ? above : below) + 'px';
+}
+(function initPultMore() {
+    const more = document.querySelector('#pultDock .pult-more');
+    if (!more) return;
+    more.addEventListener('toggle', pultMoreFit);
+    window.addEventListener('resize', pultMoreFit);
+    $('work').addEventListener('scroll', pultMoreFit);
+})();
 
 /* Полям пульта (метаданные, запуски) хватает данных, которые уже опрашивают
    ферма и журнал: здесь только перерисовка, без запросов. */

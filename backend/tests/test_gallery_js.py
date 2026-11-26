@@ -85,3 +85,67 @@ def test_gallery_js():
     node = require_node()
     out = subprocess.run([node, "-e", SCRIPT, str(JS)], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+def test_all_count_includes_stories_without_platform():
+    script = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ctx = {esc: String, t: k => k};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + `
+GALLERY.list = [
+  ...Array.from({length:5}, (_,i)=>({key:'p'+i,name:'Лента '+i,platform:'VK'})),
+  {key:'empty',name:'Без платформы',platform:''},
+  {key:'missing',name:'Без платформы'},
+  {key:'other',name:'Другой сюжет',platform:''}
+];
+this.chips = galleryChipsHtml;
+this.query = q => { GALLERY.query = q; };
+`, ctx);
+function count() {
+  const html = ctx.chips();
+  const match = html.match(/gallery\.vse<b>(\d+)<\/b>/);
+  assert.ok(match, 'all chip is rendered');
+  return Number(match[1]);
+}
+assert.equal(count(), 8, 'all includes unnamed platforms');
+ctx.query('Без платформы');
+assert.equal(count(), 2, 'search matches without a platform count too');
+ctx.query('не существует');
+assert.equal(count(), 0);
+"""
+    out = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+
+def test_gallery_disclosure_hides_steps_and_limits_tooltip_to_metadata():
+    script = r"""
+const fs=require('fs'), vm=require('vm'), assert=require('assert');
+const ctx={esc:String,t:k=>k,CSS:{escape:String}};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+
+  ';this.card=galleryCard;this.toggle=galleryToggle;',ctx);
+const story={key:'example',name:'Сюжет',platform:'VK',description:'Описание',
+  editable:false,verified:false,steps_text:[{text:'Нажать',depth:0}],params:[]};
+const closed=ctx.card(story,{}),open=ctx.card(story,{open:true});
+assert.ok(!closed.match(/<article[^>]*\stitle=/),'hovering card must not cover its content with a global tooltip');
+assert.ok(closed.includes('gallery.ne_proveren'),'unverified warning remains available');
+assert.ok(closed.includes('gallery.tolko_parametry'),'editability explanation remains available');
+assert.ok(/class="gal-steps"[^>]* hidden/.test(closed),'collapsed steps are explicitly hidden');
+assert.ok(!/class="gal-steps"[^>]* hidden/.test(open),'expanded steps are exposed');
+const steps={hidden:true},attrs={'aria-expanded':'false'};
+const card={dataset:{open:'0'},querySelector:s=>s==='.gal-what'
+  ? {setAttribute:(k,v)=>{attrs[k]=v;}} : steps};
+ctx.document={querySelector:()=>card};
+ctx.$=()=>({_html:'cached'});
+ctx.toggle('example');
+assert.equal(card.dataset.open,'1');
+assert.equal(attrs['aria-expanded'],'true');
+assert.equal(steps.hidden,false,'opening exposes the step list');
+ctx.toggle('example');
+assert.equal(card.dataset.open,'0');
+assert.equal(attrs['aria-expanded'],'false');
+assert.equal(steps.hidden,true,'closing removes the step list from layout and navigation');
+"""
+    out = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr

@@ -5,28 +5,57 @@
 .vlm-chip[data-on="1"] { color: var(--text); }
 .vlm-chip[data-on="1"] .vlm-dot { background: var(--accent); }
 
-.vlm-form { display: grid; gap: var(--s4); max-width: 56ch; font-size: var(--fs-2); }
+.sheet.wide.vlm-sheet { width: 880px; }
+.vlm-sheet .mbody { padding: var(--s4); }
+.vlm-form { display: grid; gap: var(--s3); min-width: 0; container-type: inline-size;
+            color: var(--text); font-size: var(--fs-3); }
 .vlm-form p { margin: 0; line-height: var(--lh); }
-.vlm-lead { color: var(--text2); }
-.vlm-form label { display: grid; gap: var(--s1); color: var(--text2); font-size: var(--fs-1); }
-.vlm-form input:not([type="checkbox"]), .vlm-form select { width: 100%; }
+.vlm-lead { color: var(--text2); max-width: 75ch; }
+.vlm-form label { display: grid; gap: var(--s1); min-width: 0; color: var(--text2); font-size: var(--fs-2); }
+.vlm-form input:not([type="checkbox"]), .vlm-form select { width: 100%; min-width: 0; }
+/* Явный selectedcontent сжимается внутри content-box select: штатные
+   padding-right и шеврон остаются свободными, опции читаются целиком. */
+#vlmPreset { white-space: nowrap; }
+#vlmPreset > button { all: unset; box-sizing: border-box; display: block; flex: 1 1 0;
+                      min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis;
+                      white-space: nowrap; font: inherit; color: inherit; cursor: inherit; }
+#vlmPreset > button::before { content: none; }
+#vlmPreset selectedcontent { display: block; min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#vlmPreset option { white-space: normal; }
+.vlm-form :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.vlm-switch { display: flex !important; align-items: flex-start; gap: var(--s3); padding: var(--s3);
+.vlm-form .vlm-switch { display: flex; align-items: center; gap: var(--s3); padding: var(--s4);
               background: var(--well); border-radius: var(--r2); color: var(--text); cursor: pointer; }
-.vlm-switch input { margin-top: 3px; flex: none; }
-.vlm-switch b { display: block; font-weight: 600; font-size: var(--fs-2); }
-.vlm-switch small { display: block; color: var(--text2); font-size: var(--fs-1); }
+.vlm-switch:hover { background: var(--panel3); }
+.vlm-switch input { appearance: none; width: 36px; height: 22px; padding: 2px; margin: 0; flex: none;
+                    border: 1px solid var(--line-hover); border-radius: var(--pill); background: var(--panel3); cursor: pointer; }
+.vlm-switch input::before { content: ''; display: block; width: 16px; height: 16px;
+                           border-radius: var(--pill); background: var(--text2); }
+.vlm-switch input:checked { background: var(--accent-fill); border-color: var(--accent-fill); }
+.vlm-switch input:checked::before { transform: translateX(14px); background: var(--accent-ink); }
+.vlm-switch b { display: block; font-weight: 600; font-size: var(--fs-3); }
+.vlm-switch small { display: block; color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); }
 
-.vlm-group { display: grid; gap: var(--s3); }
-.vlm-group h4 { margin: 0; font-size: var(--fs-2); font-weight: 600; color: var(--text); }
-.vlm-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
-@container (max-width: 420px) { .vlm-two { grid-template-columns: 1fr; } }
+.vlm-grid, .vlm-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
+.vlm-group { display: grid; gap: var(--s3); min-width: 0; padding: var(--s4); align-content: start;
+             background: var(--panel); border-radius: var(--r3); }
+.vlm-grid > .vlm-group { height: 100%; }
+.vlm-group h3 { margin: 0; font-size: var(--fs-4); font-weight: 600; color: var(--text); }
+@container (max-width: 660px) { .vlm-grid { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 420px) { .vlm-two { grid-template-columns: minmax(0, 1fr); } }
 
-.vlm-warn { color: var(--warn); font-size: var(--fs-1); padding-left: var(--s3);
-            border-left: 2px solid var(--warn); }
-.vlm-calm, .vlm-note { color: var(--text2); font-size: var(--fs-1); }
+.vlm-safety { display: grid; gap: var(--s2); padding: var(--s3) var(--s4);
+              background: var(--well); border-radius: var(--r2); }
+.vlm-warn { color: var(--warn); font-size: var(--fs-2); }
+.vlm-calm, .vlm-note { color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
 
-.vlm-status { font-size: var(--fs-1); color: var(--text2); }
+.vlm-status { padding: var(--s2) var(--s3); border-radius: var(--r2); background: var(--well);
+              font-size: var(--fs-2); color: var(--text2); line-height: var(--lh); overflow-wrap: anywhere; }
 .vlm-status:empty { display: none; }
-.vlm-status[data-ok="1"] { color: var(--accent); }
-.vlm-status[data-ok="0"] { color: var(--bad); }
+.vlm-status[data-ok="1"] { color: var(--accent); background: var(--accent-dim); }
+.vlm-status[data-ok="0"] { color: var(--bad); background: var(--bad-dim); }
+.vlm-details { font-size: var(--fs-2); color: var(--text2); }
+.vlm-details summary { cursor: pointer; padding-block: var(--s1); }
+.vlm-details[open] > summary { margin-bottom: var(--s3); }
+.vlm-details.vlm-group { display: block; }
+.vlm-details .vlm-two { margin-bottom: var(--s3); }

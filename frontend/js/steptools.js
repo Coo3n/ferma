@@ -954,6 +954,7 @@ async function recStayAfterSave(key, meta, wasEdit) {
     closeModal();
     localStorage.removeItem(recDraftKey());
     REC.edit = {key: key, meta: meta};
+    REC.command = !!meta.command;
     REC.savedSig = stCurSig();
     REC.base = stSnap();
     recBanner(`Правка «${meta.name}»`, 'info');
@@ -1227,7 +1228,7 @@ function jobProgressHtml(job) {
 
 function jobStepsHtml(job) {
     const timeline = job.timeline || [];
-    const info = job.error_info;
+    const info = job.status === 'failed' ? jobFailureInfo(job) : job.error_info;
     if (!timeline.length && !info) return '';
     const chips = timeline.map(t => `<span class="jchip ${t.status}" title="${esc(t.label || '')}${t.secs != null ? ' · ' + t.secs + ' с' : ''}">${t.i + 1}</span>`).join('');
     const from = job.start_step ? `<span class="jnote">запуск с шага ${job.start_step + 1}</span>` : '';
@@ -1238,7 +1239,7 @@ function jobStepsHtml(job) {
     const list = jobStepListHtml(job);
     const strip = list ? (from || speed ? `<div class="jchips">${from}${speed}</div>` : '')
         : `<div class="jchips">${chips}${from}${speed}</div>`;
-    return `<div class="jsteps">${strip}${err}${list}</div>`;
+    return `<div class="jsteps">${strip}${err}${list}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
 }
 
 /* Снимок экрана после каждого шага при проверке — по умолчанию да: на
@@ -1283,7 +1284,7 @@ function jobStepListHtml(job) {
             title="${esc(t('job.shot_after'))}"><img src="${img(st.shot)}" alt="" loading="lazy"></a>` : '';
         return `<li class="jstep ${esc(st.status)}"><div class="jhead"><span class="jn">${st.i + 1}</span>
             <span class="jl">${esc(jobLabelWords(st.label))}</span>
-            <small>${esc(JSTEP_WORDS[st.status] || st.status)} · ${st.secs != null ? st.secs + ' с' : ''}${st.n > 1 ? ' · ×' + st.n : ''}</small>${thumb}</div>${shot ? `<div class="jshots">${shot}</div>` : ''}</li>`;
+            <small>${esc(JSTEP_WORDS[st.status] || st.status)}</small><span class="jtime">${st.secs != null ? st.secs + ' с' : '—'}${st.n > 1 ? ' · ×' + st.n : ''}</span>${thumb}</div>${shot ? `<div class="jshots">${shot}</div>` : ''}</li>`;
     }).join('');
     return `<details class="jlist"${job.status === 'failed' ? ' open' : ''}>
         <summary>${esc(t('job.shagi_spiskom'))}</summary><ol>${rows}</ol></details>`;

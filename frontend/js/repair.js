@@ -320,7 +320,7 @@ function repairShell(html, acts, focusId) {
     $('mTitle').textContent = Number.isInteger(n) && n >= 0 ? 'Починка шага ' + (n + 1) : 'Починка шага';
     $('mBody').innerHTML = html;
     $('mActs').innerHTML = acts;
-    modalSheet('wide');
+    modalSheet('wide', 'repair-sheet');
     if (st !== 'live') {
         openModal();
         RP.state = 'live';
@@ -343,10 +343,16 @@ function repairMessage(text, retry) {
         + `<p>${esc(text)}</p></div>`,
         '<span class="sp"></span>'
         + (retry ? '<button class="sm" id="rpRetry">Повторить</button>' : '')
+        + (RP.opts.scenarioKey ? `<button id="rpEdit">${esc(t('repair.open_editor'))}</button>` : '')
         + '<button class="primary" id="rpClose">Закрыть</button>',
         retry ? 'rpRetry' : 'rpClose')) return;
     $('rpClose').onclick = closeModal;
     if (retry) $('rpRetry').onclick = retry;
+    if ($('rpEdit')) $('rpEdit').onclick = () => {
+        const key = RP.opts.scenarioKey;
+        closeModal();
+        editScenario(key);
+    };
 }
 
 function repairSkeleton() {
@@ -393,9 +399,9 @@ async function repairLoad() {
         ]);
     } catch (e) {
         if (token !== RP.token) return;
-        /* 404: снимок или дерево вычищены (или сценарий удалён) — повтор уже не
-           поможет, остаётся только закрыть. */
-        repairMessage('Не удалось загрузить экран или сценарий: ' + e.message,
+        /* 404: повтор загрузки не поможет. Предлагаем перейти к сценарию,
+           где шаг можно исправить без сохранённого снимка. */
+        repairMessage(e.status === 404 ? t('repair.missing_snapshot') : t('repair.load_failed', {reason: e.message}),
             e.status === 404 ? null : repairLoad);
         return;
     }
@@ -413,6 +419,10 @@ async function repairLoad() {
     Object.assign(RP, {recipe: recipe, dump: dump, plan: plan, built: null, hover: -1,
         busy: false, confirmed: false, expected: repairExpected(recipe, o.stepIndex, o.miss),
         list: repairNodes(dump)});
+    if (!RP.list.some(repairUsable)) {
+        repairMessage(t('repair.no_targets'), repairLoad);
+        return;
+    }
     repairPicker();
 }
 
@@ -420,8 +430,8 @@ function repairPicker() {
     const o = RP.opts, hold = o.mode === 'hold';
     const n = o.stepIndex + 1;
     const banner = hold
-        ? `Запуск ждёт на шаге ${n}. Кликните, куда нажать, — запуск продолжится.`
-        : `Шаг ${n}: кликните, куда надо было нажать.`;
+        ? t('repair.pick_hold', {n})
+        : t('repair.pick_fail', {n});
     const boxes = RP.list.map((node, i) => {
         const [x1, y1, x2, y2] = node.bounds;
         return `<div class="rp-box" data-i="${i}" style="left:${x1 * 100}%;top:${y1 * 100}%;`
@@ -429,14 +439,16 @@ function repairPicker() {
     }).join('');
     if (!repairShell(`
         <p class="rp-banner">${esc(banner)}</p>
-        <p class="rp-hint">Tab — к экрану, стрелки — выбор, Enter — выбрать.</p>
+        <p class="rp-hint">${esc(t('repair.keyboard'))}</p>
+        <div class="rp-workspace"><div class="rp-preview">
         <div class="rp-stage" id="rpStage" tabindex="0" role="application"
              aria-label="Экран телефона. Стрелки — выбор, Enter — выбрать.">
             <img class="rp-shot" id="rpShot" alt="" draggable="false" src="${esc(RP.dump.screenshot)}">
             <div class="rp-layer" id="rpLayer">${boxes}</div>
         </div>
         <p class="rp-hover" id="rpHover" aria-live="polite"></p>
-        <div class="rp-diff" id="rpDiff"></div>
+        </div><div class="rp-selection"><div class="rp-diff" id="rpDiff"></div>
+        <p class="rp-hint">${esc(hold ? t('repair.effect_hold') : t('repair.effect_fail'))}</p></div></div>
         <p class="rp-status" id="rpStatus" role="status"></p>`,
         '<span class="sp"></span>'
         + '<button class="sm" id="rpCancel">Отмена</button>'
@@ -519,8 +531,8 @@ function repairStatus(text, kind) {
 function repairSide(title, label, selector, texts) {
     return `<div class="rp-side"><h3>${esc(title)}</h3>
         <div class="rp-lbl">${label ? esc(label) : '—'}</div>
-        <code class="rp-sel">${selector ? esc(selector) : '—'}</code>
-        <div class="rp-txt">${texts && texts.length ? texts.map(esc).join(' · ') : ''}</div></div>`;
+        <details class="job-error-details"><summary>${esc(t('repair.target_details'))}</summary><code class="rp-sel">${selector ? esc(selector) : '—'}</code>
+        <div class="rp-txt">${texts && texts.length ? texts.map(esc).join(' · ') : ''}</div></details></div>`;
 }
 
 function repairRefresh() {
@@ -619,8 +631,10 @@ async function repairSubmit() {
         if (!plan.ok) {
             throw Object.assign(new Error(plan.reason), {plan: true, full: !!plan.full});
         }
-        if (!RP.confirmed && repairStale(fresh, o.stepIndex, RP.expected)) {
+        if (repairStale(fresh, o.stepIndex, RP.expected)) {
             RP.confirmed = true;
+            RP.plan = plan;
+            RP.expected = repairExpected(fresh, o.stepIndex);
             repairBusy(false);
             repairStatus('Сценарий изменился: шаг ' + (o.stepIndex + 1)
                 + ' уже другой. Если это он — «Всё равно заменить».', 'warn');

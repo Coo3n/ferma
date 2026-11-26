@@ -1,6 +1,14 @@
 /* Починка шага (frontend/js/repair.js): экран с рамками узлов в общей модалке. */
 
 .rp-hint { margin: 0 0 var(--s3); color: var(--dim); font-size: var(--fs-2); }
+.sheet.wide.repair-sheet { width: 840px; }
+.repair-sheet .mbody { padding: var(--s4); }
+.rp-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.rp-selection .rp-diff { flex-direction: column; margin: 0 0 var(--s4); }
+.rp-selection .rp-arrow { transform: rotate(90deg); }
+.repair-sheet .rp-shot { max-height: 48vh; }
+.repair-sheet .macts { gap: var(--s3); }
+@media (max-width: 640px) { .rp-workspace { grid-template-columns: 1fr; } }
 .rp-banner { margin: 0 0 var(--s3); color: var(--text2); font-size: var(--fs-3); }
 
 .rp-stage {

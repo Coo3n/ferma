@@ -1,4 +1,4 @@
-/* Смены («Запуски» → «Расписание»). Всё под #view-schedule или .sch-* —
+/* Смены («Сценарии» → «Расписание»). Всё под #view-schedule или .sch-* —
    имена вроде .bar/.chip заняты другими разделами. */
 
 #view-schedule .scroll {
@@ -12,6 +12,7 @@
 }
 
 .sch-card {
+    min-width: 0;
     background: var(--panel);
     border: 1px solid var(--line-soft);
     border-radius: var(--r2);
@@ -88,6 +89,7 @@
 
 .sch-acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--s2);
 }
@@ -350,3 +352,11 @@
 /* 40 телефонов в списке смены: строки не сжимаются до 5px внутри сетки с
    max-height — у каждой минимум высота строки. */
 .sch-phones { grid-auto-rows: minmax(32px, auto); }
+.sch-error { color: var(--bad); margin: var(--s3) 0 0; overflow-wrap: anywhere; }
+.sch-scope { margin: var(--s3) 0; color: var(--text); overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+    .sch-head { flex-wrap: wrap; }
+    .sch-next { flex-basis: 100%; justify-items: start; white-space: normal; }
+    .sch-title span { overflow-wrap: anywhere; }
+}
+.sch-form [aria-invalid="true"] { border-color: var(--bad); }

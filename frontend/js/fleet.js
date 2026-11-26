@@ -57,19 +57,25 @@ function setDensity(value) {
 function applyDensity() {
     const box = $('fleet');
     if (box) box.dataset.density = FLEET.density;
-    document.querySelectorAll('[data-density-btn]').forEach(b => {
-        const on = b.dataset.densityBtn === FLEET.density;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', String(on));
-    });
+    const select = $('fleetDensity');
+    if (select) select.value = FLEET.density;
 }
 
 const FLEET = window.FLEET;
 
-/* Кнопки размера подсвечиваем сразу, не дожидаясь первого ответа фермы:
-   applyDensity раньше звали только из renderFleet, и пока телефоны
-   загружались (или сеть тормозила), ни один из L/M/S не был выбран. */
+/* Restore the saved size before the first device response. */
 applyDensity();
+
+/* Native details keeps Tab/Enter/Space; Escape closes only this disclosure. */
+document.querySelectorAll('.fleet-more, .pult-more').forEach(menu => {
+    menu.addEventListener('keydown', ev => {
+        if (ev.key !== 'Escape' || !menu.open) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        menu.open = false;
+        menu.querySelector('summary').focus();
+    });
+});
 
 /* ------------------------------------------------------------------ превью */
 
@@ -544,7 +550,14 @@ function renderFleet() {
     }
 
     renderFleetStats();
-    setText($('fleetShown'), shown.length ? `${shown.length}` : '');
+    const filtered = S.query || FLEET.filter !== 'all' || FLEET.group || FLEET.tag;
+    setText($('fleetShown'), filtered ? `${shown.length}` : '');
+    const viewCount = $('fleetViewCount');
+    if (viewCount) {
+        const count = Number(!!FLEET.group) + Number(!!FLEET.tag);
+        viewCount.hidden = !count;
+        setText(viewCount, String(count));
+    }
     renderFleetEmpty(box, shown.length);
     renderHiddenBar(hidden.length);
     renderRunbar();
@@ -728,7 +741,7 @@ function emptyNoDevices() {
 }
 
 function emptyFiltered() {
-    const hiddenOnly = !S.query && FLEET.filter === 'all';
+    const hiddenOnly = !S.query && FLEET.filter === 'all' && !FLEET.group && !FLEET.tag;
     return `<div class="emptywrap"><div class="emptybig">${emptyArt()}
   <h3>${hiddenOnly ? 'Все телефоны скрыты' : 'Под фильтр ничего не подошло'}</h3>
   <p>${hiddenOnly
@@ -739,10 +752,16 @@ function emptyFiltered() {
 }
 
 function resetFleetFilters() {
-    const search = $('devSearch');
-    if (search) search.value = '';
-    filterDevices('');
-    setFleetFilter('all');
+    S.query = '';
+    FLEET.filter = 'all';
+    FLEET.group = '';
+    FLEET.tag = '';
+    for (const id of ['devSearch', 'groupFilter', 'tagFilter']) {
+        const control = $(id);
+        if (control) control.value = '';
+    }
+    S.devSig = '';
+    renderFleet();
 }
 
 function renderHiddenBar(count) {
@@ -812,7 +831,7 @@ function fleetDeselect() {
 document.addEventListener('pointerdown', ev => {
     if (ev.button !== 0 || ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
     if (!ev.target.closest('#view-fleet') || ev.target.closest('#fleetScroll')) return;
-    if (ev.target.closest('button, input, select, a, label, .runbar, #modal, .menu')) return;
+    if (ev.target.closest('button, input, select, a, label, details, .runbar, #modal, .menu')) return;
     fleetDeselect();
 });
 

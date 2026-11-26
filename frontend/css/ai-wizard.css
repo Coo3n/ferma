@@ -23,7 +23,8 @@
 .ai-chip[data-kind="bad"] { background: var(--bad-dim); color: var(--bad); }
 
 /* Степпер — вкладки с линией снизу: тише плашек, но этап виден сразу. */
-.ai-stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--panel3); }
+/* overflow:auto обнуляет автоматический минимум grid-строки: сохраняем высоту кнопок при длинном содержимом мастера. */
+.ai-stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: min-content; border-bottom: 1px solid var(--panel3); }
 .ai-stepper button { width: 100%; justify-content: flex-start; gap: var(--s2); text-align: left; white-space: normal;
                      background: transparent; color: var(--text2); border-radius: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .ai-stepper button:disabled { opacity: .45; }
@@ -97,7 +98,10 @@
 .ai-diff .now { background: var(--accent-dim); }
 @container (max-width: 480px) { .ai-diff { grid-template-columns: 1fr; } }
 
-.ai-phones { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s2); }
+.ai-phones { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s2);
+    max-height: min(38vh, 360px); overflow-y: auto; overscroll-behavior: contain; padding: var(--s1); }
+.ai-phone-choice { display: grid; gap: var(--s2); }
+.ai-phone-choice p { margin: 0; }
 .ai-ph { display: flex !important; grid-template-columns: none; flex-direction: row; align-items: center; gap: var(--s3);
          padding: var(--s3); background: var(--well); border-radius: var(--r2); cursor: pointer; color: var(--text) !important; }
 .ai-ph[data-off="1"] { opacity: .6; cursor: not-allowed; }

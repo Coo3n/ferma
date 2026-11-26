@@ -205,8 +205,7 @@
    карточку было бы враньём — отводы остаются отдельным блоком под
    холстом. Развилка — другое дело: она стоит в конкретной точке
    последовательности, и её веер веток на холсте — честное отображение
-   того, что происходит (подробности —
-   docs/superpowers/specs/2026-09-25-scenario-graph-editor-design.md).
+   того, что происходит.
    Панель живёт рядом с экраном устройства, а не в полноширинной модалке. */
 .sch { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
@@ -608,6 +607,10 @@
     padding-top: var(--s2);
     border-top: 1px solid var(--line-soft);
 }
+
+/* Exit is a secondary action, save is a distinct primary target. */
+#btnRecModeOff { margin-right: var(--s3); }
+#btnRecSave { flex-shrink: 0; }
 
 /* Идёт запись. Единственная в интерфейсе бесконечная анимация — и
    единственная, которой это положено: она не украшение, а индикатор
@@ -1507,7 +1510,7 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 }
 .addpick-chip small { color: var(--dim); font-size: var(--fs-1); }
 .addpick-chip:hover { border-color: var(--accent-line); color: var(--text); }
-.addpick-chip[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent-line); color: var(--text); font-weight: 600; }
+.addpick-chip[aria-selected="true"] { background: var(--accent-dim); border-color: var(--accent-line); color: var(--text); font-weight: 600; }
 .addpick-grid[hidden] { display: none; }
 .addpick-g .addpick-card.compact { height: 56px; }
 .addpick-g .addpick-card.compact .addpick-tx b {
@@ -1516,7 +1519,10 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 @media (min-width: 1100px) {
     .addpick-g .addpick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.addpick-g .addpick-hint { font-size: var(--fs-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.addpick-g .addpick-hint { font-size: var(--fs-1); white-space: normal; overflow-wrap: anywhere; }
+
+.rec-save-options { margin-block: var(--s3); }
+.rec-save-options > summary { cursor: pointer; color: var(--text2); margin-bottom: var(--s2); }
 
 /* Названия не обрезаем многоточием: «Лайк двойным…» и «Сменить IP (перезап…»
    нельзя было отличить друг от друга. Колонки — по ширине самого окна, а не
@@ -1543,13 +1549,13 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 
 .addpick-chip { background: var(--panel2); border-color: transparent; color: var(--text2); }
 .addpick-chip:hover { background: var(--panel3); border-color: transparent; color: var(--text); }
-.addpick-chip[aria-pressed="true"] {
+.addpick-chip[aria-selected="true"] {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-ink);
     font-weight: 600;
 }
-.addpick-chip[aria-pressed="true"] small { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
+.addpick-chip[aria-selected="true"] small { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
 
 .addpick-ic { background: var(--panel3); color: var(--text2); }
 .addpick-card:hover:not(:disabled) .addpick-ic { background: var(--accent-dim); color: var(--accent); }
@@ -1570,10 +1576,10 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
     color: var(--text2); font-size: var(--fs-2); font-weight: 500; white-space: nowrap;
 }
 .addpick-chip:hover { background: var(--panel2); color: var(--text); border-color: transparent; }
-.addpick-chip[aria-pressed="true"] {
+.addpick-chip[aria-selected="true"] {
     background: transparent; color: var(--text); font-weight: 600; border-color: transparent;
 }
-.addpick-chip[aria-pressed="true"]::after {
+.addpick-chip[aria-selected="true"]::after {
     content: ""; position: absolute; left: var(--s2); right: var(--s2); bottom: -1px; height: 2px;
     border-radius: var(--pill) var(--pill) 0 0; background: var(--accent);
 }
@@ -1582,5 +1588,11 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 /* Окно «Добавить шаг» шире обычного «широкого»: восемь вкладок групп должны
    стоять в один ряд без прокрутки, иначе дальние («Сеть», «Телефон») не видны. */
 .sheet.wide.addpick-sheet { width: 840px; }
-.addpick { grid-template-columns: 176px minmax(0, 1fr); }
+@media (min-width: 641px) {
+    .addpick { grid-template-columns: 176px minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+    .addpick { grid-template-columns: minmax(0, 1fr); }
+    .addpick-g .addpick-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .addpick-chip { padding: 0 var(--s2); }

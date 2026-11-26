@@ -24,30 +24,49 @@ async function backupDownload() {
 
 let BACKUP_FILE = null;
 let BACKUP_SCENARIOS = 0;
+let BACKUP_PICK = 0;
+let BACKUP_RESTORING = false;
 
 async function backupPick(file) {
-    BACKUP_FILE = file || null;
-    const box = $('backupInfo');
-    if (!file) { box.textContent = ''; return; }
+    const pick = ++BACKUP_PICK;
+    BACKUP_FILE = null;
+    BACKUP_SCENARIOS = 0;
+    const box = $('backupInfo'), btn = $('backupRestoreBtn');
+    if (!box || !btn) return;
+    btn.disabled = true;
+    if (btn.dataset.armed) {
+        delete btn.dataset.armed;
+        btn.classList.remove('armed');
+        if (btn.dataset.label !== undefined) (btn.querySelector('span') || btn).textContent = btn.dataset.label;
+    }
+    box.textContent = '';
+    if (!file) return;
+    const current = () => pick === BACKUP_PICK && box === $('backupInfo')
+        && btn === $('backupRestoreBtn') && $('modal').classList.contains('on');
     try {
         const info = await api('/api/backup/inspect', {method: 'POST', body: file});
+        if (!current()) return;
         box.textContent = `В архиве файлов: ${info.files.length}`
-            + (info.has_adb_key ? ' · есть ключ adb' : '')
+            + (info.has_adb_key ? ' · ' + t('backup.connection_included') : '')
             + (info.scenarios ? ` · сценариев: ${info.scenarios}` : '');
         BACKUP_SCENARIOS = info.scenarios || 0;
-        $('backupRestoreBtn').disabled = false;
+        BACKUP_FILE = file;
+        btn.disabled = BACKUP_RESTORING;
     } catch (e) {
+        if (!current()) return;
         box.textContent = e.message;
-        $('backupRestoreBtn').disabled = true;
+        btn.disabled = true;
     }
 }
 
 async function backupRestore(ev) {
-    if (!BACKUP_FILE) return;
+    if (!BACKUP_FILE || BACKUP_RESTORING) return;
     const withSc = $('backupRestoreSc').checked ? 1 : 0;
     const ask = 'Заменить текущие данные фермы данными из архива?'
         + (withSc ? ` Сценариев в архиве: ${BACKUP_SCENARIOS} — они будут выполняться на этом компьютере.` : '');
     if (!armConfirm(ev.currentTarget, ask)) return;
+    BACKUP_RESTORING = true;
+    ev.currentTarget.disabled = true;
     try {
         const res = await api('/api/backup/restore?adb_key=' + ($('backupRestoreKey').checked ? 1 : 0)
                               + '&scenarios=' + withSc, {method: 'POST', body: BACKUP_FILE});
@@ -57,20 +76,31 @@ async function backupRestore(ev) {
             + (res.saved_previous_to ? '. Прежние файлы сохранены в data/.restore-backup' : ''), 'ok');
     } catch (e) {
         toast(e.message, 'bad');
+    } finally {
+        BACKUP_RESTORING = false;
+        const btn = $('backupRestoreBtn');
+        if (btn) btn.disabled = !BACKUP_FILE;
     }
 }
 
 function backupOpen() {
+    ++BACKUP_PICK;
+    BACKUP_FILE = null;
+    BACKUP_SCENARIOS = 0;
     $('mTitle').textContent = 'Резервная копия';
     $('mBody').innerHTML = `
       <p class="tool-note">${esc(t('backup.description'))}</p>
-      <label><input type="checkbox" id="backupKey"> положить ключ adb (телефоны не придётся авторизовать заново)</label>
+      <details><summary>${esc(t('backup.details'))}</summary>
+        <p class="tool-note">${esc(t('backup.contents'))}</p>
+        <p class="tool-note">${esc(t('backup.limits'))}</p>
+      </details>
+      <label title="${esc(t('backup.connection_hint'))}"><input type="checkbox" id="backupKey"> ${esc(t('backup.save_connection'))}</label>
       <p class="tool-warn">Ключ и пароли аккаунтов — секреты. Не отправляйте архив никому и не храните в общей папке.</p>
       <div class="bp-row"><button class="sm primary" onclick="backupDownload()">Скачать копию</button></div>
       <hr>
       <p class="tool-note">Восстановить из файла:</p>
       <div class="bp-row"><input type="file" accept=".zip" onchange="backupPick(this.files[0])" aria-label="Архив">
-        <label><input type="checkbox" id="backupRestoreKey"> вернуть и ключ adb</label>
+        <label title="${esc(t('backup.connection_hint'))}"><input type="checkbox" id="backupRestoreKey"> ${esc(t('backup.restore_connection'))}</label>
         <label><input type="checkbox" id="backupRestoreSc"> вернуть и сценарии</label>
         <button class="sm danger" id="backupRestoreBtn" disabled onclick="backupRestore(event)"><span>Восстановить</span></button></div>
       <p class="tool-warn">Сценарии — это программы, они выполняются на этом компьютере: берите архивы только свои.</p>

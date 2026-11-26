@@ -172,7 +172,5 @@ cd backend
   Старый 404 `favicon.ico` исключён из
   проверки JS/CSP и не связан с защитой.
 - Windows/PowerShell и нагрузка с 40 настоящими телефонами здесь не запускались.
-- Общий прогон рабочего дерева после исправления ключевых функций:
-  **2012 passed, 6 skipped**. Подробности: [аудит функций](key-feature-audit.md).
 - Временные JSON-журналы проверок удалены; регрессии сохранены в
   `backend/tests/test_security.py`, `test_tls.py`, `test_request_limits.py`.

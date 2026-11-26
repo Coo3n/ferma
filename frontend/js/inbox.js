@@ -40,17 +40,21 @@ function inboxHtml() {
     }
     const heldHtml = held.map(job => `<section class="inbox-item">
         <h4>${esc(inboxJobTitle(job))}</h4>
-        ${decisionBar(job)}
+        ${decisionBar(job, {open: `inboxOpenPhone('${esc(job.serial)}')`})}
       </section>`).join('');
-    const failedHtml = failed.map(job => `<section class="inbox-item inbox-failed">
+    const failedHtml = failed.map(job => {
+        const info = jobFailureInfo(job);
+        return `<section class="inbox-item inbox-failed">
         <h4>${esc(inboxJobTitle(job))}</h4>
-        <p>${esc(job.error || t('inbox.upal'))}</p>
+        <p class="inbox-reason">${esc(info.title)}</p>
         <div class="inbox-acts">
+          <button class="sm primary" onclick="inboxOpenRun('${esc(job.id)}')">${esc(t('inbox.open_run'))}</button>
           <button class="sm" onclick="inboxOpenPhone('${esc(job.serial)}')">${esc(t('inbox.otkryt_telefon'))}</button>
-          <button class="sm" onclick="inboxRerun('${esc(job.id)}')">${esc(t('inbox.zapustit_snova'))}</button>
-          <button class="sm ghost" onclick="inboxSeen('${esc(job.id)}')">${esc(t('inbox.ponyatno'))}</button>
+           ${runMoreHtml(`<button class="sm" onclick="inboxRerun('${esc(job.id)}')">${esc(t('inbox.zapustit_snova'))}</button>
+           <button class="sm ghost inbox-dismiss" title="${esc(t('inbox.dismiss_hint'))}" onclick="inboxSeen('${esc(job.id)}')">${esc(t('inbox.dismiss'))}</button>`)}
         </div>
-      </section>`).join('');
+      </section>`;
+    }).join('');
     return (held.length ? `<h3 class="inbox-h">${esc(t('inbox.zhdut_resheniya', {n: held.length}))}</h3>${heldHtml}` : '')
         + (failed.length ? `<h3 class="inbox-h">${esc(t('inbox.upali', {n: failed.length}))}</h3>${failedHtml}` : '');
 }
@@ -61,6 +65,7 @@ function inboxOpen() {
     $('mTitle').textContent = t('inbox.title');
     $('mActs').innerHTML = `<span class="sp"></span><button onclick="closeModal()">${esc(t('inbox.zakryt'))}</button>`;
     inboxRender();
+    modalSheet('wide', 'inbox-sheet');
     openModal();
     clearInterval(INBOX.timer);
     INBOX.timer = setInterval(() => {
@@ -77,10 +82,21 @@ function inboxOpen() {
    под курсором каждые полторы секунды. */
 function inboxRender() {
     const {held, failed} = inboxItems();
-    const sig = held.map(j => j.id + j.held_kind + j.held_reason).join() + '|' + failed.map(j => j.id).join();
+    const sig = JSON.stringify([...held, ...failed].map(j => ({id:j.id, status:j.status,
+        held_kind:j.held_kind, held_reason:j.held_reason, step_index:j.step_index,
+        step_label:j.step_label, held_hint:j.held_hint, repairable:j.repairable,
+        artifacts:j.artifacts, error_info:j.error_info, error:j.error})));
     if (sig === INBOX.sig) return;
     INBOX.sig = sig;
+    const focused = document.activeElement;
+    const restore = $('mBody').contains && $('mBody').contains(focused);
+    const action = restore && focused.getAttribute('onclick');
     $('mBody').innerHTML = `<div class="inbox">${inboxHtml()}</div>`;
+    if (restore) {
+        const buttons = Array.from($('mBody').querySelectorAll('button, summary, a'));
+        const next = buttons.find(b => b.getAttribute('onclick') === action) || buttons[0] || $('mActs').querySelector('button');
+        if (next) next.focus({preventScroll:true});
+    }
 }
 
 function inboxOpenPhone(serial) {
@@ -91,9 +107,15 @@ function inboxOpenPhone(serial) {
 function inboxRerun(id) {
     const job = (S.jobs || []).find(j => j.id === id);
     if (!job) return;
-    INBOX.seenFailed.add(id);
     closeModal();
     openRunDialog({scenario: job.scenario_key, serials: [job.serial], params: job.params});
+}
+
+function inboxOpenRun(id) {
+    const job = (S.jobs || []).find(j => j.id === id);
+    closeModal();
+    showRuns(job && job.batch);
+    pickJob(id);
 }
 
 function inboxSeen(id) {

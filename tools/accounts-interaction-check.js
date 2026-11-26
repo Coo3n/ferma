@@ -1,0 +1,41 @@
+/* Run after accounts-preview.js; every request is intercepted by that fixture. */
+async (page) => {
+    const check = (ok, message) => { if (!ok) throw Error(message); };
+    page._accPreview.errors = [];
+    await page.reload();
+    await page.locator('[data-open="preview-0"]').waitFor();
+    check(await page.locator('[data-open="preview-0"]').getAttribute('aria-current') === 'true', 'first account must be active on entry');
+    await page.keyboard.press('ArrowDown');
+    check(await page.locator('[data-open="preview-1"]').getAttribute('aria-current') === 'true', 'arrows must work immediately on entry');
+    await page.locator('#accSearch').click();
+    check(await page.locator('#accSearch').evaluate(el => getComputedStyle(el).outlineStyle === 'none'), 'search must not have an inner focus frame');
+    await page.locator('#accSearch').fill('marina');
+    check(await page.locator('#accSearch').evaluate(el => el === document.activeElement), 'search must retain focus while filtering');
+    check(await page.locator('.acc-item').count() === 8, 'search must filter accounts');
+    await page.keyboard.press('ArrowDown');
+    check(await page.locator('#accList [data-open]').first().evaluate(el => el === document.activeElement), 'down from search must enter results');
+    await page.keyboard.press('End');
+    const last = page.locator('#accList [data-open]').last();
+    check(await last.evaluate(el => el === document.activeElement), 'End must reach last result');
+    await page.keyboard.press('Space');
+    check(await last.locator('..').locator('input').isChecked(), 'Space must select the focused result');
+    await page.evaluate(() => renderAccounts());
+    check(await last.evaluate(el => el === document.activeElement), 'rerender must preserve the focused row');
+    await page.locator('#accSearch').fill('');
+    await page.locator('[data-open="preview-0"]').click();
+    await page.locator('#accEdit-login').fill('temporary draft');
+    await page.keyboard.press('ArrowDown');
+    check(await page.locator('#accEdit-login').evaluate(el => el === document.activeElement), 'editor arrows must remain native');
+    await page.locator('#accReset').click();
+    check(await page.locator('.acc-detail-budget').count() === 0, 'daily counters must be absent');
+    await page.locator('#btnAccAdd').click();
+    await page.getByRole('button', {name: 'Один аккаунт', exact: true}).click();
+    check(await page.locator('#accNewLogin').isVisible(), 'single-account entry must work');
+    await page.keyboard.press('Escape');
+    await page.locator('#btnAccAdd').click();
+    await page.getByRole('button', {name: 'Импорт списком', exact: true}).click();
+    check(await page.locator('#accImpText').isVisible(), 'import entry must work');
+    await page.keyboard.press('Escape');
+    check(page._accPreview.errors.length === 0, 'interaction check raised JavaScript errors');
+    return {passed: true, errors: page._accPreview.errors};
+}

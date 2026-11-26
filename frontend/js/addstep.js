@@ -266,26 +266,27 @@ function addStepFrequent(mine) {
    не простыня из сорока карточек. */
 function addStepActionPane(cards) {
     const mine = cards.filter(c => c.tab === 'action');
-    const lists = [{key: 'freq', name: t('rec.dob_chastye'), list: addStepFrequent(mine)}];
+    const frequent = addStepFrequent(mine);
+    const lists = frequent.length ? [{key: 'freq', name: t('rec.dob_chastye'), list: frequent}] : [];
     for (const sect of ADD_STEP_SECTIONS) {
         const list = mine.filter(c => c.group === sect);
         if (list.length) lists.push({key: sect, name: addStepSectionName(sect), list});
     }
     const saved = window.store ? store.get(ADD_STEP_CHIP_KEY, '') : '';
-    const active = lists.some(l => l.key === saved) ? saved : 'freq';
+    const active = lists.some(l => l.key === saved) ? saved : lists[0]?.key;
     /* Вкладки в один ряд с подчёркиванием, без цифр: восемь «таблеток» со
        счётчиками в два ряда читались как россыпь, а число карточек выбору не
        помогает. */
     const chips = lists.map(l => `<button type="button" class="addpick-chip" role="tab" data-chip="${l.key}"
-        aria-pressed="${l.key === active}" aria-selected="${l.key === active}" onclick="addStepChip('${l.key}')">${esc(l.name)}</button>`).join('');
-    const grids = lists.map(l => `<div class="addpick-grid" data-chipgrid="${l.key}"${l.key === active ? '' : ' hidden'}>${l.list.map(c => c.html()).join('')}</div>`).join('');
+        id="addChip-${l.key}" aria-controls="addGrid-${l.key}" tabindex="${l.key === active ? 0 : -1}" aria-selected="${l.key === active}" onclick="addStepChip('${l.key}')">${esc(l.name)}</button>`).join('');
+    const grids = lists.map(l => `<div class="addpick-grid" role="tabpanel" id="addGrid-${l.key}" aria-labelledby="addChip-${l.key}" data-chipgrid="${l.key}"${l.key === active ? '' : ' hidden'}>${l.list.map(c => c.html()).join('')}</div>`).join('');
     return `<div class="addpick-chips" role="tablist" onkeydown="addStepChipKey(event)">${chips}</div>${grids}`;
 }
 
 function addStepChip(key) {
     document.querySelectorAll('.addpick-chip').forEach(b => {
         const on = b.dataset.chip === key;
-        b.setAttribute('aria-pressed', String(on));
+        b.tabIndex = on ? 0 : -1;
         b.setAttribute('aria-selected', String(on));
         if (on && b.scrollIntoView) b.scrollIntoView({block: 'nearest', inline: 'nearest'});
     });
@@ -295,10 +296,10 @@ function addStepChip(key) {
 
 /* Стрелки ←→ листают вкладки групп: ряд длиннее окна, и мышью до дальних неудобно. */
 function addStepChipKey(ev) {
-    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
     const tabs = [...document.querySelectorAll('.addpick-chip')];
     const at = tabs.findIndex(b => b.getAttribute('aria-selected') === 'true');
-    const next = tabs[at + (ev.key === 'ArrowRight' ? 1 : -1)];
+    const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (at + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
     if (!next) return;
     ev.preventDefault();
     next.click();
@@ -322,7 +323,7 @@ function addStepHtml(plan, presets) {
     const active = keys.includes(saved) ? saved : keys[0];
     ADD_STEP_CARDS = addStepBuildCards(plan, presets);
     const nav = plan.groups.map(g => `<button type="button" role="tab" data-tab="${g.key}"
-        aria-selected="${g.key === active}" onclick="addStepTab('${g.key}')">${recIcon(ADD_STEP_GROUP_ICON[g.key])}
+        id="addTab-${g.key}" aria-controls="addPane-${g.key}" tabindex="${g.key === active ? 0 : -1}" aria-selected="${g.key === active}" onclick="addStepTab('${g.key}')">${recIcon(ADD_STEP_GROUP_ICON[g.key])}
         <span>${esc(addStepGroupName(g.key))}</span></button>`).join('');
     const panes = plan.groups.map(group => {
         const cards = ADD_STEP_CARDS.filter(c => c.tab === group.key);
@@ -331,7 +332,7 @@ function addStepHtml(plan, presets) {
             : group.key === 'action' ? addStepActionPane(ADD_STEP_CARDS)
             : group.key === 'cond' ? addStepCondPane(ADD_STEP_CARDS)
             : `<div class="addpick-grid">${cards.map(c => c.html()).join('')}</div>`;
-        return `<section class="addpick-g" data-pane="${group.key}"${group.key === active ? '' : ' hidden'}>
+        return `<section class="addpick-g" role="tabpanel" id="addPane-${group.key}" aria-labelledby="addTab-${group.key}" data-pane="${group.key}"${group.key === active ? '' : ' hidden'}>
         <h4>${esc(addStepGroupName(group.key))}</h4>${hint}${body}</section>`;
     }).join('');
     const search = `<div class="addpick-search">${recIcon('search')}
@@ -340,14 +341,28 @@ function addStepHtml(plan, presets) {
                oninput="addStepFind(this.value)" onkeydown="addStepSearchKey(event)">
         <button type="button" class="addpick-clear" id="addSearchClear" hidden
                 aria-label="${esc(t('rec.dob_poisk_clear'))}" onclick="addStepSearchReset()">${recIcon('x')}</button></div>`;
-    return `${head}${search}<div class="addpick" id="addMain"><nav class="addpick-nav" role="tablist">${nav}</nav>
+    return `${head}${search}<div class="addpick" id="addMain"><nav class="addpick-nav" role="tablist" aria-orientation="vertical" onkeydown="addStepTabKey(event)">${nav}</nav>
       <div class="addpick-pane">${panes}</div></div><div class="addpick-found" id="addFound" hidden></div>`;
 }
 
 function addStepTab(key) {
-    document.querySelectorAll('.addpick-nav [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === key)));
+    document.querySelectorAll('.addpick-nav [data-tab]').forEach(b => {
+        b.setAttribute('aria-selected', String(b.dataset.tab === key));
+        b.tabIndex = b.dataset.tab === key ? 0 : -1;
+    });
     document.querySelectorAll('.addpick-g[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== key; });
     if (window.store) store.set(ADD_STEP_TAB_KEY, key);
+}
+
+function addStepTabKey(ev) {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) return;
+    const tabs = [...document.querySelectorAll('.addpick-nav [data-tab]')];
+    const at = tabs.indexOf(ev.target);
+    if (at < 0) return;
+    ev.preventDefault();
+    const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (at + (ev.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
 }
 
 /* Пока в поле есть текст — вместо вкладок один плоский список. */

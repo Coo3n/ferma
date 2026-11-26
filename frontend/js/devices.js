@@ -65,6 +65,7 @@ function deviceSignature(list) {
         S.showHidden, S.query, FLEET.filter, FLEET.group, FLEET.tag,
         list.map(d => [d.serial, d.name, d.state, d.busy_job,
             d.battery, d.temperature, d.android, d.warnings,
+            d.screen && [d.screen.on, d.screen.locked], d.charging, d.width, d.height,
             d.power && [d.power.state, d.power.acked, Math.ceil((d.power.grace_left || 0) / 60)], d.group, d.tags,
             (d.accounts || []).map(a => a.platform + a.status).join()]),
     ]);

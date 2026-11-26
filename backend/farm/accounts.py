@@ -247,7 +247,7 @@ def import_report(text: str, platform: str) -> dict:
         if not rows:
             continue
         row = rows[0]
-        if not row.get("password"):
+        if not row.get("login", "").strip() or not row.get("password"):
             bad.append(lineno)
             continue
         pending.append(_new_item(row))

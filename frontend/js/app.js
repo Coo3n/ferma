@@ -19,7 +19,7 @@ const VIEWS = ['fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'deviations
 
    Уход с устройства ставит запись на паузу: она держит экран замороженным,
    а вне рабочего места это читается как зависший интерфейс. */
-function showView(name) {
+function showView(name, replaceHistory = false) {
     if (!VIEWS.includes(name)) name = 'fleet';
     if (name === 'device' && !S.active) {
         toast('сначала откройте телефон', 'bad');
@@ -41,9 +41,10 @@ function showView(name) {
     const hash = name === 'device' ? `#device/${S.active}` : '#' + name;
     /* pushState, а не replace: кнопка «Назад» браузера возвращает на прошлый
        раздел (с телефона — на ферму), а не уводит с сайта. Переход по «Назад»
-       сам меняет hash, и сюда он приходит уже совпавшим — новой записи нет. */
+       сам меняет hash. applyHash заменяет текущую запись при нормализации
+       адреса, иначе «Назад» снова попадёт на адрес до нормализации. */
     if (location.hash !== hash) {
-        if (location.hash) history.pushState(null, '', hash);
+        if (location.hash && !replaceHistory) history.pushState(null, '', hash);
         else history.replaceState(null, '', hash);
     }
 
@@ -76,11 +77,18 @@ function applyHash() {
     const raw = location.hash.replace(/^#/, '');
     const [name, serial] = raw.split('/');
     if (serial && name === 'device') {
-        setActive(decodeURIComponent(serial));
-        showView('device');
+        let decoded;
+        try {
+            decoded = decodeURIComponent(serial);
+        } catch (e) {
+            showView('fleet', true);
+            return;
+        }
+        setActive(decoded);
+        showView('device', true);
         return;
     }
-    showView(name || 'fleet');
+    showView(name || 'fleet', true);
 }
 
 window.addEventListener('hashchange', applyHash);
@@ -88,7 +96,7 @@ window.addEventListener('hashchange', applyHash);
 /* --------------------------------------------------------- горячие клавиши */
 
 document.addEventListener('keydown', ev => {
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if ($('modal').classList.contains('on')) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
     // Живая клавиатура забирает нажатия себе — см. screen.js.

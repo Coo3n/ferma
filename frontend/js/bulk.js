@@ -406,11 +406,18 @@ function bulkLinesPreview() {
         return d ? d.name : serial;
     });
     const plan = bulkLinesPlan(names, rows, $('bulkLinesMode').value);
+    const separator = $('bulkLinesSep').value, template = $('bulkLinesTpl').value;
+    const previewText = text => {
+        if (text === null) return '—';
+        const fields = separator ? text.split(separator).map(s => s.trim()) : [text];
+        return template ? template.replace(/\{(\d{1,2})\}/g, (_, n) => fields[Number(n) - 1] || '') : fields.join(' ');
+    };
     const missing = plan.filter(p => p.text === null).length;
     $('bulkLinesInfo').textContent = rows.length
         ? `Строк: ${rows.length}, телефонов: ${names.length}`
             + (missing ? ` · без строки останутся ${missing}` : '')
-            + ' · ' + plan.slice(0, 3).map(p => `${p.name} → ${p.text === null ? '—' : p.text}`).join('; ')
+            + ($('bulkLinesMode').value === 'random' ? ' · ' + t('bulk.lines_random_preview') : '')
+            + ' · ' + plan.slice(0, 3).map(p => `${p.name} → ${previewText(p.text)}`).join('; ')
         : 'Вставьте строки или выберите файл .txt / .csv';
 }
 
@@ -419,10 +426,15 @@ function bulkSendLines() {
     if (!rows.length) return toast('нет строк', 'bad');
     const serials = bulkTargets();
     if (!serials.length) return toast('выберите телефоны в сети', 'bad');
+    // Строка и параметры принадлежат запуску, не форме при нажатии «Повторить».
+    // В random выбираем один раз; сервер адресует строку по serial даже после offline.
+    const mode = $('bulkLinesMode').value;
+    const assignments = Object.fromEntries(bulkLinesPlan(serials, rows, mode).map(p => [p.name, p.text]));
+    const options = {mode, separator: $('bulkLinesSep').value, template: $('bulkLinesTpl').value,
+        clear: $('bulkLinesClear').checked};
     return bulkRun('Каждому своё', serials, list => post('/api/bulk/text_lines', {
-        serials: list, lines: rows, mode: $('bulkLinesMode').value,
-        separator: $('bulkLinesSep').value, template: $('bulkLinesTpl').value,
-        clear: $('bulkLinesClear').checked}));
+        serials: list, lines: rows, ...options,
+        assignments: Object.fromEntries(list.map(s => [s, assignments[s]]))}));
 }
 
 function bulkContactsGenerate() {
@@ -488,11 +500,12 @@ function bulkMenu() {
     /* Плитки — сами действия. Тем, кому нужно уточнение (какое приложение,
        какой текст), плитка открывает маленькую панель под сеткой — одну за
        раз. Раньше все поля висели разом, хотя обычно нужно одно. */
-    const tile = (onclick, icon, title, sub, more) => `<button onclick="${onclick}"${more ? ' aria-expanded="false"' : ''}
+    const tile = (onclick, icon, title, sub, more) => `<button onclick="${onclick}"${more ? ' aria-expanded="false" aria-controls="bulkPanel"' : ''}
         data-tile="${more || ''}"><svg class="ic"><use href="#i-${icon}"/></svg>
         <b>${title}</b><span>${sub}</span></button>`;
     $('mBody').innerHTML = `
     <div class="bulk-result" id="bulkResult" hidden></div>
+    <div id="bulkChoices">
     <div class="bulk-sect">Управление</div>
     <div class="bulk-grid">
       ${tile('startSync();closeModal()', 'crosshair', 'Управлять синхронно', 'клик на одном — повтор на всех')}
@@ -519,9 +532,14 @@ function bulkMenu() {
       ${tile("bulkPanel('group')", 'layers', 'Группа', groups.length ? 'назначить или убрать' : 'например, «VK-10»', 'group')}
       ${tile("bulkPanel('tags')", 'layers', 'Теги', 'добавить или снять, например «прогрет»', 'tags')}
     </div>
-    <div class="bulk-panel" id="bulkPanel" hidden></div>
+    </div>
+    <div class="bulk-current" id="bulkCurrent" hidden>
+      <b id="bulkCurrentTitle"></b>
+      <button class="sm" onclick="bulkOtherActions()" aria-controls="bulkChoices">${esc(t('bulk.other_actions'))}</button>
+    </div>
+    <div class="bulk-panel" id="bulkPanel" aria-labelledby="bulkCurrentTitle" hidden></div>
     <input type="file" id="bulkFile" hidden>`;
-    $('mActs').innerHTML = `<label class="bulk-jitter" title="Соцсети не видят одинаковых действий в одну секунду">
+    $('mActs').innerHTML = `<label class="bulk-jitter" title="${esc(t('bulk.jitter_hint'))}">
         Разброс ${jitterSelectHtml()}</label>
       <span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
     modalSheet('wide');
@@ -551,23 +569,37 @@ function bulkShots() {
     });
 }
 
-/* Одна панель уточнения за раз; повторный клик по плитке её закрывает. */
+function bulkOtherActions() {
+    const box = $('bulkPanel');
+    box.hidden = true;
+    $('bulkCurrent').hidden = true;
+    $('bulkChoices').hidden = false;
+    const tile = document.querySelector(`#bulkChoices [data-tile="${box.dataset.kind}"]`);
+    if (tile) {
+        tile.setAttribute('aria-expanded', 'false');
+        tile.focus();
+    }
+}
+
+/* Выбранная операция занимает место каталога; возврат сохраняет её поля. */
 function bulkPanel(kind) {
     const box = $('bulkPanel');
     const tiles = document.querySelectorAll('#mBody [data-tile]');
-    const same = box.dataset.kind === kind && !box.hidden;
+    const same = box.dataset.kind === kind;
     tiles.forEach(t => {
-        const on = !same && t.dataset.tile === kind;
+        const on = t.dataset.tile === kind;
         t.classList.toggle('on', on);
         if (t.dataset.tile) t.setAttribute('aria-expanded', String(on));
     });
-    if (same) {
-        box.hidden = true;
-        box.dataset.kind = '';
-        return;
-    }
+    $('bulkChoices').hidden = true;
+    $('bulkCurrent').hidden = false;
+    $('bulkCurrentTitle').textContent = [...tiles].find(t => t.dataset.tile === kind).querySelector('b').textContent;
     box.dataset.kind = kind;
     box.hidden = false;
+    if (same) {
+        box.querySelector('input, select, textarea, button')?.focus();
+        return;
+    }
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     box.innerHTML = {
         app: `<div class="bp-row">
@@ -575,7 +607,7 @@ function bulkPanel(kind) {
             <button class="sm" onclick="bulkAppDo('launch')">Открыть</button>
             <button class="sm" onclick="bulkAppDo('stop')">Закрыть</button>
             <button class="sm danger" onclick="bulkAppDo('clear', event)"><span>Очистить данные</span></button></div>
-          <small class="dim">Очистка данных сбросит вход в аккаунт.</small>`,
+          <small class="dim">${esc(t('bulk.clear_data_hint'))}</small>`,
         url: `<div class="bp-row"><input id="bulkOpen" type="url" placeholder="https://…" aria-label="Ссылка"
               onkeydown="if(event.key==='Enter')bulkOpen()">
             <button class="sm primary" onclick="bulkOpen()">Открыть</button></div>`,
@@ -601,8 +633,9 @@ function bulkPanel(kind) {
             <label><input type="checkbox" id="bulkResKeep" checked> сохранить пропорции</label>
             <button class="sm primary" onclick="bulkResApply()">Применить</button>
             <button class="sm" onclick="bulkResReset()">Вернуть как было</button></div>
-          <small class="dim">Проверьте на одном телефоне: на некоторых прошивках после смены обрывается трансляция экрана — «Вернуть как было» всегда доступно.</small>`,
-        lines: `<textarea id="bulkLines" rows="5" placeholder="по строке на телефон: логин, ссылка, текст"
+          <small class="dim">${esc(t('bulk.resolution_hint'))}</small>`,
+        lines: `<label for="bulkLines">${esc(t('bulk.lines_label'))}</label>
+          <textarea id="bulkLines" rows="5" placeholder="по строке на телефон: логин, ссылка, текст"
               aria-label="Строки" oninput="bulkLinesPreview()"></textarea>
           <div class="bp-row">
             <input type="file" accept=".txt,.csv" aria-label="Файл" onchange="bulkLinesLoad(this.files[0])">
@@ -610,23 +643,32 @@ function bulkPanel(kind) {
               <option value="order">по порядку</option><option value="cycle">по кругу</option>
               <option value="random">случайно</option></select>
             <label><input type="checkbox" id="bulkLinesClear"> стереть поле перед вводом</label></div>
-          <div class="bp-row">
-            <input id="bulkLinesSep" placeholder="делить строку по (например ;)" aria-label="Разделитель">
-            <input id="bulkLinesTpl" placeholder="шаблон, например {1}@mail.ru" aria-label="Шаблон">
-            <button class="sm primary" onclick="bulkSendLines()">Ввести</button></div>
-          <small class="dim" id="bulkLinesInfo"></small>`,
+          <details class="bulk-advanced"><summary>${esc(t('rec.dopolnitelno'))}</summary>
+            <div class="bp-row">
+              <label class="bp-field" for="bulkLinesSep">${esc(t('bulk.lines_separator'))}
+                <input id="bulkLinesSep" placeholder=";" oninput="bulkLinesPreview()"></label>
+              <label class="bp-field" for="bulkLinesTpl">${esc(t('bulk.lines_template'))}
+                <input id="bulkLinesTpl" placeholder="{1}@mail.ru" oninput="bulkLinesPreview()"></label>
+            </div></details>
+          <small class="dim" id="bulkLinesInfo" role="status"></small>
+          <div class="bp-row"><button class="sm primary" onclick="bulkSendLines()">Ввести</button></div>`,
         contacts: `<div class="bp-row">
-            <input id="bulkCtPrefix" placeholder="начало номера, например +7999" aria-label="Начало номера">
-            <input id="bulkCtLen" type="number" value="11" min="7" max="15" aria-label="Длина номера">
-            <input id="bulkCtCount" type="number" value="20" min="1" max="1000" aria-label="Сколько">
-            <button class="sm primary" onclick="bulkContactsGenerate()">Случайные, у каждого свои</button></div>
+            <label class="bp-field" for="bulkCtPrefix">${esc(t('bulk.contacts_prefix'))}
+              <input id="bulkCtPrefix" placeholder="+7999"></label>
+            <label class="bp-field" for="bulkCtLen">${esc(t('bulk.contacts_length'))}
+              <input id="bulkCtLen" type="number" value="11" min="7" max="15"></label>
+            <label class="bp-field" for="bulkCtCount">${esc(t('bulk.contacts_count'))}
+              <input id="bulkCtCount" type="number" value="20" min="1" max="1000"></label>
+            <button class="sm primary" onclick="bulkContactsGenerate()" title="${esc(t('bulk.contacts_generate_hint'))}">${esc(t('bulk.contacts_generate'))}</button></div>
           <div class="bp-row">
-            <input type="file" accept=".txt,.csv" aria-label="Файл" onchange="bulkContactsFile(this.files[0])">
+            <input type="file" accept=".txt,.csv" aria-label="Файл" title="${esc(t('bulk.contacts_import_hint'))}" onchange="bulkContactsFile(this.files[0])">
             <button class="sm primary" id="bulkCtAddBtn" style="display:none" onclick="bulkContactsAddFromFile()"></button>
             <button class="sm danger" onclick="bulkContactsClear(event)"><span>Очистить все контакты</span></button></div>
-          <small class="dim" id="bulkCtInfo">Файл: «номер» или «имя;номер» по строке. Проверьте на одном телефоне: не все прошивки дают писать контакты.</small>`,
+          <small class="dim" id="bulkCtInfo">${esc(t('bulk.contacts_format'))}
+            <span class="fmt"><b>${esc(t('bulk.contact_number'))}</b></span> ${esc(t('accounts.fmt_ili'))}
+            <span class="fmt"><b>${esc(t('bulk.contact_name'))}</b><i>;</i><b>${esc(t('bulk.contact_number'))}</b></span></small>`,
     }[kind];
-    const first = box.querySelector('input, select');
+    const first = box.querySelector('input, select, textarea');
     if (first) first.focus();
     if (kind === 'text') { phrasesRender(); phrasesLoad(); }
     if (kind === 'app') bulkLoadApps();
@@ -693,7 +735,7 @@ function bulkTagsHtml() {
     sel.forEach(d => (d.tags || []).forEach(t => { count[t] = (count[t] || 0) + 1; }));
     const have = Object.keys(count).sort((a, b) => a.localeCompare(b, 'ru'));
     return `<div class="bp-row"><input id="bulkTag" list="bulkTagList" aria-label="Теги" maxlength="200"
-          placeholder="тег, можно несколько через запятую" onkeydown="if(event.key==='Enter')bulkTags('add')">
+          placeholder="${esc(t('bulk.tags_placeholder'))}" onkeydown="if(event.key==='Enter')bulkTags('add')">
         <datalist id="bulkTagList">${allTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
         <button class="sm primary" onclick="bulkTags('add')">Добавить</button>
         <button class="sm" onclick="bulkTags('remove')">Снять</button></div>

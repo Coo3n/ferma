@@ -1,5 +1,24 @@
 'use strict';
 
+function scenarioCreateOpen() {
+    $('mTitle').textContent = t('scen.create');
+    $('mBody').innerHTML = `<div class="scenario-create">
+      <button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
+      <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
+    </div>`;
+    $('mActs').innerHTML = `<button class="ghost" onclick="scenarioCreateChoose('gallery')">${esc(t('scen.create_gallery'))}</button>
+        <button onclick="closeModal()">${esc(t('scen.create_cancel'))}</button>`;
+    openModal();
+}
+
+function scenarioCreateChoose(method) {
+    if (!['record', 'ai', 'gallery'].includes(method)) return;
+    closeModal();
+    if (method === 'record') recNew(false);
+    else if (method === 'ai') aiOpen();
+    else showView('gallery');
+}
+
 /* Сценарии: список, форма параметров, запуск. */
 
 /* Опрос раз в 15 с раньше пересобирал список и правую панель и заново
@@ -13,6 +32,11 @@ async function loadScenarios(reload) {
     try {
         list = await api('/api/scenarios' + (reload ? '?reload=true' : ''));
     } catch (e) {
+        if (!S.scenariosLoaded) setHTML($('scList'), emptyBig({
+            art: 'scenario', title: t('common.load_error'), text: t('common.load_error_hint'),
+            action: {label: t('common.retry'), icon: 'refresh', onClick: 'loadScenarios()'},
+        }));
+        else if (reload) toast(e.message, 'bad');
         return;
     }
     const sig = JSON.stringify(list);
@@ -54,15 +78,16 @@ function scRenderList() {
     if (!S.scenarios.length) {
         setHTML(box, emptyBig({
             art: 'scenario',
-            title: 'Ни одного сценария',
-            text: 'Запишите действия на одном телефоне — ферма повторит на всех.',
-            action: {label: 'Создать записью', icon: 'record', onClick: 'recNew(false)'},
+            title: t('scen.empty_title'),
+            text: t('scen.empty_hint'),
+            action: {label: t('scen.create'), icon: 'record', onClick: 'scenarioCreateOpen()'},
         }));
         return;
     }
     /* Поиск и фильтры нужны, когда список не помещается в глаз; на двух
        сценариях это три лишних ряда над списком. */
     const tools = S.scenarios.length >= SC_TOOLS_FROM;
+    box._html = null; // the list below owns its DOM; invalidate the previous empty-state signature
     if (!tools) {
         SC_FILTER.q = '';
         SC_FILTER.kind = 'all';
@@ -80,10 +105,23 @@ function scRenderList() {
         });
     }
     if (!$('scCards')) box.innerHTML = '<div id="scCards"></div>';
-    box.querySelectorAll('#scTools .seg button').forEach(b => b.classList.toggle('on', b.dataset.k === SC_FILTER.kind));
+    box.querySelectorAll('#scTools .seg button').forEach(b => {
+        b.classList.toggle('on', b.dataset.k === SC_FILTER.kind);
+        b.setAttribute('aria-pressed', String(b.dataset.k === SC_FILTER.kind));
+    });
     const shown = scVisible(S.scenarios);
     setHTML($('scCards'), shown.length ? scListHtml(shown)
-        : `<p class="dim" style="padding:var(--s4)">${esc(t('scen.nichego'))}</p>`);
+        : `<div style="padding:var(--s4)"><p class="dim">${esc(t('scen.nichego'))}</p>
+           <button class="sm" onclick="scResetFilters()">${esc(t('gallery.sbrosit'))}</button></div>`);
+}
+
+function scResetFilters() {
+    SC_FILTER.q = '';
+    SC_FILTER.kind = 'all';
+    const input = $('scQ');
+    if (input) input.value = '';
+    scRenderList();
+    if (input) input.focus();
 }
 
 function scSetKind(kind) {
@@ -152,24 +190,10 @@ function scenarioCard(scenario) {
     const mark = scenario.recorded
         ? '<svg class="ic rec-mark"><title>Записано конструктором</title><use href="#i-record"/></svg>'
         : '';
-    const drop = scenario.recorded
-        ? `<button class="sm danger" title="Удалить сценарий"
-             aria-label="Удалить сценарий ${esc(scenario.name)}"
-             onclick="event.stopPropagation();deleteScenario('${scenario.key}')">
-             <svg class="ic"><use href="#i-trash"/></svg></button>`
-        : '';
-    /* Правка только у сценариев с рецептом: .py обратно в шаги не разбирается
-       (см. GET /api/recorder/recipe). */
-    const edit = scenario.editable
-        ? `<button class="sm" title="Править шаги в конструкторе"
-             aria-label="Править сценарий ${esc(scenario.name)}"
-             onclick="event.stopPropagation();editScenario('${scenario.key}')">
-             <svg class="ic"><use href="#i-pencil"/></svg></button>`
-        : '';
     return `<div class="sc ${S.scenario === scenario.key ? 'on' : ''}" data-kbd tabindex="0" role="button"
          aria-pressed="${S.scenario === scenario.key}"
                onclick="pickScenario('${scenario.key}')">
-    <div class="nm">${mark}<span>${esc(scenario.name)}</span>${edit}${drop}</div>
+    <div class="nm">${mark}<span>${esc(scenario.name)}</span></div>
     ${scenarioStructure(scenario)}
     ${scenarioHealth(scenario)}
     ${scenario.description ? `<div class="ds">${esc(scDescription(scenario.description))}</div>` : ''}
@@ -197,9 +221,15 @@ function pickScenario(key) {
     S.scenario = key;
     renderParams();
     const cards = document.querySelectorAll('#scList .sc');
-    cards.forEach(el => el.classList.remove('on'));
+    cards.forEach(el => {
+        el.classList.remove('on');
+        el.setAttribute('aria-pressed', 'false');
+    });
     const index = scOrdered(scVisible(S.scenarios)).findIndex(s => s.key === key);
-    if (cards[index]) cards[index].classList.add('on');
+    if (cards[index]) {
+        cards[index].classList.add('on');
+        cards[index].setAttribute('aria-pressed', 'true');
+    }
 }
 
 function paramField(name, spec, value) {
@@ -286,10 +316,11 @@ function scMeta(sc) {
 
 /* Запуск — в окне запуска (rundialog.js): там же параметры, кто
    запускает и проверка готовности. Здесь только вход в него. */
-function scRunBarHtml(key) {
+function scRunBarHtml(key, editable) {
     return `<div class="sc-acts">
       <button class="primary" onclick="openRunDialog({scenario: '${esc(key)}'})">
-        <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Запустить</button>
+         <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Запустить</button>
+      ${editable ? `<button onclick="editScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>${esc(t('scen.edit_steps'))}</button>` : ''}
     </div>`;
 }
 
@@ -297,7 +328,7 @@ function renderParams() {
     const scenario = S.scenarios.find(s => s.key === S.scenario);
     const box = $('scParams');
     if (!scenario) {
-        box.innerHTML = '';
+        setHTML(box, '');
         for (const id of ['scSteps', 'scPopups']) {
             const details = $(id);
             if (details) {
@@ -309,7 +340,9 @@ function renderParams() {
         return;
     }
 
-    setHTML(box, `<h3>${esc(scenario.name)}</h3>${scMeta(scenario)}${scRunBarHtml(scenario.key)}${scWhatHtml(scenario)}${scTemplateInfo(scenario)}`);
+    // Recipes already expose their actual recorded steps below; code-only stories need the textual summary.
+    const what = scenario.editable ? '' : scWhatHtml(scenario);
+    setHTML(box, `<h3>${esc(scenario.name)}</h3>${scMeta(scenario)}${scRunBarHtml(scenario.key, scenario.editable)}${what}${scTemplateInfo(scenario)}`);
     renderScenarioSteps(scenario);
 }
 
@@ -337,7 +370,7 @@ function scWhatHtml(sc) {
     return `<div class="sc-what${open ? ' open' : ''}">
       <button class="sc-what-head" aria-expanded="${open}" onclick="scWhatToggle(this)">
         <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
-        ${esc(t('scen.what_title'))} · ${items.length}</button>
+         <span>${esc(t('scen.what_title'))}</span><span class="sc-what-count">${items.length}</span></button>
       <div class="sc-what-body"${open ? '' : ' hidden'}>${scStepsListHtml(items)}${foot}</div>
     </div>`;
 }
@@ -355,19 +388,19 @@ function scWhatToggle(btn) {
    Показываем, что он делает, с какими настройками стартует по умолчанию и
    куда его поставить; менять настройки — в окне запуска или в смене. */
 function scTemplateInfo(sc) {
-    if (!sc.template) return '';
+    if (!sc.template && !sc.recorded) return '';
     const facts = paramSpecs(sc).map(([, spec]) => {
         const d = spec.default;
         const shown = d === true ? 'да' : d === false ? 'нет' : esc(d);
         return `<div><dt>${esc(spec.label)}</dt><dd>${shown}</dd></div>`;
     }).join('');
-    return `<div class="sc-tpl-info">
-      ${sc.description ? `<p>${esc(sc.description)}</p>` : ''}
-      ${facts ? `<h4>По умолчанию</h4><dl class="sc-tpl-facts">${facts}</dl>
-        <p class="dim">Меняется при запуске.</p>` : ''}
-      <button class="sm" onclick="scToSchedule('${esc(sc.key)}')">
-        <svg class="ic"><use href="#i-activity"/></svg>Поставить в расписание</button>
-    </div>`;
+    return `<details class="sc-secondary"><summary>${esc(t('scen.more_actions'))}</summary><div class="sc-tpl-info">
+      ${facts ? `<h4>${esc(t('scen.defaults'))}</h4><dl class="sc-tpl-facts">${facts}</dl>
+        <p class="dim">${esc(t('scen.defaults_hint'))}</p>` : ''}
+      <div class="sc-secondary-actions"><button class="sm" onclick="scToSchedule('${esc(sc.key)}')">
+        <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>${esc(t('scen.to_schedule'))}</button>
+      ${sc.recorded ? `<button class="sm danger" onclick="deleteScenario('${esc(sc.key)}')">${esc(t('scen.delete_action'))}</button>` : ''}</div>
+    </div></details>`;
 }
 
 function scToSchedule(key) {
@@ -392,21 +425,24 @@ async function renderScenarioSteps(scenario) {
     let recipe = scRecipeCache.get(scenario.key);
     try {
         if (!recipe) {
+            box.hidden = false;
+            setHTML(box, `<p role="status">${esc(t('scen.steps_loading'))}</p>`);
             recipe = await api('/api/recorder/recipe/' + encodeURIComponent(scenario.key));
             scRecipeCache.set(scenario.key, recipe);
         }
     } catch (e) {
-        if (S.scenario === scenario.key) box.hidden = true;
+        if (S.scenario === scenario.key) {
+            box.hidden = false;
+            setHTML(box, `<div role="alert"><p>${esc(t('common.load_error'))}: ${esc(e.message)}</p>
+                <button class="sm" onclick="scRetrySteps()">${esc(t('common.retry'))}</button></div>`);
+        }
         return;
     }
     if (S.scenario !== scenario.key) return;   // пока грузили, выбрали другой
     const steps = (recipe.steps || []).map(st => Object.assign({args: {}}, st));
     const depth = scStepDepths(steps);
     box.hidden = false;
-    setHTML(box, `<div class="sc-steps-head"><h3>Шаги · ${steps.length}</h3>
-        <button class="sm" onclick="editScenario('${esc(scenario.key)}')"
-                title="Открыть в конструкторе">
-          <svg class="ic"><use href="#i-pencil"/></svg>Изменить</button></div>
+    setHTML(box, `<div class="sc-steps-head"><h3>Шаги · ${steps.length}</h3></div>
       <ol class="sc-steps">${steps.map((st, i) => {
           const head = !!BLOCK_KINDS[st.kind];
           const cls = (head ? `blk k-${st.kind}` : st.kind === 'sleep' ? 'wait' : '')
@@ -415,6 +451,11 @@ async function renderScenarioSteps(scenario) {
             <span class="sc-vis">${scStepVisual(st, recipe.assets || {})}</span>
             <span class="sc-lbl">${esc(recLabel(st))}</span></li>`;
       }).join('')}</ol>`);
+}
+
+function scRetrySteps() {
+    const scenario = S.scenarios.find(s => s.key === S.scenario);
+    if (scenario) return renderScenarioSteps(scenario);
 }
 
 /* Глубина вложенности по span заголовков блоков — шаги внутри «Повторять»
@@ -451,4 +492,3 @@ function scStepVisual(st, assets) {
     }
     return `<svg class="ic" aria-hidden="true"><use href="#i-${esc(schIcon(st)[1])}"/></svg>`;
 }
-

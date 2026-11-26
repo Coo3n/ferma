@@ -54,6 +54,9 @@ function rdScenario() {
 function openRunDialog(opts) {
     opts = opts || {};
     if (!S.scenarios.length) return toast('сценариев пока нет — запишите первый', 'bad');
+    if (opts.scenario && !S.scenarios.some(s => s.key === opts.scenario)) {
+        return toast(t('schedule.scenario_missing', {name: opts.scenario}), 'bad');
+    }
     RD.mode = opts.mode || 'devices';
     if (RD.mode === 'groups') return rdGroupsOpen();
 
@@ -88,6 +91,7 @@ function openRunDialog(opts) {
         <input type="checkbox" id="rdTrial" checked onchange="rdRenderCheck()">
         <span><b>${esc(t('run.proba'))}</b><small id="rdTrialHint"></small></span></label>
       <div class="rd-check" id="rdCheck" role="status" aria-live="polite"></div>
+      <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
       <button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>`;
@@ -109,6 +113,9 @@ function rdScenarioChanged() {
 }
 
 function rdRenderWho() {
+    const root = $('rdWho');
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    const focusAction = focused && focused.getAttribute('onclick');
     const groups = rdGroups();
     const tags = rdTags();
     const btn = (who, label, disabled) => `<button class="sm${RD.who === who ? ' on' : ''}"
@@ -121,12 +128,16 @@ function rdRenderWho() {
         ${btn('all', `Все в сети · ${rdOnline(S.devices).length}`)}
       </div>
       ${RD.who === 'phones' ? rdPickerHtml() : ''}
-      ${RD.who === 'group' ? `<select id="rdGroup" onchange="RD.group=this.value;rdRefresh()">${groups.map(g =>
+      ${RD.who === 'group' ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="RD.group=this.value;rdRefresh()">${groups.map(g =>
         `<option value="${esc(g)}" ${g === RD.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
       ${RD.who === 'tag' ? `<select id="rdTag" aria-label="Тег" onchange="RD.tag=this.value;rdRefresh()">${tags.map(tg =>
         `<option value="${esc(tg)}" ${tg === RD.tag ? 'selected' : ''}>${esc(tg)}</option>`).join('')}</select>` : ''}`;
     const tagBtn = $('rdWho').querySelector(`[onclick="rdSetWho('tag')"]`);
     disableWithReason(tagBtn, !tags.length, t('run.tegov_net'));
+    const groupBtn = $('rdWho').querySelector(`[onclick="rdSetWho('group')"]`);
+    disableWithReason(groupBtn, !groups.length, t('run.no_groups'));
+    if (focusAction) [...root.querySelectorAll('button[onclick]')]
+        .find(b => b.getAttribute('onclick') === focusAction)?.focus();
 }
 
 /* Выбор телефонов прямо в окне запуска: поиск по имени, группе и тегу,
@@ -160,12 +171,13 @@ function rdPick(serial) {
 }
 
 function rdPickQuery(value) {
+    const start = $('rdPickQ')?.selectionStart, end = $('rdPickQ')?.selectionEnd;
     RD.query = value;
     rdRenderWho();
     const input = $('rdPickQ');
     if (input) {
         input.focus();
-        input.setSelectionRange(value.length, value.length);
+        input.setSelectionRange(start ?? value.length, end ?? value.length);
     }
 }
 
@@ -223,7 +235,9 @@ async function rdPreflight() {
         if (!current()) return;
         RD.check = null;
         RD.checkKey = null;
-        setHTML($('rdCheck'), `<div class="rd-err">${esc(e.message)}</div>`);
+        setHTML($('rdCheck'), `<div class="rd-err">${esc(e.message)}</div>
+            <button class="sm" onclick="rdRefresh()">${esc(t('common.retry'))}</button>`);
+        $('rdGo').textContent = t('run.start');
         return disableWithReason($('rdGo'), true, e.message);
     }
     rdRenderCheck();
@@ -236,6 +250,14 @@ function rdRunnable() {
 }
 
 function rdRenderCheck() {
+    if (!RD.check && rdTargets().length) {
+        setHTML($('rdCheck'), `<div class="rd-empty">${esc(t('run.checking'))}</div>`);
+        const go = $('rdGo');
+        go.textContent = t('run.checking_short');
+        disableWithReason(go, true, t('run.checking'));
+        if ($('rdTrialRow')) $('rdTrialRow').hidden = true;
+        return;
+    }
     const {counts = {}, devices = {}} = RD.check || {};
     const sc = rdScenario();
     const parts = Object.keys(RD_STATUS).filter(k => counts[k]).map(k =>
@@ -247,7 +269,7 @@ function rdRenderCheck() {
     /* setHTML: смена параметра не схлопывает раскрытый список «требуют
        внимания» и не пересобирает сводку, если она не изменилась. */
     setHTML($('rdCheck'), !Object.keys(devices).length
-        ? '<div class="rd-empty">некого запускать — выберите телефоны</div>'
+        ? '<div class="rd-empty">Выберите телефоны</div>'
         : `<div class="rd-counts">${parts.join('<span class="rd-sep">·</span>')}</div>
       ${sc && sc.needs_accounts && sc.needs_accounts.length
             ? `<div class="rd-need">нужен аккаунт: ${sc.needs_accounts.map(p => PLATFORM_NAMES[p] || p).join(', ')}</div>` : ''}
@@ -360,7 +382,12 @@ function rdTrialBarHtml(jobs) {
 /* Кнопка гаснет до ответа: второй клик дал бы 409, а не второй запуск, но
    выглядел бы как «первый не сработал». */
 async function rdTrialAct(batch, btn, what) {
-    if (btn) btn.disabled = true;
+    const pending = rdTrialAct.pending || (rdTrialAct.pending = new Set());
+    if (pending.has(batch)) return;
+    pending.add(batch);
+    const acts = btn && btn.closest ? btn.closest('.rd-trialacts') : null;
+    const buttons = acts ? Array.from(acts.querySelectorAll('button')) : btn ? [btn] : [];
+    buttons.forEach(button => { button.disabled = true; });
     try {
         const res = await post(`/api/run/trial/${encodeURIComponent(batch)}/${what}`);
         const tr = res.trial || {};
@@ -368,8 +395,13 @@ async function rdTrialAct(batch, btn, what) {
         else toast(t('run.ostalnye_ne_zapuskali', {n: tr.rest || 0}));
     } catch (e) {
         toast(e.message, 'bad');
+    } finally {
+        try { await pollJobs(); }
+        finally {
+            pending.delete(batch);
+            buttons.forEach(button => { button.disabled = false; });
+        }
     }
-    pollJobs();
 }
 
 const rdTrialRelease = (batch, btn) => rdTrialAct(batch, btn, 'release');
@@ -423,11 +455,23 @@ async function rdGo() {
     const go = $('rdGo');
     if (go.disabled || RD.submitting) return;
     const select = $('rdScen');
+    const repeatInput = $('rdRepeat');
+    const repeat = Number(repeatInput.value);
+    const error = $('rdFormError');
+    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 200) {
+        repeatInput.setAttribute('aria-invalid', 'true');
+        repeatInput.setAttribute('aria-describedby', 'rdFormError');
+        if (error) { error.hidden = false; error.textContent = t('run.repeat_invalid'); }
+        repeatInput.focus();
+        return;
+    }
+    repeatInput.removeAttribute('aria-invalid');
+    repeatInput.removeAttribute('aria-describedby');
+    if (error) { error.hidden = true; error.textContent = ''; }
     RD.submitting = true;
     go.disabled = true;   // двойной клик давал два пакета по 40 задач
     go.textContent = 'Запускаю…';
     const params = rdParams();
-    const repeat = Number($('rdRepeat').value) || 1;
     const trial = rdTrialOn() ? rdTrialPlan(serials, S.devices) : null;
     try {
         /* С пробой сервер сам запустит остальных, когда она пройдёт. */
@@ -444,7 +488,10 @@ async function rdGo() {
         }
         showRuns(res.batch);
     } catch (e) {
-        toast(e.message, 'bad');
+        if ($('rdScen') === select && error) {
+            error.hidden = false;
+            error.textContent = e.message;
+        } else toast(e.message, 'bad');
     } finally {
         if ($('rdScen') === select) {
             RD.submitting = false;
@@ -465,31 +512,49 @@ function rdGroupsOpen() {
     const opts = '<option value="">— не запускать —</option>'
         + S.scenarios.map(s => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('');
     $('mTitle').textContent = 'Сценарии по группам';
-    $('mBody').innerHTML = `<table class="grun">${groups.map(g => `<tr>
-        <td><b>${esc(g)}</b> <small>${rdOnline(S.devices.filter(d => d.group === g)).length} в сети</small></td>
-        <td><select data-group="${esc(g)}" onchange="rdGroupCheck(this)">${opts}</select></td>
+    $('mBody').innerHTML = `<table class="grun">${groups.map((g, i) => `<tr>
+        <td><label for="rdGroupScenario${i}"><b>${esc(g)}</b></label> <small>${rdOnline(S.devices.filter(d => d.group === g)).length} в сети</small></td>
+        <td><select id="rdGroupScenario${i}" data-group="${esc(g)}" onchange="rdGroupCheck(this)">${opts}</select></td>
         <td class="rd-gc" data-gc="${esc(g)}"></td></tr>`).join('')}</table>
       <label class="bulk-row rd-repeat">Повторов на каждом
         <input type="number" id="rdRepeat" value="1" min="1" max="200"></label>
-      <p class="rd-need">Параметры — по умолчанию.</p>`;
+      <p class="rd-need">Параметры — по умолчанию.</p>
+      <p id="rdFormError" class="rd-err" role="alert" hidden></p>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
       <button class="primary" onclick="rdGroupsGo(event)">Запустить</button>`;
     modalSheet('wide');
     openModal();
 }
 
+function rdGroupSelectionKey(sel) {
+    return JSON.stringify([sel.value, rdOnline(S.devices.filter(d => d.group === sel.dataset.group)).sort()]);
+}
+
 async function rdGroupCheck(sel) {
     const cell = document.querySelector(`[data-gc="${CSS.escape(sel.dataset.group)}"]`);
+    const seq = sel._seq = (sel._seq || 0) + 1;
+    const key = rdGroupSelectionKey(sel);
+    sel._check = null;
+    sel._checkKey = null;
     if (!sel.value) return setText(cell, '');
+    setText(cell, '');
+    const scenario = sel.value;
     const serials = rdOnline(S.devices.filter(d => d.group === sel.dataset.group));
+    const current = () => seq === sel._seq && key === rdGroupSelectionKey(sel)
+        && $('modal').classList.contains('on') && [...document.querySelectorAll('.grun select')].includes(sel);
     try {
-        const check = await post('/api/run/preflight', {scenario: sel.value, serials});
+        const check = await post('/api/run/preflight', {scenario, serials});
+        if (!current()) return;
         sel._check = check;
+        sel._checkKey = key;
         const ok = Object.values(check.devices).filter(d => RD_RUNNABLE.has(d.status)).length;
         const skip = serials.length - ok;
         cell.innerHTML = `<span class="rd-c rd-c--ok"><b>${ok}</b> запустятся</span>`
             + (skip ? ` <span class="rd-c rd-c--bad">${skip} пропустим</span>` : '');
     } catch (e) {
+        if (!current()) return;
+        sel._check = null;
+        sel._checkKey = null;
         setText(cell, e.message);
     }
 }
@@ -497,28 +562,53 @@ async function rdGroupCheck(sel) {
 async function rdGroupsGo(ev) {
     const btn = ev && ev.currentTarget;
     if (btn && btn.disabled) return;
-    const repeat = Number($('rdRepeat').value) || 1;
+    const repeatInput = $('rdRepeat');
+    const repeat = Number(repeatInput.value);
+    const error = $('rdFormError');
+    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 200) {
+        repeatInput.setAttribute('aria-invalid', 'true');
+        repeatInput.setAttribute('aria-describedby', 'rdFormError');
+        if (error) { error.hidden = false; error.textContent = t('run.repeat_invalid'); }
+        repeatInput.focus();
+        return;
+    }
+    repeatInput.removeAttribute('aria-invalid');
+    repeatInput.removeAttribute('aria-describedby');
+    if (error) { error.hidden = true; error.textContent = ''; }
     const plan = [...document.querySelectorAll('.grun select')].filter(sel => sel.value);
     /* До блокировки кнопки: иначе она оставалась «Запускаю…» навсегда. */
     if (!plan.length) return toast('выберите сценарий хотя бы для одной группы', 'bad');
+    /* Владение всем обработчиком, не только preflight: другой диалог нельзя
+       закрывать или покидать после ответа старого запроса. */
+    const current = () => $('modal').classList.contains('on')
+        && plan.every(sel => [...document.querySelectorAll('.grun select')].includes(sel));
+    if (!current()) return;
     if (btn) {
         btn.disabled = true;
         btn.textContent = 'Запускаю…';
     }
     let total = 0, phones = 0;
     for (const sel of plan) {
-        if (!sel._check) await rdGroupCheck(sel);
+        if (!current()) return;
+        const key = rdGroupSelectionKey(sel);
+        const scenario = sel.value;
+        if (!sel._check || sel._checkKey !== key) await rdGroupCheck(sel);
+        if (!current()) return;
+        if (!sel._check || sel._checkKey !== key || key !== rdGroupSelectionKey(sel)) continue;
         const devs = (sel._check && sel._check.devices) || {};
         const serials = Object.keys(devs).filter(s => RD_RUNNABLE.has(devs[s].status));
         if (!serials.length) continue;
         try {
-            const res = await post('/api/run', {scenario: sel.value, serials, repeat});
+            const res = await post('/api/run', {scenario, serials, repeat});
+            if (!current()) return;
             total += res.jobs.length;
             phones += serials.length;
         } catch (e) {
+            if (!current()) return;
             toast(`${sel.dataset.group}: ${e.message}`, 'bad');
         }
     }
+    if (!current()) return;
     closeModal();
     if (total) {
         toast(`запущено на ${phones} тел.`, 'ok');

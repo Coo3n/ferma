@@ -55,13 +55,25 @@ function vlmChipPaint() {
 }
 
 async function vlmOpen() {
+    $('mTitle').textContent = t('vlm.zagolovok');
+    $('mBody').innerHTML = `<p class="vlm-note" role="status">${esc(t('agent.zagruzka'))}</p>`;
+    $('mActs').innerHTML = `<button onclick="closeModal()">${esc(t('vlm.zakryt'))}</button>`;
+    modalSheet('wide', 'vlm-sheet');
+    openModal();
+    const loading = $('mBody').firstElementChild;
+    const ownsDialog = () => $('modal').classList.contains('on')
+        && $('mBody').firstElementChild === loading;
+    let d;
     try {
-        VLM.data = await api('/api/vlm');
+        d = await api('/api/vlm');
     } catch (e) {
+        if (!ownsDialog()) return;
+        $('mBody').innerHTML = `<p class="vlm-note" role="alert">${esc(t('vlm.ne_zagruzilos'))}</p>`;
         toast(t('vlm.ne_zagruzilos'), 'bad');
         return;
     }
-    const d = VLM.data;
+    if (!ownsDialog()) return;
+    VLM.data = d;
     const locked = (d.locked || []).length
         ? `<p class="vlm-note">${esc(t('vlm.ot_servera', {list: d.locked.join(', ')}))}</p>` : '';
     $('mTitle').textContent = t('vlm.zagolovok');
@@ -69,41 +81,48 @@ async function vlmOpen() {
       <div class="vlm-form">
         <p class="vlm-lead">${esc(t('vlm.opisanie'))}</p>
         <label class="vlm-switch">
-          <input type="checkbox" id="vlmOn" ${d.enabled ? 'checked' : ''}>
-          <span><b>${esc(t('vlm.vkl'))}</b><small>${esc(t('vlm.vkl_podpis'))}</small></span>
+          <input type="checkbox" role="switch" id="vlmOn" aria-describedby="vlmOnHint" ${d.enabled ? 'checked' : ''}>
+          <span><b>${esc(t('vlm.vkl'))}</b><small id="vlmOnHint">${esc(t('vlm.vkl_podpis'))}</small></span>
         </label>
-        <div class="vlm-group">
-          <h4>${esc(t('vlm.gruppa_kuda'))}</h4>
-          <label>${esc(t('vlm.adres'))}<input id="vlmUrl" value="${esc(d.url)}" placeholder="http://127.0.0.1:1234/v1"></label>
+        <div class="vlm-grid">
+        <section class="vlm-group" aria-labelledby="vlmConnectionTitle">
+          <h3 id="vlmConnectionTitle">${esc(t('vlm.gruppa_kuda'))}</h3>
+          <label>${esc(t('vlm.adres'))}<input id="vlmUrl" value="${esc(d.url)}" placeholder="http://127.0.0.1:1234/v1" aria-describedby="vlmPrivacy"></label>
+          <label>${esc(t('vlm.klyuch'))}<input id="vlmKey" type="password" value="${esc(d.key)}" autocomplete="off"></label>
+          <div class="vlm-status" id="vlmStatus" role="status" aria-live="polite"></div>
+        </section>
+        <section class="vlm-group" aria-labelledby="vlmModelTitle">
+          <h3 id="vlmModelTitle">${esc(t('vlm.model'))}</h3>
           <label>${esc(t('vlm.preset'))}
-            <select id="vlmPreset" onchange="vlmPick(this.value)">
+            <select id="vlmPreset" onchange="vlmPick(this.value)" aria-describedby="vlmPresetHint" aria-label="${esc(t('vlm.preset'))}">
+              <button type="button"><selectedcontent></selectedcontent></button>
               ${vlmPresets().map(p =>
                 `<option value="${p.id}" ${p.id === vlmPresetOf(d.model).id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
             </select>
           </label>
-          <p class="vlm-calm" id="vlmPresetHint">${esc(vlmPresetOf(d.model).hint)}</p>
-          <div class="vlm-two">
-            <label>${esc(t('vlm.model'))}<input id="vlmModel" value="${esc(d.model)}" placeholder="qwen/qwen3-vl-30b"></label>
-            <label>${esc(t('vlm.klyuch'))}<input id="vlmKey" type="password" value="${esc(d.key)}" autocomplete="off"></label>
-          </div>
-          <div class="vlm-status" id="vlmStatus" role="status" aria-live="polite"></div>
-          <p class="vlm-warn">${esc(t('vlm.privatnost'))}</p>
+          <details class="vlm-details"><summary>${esc(t('vlm.model_details'))}</summary><p class="vlm-calm" id="vlmPresetHint">${esc(vlmPresetOf(d.model).hint)}</p></details>
+          <label>${esc(t('vlm.model'))}<input id="vlmModel" value="${esc(d.model)}" placeholder="qwen/qwen3-vl-30b"></label>
+        </section>
+        </div>
+        <div class="vlm-safety">
+          <p class="vlm-warn" id="vlmPrivacy">${esc(t('vlm.privatnost'))}</p>
           <p class="vlm-calm">${esc(t('vlm.bezopasno'))}</p>
         </div>
-        <div class="vlm-group">
-          <h4>${esc(t('vlm.gruppa_limity'))}</h4>
+        <details class="vlm-group vlm-details">
+          <summary>${esc(t('vlm.gruppa_limity'))}</summary>
           <div class="vlm-two">
             <label>${esc(t('vlm.na_zadachu'))}<input id="vlmJob" type="number" min="0" max="50" value="${esc(d.max_per_job)}"></label>
             <label>${esc(t('vlm.v_sutki'))}<input id="vlmDay" type="number" min="0" value="${esc(d.max_per_day)}"></label>
           </div>
           <p class="vlm-calm">${esc(t('vlm.segodnya', {n: d.used_today, m: d.max_per_day}))}</p>
-        </div>
+        </details>
         ${locked}
       </div>`;
     $('mActs').innerHTML = `
       <button onclick="closeModal()">${esc(t('vlm.zakryt'))}</button>
       <button id="vlmTestBtn" onclick="vlmTest()">${esc(t('vlm.proverit'))}</button>
       <button class="primary" id="vlmSaveBtn" onclick="vlmSave()">${esc(t('vlm.sohranit'))}</button>`;
+    modalSheet('wide', 'vlm-sheet');
     openModal();
 }
 
@@ -128,31 +147,36 @@ function vlmStatus(text, ok) {
 
 async function vlmSave() {
     const btn = $('vlmSaveBtn');
+    if (!btn || btn.disabled) return;
+    const ownsDialog = () => $('vlmSaveBtn') === btn && $('modal').classList.contains('on');
     btn.disabled = true;   // пока запрос не вернулся — второй раз не жмём
     try {
         VLM.data = await api('/api/vlm', {
             method: 'PUT', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(vlmForm())});
         vlmChipPaint();
-        closeModal();
+        if (ownsDialog()) closeModal();
         toast(t('vlm.sohraneno'));
     } catch (e) {
-        vlmStatus(e.message, false);
+        if (ownsDialog()) vlmStatus(e.message, false);
+    } finally {
         btn.disabled = false;
     }
 }
 
 async function vlmTest() {
     const btn = $('vlmTestBtn');
+    if (!btn || btn.disabled) return;
+    const ownsDialog = () => $('vlmTestBtn') === btn && $('modal').classList.contains('on');
     btn.disabled = true;
     vlmStatus(t('vlm.proveryayu'));
     try {
         const r = await api('/api/vlm/test', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(vlmForm())});
-        vlmStatus(r.ok ? t('vlm.svyaz_ok', {text: r.reply}) : t('vlm.svyaz_ploho', {text: r.error}), r.ok);
+        if (ownsDialog()) vlmStatus(r.ok ? t('vlm.svyaz_ok', {text: r.reply}) : t('vlm.svyaz_ploho', {text: r.error}), r.ok);
     } catch (e) {
-        vlmStatus(e.message, false);
+        if (ownsDialog()) vlmStatus(e.message, false);
     }
     btn.disabled = false;
 }

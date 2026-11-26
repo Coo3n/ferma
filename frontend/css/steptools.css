@@ -422,3 +422,22 @@ button.jchip:hover { filter: brightness(1.25); }
 .jthumb:hover { outline-color: var(--accent-line); }
 .jhead { align-items: center; }
 #recRun .run-opt .ic { width: 14px; height: 14px; color: var(--dim); margin-right: 2px; }
+
+/* A scan-friendly report: fixed number and duration, labels get the space. */
+#jobSteps .jsteps { margin: var(--s3); }
+#jobSteps .jerr { margin-top: 0; padding: var(--s2) var(--s3); }
+#jobSteps .jlist { margin-top: var(--s2); }
+#jobSteps .jlist > summary { color: var(--text); font-weight: 600; padding-block: var(--s1); }
+#jobSteps .jlist ol { padding: 0; margin-top: var(--s1); }
+#jobSteps .jstep { padding: var(--s1) var(--s2); min-height: var(--ctl); box-sizing: border-box; display: grid; align-content: center; border-left: 0; border-bottom: 1px solid var(--line-soft); }
+#jobSteps .jstep::before { content: none; }
+#jobSteps .jhead { display: grid; grid-template-columns: 3ch minmax(0, 1fr) auto 7ch auto; gap: var(--s2); }
+#jobSteps .jl { overflow-wrap: anywhere; }
+#jobSteps .jtime { text-align: right; color: var(--dim); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+#jobSteps .jstep.failed { background: var(--bad-dim); border-radius: var(--r2); border-bottom-color: transparent; }
+#jobSteps .jstep.failed .jl { color: var(--text); }
+#jobSteps .jstep.failed small { color: var(--bad); }
+#jobSteps .jshots { background: var(--panel); margin-left: calc(3ch + var(--s2)); max-width: 100%; box-sizing: border-box; padding: var(--s2); gap: var(--s2); }
+#jobSteps .jshot { gap: var(--s1); }
+#jobSteps .jshot.fail img { max-height: 200px; max-width: 160px; }
+#jobSteps .jtap { animation: none; }

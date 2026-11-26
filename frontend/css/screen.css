@@ -462,12 +462,17 @@
 .pult-dock { display: none; }
 .work.pult-on .pult-dock {
     display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: calc(100% - var(--s4));
+    box-sizing: border-box;
     align-items: center;
     gap: 2px;
     align-self: center;
     margin: 0 auto var(--s3);
     padding: 4px;
-    border-radius: var(--pill);
+    border-radius: var(--r2);
     background: var(--panel2);
 }
 .pult-dock .dk {
@@ -900,8 +905,49 @@ button.pult-job:hover { background: var(--panel3); }
 /* Док под экраном: одинаковый отступ сверху и снизу, ровно по центру. */
 .work.pult-on .pult-dock { margin: var(--s3) auto; }
 
+/* Пульт тоже складывается в одну колонку: его более специфичная desktop-
+   сетка иначе отменяет узкий layout и сжимает зеркало до нулевой ширины. */
+@media (max-width: 900px) {
+    .work.pult-on,
+    .work.pult-on.mirror-off {
+        grid-template-columns: minmax(0, 1fr);
+        /* Не отдавать пульту остаток после min-height зеркала: шапка
+           накладывалась на поле, а внутренняя прокрутка сжималась до 28px. */
+        grid-template-rows: 62vh max-content;
+        align-content: start;
+    }
+    .work.pult-on > .mirror { display: flex; }
+    .work.pult-on > .pult { border-left: none; }
+    .work.pult-on .pult-body { flex: none; overflow: visible; }
+}
+
 /* В конструкторе ввод текста спрятан за «Ввести текст»: шаг «ввести» нужен не
    на каждой записи, а строка с тремя кнопками жила на экране всегда. В пульте
    текст нужен постоянно — там он открыт, а кнопки нет. */
 .work:not(.pult-on) #padText:not(.open) { display: none; }
 .work.pult-on #btnTextToggle { display: none; }
+/* Gestures belong to the remote screen, not browser scrolling/zooming. */
+#screen { touch-action: none; user-select: none; -webkit-user-drag: none; }
+
+/* Frequent keys stay next to the screen; secondary controls have word labels. */
+.pult-dock .pult-more > summary { min-height: 40px; color: var(--text2); }
+.pult-dock .pult-more .recmore-pop {
+    top: auto;
+    bottom: calc(100% + var(--s2));
+    left: auto;
+    right: 0;
+    min-width: 200px;
+    overflow-y: auto;
+    box-shadow: none;
+}
+.pult-dock .pult-more .dk,
+.pult-dock .pult-more .dk-slot > button {
+    justify-content: flex-start;
+    width: 100%;
+    gap: var(--s2);
+    font-size: var(--fs-2);
+    border-radius: var(--r1);
+    flex-shrink: 0;
+}
+.pult-dock .pult-more .dk .dk-l { display: inline; }
+#btnPultRec.on .dk-l { display: none; }
