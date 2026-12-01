@@ -81,6 +81,12 @@ def _parse(payload: dict):
         params = schema.normalize_params(payload.get("params"))
         items = schema.normalize_steps(payload.get("steps"))
         schema.check_params(params, items)
+        if meta.get('resume'):
+            from ..resume import contract, ResumeError
+            try:
+                contract({'meta': meta, 'params': params, 'steps': items})
+            except ResumeError as exc:
+                raise schema.StepError(str(exc)) from None
     except schema.StepError as e:
         raise HTTPException(400, str(e))
     return meta, params, items

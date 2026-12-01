@@ -1,0 +1,299 @@
+import pytest
+from farm import resume
+from farm.resume_store import ResumeError
+
+
+def recipe():
+    wait = lambda text: {'kind': 'wait', 'args': {'on_fail': 'fail', 'timeout': 1},
+                         'any': [f'text="{text}", packageName="org.example"']}
+    return {'meta': {'name': 'safe', 'watch_popups': False, 'human': False,
+                     'resume': {'schema': 1, 'scope': 'screen'}}, 'params': {},
+            'steps': [wait('A'), {'kind': 'tap', 'args': {'x': .5, 'y': .5}}, wait('B'),
+                      {'kind': 'tap', 'args': {'x': .4, 'y': .4}}, wait('C')]}
+
+
+def test_contract_only_explicit_linear_screen_flow():
+    contract = resume.contract(recipe())
+    assert len(contract['actions']) == 2
+    assert contract['actions'][1]['step_index'] == 3
+    for change in ['loop', 'call', 'type']:
+        data = recipe()
+        data['steps'][1]['kind'] = change
+        with pytest.raises(ResumeError):
+            resume.contract(data)
+
+
+def test_contract_refuses_ambiguous_checkpoint_and_preamble():
+    for key in ['watch_popups', 'human']:
+        data = recipe()
+        data['meta'][key] = True
+        with pytest.raises(ResumeError): resume.contract(data)
+    data = recipe()
+    data['steps'][2]['any'].append('text="other", packageName="org.example"')
+    with pytest.raises(ResumeError): resume.contract(data)
+
+
+def test_checkpoint_requires_exact_unique_visible_node():
+    selector = {'text': 'A', 'package': 'org.example'}
+    node = '<node text="A" package="org.example" bounds="[0,0][40,40]" />'
+    assert resume.matches('<hierarchy>' + node + '</hierarchy>', selector)
+    assert not resume.matches('<hierarchy>' + node * 2 + '</hierarchy>', selector)
+    assert not resume.matches('<hierarchy />', selector)
+
+
+@pytest.fixture
+def flow(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import queue
+    from farm import execution, scenarios
+    from farm.recorder.codegen import render_mapped
+    from farm.devices import runner as R
+    from farm.devices.registry import registry
+    source = tmp_path / 'scenario'
+    source.mkdir()
+    data = recipe()
+    code, mapping = render_mapped(data['meta'], {}, data['steps'])
+    data.update(line_map=mapping, code_sha256=hashlib.sha256(code.encode()).hexdigest())
+    (source / 'safe.py').write_text(code)
+    assets = source / 'safe_assets'
+    assets.mkdir()
+    (assets / 'recipe.json').write_text(json.dumps(data))
+    sc = execution.freeze(scenarios._load_file(source / 'safe.py'))
+    service = resume.ResumeService(tmp_path / 'resume')
+    from types import SimpleNamespace
+    monkeypatch.setattr(registry, 'get', lambda serial: SimpleNamespace(online=True, enabled=True, rest='', name=serial))
+    monkeypatch.setattr(registry, 'acquire', lambda *args: True)
+    monkeypatch.setattr(registry, 'release', lambda *args: None)
+    monkeypatch.setattr(resume.accounts, 'snapshot_bindings', lambda serials: {'phone': []})
+    env = dict(package='org.example', activity='org.example/.Main', version='1', width=100, height=200, rotation=0)
+    state = {'text': 'A', 'reads': 0, 'taps': [], 'fail_before_second': True}
+    def observe(serial, package):
+        state['reads'] += 1
+        # First preparation, first pre, first post succeed. The next pre fails
+        # independently; timeline success does not authorize anything.
+        if state['fail_before_second'] and state['reads'] == 4:
+            raise RuntimeError('read unavailable before second tap')
+        return dict(env), f'<hierarchy><node text="{state["text"]}" package="org.example" bounds="[0,0][40,40]" /></hierarchy>'
+    def shell(serial, args, **kwargs):
+        assert args[:2] == ['input', 'tap']
+        state['taps'].append(args[2:])
+        state['text'] = 'B' if len(state['taps']) == 1 else 'C'
+    monkeypatch.setattr(resume, 'observe', observe)
+    monkeypatch.setattr(resume.adb, 'shell', shell)
+    job = R.Job(id='abcdef123456', scenario_key='safe', scenario_name='safe',
+                serial='phone', device_name='phone', params={}, account_bindings=[],
+                account_platforms=[], _scenario=sc)
+    service.prepare(job)
+    runner = R.Runner()
+    q = queue.Queue()
+    monkeypatch.setattr(runner, '_queue_for', lambda serial: q)
+    return service, job, runner, state, env, q
+
+
+def fail_original(flow):
+    service, job, runner, state, env, q = flow
+    with pytest.raises(RuntimeError, match='before second'):
+        service.execute(job, lambda i: None)
+    assert len(state['taps']) == 1
+    assert service.store.checkpoint(job.id)['boundary'] == 1
+    return service.preview(job.id)
+
+
+def test_failed_before_dispatch_continues_suffix_once(flow):
+    service, original, runner, state, env, q = flow
+    preview = fail_original(flow)
+    assert preview['eligible'] and preview['boundary'] == 3
+    assert [s['index'] for s in preview['remaining_steps']] == [3, 4]
+    payload = {'preview_revision': preview['preview_revision'], 'command_id': 'same-command'}
+    accepted = service.accept(runner, original.id, payload)
+    duplicate = service.accept(runner, original.id, payload)
+    assert duplicate['job_id'] == accepted['job_id'] and q.qsize() == 1
+    child = runner.get(accepted['job_id'])
+    service.execute(child, lambda i: None)
+    assert state['taps'] == [['50', '100'], ['40', '80']]
+    assert service.store.attempt(child.id)['state'] == 'confirmed'
+    with pytest.raises(ResumeError): service.execute(child, lambda i: None)
+    with pytest.raises(ResumeError): service.accept(runner, original.id, {**payload, 'command_id': 'different'})
+    assert len(state['taps']) == 2
+
+
+@pytest.mark.parametrize('drift', ['version', 'bindings', 'screen', 'bundle'])
+def test_worker_rechecks_after_preview_before_dispatch(flow, monkeypatch, drift):
+    service, original, runner, state, env, q = flow
+    preview = fail_original(flow)
+    accepted = service.accept(runner, original.id, {'preview_revision': preview['preview_revision'], 'command_id': 'cmd'})
+    if drift == 'version': env['version'] = '2'
+    elif drift == 'bindings': monkeypatch.setattr(resume.accounts, 'snapshot_bindings', lambda serials: {'phone': [{'id': 'changed'}]})
+    elif drift == 'screen': state['text'] = 'different'
+    else:
+        data, _ = service.load(original.id)
+        (service.bundles.root / original.id / 'snapshot' / 'safe.py').write_text('def run(ctx): pass')
+    with pytest.raises((ResumeError, ValueError)):
+        service.execute(runner.get(accepted['job_id']), lambda i: None)
+    assert len(state['taps']) == 1
+    assert service.store.attempt(accepted['job_id'])['state'] == 'failed'
+
+
+def test_timeout_after_dispatch_never_creates_checkpoint(flow, monkeypatch):
+    service, job, runner, state, env, q = flow
+    def unknown(*args, **kwargs):
+        state['taps'].append('possibly sent')
+        raise TimeoutError('unknown transport outcome')
+    monkeypatch.setattr(resume.adb, 'shell', unknown)
+    with pytest.raises(TimeoutError): service.execute(job, lambda i: None)
+    assert len(state['taps']) == 1
+    assert not service.preview(job.id)['eligible']
+    assert service.store.checkpoint(job.id) is None
+
+
+def test_restart_consumes_accepted_attempt_without_dispatch(flow):
+    service, original, runner, state, env, q = flow
+    preview = fail_original(flow)
+    payload = {'preview_revision': preview['preview_revision'], 'command_id': 'cmd'}
+    accepted = service.accept(runner, original.id, payload)
+    assert service.store.recover_interrupted() == 1
+    with pytest.raises(ResumeError): service.execute(runner.get(accepted['job_id']), lambda i: None)
+    assert service.accept(runner, original.id, payload)['attempt']['state'] == 'unknown'
+    assert q.qsize() == 1 and len(state['taps']) == 1
+
+
+def test_api_refuses_arbitrary_boundary_or_inputs(flow):
+    service, original, runner, state, env, q = flow
+    preview = fail_original(flow)
+    for key in ['start_step', 'params', 'serial', 'operation_id']:
+        with pytest.raises(ResumeError):
+            service.accept(runner, original.id, {'preview_revision': preview['preview_revision'], 'command_id': 'cmd', key: 1})
+    assert q.empty()
+
+
+def test_runner_execution_uses_guarded_interpreter_not_python_module(flow, monkeypatch, tmp_path):
+    from farm.devices import runner as R
+    from farm import config
+    service, job, runner, state, env, q = flow
+    monkeypatch.setattr(config, 'ARTIFACTS_DIR', tmp_path / 'artifacts')
+    monkeypatch.setattr(R.compatibility_environment, 'seal_run_environment', lambda job: None)
+    monkeypatch.setattr(R, '_collect_failure_artifacts', lambda *args: None)
+    monkeypatch.setattr(R, '_mark_failed_step', lambda *args: None)
+    monkeypatch.setattr(R, '_record_failure', lambda *args: None)
+    def forbidden(*args, **kwargs):
+        pytest.fail('guarded execution must not construct context/run Python or rescue')
+    monkeypatch.setattr(R, 'DeviceContext', forbidden)
+    monkeypatch.setattr(job._scenario.module, 'run', forbidden)
+    R._execute(job)
+    assert job.status == R.FAILED and len(state['taps']) == 1
+    assert job.to_dict()['resume']['enabled']
+    preview = service.preview(job.id)
+    result = service.accept(runner, job.id, {'preview_revision': preview['preview_revision'], 'command_id': 'worker'})
+    child = runner.get(result['job_id'])
+    monkeypatch.setattr(child._scenario.module, 'run', forbidden)
+    R._execute(child)
+    assert child.status == R.PASSED and child._resume_result == 'confirmed'
+    assert len(state['taps']) == 2
+    assert job.status == R.FAILED, 'suffix success must not rewrite source result'
+
+
+def test_api_contract_rejects_bad_opt_in_at_creation():
+    from farm.api.recorder import _parse
+    from fastapi import HTTPException
+    payload = recipe()
+    assert _parse(payload)[0]['resume'] == {'schema': 1, 'scope': 'screen'}
+    payload['steps'][1] = {'kind': 'key', 'args': {'name': 'back'}}
+    with pytest.raises(HTTPException) as exc: _parse(payload)
+    assert exc.value.status_code == 400
+
+
+def test_checkpoint_evidence_is_durable_not_timeline(flow):
+    import json
+    service, job, runner, state, env, q = flow
+    fail_original(flow)
+    files = list((service.root / 'observations').glob('*.json'))
+    assert files
+    evidence = [json.loads(p.read_text()) for p in files]
+    assert all(e['environment']['version'] == '1' for e in evidence)
+    assert any(e['selector']['text'] == 'B' and 'text="B"' in e['xml'] for e in evidence)
+
+
+def test_cancel_between_read_and_dispatch_does_not_send(flow, monkeypatch):
+    service, job, runner, state, env, q = flow
+    original = service._check
+    def cancel_after_read(data, index):
+        result = original(data, index)
+        job._cancel.set()
+        return result
+    monkeypatch.setattr(service, '_check', cancel_after_read)
+    from farm.context import Cancelled
+    with pytest.raises(Cancelled): service.execute(job, lambda i: None)
+    assert state['taps'] == []
+
+
+def test_disabled_after_preview_never_dispatches(flow, monkeypatch):
+    from farm.devices.registry import registry
+    from types import SimpleNamespace
+    service, job, runner, state, env, q = flow
+    preview = fail_original(flow)
+    payload = {'preview_revision': preview['preview_revision'], 'command_id': 'disabled'}
+    result = service.accept(runner, job.id, payload)
+    monkeypatch.setattr(registry, 'get', lambda serial: SimpleNamespace(online=True, enabled=False, rest=''))
+    with pytest.raises(ResumeError, match='отключён'):
+        service.execute(runner.get(result['job_id']), lambda i: None)
+    assert len(state['taps']) == 1
+    assert service.accept(runner, job.id, payload)['attempt']['state'] == 'failed'
+
+
+def test_group_preparation_failure_enqueues_nothing(flow, monkeypatch):
+    from farm.devices import runner as R
+    service, job, runner, state, env, q = flow
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(resume.accounts, 'snapshot_bindings', lambda serials: {s: [] for s in serials})
+    def device_read(serial, package):
+        if serial == 'bad': raise ResumeError('second device invalid')
+        return dict(env), '<hierarchy><node text="A" package="org.example" bounds="[0,0][40,40]" /></hierarchy>'
+    monkeypatch.setattr(resume, 'observe', device_read)
+    with pytest.raises(ResumeError, match='second device'):
+        runner.submit('safe', ['good', 'bad'], _scenario=job._scenario)
+    assert q.empty() and not runner.jobs
+
+
+def test_group_all_prepared_before_any_queue_put(flow, monkeypatch):
+    service, job, runner, state, env, q = flow
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(resume.accounts, 'snapshot_bindings', lambda serials: {s: [] for s in serials})
+    observed = []
+    def device_read(serial, package):
+        observed.append(serial)
+        assert q.empty()
+        return dict(env), '<hierarchy><node text="A" package="org.example" bounds="[0,0][40,40]" /></hierarchy>'
+    monkeypatch.setattr(resume, 'observe', device_read)
+    monkeypatch.setattr(runner, '_prune', lambda: None)
+    jobs = runner.submit('safe', ['one', 'two'], _scenario=job._scenario)
+    assert observed == ['one', 'two']
+    assert len(jobs) == 2 and q.qsize() == 2
+    assert all(service.store.source(j.id)['serial'] == j.serial for j in jobs)
+
+
+@pytest.mark.parametrize('marker', ['mResumedActivity:', 'topResumedActivity='])
+def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker):
+    calls = []
+    def shell(serial, args, **kwargs):
+        calls.append(args)
+        if args == ['dumpsys', 'activity', 'activities']:
+            return marker + 'ActivityRecord{123 u0 org.example/.Main t1}'
+        if args == ['dumpsys', 'package', 'org.example']:
+            return 'versionCode=123 minSdk=23'
+        if args == ['dumpsys', 'input']:
+            return 'SurfaceOrientation: 0'
+        if args[:2] == ['uiautomator', 'dump']:
+            return 'UI hierchary dumped to: ' + args[2]
+        if args[0] == 'cat':
+            return '<hierarchy><node /></hierarchy>'
+        if args[:2] == ['rm', '-f']: return ''
+        pytest.fail('unexpected screen action ' + repr(args))
+    monkeypatch.setattr(resume.adb, 'shell', shell)
+    monkeypatch.setattr(resume.adb, 'screen_size', lambda serial: (100, 200))
+    first, xml = resume.observe('phone', 'org.example')
+    resume.observe('phone', 'org.example')
+    paths = [a[2] for a in calls if a[:2] == ['uiautomator', 'dump']]
+    assert len(set(paths)) == 2
+    assert first['version'] == '123' and first['activity'] == 'org.example/.Main'
+    assert calls[-1] == ['rm', '-f', paths[-1]]

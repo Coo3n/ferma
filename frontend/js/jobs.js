@@ -494,8 +494,8 @@ function rerunFailedButton(batch, jobs) {
     /* Пока решается пробный запуск, у полосы проверки свои кнопки. */
     const trial = (jobs || []).map(j => j.trial).find(Boolean);
     if (!batch || !plan || (window.rdTrialPending && rdTrialPending(trial))) return '';
-    return `<button class="sm rg-retry" title="Повторить только на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
-      <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>${esc(t('jobs.perezapustit_upavshie', {n: plan.serials.length}))}</button>`;
+    return `<button class="sm rg-retry" title="Запустить весь сценарий заново на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
+      <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Сценарий заново · ${plan.serials.length} тел.</button>`;
 }
 
 /* Через окно запуска, а не напрямую: сводка готовности покажет, если
@@ -1018,7 +1018,7 @@ function jobVisualStepsHtml(job) {
           </button>${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
-    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${selectedEvidence}${comparison}${replay}
+    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${typeof jobResumeButton === 'function' ? jobResumeButton(job) : ''}${selectedEvidence}${comparison}${replay}
       <div class="job-steps-heading"><h4>Ход выполнения</h4>${job.step_total ? `<span>${timeline.length} из ${job.step_total} шагов начато</span>` : ''}</div>
       ${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
 }
@@ -1095,6 +1095,18 @@ function syncJobLive(job) {
 
 /* Screen evidence belongs to the accepted run, never to its green status. */
 function jobExpectedOutcomeHtml(job) {
+    if (job.resume?.enabled) {
+        const result = job.resume.outcome;
+        const valid = result?.scope === 'screen' && ['full', 'suffix'].includes(result.coverage)
+            && ['confirmed', 'not_confirmed'].includes(result.state);
+        const confirmed = valid && result.state === 'confirmed';
+        const subject = valid && result.coverage === 'suffix' ? 'оставшейся части сценария' : 'всего сценария';
+        const label = !valid ? 'Экранный результат продолжения не проверен'
+            : confirmed ? `Контрольные экраны ${subject} подтверждены`
+            : isActive(job.status) ? `Контрольные экраны ${subject} ещё проверяются`
+            : `Контрольные экраны ${subject} не подтверждены`;
+        return `<p class="job-screen-outcome"><svg class="ic" aria-hidden="true"><use href="#i-${confirmed ? 'check' : 'search'}"/></svg>${esc(label)}. Подтверждение относится только к экрану приложения.</p>`;
+    }
     const outcome = job.expected_outcome?.scope === 'screen' ? job.expected_outcome : {};
     const labels = {
         confirmed: 'Ожидаемый текст найден',

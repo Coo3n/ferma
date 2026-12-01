@@ -958,6 +958,12 @@ def normalize_meta(raw) -> dict:
         "watch_popups": bool(raw.get("watch_popups", True)),
         "human": bool(raw.get("human", True)),
     }
+    if raw.get("resume") is not None:
+        from ..resume import normalize_flag, ResumeError
+        try:
+            meta["resume"] = normalize_flag(raw["resume"])
+        except ResumeError as exc:
+            raise StepError(str(exc)) from None
     if raw.get("command"):   # ключ только у команд: рецепты обычных сценариев не меняются
         meta["command"] = True
     return meta

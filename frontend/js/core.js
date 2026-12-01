@@ -329,8 +329,10 @@ async function api(path, options) {
                 ? `сбой на ферме (код ${response.status}) — повторите или перезапустите ферму`
                 : `запрос не прошёл (код ${response.status}) — обновите страницу`));
         failure.status = response.status;
+        failure.command_consumed = body?.command_consumed;
         throw failure;
     }
+    try { window.journeyObserveResponse?.(path, body); } catch (_) {}
     return body;
 }
 

@@ -108,7 +108,7 @@ def validate(payload: dict, blocks: dict | None = None,
                 and step["args"]["install"] and step["args"]["package"] not in library:
             add("warning", i, f"приложения {step['args']['package']} нет в библиотеке — "
                               "шаг сможет только проверить; добавьте APK в "
-                              "Сценарии → Приложения")
+                              "Инструменты → APK-файлы для установки")
     if good and good[-1][1].get("optional"):
         add("warning", good[-1][0], "последний шаг необязателен — прогон "
                                     "пройдёт, даже если он не сработает")

@@ -4249,11 +4249,13 @@ function recPayload(meta) {
 }
 
 function recMeta() {
+    const resume = $('recResume') ? $('recResume').checked : !!REC.edit?.meta?.resume;
     return {
+        ...(resume ? {resume: {schema: 1, scope: 'screen'}} : {}),
         name: ($('recName') && $('recName').value.trim()) || 'Записанный сценарий',
         description: ($('recDesc') && $('recDesc').value.trim()) || '',
-        watch_popups: !$('recPopups') || $('recPopups').checked,
-        human: !$('recHuman') || $('recHuman').checked,
+        watch_popups: $('recPopups') ? $('recPopups').checked : resume ? !!REC.edit?.meta?.watch_popups : true,
+        human: $('recHuman') ? $('recHuman').checked : resume ? !!REC.edit?.meta?.human : true,
         command: $('recCmd') ? $('recCmd').checked : !!REC.command,
     };
 }
@@ -4340,6 +4342,7 @@ function recSaveForm() {
           <label class="kb rec-save-check"><input type="checkbox" id="recPopups" ${popups ? 'checked' : ''}><span>Закрывать всплывающие окна</span></label>
           <label class="kb rec-save-check" title="Паузы, разброс тапов, живые свайпы и печать"><input type="checkbox" id="recHuman" ${human ? 'checked' : ''}><span>Естественные паузы и движения</span></label>
         </fieldset>
+        ${typeof recResumeOption === 'function' ? recResumeOption(meta) : ''}
       </div>
     </details>
     ${runAfter && !правка ? `<p class="rec-save-hint">${esc(t('rec.sohranit_dlya_proverki'))}</p>` : ''}
@@ -4350,6 +4353,7 @@ function recSaveForm() {
         + '<button type="button" class="sm" onclick="closeModal()">Отмена</button>'
         + '<button type="submit" form="recSaveDialogForm" class="primary">Сохранить</button>';
     openModal();
+    if (typeof recResumeToggle === 'function' && $('recResume')?.checked) recResumeToggle();
 }
 
 /* Диалог сохранения отвода. Условие человек выбирает сам: идентификатор

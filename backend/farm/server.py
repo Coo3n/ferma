@@ -24,6 +24,8 @@ log = logging.getLogger("farm.server")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     security.validate_network()
+    from .resume import service as resume_service
+    resume_service.store.recover_interrupted()
     registry.start()
     net.start()
     scheduler.start()

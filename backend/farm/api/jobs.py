@@ -350,3 +350,23 @@ def batch_report(batch: str, download: int = 0):
     return Response(report_html.render_batch_html(
         rows, lambda i: f"/api/jobs/{i}/report.html"),
         media_type="text/html; charset=utf-8", headers=headers)
+
+
+@router.post("/{job_id}/resume-preview")
+def resume_preview(job_id: str):
+    from ..resume import service
+    return service.preview(job_id)
+
+
+@router.post("/{job_id}/resume")
+def resume_job(job_id: str, payload: dict = Body(...)):
+    from ..resume import service, ResumeError
+    try:
+        return service.accept(runner, job_id, payload)
+    except (ResumeError, ValueError) as exc:
+        from fastapi.responses import JSONResponse
+        try:
+            consumed = service.store.command_receipt(payload.get('command_id')) is not None
+        except Exception:
+            consumed = None
+        return JSONResponse({'detail': str(exc), 'command_consumed': consumed}, status_code=409)

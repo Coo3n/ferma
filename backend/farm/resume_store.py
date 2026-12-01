@@ -253,6 +253,26 @@ class ResumeStore:
             row = db.execute('SELECT checkpoint_id,state,evidence FROM attempts WHERE id=?', (attempt_id,)).fetchone()
             return dict(attempt_id=attempt_id, checkpoint_id=row[0], state=row[1], evidence=row[2]) if row else None
 
+    def command_receipt(self, command_id):
+        _text(command_id)
+        with self._db() as db:
+            row = db.execute("SELECT response FROM commands WHERE id=?", (command_id,)).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def source(self, source_id):
+        with self._db() as db:
+            return json.loads(self._source(db, source_id))
+
+    def checkpoint(self, source_id):
+        with self._db() as db:
+            row = db.execute("SELECT id,boundary FROM checkpoints WHERE source_id=? ORDER BY boundary DESC LIMIT 1",
+                             (source_id,)).fetchone()
+            if row is None:
+                return None
+            self._facts(db, source_id, row[1])
+            consumed = bool(db.execute("SELECT 1 FROM attempts WHERE checkpoint_id=?", (row[0],)).fetchone())
+            return dict(id=row[0], boundary=row[1], consumed=consumed)
+
     def recover_interrupted(self):
         """Exclusive startup only, before workers; unknown can never redispatch."""
         with self._db() as db:

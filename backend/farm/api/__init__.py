@@ -49,3 +49,6 @@ from . import ai_local; router.include_router(ai_local.router)  # noqa: E402
 from . import ai as ai_api; router.include_router(ai_api.router)  # noqa: E402
 
 __all__ = ["router"]
+
+from . import journey
+router.include_router(journey.router)

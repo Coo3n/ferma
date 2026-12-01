@@ -128,6 +128,12 @@ class Job:
     _decided: threading.Event = field(default_factory=threading.Event, repr=False)
     _state_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
+    _resume_source: str = field(default="", repr=False)
+    _resume_attempt: str = field(default="", repr=False)
+    _resume_boundary: int = field(default=0, repr=False)
+    _resume_result: str = field(default="", repr=False)
+    _resume_service: object | None = field(default=None, repr=False)
+
     _expected_outcome: dict | None = field(default=None, init=False, repr=False)
     _expected_wait_returned: bool = field(default=False, init=False, repr=False)
     _execution_returned: bool = field(default=False, init=False, repr=False)
@@ -160,6 +166,12 @@ class Job:
     def to_dict(self, with_log: bool = False) -> dict:
         d = {
             "id": self.id,
+            "resume": ({"enabled": True, "source_job_id": self._resume_source,
+                        "attempt_id": self._resume_attempt, "result": self._resume_result,
+                        "scope": "screen", "outcome": {
+                            "state": "confirmed" if self._resume_result == "confirmed" and self.status == PASSED and self.finished_at is not None else "not_confirmed",
+                            "scope": "screen", "coverage": "suffix" if self._resume_attempt else "full"}}
+                       if self._resume_source else {"enabled": False}),
             "task_package_id": self.task_package_id,
             "task_row_id": self.task_row_id,
             "task_attempt": self.task_attempt,
@@ -363,6 +375,7 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
                   "device": job.device_name, "status": job.status,
                   "error": job.error,
                   "expected_outcome": expected_outcome.for_job(job),
+                  "resume": job.to_dict()["resume"],
                   "time_by_reason": job.time_report(),
                   "error_info": explain(job.error, kind=job.failure_kind) if job.error else None,
                   "serial": job.serial, "finished_at": job.finished_at,
@@ -852,6 +865,20 @@ def _execute(job: Job) -> None:
         if sc is None or sc.module is None:
             raise StepFailed("сценарий пропал или не загружается")
 
+        if job._resume_service is not None or (_recipe_for(sc).get("meta") or {}).get("resume"):
+            if job._resume_service is None:
+                raise StepFailed("Режим продолжения требует отдельного подготовленного запуска; пакеты и старые задачи не поддерживаются.")
+            labels = _step_labels(sc)
+            job.step_total = len(labels)
+            job._resume_service.execute(job, lambda i: _open_step(job, i, labels))
+            job._execution_returned = True
+            with job._state_lock:
+                if job._cancel.is_set():
+                    raise Cancelled("отменено")
+                job.status = PASSED
+                job.add_line("Контрольные экраны подтверждены; бизнес-результат этим не проверяется.")
+            return
+
         ctx = DeviceContext(
             serial=job.serial,
             params=job.params,
@@ -1049,6 +1076,9 @@ class Runner:
         sc = execution.freeze(sc)
         if expected_version is not None and versions.version_of(_recipe_for(sc).get("steps", [])) != expected_version:
             raise ValueError("сценарий изменён: повторите проверку версии")
+        resume_mode = bool((_recipe_for(sc).get("meta") or {}).get("resume"))
+        if resume_mode and repeat != 1:
+            raise ValueError("Продолжение экрана пока доступно только для одного повтора на телефон.")
         bindings = (accounts.snapshot_bindings(serials) if _account_bindings is None
                     else _account_bindings)
         account_platforms = _account_platforms(sc)
@@ -1073,14 +1103,20 @@ class Runner:
                     account_bindings=copy.deepcopy(bindings[serial]),
                     account_platforms=account_platforms,
                 )
-                with self._lock:
-                    self.jobs[job.id] = job
-                    self.order.append(job.id)
-                    # put под замком: воркер решает «очередь пуста — выхожу»
-                    # под ним же, и задача не попадёт к уже уходящему потоку.
-                    self._queue_for(serial).put(job.id)
+                from ..resume import service as resume_service
+                resume_service.prepare(job)
+                if not resume_mode:
+                    with self._lock:
+                        self.jobs[job.id] = job
+                        self.order.append(job.id)
+                        # Workers cannot retire between lookup and enqueue.
+                        self._queue_for(serial).put(job.id)
                 created.append(job)
                 log.info("задача %s: %s → %s", job.id, sc.name, dev.name)
+        if resume_mode:
+            # Every accepted snapshot and initial screen is ready BEFORE any
+            # job is visible/queued. Failed preparation cannot partially launch.
+            self.submit_rows(created, lambda: None)
         with self._lock:
             self._prune()   # раз на запуск: проход по журналу, а не по задаче
         return created
@@ -1114,6 +1150,10 @@ class Runner:
         serials = list(dict.fromkeys(serials))
         if len(serials) < 2:
             raise ValueError("для проверки на одном нужно хотя бы два телефона")
+        if repeat != 1:
+            candidate = _scenario or scenarios.get(scenario_key)
+            if candidate is not None and (_recipe_for(candidate).get('meta') or {}).get('resume'):
+                raise ValueError("Продолжение экрана пока доступно только для одного повтора на телефон.")
         first = trial_serial if trial_serial in serials else serials[0]
         for serial in serials:
             if registry.get(serial) is None:
