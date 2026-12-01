@@ -312,7 +312,7 @@
 
 .sch-inline {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--s3);
 }
 
@@ -424,4 +424,13 @@
     .sch-form-timing .sch-inline { margin-top: var(--s3); }
     .sch-form .sch-days { flex-wrap: wrap; }
     .sch-inline { gap: var(--s2); }
+}
+
+/* Native time inputs must fit their grid tracks instead of widening the sheet. */
+.sch-inline > label, .sch-inline input { min-width: 0; }
+@media (max-width: 480px) {
+    .sch-inline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sch-inline > label:last-child { grid-column: 1 / -1; }
+    .sch-form .sch-kind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sch-form .sch-kind button { min-width: 0; white-space: normal; }
 }

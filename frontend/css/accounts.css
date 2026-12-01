@@ -154,7 +154,7 @@
 #view-accounts .acc-detail-head .acc-social > span { width: 32px; height: 32px; }
 #view-accounts .acc-detail-identity { flex: 1; min-width: 0; }
 #view-accounts .acc-detail-head h2 { font-size: var(--fs-5); font-weight: 650; margin: 0 0 var(--s1); overflow-wrap: anywhere; letter-spacing: -.02em; }
-#view-accounts .acc-detail-identity > span { font-size: var(--fs-3); color: var(--text2); }
+#view-accounts .acc-detail-identity > span { font-size: var(--fs-3); color: var(--text2); overflow-wrap: anywhere; }
 #view-accounts .acc-close { flex: 0 0 auto; color: var(--dim); }
 #view-accounts fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
 #view-accounts .acc-binding { padding-bottom: var(--s4); border-bottom: 1px solid var(--line); margin-bottom: var(--s4); }
@@ -251,7 +251,10 @@
     #view-accounts .acc-toolbar .sp { display: none; }
     #view-accounts .acc-toolbar .find { width: auto; min-width: 0; flex: 1 1 auto; }
 }
+/* The editor can be narrow beside the list even in a desktop viewport. */
 @container (max-width: 540px) {
+    #view-accounts .acc-form-grid { grid-template-columns: minmax(0, 1fr); }
+    #view-accounts .acc-state-field { flex-wrap: wrap; }
     #view-accounts .acc-phone-controls { flex-wrap: wrap; }
     #view-accounts .acc-binding-button { flex-basis: 100%; }
     #view-accounts .acc-open-phone { min-height: 40px; }

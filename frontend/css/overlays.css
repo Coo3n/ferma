@@ -86,6 +86,7 @@ details[data-runs-menu] > .runs-more-body {
     width: 440px;
     max-width: 92vw;
     max-height: 84vh;
+    max-height: 84dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 70px rgba(0, 0, 0, .6);
@@ -156,6 +157,8 @@ details[data-runs-menu] > .runs-more-body {
 
 .mbody {
     padding: var(--s4);
+    min-width: 0;
+    min-height: 0;
     overflow-y: auto
 }
 
@@ -306,3 +309,13 @@ body:has(#runbar:not([hidden])) #toast { bottom: 84px; }
 .toast-action { min-height: var(--ctl); align-self: center; padding-inline: var(--s2); }
 .macts:empty, .macts:not(:has(> :not([hidden]):not(.sp))) { display: none; }
 button.secondary { border-color: var(--line-hover); background: var(--panel2); }
+
+/* Keep the title and actions visible while the form body scrolls. */
+.sheet > :is(.mhead, .macts) { flex: 0 0 auto; min-width: 0; }
+.macts > :is(button, a) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.mbody .row > :not(label) { min-width: 0; max-width: 100%; }
+@media (max-width: 480px) {
+    /* A 120px label leaves too little room for an editable value. */
+    .mbody .row:has(> label:not(.kb)) { flex-wrap: wrap; }
+    .mbody .row > label:not(.kb) { flex-basis: 100%; }
+}
