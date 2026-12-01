@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="css/jobs.css">
     <link rel="stylesheet" href="css/bulk.css">
     <link rel="stylesheet" href="css/task-package.css">
+    <link rel="stylesheet" href="css/diagnostic-followups.css">
     <link rel="stylesheet" href="css/queue-forecast.css">
     <link rel="stylesheet" href="css/scenario-comparison.css">
     <link rel="stylesheet" href="css/failure-clusters.css">
@@ -174,6 +175,7 @@
             <button class="sm" onclick="this.closest('details').open=false;toolsOpen()" title="Здоровье телефонов, уведомления, резервная копия, API" data-t-title="tools.podskazka">
                 <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Настройки и диагностика
             </button>
+            <button class="sm" onclick="this.closest('details').open=false;dfOpen()">Сохранённые проверки</button>
             <button class="sm" onclick="restartAdb(event)" aria-describedby="farmReconnectHint" title="Если телефон пропал или завис" data-t-title="nav.esli_telefon_propal_ili">
                 <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span data-t="nav.perepodklyuchit_telefony">Переподключить телефоны</span>
             </button>
@@ -1119,6 +1121,7 @@
 <script src="js/bulk.js"></script>
 <script src="js/rundialog.js"></script>
 <script src="js/task-package.js"></script>
+<script src="js/diagnostic-followups.js"></script>
 <script src="js/accounts.js"></script>
 <script src="js/pult.js"></script>
 <script src="js/files.js"></script>

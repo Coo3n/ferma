@@ -62,6 +62,31 @@ class ReceiptStore:
             db.execute('DELETE FROM receipts WHERE id IN (SELECT id FROM receipts ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)', (MAX_RECEIPTS,))
         return receipt_id
 
+    def historical_device(self, receipt_id, serial):
+        """Validated subset for a historical card; launch resolve remains exact-scope.
+
+        Keep the original assessment and age produced by resolve, never advertise
+        this old receipt as a fresh observation or accept client-provided facts.
+        """
+        if not isinstance(receipt_id, str) or re.fullmatch(r'[0-9a-f]{32}', receipt_id) is None:
+            return None
+        with self.connect() as db:
+            row = db.execute('SELECT data FROM receipts WHERE id=?', (receipt_id,)).fetchone()
+        if row is None:
+            return None
+        try:
+            source = json.loads(row[0])
+            rules = EnvironmentRequirements.model_validate(source['requirements'])
+            if serial not in source['devices']:
+                return None
+            validated = self.resolve(receipt_id, list(source['devices']), rules.revision)
+            if validated['status'] != 'recorded':
+                return None
+            return {'requirements':rules.model_dump(by_alias=True, exclude_none=True),
+                    'requirements_revision':rules.revision, 'device':validated['devices'][serial]}
+        except (ValueError, KeyError, TypeError):
+            return None
+
     def resolve(self, receipt_id, serials, requirements_revision):
         now = time.time()
         fail = lambda reason: unavailable(receipt_id, requirements_revision, reason, now)

@@ -1,0 +1,20 @@
+.diagnostic-followups,.df-card,.df-inline {display:grid;gap:var(--s3);min-width:0;overflow-wrap:anywhere}
+.diagnostic-followups {grid-template-columns:minmax(0,1fr);width:100%}
+.diagnostic-followups>.df-back {justify-self:start}
+.df-inline {margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--line)}
+.diagnostic-followups p,.df-inline p {margin:0;line-height:1.5}
+.df-card-heading {display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3)}
+.df-card-heading>strong {font-size:var(--fs-3)}
+.df-meta,.df-check small,.df-actions span {color:var(--dim);font-size:var(--fs-1)}
+.df-check {display:grid;gap:var(--s1);font-size:var(--fs-2)}
+.df-check .df-comparison {font-size:var(--fs-4);font-weight:600;line-height:1.3;color:var(--text)}
+.df-check .df-assessment {font-size:var(--fs-2);color:var(--text)}
+.df-card details {font-size:var(--fs-1);color:var(--dim)}
+.df-card summary {cursor:pointer;padding:var(--s2) 0;color:var(--text)}
+.df-card details section {padding:var(--s3) 0;border-top:1px solid var(--line)}
+.df-actions {display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.df-list {display:grid;gap:var(--s2)}
+.df-list-item {display:grid;gap:var(--s1);text-align:left;white-space:normal;height:auto;padding:var(--s3)}
+.df-list-item span {font-size:var(--fs-1);color:var(--dim)}
+.diagnostic-followups button:focus-visible,.df-inline button:focus-visible,.df-card summary:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:560px){.df-actions>button {width:100%}.df-list-item {width:100%}}

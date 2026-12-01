@@ -1,10 +1,8 @@
 # Диагностика перед массовым запуском: аудит пробелов
 
-Implementation update, 2026-11-30 22:38: the advisory requirements comparison is
-now implemented; see docs/environment-requirements.md for contract and MCP proof.
-The audit below describes the earlier state. Requirements still live only in the
-open dialog, and linking the observation/rules revision to a launch receipt remains
-unfinished. The cached observation age bug has also been fixed.
+Статус на 2026-12-01, main c638281: этот документ — **исторический аудит**, а не реестр текущих пробелов. Сравнение требований уже реализовано (`docs/environment-requirements.md`). Требования и их revision сохраняются в manifest пакета; server-owned readiness receipts связываются с командами и сохраняются в истории (`task_packages.py`, `task_package_store.py`, `readiness_receipts.py`). Ошибка продления возраста кешированного измерения также исправлена.
+
+Оставшийся проверенный пробел: самостоятельная сохранённая перепроверка одного устройства по прежним условиям без регистрации запуска, в том числе до первой пробы. Спецификация новой работы: `docs/superpowers/specs/2026-12-01-diagnostic-followups.md`. На момент обновления этого заголовка новая работа ещё не завершена. Формулировки «нет» и «не реализовано» ниже относятся к состоянию исходного аудита 30.11, а не к текущему коду.
 
 30.11.2026. Проверены исходники и официальная документация. Реальные устройства, приложения, AI и публикации не запускались. Это предложение контракта, не отчёт о реализованной функции.
 

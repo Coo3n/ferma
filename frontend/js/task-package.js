@@ -719,7 +719,7 @@ function tpReadinessEvidenceTechnical(report) {
     return `<details class="tp-readiness-evidence-technical"><summary>Измерения и способы проверки</summary><p class="tp-readiness-facts">${esc(tpReadinessFacts(report))}</p>
       ${signals.length?`<p class="tp-readiness-meta">Уверенность относится к измерению, а не к допуску приложением.</p><div class="tp-readiness-evidence-signals">${group(false)}</div>${signals.some(s=>tpReadinessEvidenceIntegration(s.id))?`<div class="tp-readiness-evidence-integration"><strong>Нужна проверка внутри приложения</strong><p class="tp-readiness-meta">Эти данные нельзя получить текущим измерением ADB shell.</p>${group(true)}</div>`:''}`:''}</details>`;
 }
-function tpReadinessEvidenceDevice(device,names,configured=false,label=device.serial) {
+function tpReadinessEvidenceDevice(device,names,configured=false,label=device.serial,followup='') {
     const status=tpReadinessEvidenceStatus(device),unknowns=tpReadinessEvidenceUnknowns(device),changes=tpReadinessEvidenceChanges(device);
     return `<li data-tp-key="device:${esc(device.serial)}"><div class="tp-readiness-device"><strong>${esc(label)}</strong><span class="tp-readiness-status tp-readiness-${status}">${names[status]}</span></div>
       <p class="tp-readiness-meta">${esc(tpReadinessTime(device.checked_at))}${device.cached?' · Из кеша':''}</p>
@@ -728,7 +728,7 @@ function tpReadinessEvidenceDevice(device,names,configured=false,label=device.se
       ${unknowns.length?`<p class="tp-readiness-evidence-unknown">Не удалось измерить: ${esc(unknowns.map(s=>tpReadinessEvidenceLabel(s.id)).join(', '))}.</p>`:status==='partial'?'<p class="tp-readiness-evidence-unknown">Часть локальных данных недоступна.</p>':''}
       ${changes.length?`<div class="tp-readiness-evidence-changes"><p class="tp-readiness-meta">С прошлого измерения:</p>${changes.map(c=>`<p>${esc(tpReadinessEvidenceLabel(c.signal_id))}: ${esc(tpReadinessEvidenceValue(c.before,c.before_status))} → ${esc(tpReadinessEvidenceValue(c.after,c.after_status))}${c.before_status==='measured' && c.after_status!=='measured'?'<small>Потеря измерения — это не исчезновение признака.</small>':''}</p>`).join('')}</div>`:''}
       ${device.history?.saved===false && device.history.error_code==='storage_unavailable'?'<p class="tp-readiness-meta">Измерение получено, но историю сохранить не удалось.</p>':''}
-      ${device.report?tpReadinessEvidenceTechnical(device.report):''}</li>`;
+      ${device.report?tpReadinessEvidenceTechnical(device.report):''}${followup}</li>`;
 }
 function tpReadinessHtml(state,action) {
     const scope=tpReadinessScope(state,action);if(!scope)return '';
@@ -746,7 +746,7 @@ function tpReadinessHtml(state,action) {
       ${!result.error && result.receipt_saved===false?'<p class="tp-readiness-meta">Проверка получена, но сохранить её для истории пакета не удалось.</p>':''}
       ${devices.length?`${tpRequirementsOverview(devices,!!scope.requirements)}${scope.requirements?'':`<div class="tp-readiness-counts" role="status">${['error','offline','partial','measured'].filter(status=>counts[status]).map(status=>`<span class="tp-readiness-status tp-readiness-${status}">${names[status]}: ${counts[status]}</span>`).join('')}</div>`}
       ${incomplete?'<p class="tp-readiness-evidence-unknown">Данные получены частично: часть локальных полей недоступна. Это не означает отказ сервера.</p>':''}
-      <details class="tp-readiness-details"${attention || result.hasErrors?' open':''}><summary>Результаты по телефонам${attention?' · требуют внимания':''}</summary><ul>${devices.map(d=>tpReadinessEvidenceDevice(d,names,!!scope.requirements)).join('')}</ul></details>`:''}
+      <details class="tp-readiness-details"${attention || result.hasErrors?' open':''}><summary>Результаты по телефонам${attention?' · требуют внимания':''}</summary><ul>${devices.map(d=>tpReadinessEvidenceDevice(d,names,!!scope.requirements,d.serial,scope.requirements && result.receipt_saved && typeof dfInlineHtml==='function'?dfInlineHtml(state,{receipt_id:result.receipt_id,serial:d.serial},d):'')).join('')}</ul></details>`:''}
       ${result.hasErrors?`<label class="tp-readiness-consent"><input id="tpReadinessConsent" type="checkbox" onchange="tpReadinessAcknowledge(this.checked)"${result.acknowledged?' checked':''}${state.busy?' disabled':''}><span>Продолжить без полной диагностики. Недоступные телефоны могут не запуститься.</span></label>`:`<p class="tp-readiness-meta">${incomplete?'Проверка завершена с неполными данными.':'Измерение завершено.'} Для запуска нажмите отдельную кнопку ниже.</p>`}`}
       </div><p class="tp-readiness-meta">${scope.requirements?'Сравниваем только выбранные условия. Допуск приложения, сервера и Play Integrity неизвестны.':'Это измерения ADB shell. Root приложения, Play Integrity и допуск сервером не проверены; неизвестное значение не означает отказ.'}</p></section>`;
 }
@@ -858,7 +858,7 @@ function tpHistorySummary(entry) {
     return [['mismatch','Расхождения'],['unknown','Не хватает данных'],['matched','Условия совпали'],['not_configured','Без условий']]
         .filter(([status])=>counts[status]).map(([status,label])=>`${label}: ${counts[status]}`).join(' · ') || 'Нет сохранённых измерений';
 }
-function tpHistoryDeviceHtml(serial,device) {
+function tpHistoryDeviceHtml(serial,device,followup='') {
     device=device && typeof device==='object'?device:{};
     const check=device.requirements_check || {},source=device.source_requirements_check;
     const checks=Array.isArray(check.checks)?check.checks.filter(item=>item && typeof item==='object').slice(0,10):[];
@@ -875,7 +875,7 @@ function tpHistoryDeviceHtml(serial,device) {
         const id=typeof item.id==='string'?item.id:'',label=id==='min_api'?'Минимальный API':id==='emulator_policy'?'Эмуляторы':id.startsWith('app:')?id.slice(4,204)+' · versionCode':'Условие';
         return `<li><strong>${esc(label)}</strong><span>${esc(tpHistoryAssessment(item.status))}</span><p>Ожидалось: ${esc(value(item.expected))} → измерено: ${esc(value(item.observed))}</p><p class="tp-readiness-meta">${esc(tpReadinessTime(item.observed_at))} · ${esc(typeof item.method==='string'?item.method.slice(0,256):'Способ неизвестен')}${item.reason?` · ${esc(tpRequirementsReason(item.reason))}`:''}</p></li>`;
       }).join('')}</ul>`:check.status==='not_configured'?'<p class="tp-readiness-meta">Условия не были заданы; сохранены доступные измерения окружения.</p>':'<p class="tp-readiness-meta">Сравнение условий не сохранилось. Результат неизвестен.</p>'}
-      ${device.report?tpReadinessEvidenceTechnical(device.report):'<p class="tp-readiness-meta">Подробные измерения недоступны.</p>'}</details>`;
+      ${device.report?tpReadinessEvidenceTechnical(device.report):'<p class="tp-readiness-meta">Подробные измерения недоступны.</p>'}${followup}</details>`;
 }
 function tpReadinessHistoryHtml(pkg) {
     const history=Array.isArray(pkg.readiness_history)?pkg.readiness_history.filter(entry=>entry && typeof entry==='object'):[];
@@ -893,7 +893,7 @@ function tpReadinessHistoryHtml(pkg) {
           ${entry.mode==='accept' && entry.status==='recorded'?'<p class="tp-readiness-meta">Перед пробой проверены все телефоны таблицы. Команда запускает только выбранную строку.</p>':''}
           ${rows.length?`<div class="tp-history-rows">${rows.map(row=>`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpInspectRow(this.dataset.row)">Строка ${esc(row.line)} · ${esc(row.serial)}</button>`).join('')}</div>`:''}
           <details class="tp-history-reference"><summary>Данные сохранённой проверки</summary><dl><dt>Проверено</dt><dd>${esc(tpReadinessTime(entry.checked_at))}</dd><dt>Команда</dt><dd>${esc(entry.command_id || 'Неизвестна')}</dd><dt>Проверка</dt><dd>${esc(entry.receipt_id || 'Не сохранена')}</dd><dt>Версия условий</dt><dd>${esc(entry.requirements_revision || 'Условия не заданы')}</dd><dt>Версия пакета</dt><dd>${esc(entry.manifest_revision || 'Неизвестна')}</dd></dl></details>
-          ${entry.status==='recorded'?serials.map(serial=>tpHistoryDeviceHtml(serial,entry.devices?.[serial])).join(''):''}</details>`;
+          ${entry.status==='recorded'?serials.map(serial=>tpHistoryDeviceHtml(serial,entry.devices?.[serial],typeof dfInlineHtml==='function'?dfInlineHtml(TP,{package_id:pkg.package_id,command_id:entry.command_id,serial},entry.devices?.[serial]):'')).join(''):''}</details>`;
       }).join(''):'<p class="tp-readiness-meta">К этому пакету не приложены проверки. Восстановить прежнее окружение по текущему состоянию телефонов нельзя.</p>'}</details>`;
 }
 

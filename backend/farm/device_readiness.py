@@ -53,6 +53,7 @@ class ReadinessChecker:
 
     def _observe(self, serial: str, deadline: float, save, packages: tuple[str, ...] = ()) -> tuple[float, dict]:
         started = self._clock()
+        observation_started_at = _now()
         if started >= deadline:
             return started, _error('timeout')
         device = registry.get(serial)
@@ -84,6 +85,7 @@ class ReadinessChecker:
                     result['_app_error'] = 'read_error'
             else:
                 result['_app_error'] = 'timeout'
+        result['observation_started_at'] = observation_started_at
         return started, result
 
     def _finished(self, key: tuple[str, tuple[str, ...]], future: Future):
