@@ -349,10 +349,10 @@ function repairMessage(text, retry) {
         `<div class="rp-msg" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>`
         + `<p>${esc(text)}</p></div>`,
         '<span class="sp"></span>'
-        + (retry ? '<button class="sm" id="rpRetry">Повторить</button>' : '')
+        + (retry ? '<button class="sm primary" id="rpRetry">Повторить</button>' : '')
         + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(RP.opts) : '')
         + (RP.opts.scenarioKey ? `<button id="rpEdit">${esc(t('repair.open_editor'))}</button>` : '')
-        + '<button class="primary" id="rpClose">Закрыть</button>',
+        + '<button class="sm" id="rpClose">Закрыть</button>',
         retry ? 'rpRetry' : 'rpClose')) return;
     $('rpClose').onclick = closeModal;
     if (retry) $('rpRetry').onclick = retry;

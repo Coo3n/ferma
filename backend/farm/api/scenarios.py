@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import re
+import sqlite3
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
-from .. import block_catalog, execution, guards, obstacle, scenarios, steps_text
+from .. import block_catalog, config, execution, guards, obstacle, scenarios, steps_text
+from ..run_commands import CommandError, RunCommands, command_id, uncertain
 from ..devices.runner import runner
 from ..recorder import save as saver
 from .detours import scan_obstacles
@@ -109,8 +112,62 @@ def scenario_source(key: str):
     return Path(scenario.path).read_text("utf-8")
 
 
+def _command_store():
+    return RunCommands(config.DATA_DIR / 'run-commands.sqlite3')
+
+
+def _command_unavailable(cid):
+    return HTTPException(503, {'code': 'run_command_unavailable', 'command_id': cid,
+        'message': 'Не удалось сохранить или прочитать команду. Восстановите её с прежним command_id.'})
+
+
+@router.get("/api/run/commands/{cid}")
+def run_command_status(cid: str):
+    try:
+        command_id(cid)
+        return _command_store().get(cid)
+    except CommandError as exc:
+        raise HTTPException(exc.status, exc.detail) from None
+    except (OSError, sqlite3.Error):
+        raise _command_unavailable(cid) from None
+
+
 @router.post("/api/run")
 def run_scenario(payload: dict = Body(...)):
+    if 'command_id' not in payload:
+        return _submit_run(payload)
+    cid = payload.get('command_id')
+    try:
+        command_id(cid)
+        batch = _batch_of(payload) or uuid.uuid4().hex[:10]
+        # Workers and concurrent HTTP requests cannot interleave acceptance.
+        # The unique SQLite claim also protects against another server process.
+        with runner._lock:
+            store = _command_store()
+            prior = store.claim(payload, batch)
+            if prior is not None:
+                return prior
+            before = set(runner.jobs)
+            try:
+                result = _submit_run({**payload, 'batch': batch})
+            except HTTPException as exc:
+                if set(runner.jobs) != before:
+                    raise uncertain(cid, batch, 503) from None
+                store.reject(cid, exc.status_code)
+                raise
+            except Exception:
+                # A partial enqueue or lost response from submission cannot be
+                # rolled back safely. Keep the durable unknown claim forever.
+                raise uncertain(cid, batch, 503) from None
+            store.accept(cid, result)
+            return {**result, 'command_id': cid}
+    except CommandError as exc:
+        raise HTTPException(exc.status, exc.detail) from None
+    except (OSError, sqlite3.Error):
+        raise _command_unavailable(cid) from None
+
+
+def _submit_run(payload: dict):
     key = payload.get("scenario")
     serials = payload.get("serials") or []
     if not key:
