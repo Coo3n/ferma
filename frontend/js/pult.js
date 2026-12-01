@@ -153,24 +153,34 @@ const PULT_APP_SEARCH_FROM = 12;
 const PULT_BRAND_PKG = /^(com|org)\.(samsung|sec|google|miui|xiaomi|huawei|oppo|coloros|oplus|vivo|realme|oneplus|motorola|sonymobile|lge|qualcomm|mediatek)\b/;
 
 async function pultLoadApps(serial) {
+    const request = PULT.appsRequest = (PULT.appsRequest || 0) + 1;
     PULT.appsFor = serial;
     pultAppsTab('own');
     const box = $('pultApps');
-    if (!PULT.apps[serial]) {
+    const ownsLoad = () => request === PULT.appsRequest && PULT.appsFor === serial;
+    const current = () => ownsLoad() && S.active === serial && $('pultApps') === box;
+    if (!PULT.apps[serial] || !(PULT.own || {})[serial]) {
         box.innerHTML = `<div class="pult-app-skel" aria-label="${esc(t('pult.zagruzhayu'))}">${
             pultSkelChips([64, 96, 80, 72, 104, 60, 88])}</div>`;
         try {
             const [all, own] = await Promise.all([api(`/api/devices/${serial}/packages`),
-                api(`/api/devices/${serial}/packages?own=1`).catch(() => [])]);
+                api(`/api/devices/${serial}/packages?own=1`).catch(() => null)]);
+            if (!ownsLoad()) return;
             PULT.apps[serial] = all;
-            PULT.own = Object.assign(PULT.own || {}, {[serial]: new Set(own)});
+            PULT.own = Object.assign(PULT.own || {}, {[serial]: own === null ? null : new Set(own)});
         } catch (e) {
+            if (!ownsLoad()) return;
+            const showError = current();
             PULT.appsFor = '';
-            box.innerHTML = `<span class="dim">${esc(t('pult.ne_zagruzilis', {error: e.message}))}</span>`;
+            if (showError) box.innerHTML = `<span class="dim">${esc(t('pult.ne_zagruzilis', {error: e.message}))}</span>`;
             return;
         }
     }
-    if (S.active !== serial) return;
+    if (!current()) {
+        // A settled hidden load must allow pultRender to run again on reopening.
+        if (ownsLoad()) PULT.appsFor = '';
+        return;
+    }
     PULT.query = '';
     pultAppsRender(serial);
     pultAppLabels(serial);
@@ -208,7 +218,10 @@ function pultAppName(serial, pkg) {
 function pultAppsRender(serial) {
     const box = $('pultApps');
     const all = PULT.apps[serial] || [];
-    if (!all.length) {
+    const own = (PULT.own || {})[serial];
+    if (!all.length && own) {
+        setText(document.querySelector('#pultAppsSeg [data-n="own"]'), '0');
+        setText(document.querySelector('#pultAppsSeg [data-n="sys"]'), '0');
         box.innerHTML = `<span class="dim">${t('pult.svoih_prilozheniy_net')}</span>`;
         return;
     }
@@ -219,27 +232,30 @@ function pultAppsRender(serial) {
     /* «Свои» — поставленные человеком (pm list -3), «Системные» — остальные
        со значком: Настройки, Камера, Галерея. Раньше системные прятались за
        строкой «ещё системных: 31» в самом низу прокрутки — её не находили. */
-    const own = (PULT.own || {})[serial];
     rows.forEach(r => {
         r.dup = count[r.name.toLowerCase()] > 1;
         r.sys = own ? !own.has(r.pkg) : PULT_BRAND_PKG.test(r.pkg);
     });
     const nOwn = rows.filter(r => !r.sys).length;
-    setText(document.querySelector('#pultAppsSeg [data-n="own"]'), String(nOwn));
-    setText(document.querySelector('#pultAppsSeg [data-n="sys"]'), String(rows.length - nOwn));
+    setText(document.querySelector('#pultAppsSeg [data-n="own"]'), own ? String(nOwn) : '—');
+    setText(document.querySelector('#pultAppsSeg [data-n="sys"]'), own ? String(rows.length - nOwn) : '—');
     rows.sort((a, b) => (REC_APPS[a.pkg] ? 0 : 1) - (REC_APPS[b.pkg] ? 0 : 1)
         || a.name.localeCompare(b.name, 'ru'));
 
     if (!box.querySelector('.pult-app-list')) {
-        box.innerHTML = '<input type="search" class="pult-app-q" hidden><div class="pult-app-list"></div>';
+        box.innerHTML = '<p class="pult-app-status" role="status" hidden></p><input type="search" class="pult-app-q" hidden><div class="pult-app-list"></div>';
         const q = box.querySelector('.pult-app-q');
         q.addEventListener('input', () => {
             PULT.query = q.value;
             pultAppsRender(S.active);
         });
     }
+    const status = box.querySelector('.pult-app-status');
+    status.hidden = !!own;
+    status.innerHTML = own ? '' : `Не удалось разделить свои и системные приложения. Показан общий список.
+      <button class="sm" onclick="pultLoadApps(${esc(JSON.stringify(serial))})">${esc(t('common.retry'))}</button>`;
     const q = box.querySelector('.pult-app-q');
-    const tabRows = rows.filter(r => (PULT.tab === 'sys') === r.sys);
+    const tabRows = own ? rows.filter(r => (PULT.tab === 'sys') === r.sys) : rows;
     q.hidden = tabRows.length <= PULT_APP_SEARCH_FROM;
     q.placeholder = t('pult.poisk_prilozheniya');
     q.setAttribute('aria-label', t('pult.poisk_prilozheniya'));
@@ -251,7 +267,7 @@ function pultAppsRender(serial) {
     const chip = r => `<button class="chip" data-live data-pkg="${esc(r.pkg)}" title="${esc(r.pkg)}">${pultAvatar(r.name, r.pkg)}${esc(r.name)}${
         r.dup ? ` <small class="dim">${esc(appTail(r.pkg))}</small>` : ''}</button>`;
     let html = shown.map(chip).join('');
-    if (!shown.length) html = `<span class="dim">${t('pult.nichego_ne_nashlos')}</span>`;
+    if (!shown.length && (own || all.length)) html = `<span class="dim">${t('pult.nichego_ne_nashlos')}</span>`;
     const list = box.querySelector('.pult-app-list');
     list.innerHTML = html;
     list.onclick = ev => {

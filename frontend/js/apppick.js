@@ -100,18 +100,25 @@ async function appPickFill(id) {
     const box = $(id);
     if (!box) return;
     const select = box.querySelector('select');
-    const current = box.dataset.value || '';
-    const draw = list => {
+    const input = box.querySelector('input');
+    const initial = box._appPickRequest ? select.value : (box.dataset.value || '');
+    const request = box._appPickRequest = (box._appPickRequest || 0) + 1;
+    const serial = S.active;
+    const draw = (list, current) => {
         const known = list.some(a => a.package === current);
         const rows = list.slice();
-        if (current && !known) rows.unshift({package: current, label: appLabel(current)});
+        if (current && current !== APP_OTHER && !known) rows.unshift({package: current, label: appLabel(current)});
         select.innerHTML = (current ? '' : `<option value="" disabled selected>${esc(t('app.vyberite'))}</option>`)
             + rows.map(a => `<option value="${esc(a.package)}" title="${esc(a.package)}"
                 ${a.package === current ? 'selected' : ''}>${esc(a.label)}</option>`).join('')
-            + `<option value="${APP_OTHER}">${esc(t('app.drugoe'))}</option>`;
+            + `<option value="${APP_OTHER}" ${current === APP_OTHER ? 'selected' : ''}>${esc(t('app.drugoe'))}</option>`;
+        input.hidden = current !== APP_OTHER;
     };
-    draw([]);
-    draw(await appChoices(S.active));
+    draw([], initial);
+    const list = await appChoices(serial);
+    if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || S.active !== serial) return;
+    // The response supplies options, not a new choice: preserve typing during loading.
+    draw(list, select.value);
 }
 
 function appPickValue(id) {

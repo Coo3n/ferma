@@ -353,10 +353,20 @@ function popGapShot(o) {
 async function popTeachGap(i) {
     const o = (POP.gaps || [])[i];
     if (!o || !o.job) return;
+    const request = POP.teachRequest = (POP.teachRequest || 0) + 1;
+    $('mTitle').textContent = t('pop.okno_meshalo');
+    $('mBody').innerHTML = `<p role="status">${esc(t('common.loading'))}</p>`;
+    $('mActs').innerHTML = '';
+    const pending = $('mBody').firstElementChild;
+    const current = () => request === POP.teachRequest && $('modal').classList.contains('on')
+        && $('mBody').firstElementChild === pending;
+    modalSheet('wide');
+    openModal();
     let job = null;
     try {
         job = await api('/api/jobs/' + encodeURIComponent(o.job));
     } catch (e) { /* запуск могли удалить — снимка не будет, учить всё равно можно */ }
+    if (!current()) return;
     const shot = popGapShot(o);   // файл берём прямо по имени: запуска в журнале может уже не быть
     const {title} = schObstacleLabel(o);
     const texts = (o.texts || []).slice(0, 8);
@@ -375,24 +385,25 @@ async function popTeachGap(i) {
             ${recIcon('crosshair')}<span><b>${esc(t('pop.way_knopka_t'))}</b><small>${esc(t('pop.way_knopka'))}</small></span></button>
           <button type="button" class="pop-way" onclick="closeModal();teachDetour('${esc(o.job)}', '${esc(o.file || '')}')">
             ${recIcon('record')}<span><b>${esc(t('pop.way_kliki_t'))}</b><small>${esc(t('pop.way_kliki'))}</small></span></button>
-          <button type="button" class="pop-way quiet" onclick="popIgnoreGap(${i})">
+          <button type="button" class="pop-way quiet" onclick="popIgnoreGap(${esc(JSON.stringify({job: o.job, file: o.file || ''}))})">
             ${recIcon('check')}<span><b>${esc(t('pop.way_ne_pomeha_t'))}</b><small>${esc(t('pop.way_ne_pomeha'))}</small></span></button>
         </div>
       </div>`;
-    $('mActs').innerHTML = `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>`;
-    modalSheet('wide');
-    openModal();
 }
 
-async function popIgnoreGap(i) {
-    const o = (POP.gaps || [])[i];
-    if (!o) return;
+async function popIgnoreGap(o) {
+    if (!o || !o.job) return;
+    const body = $('mBody').firstElementChild, request = POP.teachRequest;
+    const current = () => request === POP.teachRequest && $('modal').classList.contains('on')
+        && $('mBody').firstElementChild === body;
+    if (!current()) return;
     try {
         await post('/api/detours/obstacles/ignore', {job: o.job, file: o.file});
+        if (!current()) return;
         closeModal();
         toast(t('pop.ubrano'), 'ok');
         popRerender();
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
     }
 }

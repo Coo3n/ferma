@@ -89,6 +89,10 @@ async function notifScan() {
         const res = await api(`/api/notifications?packages=${encodeURIComponent(saved.packages.join(','))}&text=${withText ? 1 : 0}`);
         if (!ownsDialog()) return;
         const results = Object.values(res);
+        if (!results.length) {
+            out.innerHTML = '<p class="tool-note" role="status">Нет телефонов в сети. Подключите телефон и повторите проверку.</p>';
+            return;
+        }
         const failures = results.filter(r => r.error);
         const collected = results.filter(r => !r.error);
         const sum = notifSummary(collected);
