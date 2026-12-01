@@ -217,6 +217,7 @@ function tpAssetValid(asset) {
         && Number.isFinite(asset.size) && asset.size>0 && typeof asset.sha256==='string';
 }
 function tpInvalidateAssets(state) {
+    if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     state.seq++;state.preview=null;state.trial='';state.readiness=null;state.commands={};state.error='';state.wavePlan=null;
 }
 async function tpLoadAssets(state=TP) {
@@ -232,7 +233,11 @@ async function tpLoadAssets(state=TP) {
             if(e.status===404){state.assetsSupported=false;state.assetError='';}
             else state.assetError=e.message;
         }
-    }finally {if(tpCurrent(state)){state.assetLoading=false;if(!state.busy && !state.package && !state.pending){if(state.grid)tpDraftPaint(state);else tpRender();}}}
+    }finally {if(tpCurrent(state)){
+        state.assetLoading=false;
+        if(state.assetAssignment && typeof tpDraftAssignmentCurrent==='function' && !tpDraftAssignmentCurrent(state,state.assetAssignment.token))tpDraftAssignmentClear(state);
+        if(!state.busy && !state.package && !state.pending){if(state.grid)tpDraftPaint(state);else tpRender();}
+    }}
 }
 function tpAssetsToggle(element) {
     if(TP && tpCurrent(TP) && element===$('tpAssetsOptions'))TP.assetsOpen=element.open;
@@ -390,6 +395,7 @@ function tpCsvSource(state) {
 }
 function tpChange(field,value,paint=true) {
     if (!TP || TP.busy || TP.pending) return;
+    if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(TP);
     if(field==='csv' && value!==TP.csv && TP.csvFileName)TP.csvFileEdited=true;
     TP[field]=value; TP.sourceOpen=true; TP.seq++; TP.preview=null; TP.trial=''; TP.commands={}; TP.readiness=null; TP.error=''; TP.wavePlan=null;
     if(field==='scenario' || field==='delimiter') TP.mapping={};
@@ -435,6 +441,7 @@ async function tpPreview() {
         if(issue || !state.grid.rows.length){state.error=issue || 'Выберите телефоны в окне запуска.';tpRender();return;}
         tpDraftSync(state);
     }
+    if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     const seq=++state.seq; state.busy=true;state.error='';state.commands={};state.readiness=null;state.wavePlan=null;state.preview=null;state.trial='';tpRender();
     try {
         const data=await post('/api/task-packages/preview',tpPreviewPayload(state));
@@ -467,6 +474,7 @@ async function tpPreview() {
 // Accepted conditions are immutable. They remain diagnostic advice,
 // while subsequent commands compare the same conditions after reopening.
 function tpHydratePackage(state,pkg) {
+    if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     state.package=pkg;
     const rules=pkg.requirements;
     state.requirements={min_api:rules?.min_api==null?'':String(rules.min_api),
@@ -524,6 +532,7 @@ function tpRequirementsEdit(field,value,index) {
     tpRequirementsInvalidate(state);
 }
 function tpRequirementsInvalidate(state) {
+    if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     state.seq++;state.readiness=null;state.commands={};
     const validation=tpRequirements(state),error=$('tpRequirementsError');
     if(error){error.textContent=validation.error;error.hidden=!validation.error;}

@@ -25,6 +25,7 @@ function tpDraftBuild(handoff) {
     const values=Object.fromEntries(columns.map(col=>[col.name,String(handoff.values?.[col.name] ?? col.spec.default ?? '')]));
     const rows=serials.flatMap(serial=>Array.from({length:repeat},(_,index)=>({serial,name:handoff.devices?.find(d=>d.serial===serial)?.name || serial,
         repeat:index+1,values:{...values},files:Object.create(null),account_id:''})));
+    rows.forEach((row,index)=>{row.draftRowId='row-'+(index+1);});
     return {schema,columns,rows,phoneCount:serials.length,repeat,accounts:false};
 }
 function tpDraftPayload(grid) {
@@ -119,7 +120,7 @@ function tpDraftAccounts(value) {
     if(value && TP.grid.columns.length+2>64){TP.error='С аккаунтом получится больше 64 столбцов.';tpRender();return;}
     TP.grid.accounts=value===true;tpDraftSync(TP);tpChange('csv',TP.csv);
 }
-function tpDraftCellHtml(state,row,index,col,columnIndex) {
+function tpDraftCellHtml(state,row,index,col,columnIndex,proposal=null) {
     const file=col?.mode==='file',value=columnIndex===-1?row.account_id:file?row.files[col.name] || '':row.values[col.name];
     const label=columnIndex===-1?'ID аккаунта':col.spec.label || col.name;
     const target=columnIndex===-1?'account_id':col.mode+':'+col.name;
@@ -137,7 +138,7 @@ function tpDraftCellHtml(state,row,index,col,columnIndex) {
     } else if(col && (['text','textarea'].includes(col.type) || String(value).includes('\n'))){
         input=`<textarea rows="2" ${attrs} oninput="${call}">${esc(value)}</textarea>`;
     } else input=`<input type="text" ${attrs}${['number','int','integer','float'].includes(col?.type)?' inputmode="decimal"':''} value="${esc(value)}" oninput="${call}" autocomplete="off">`;
-    return `<td>${input}<small id="${errorId}" class="tp-error tp-draft-cell-error"${messages.length?'':' hidden'}>${esc(messages.join(' · '))}</small></td>`;
+    return `<td>${input}${tpDraftAssignmentCellHtml(state,row,col,proposal)}<small id="${errorId}" class="tp-error tp-draft-cell-error"${messages.length?'':' hidden'}>${esc(messages.join(' · '))}</small></td>`;
 }
 function tpDraftTrialHtml(state,index) {
     const row=state.preview?.rows?.[index];if(!row)return '';
@@ -168,13 +169,117 @@ function tpDraftPaint(state) {
     const restored=state.root.querySelector?.('.tp-draft-scroll');
     if(scroll && restored){restored.scrollTop=scroll.top;restored.scrollLeft=scroll.left;}
 }
+// A proposal belongs to this exact dialog/grid generation, never to a future selection.
+let TP_DRAFT_ASSIGNMENT_SEQUENCE=0;
+function tpDraftAssignmentEmpty(row,name) {
+    return !Object.hasOwn(row.files || {},name) || row.files[name]==='';
+}
+function tpDraftAssignmentAllowed(state,columnName) {
+    return !!state && typeof TP!=='undefined' && TP===state && tpCurrent(state) && !!state.grid
+        && !state.package && !state.draftAccepted && !state.draftChoice && !state.busy && !state.pending
+        && !state.assetLoading && !state.uploadProgress && !state.csvReading && state.assetsSupported===true
+        && !tpDraftSchemaIssue(state) && state.grid.columns.some(col=>col.name===columnName && col.mode==='file')
+        && tpFileParams({params:state.grid.schema}).some(([name])=>name===columnName);
+}
+function tpDraftAssignmentAsset(asset) {
+    return {id:asset.id,name:asset.name,size:asset.size,sha256:asset.sha256};
+}
+function tpDraftAssignmentKey(state) {
+    const assets=(state.assets || []).map(tpDraftAssignmentAsset).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    return JSON.stringify([state.scenario,state.draftId,state.grid.schema,state.grid.columns,state.grid.rows,state.grid.accounts,assets]);
+}
+function tpDraftAssignmentBuild(state,columnName) {
+    if(!tpDraftAssignmentAllowed(state,columnName))throw Error('Таблица или файлы изменились. Сформируйте назначение заново.');
+    const ids=state.grid.rows.map(row=>row.draftRowId);
+    if(ids.some(id=>typeof id!=='string' || !id) || new Set(ids).size!==ids.length)throw Error('Строки таблицы изменились. Начните подготовку заново.');
+    const rows=state.grid.rows.filter(row=>tpDraftAssignmentEmpty(row,columnName));
+    const assets=(state.assets || []).map(tpDraftAssignmentAsset).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+    if(!rows.length)throw Error('В этом столбце нет пустых строк.');
+    if(assets.some(a=>!tpAssetValid(a) || !a.id) || new Set(assets.map(a=>a.id)).size!==assets.length || new Set(assets.map(a=>a.name)).size!==assets.length)
+        throw Error('Выберите файлы с уникальными именами и идентификаторами. Назначения не изменены.');
+    if(!assets.length || (assets.length!==1 && assets.length!==rows.length))
+        throw Error(`Выбрано ${assets.length} файлов, пустых строк — ${rows.length}. Оставьте один общий файл или ровно ${rows.length} ${declOfNum(rows.length,['файл','файла','файлов'])}. Назначения не изменены.`);
+    const pairs=Object.freeze(rows.map((row,i)=>Object.freeze({draftRowId:row.draftRowId,columnName,asset:Object.freeze({...assets[assets.length===1?0:i]})})));
+    const proposal=Object.freeze({token:'assignment-'+(++TP_DRAFT_ASSIGNMENT_SEQUENCE),owner:state,gridOwner:state.grid,draftId:state.draftId,
+        seq:state.seq,key:tpDraftAssignmentKey(state),columnName,pairs,assetCount:assets.length});
+    return proposal;
+}
+function tpDraftAssignmentCurrent(state,token) {
+    const proposal=state?.assetAssignment;
+    if(!proposal || proposal.token!==token || proposal.owner!==state || proposal.gridOwner!==state.grid || proposal.draftId!==state.draftId
+        || proposal.seq!==state.seq || !tpDraftAssignmentAllowed(state,proposal.columnName) || proposal.key!==tpDraftAssignmentKey(state))return false;
+    const ids=new Set(state.grid.rows.map(row=>row.draftRowId));
+    if(ids.size!==state.grid.rows.length)return false;
+    // Missing catalog entries do not prove deletion; changed known metadata does revoke consent.
+    if((state.assets || []).some(asset=>(state.assetCatalog || []).some(item=>item.id===asset.id
+        && JSON.stringify(tpDraftAssignmentAsset(item))!==JSON.stringify(tpDraftAssignmentAsset(asset)))))return false;
+    return proposal.pairs.every(pair=>ids.has(pair.draftRowId)
+        && tpDraftAssignmentEmpty(state.grid.rows.find(row=>row.draftRowId===pair.draftRowId),pair.columnName));
+}
+function tpDraftAssignmentClear(state) {
+    if(!state)return;
+    state.assetAssignment=null;
+    for(const node of state.root?.querySelectorAll?.('.tp-draft-assignment, .tp-draft-assignment-cell') || [])node.hidden=true;
+}
+function tpDraftAssignmentStart(columnName) {
+    const state=TP;if(!state || !tpCurrent(state))return;
+    tpDraftAssignmentClear(state);
+    try {
+        if(!tpDraftAssignmentAllowed(state,columnName))throw Error('Таблица или файлы изменились. Сформируйте назначение заново.');
+        // Old in-memory drafts predate local IDs. Assign once before the immutable snapshot.
+        if(state.grid.rows.every(row=>row.draftRowId===undefined))state.grid.rows.forEach((row,i)=>{row.draftRowId='row-'+(i+1);});
+        state.assetAssignment=tpDraftAssignmentBuild(state,columnName);state.error='';state.draftNotice='';
+        if(!tpDraftAssignmentCurrent(state,state.assetAssignment.token))throw Error('Таблица или файлы изменились. Сформируйте назначение заново.');
+    } catch(error){tpDraftAssignmentClear(state);state.error=error.message;}
+    tpDraftPaint(state);
+}
+function tpDraftAssignmentApply(token) {
+    const state=TP;if(!state)return;
+    if(!tpDraftAssignmentCurrent(state,token)){
+        tpDraftAssignmentClear(state);state.error='Таблица или файлы изменились. Сформируйте назначение заново.';tpDraftPaint(state);return;
+    }
+    const proposal=state.assetAssignment,pairs=new Map(proposal.pairs.map(pair=>[pair.draftRowId,pair]));
+    const rows=state.grid.rows.map(row=>{
+        const pair=pairs.get(row.draftRowId);
+        return pair?{...row,files:{...row.files,[pair.columnName]:pair.asset.name}}:row;
+    });
+    state.grid.rows=rows;tpDraftAssignmentClear(state);tpDraftSync(state);
+    tpChange('csv',state.csv,false);
+    state.draftNotice=`Файлы назначены: ${pairs.size} ${declOfNum(pairs.size,['строка','строки','строк'])}. Проверьте таблицу.`;
+    tpDraftPaint(state);$('tpDraftTable')?.focus({preventScroll:true});
+}
+function tpDraftAssignmentCancel(token) {
+    const state=TP;if(!state || !tpCurrent(state) || state.assetAssignment?.token!==token)return;
+    const index=state.grid.columns.findIndex(col=>col.name===state.assetAssignment.columnName);
+    tpDraftAssignmentClear(state);tpDraftPaint(state);
+    ($('tpDraftAssignmentStart-'+index) || $('tpDraftTable'))?.focus({preventScroll:true});
+}
+function tpDraftAssignmentHtml(state,proposal) {
+    if(!proposal)return '';
+    const label=state.grid.columns.find(col=>col.name===proposal.columnName)?.spec.label || proposal.columnName,n=proposal.pairs.length;
+    const target=`${n} ${declOfNum(n,['пустую строку','пустые строки','пустых строк'])}`;
+    const summary=proposal.assetCount===1?`«${proposal.pairs[0].asset.name}» → ${target} · «${label}». Заполненные ячейки сохранятся.`:
+        `${proposal.assetCount} выбранных файлов → ${target} · «${label}». Файлы — по точному имени; строки — сверху вниз.`;
+    return `<div class="tp-draft-assignment"><p role="status">${esc(summary)}</p><div><button id="tpDraftAssignmentApply" type="button" class="primary" data-assignment-token="${proposal.token}" onclick="tpDraftAssignmentApply(this.dataset.assignmentToken)">Применить к ${n} ${n%10===1 && n%100!==11?'строке':'строкам'}</button><button type="button" data-assignment-token="${proposal.token}" onclick="tpDraftAssignmentCancel(this.dataset.assignmentToken)">Отмена</button></div></div>`;
+}
+function tpDraftAssignmentCellHtml(state,row,col,proposal) {
+    const pair=proposal?.pairs.find(pair=>pair.draftRowId===row.draftRowId && pair.columnName===col?.name);
+    return pair?`<small class="tp-draft-assignment-cell">Будет назначен: ${esc(pair.asset.name)}</small>`:'';
+}
+function tpDraftAssignmentButtonHtml(state,col,index) {
+    if(col.mode!=='file' || state.assetsSupported!==true || !state.assets?.length || !state.grid.rows.some(row=>tpDraftAssignmentEmpty(row,col.name)))return '';
+    return `<button id="tpDraftAssignmentStart-${index}" type="button" class="sm tp-draft-assignment-start" data-column="${esc(col.name)}" onclick="tpDraftAssignmentStart(this.dataset.column)" aria-label="Заполнить пустые: ${esc(col.spec.label || col.name)}"${tpDraftAssignmentAllowed(state,col.name)?'':' disabled'}>Заполнить пустые</button>`;
+}
+
 function tpDraftGridHtml(state) {
     const grid=state.grid,issue=tpDraftSchemaIssue(state),disabled=state.busy?' disabled':'';
     const files=new Set(tpFileParams({params:grid.schema}).map(([name])=>name));
+    const proposal=state.assetAssignment && tpDraftAssignmentCurrent(state,state.assetAssignment.token)?state.assetAssignment:null;
     return `<section class="tp-draft-editor" aria-label="Индивидуальные данные"><div class="tp-draft-summary"><strong>${grid.phoneCount} ${declOfNum(grid.phoneCount,['телефон','телефона','телефонов'])} · ${grid.rows.length} ${declOfNum(grid.rows.length,['задание','задания','заданий'])}</strong><span>${esc(S.scenarios.find(s=>s.key===state.scenario)?.name || state.scenario)}</span></div>
       ${state.draftNotice?`<p class="tp-readiness-meta" role="status">${esc(state.draftNotice)}</p>`:''}${grid.repeat>1?'<p class="tp-readiness-meta">Повторы представлены отдельными строками. Сначала проба, затем остальные строки в выбранном порядке.</p>':''}
       ${issue?`<p class="tp-error" role="alert">${esc(issue)}</p><button onclick="tpOpen(TP.scenario)"${disabled}>Начать подготовку заново</button>`:''}
-      ${grid.rows.length?`<div id="tpDraftTable" class="tp-draft-scroll" tabindex="0" role="region" aria-label="Редактируемая таблица заданий"><table><caption>Индивидуальные данные для каждого задания</caption><thead><tr><th scope="col">Телефон</th>${grid.columns.map((col,i)=>`<th scope="col"><span>${esc(col.spec.label || col.name)}${col.spec.required?' *':''}</span>${files.has(col.name) && state.assetsSupported===true?`<select aria-label="Источник: ${esc(col.spec.label || col.name)}" onchange="tpDraftColumn(${i},this.value)"${disabled}><option value="param"${col.mode==='param'?' selected':''}>Значение</option><option value="file"${col.mode==='file'?' selected':''}>Файл</option></select>`:''}</th>`).join('')}${grid.accounts?'<th scope="col">ID аккаунта</th>':''}<th scope="col" class="tp-draft-check-heading">Проверка</th></tr></thead><tbody>${grid.rows.map((row,i)=>`<tr><th scope="row"><strong>${esc(row.name)}</strong>${grid.repeat>1?`<small>Повтор ${row.repeat} из ${grid.repeat}</small>`:''}${tpDraftTrialHtml(state,i)}<details><summary>Serial</summary><code>${esc(row.serial)}</code></details></th>${grid.columns.map((col,j)=>tpDraftCellHtml(state,row,i,col,j)).join('')}${grid.accounts?tpDraftCellHtml(state,row,i,null,-1):''}${tpDraftStatusHtml(state,i)}</tr>`).join('')}</tbody></table></div>`:'<p class="tp-note">Телефоны не выбраны. Закройте пакет и выберите нужные телефоны в окне запуска.</p>'}
+      ${tpDraftAssignmentHtml(state,proposal)}
+      ${grid.rows.length?`<div id="tpDraftTable" class="tp-draft-scroll" tabindex="0" role="region" aria-label="Редактируемая таблица заданий"><table><caption>Индивидуальные данные для каждого задания</caption><thead><tr><th scope="col">Телефон</th>${grid.columns.map((col,i)=>`<th scope="col"><span>${esc(col.spec.label || col.name)}${col.spec.required?' *':''}</span>${files.has(col.name) && state.assetsSupported===true?`<select aria-label="Источник: ${esc(col.spec.label || col.name)}" onchange="tpDraftColumn(${i},this.value)"${disabled}><option value="param"${col.mode==='param'?' selected':''}>Значение</option><option value="file"${col.mode==='file'?' selected':''}>Файл</option></select>${tpDraftAssignmentButtonHtml(state,col,i)}`:''}</th>`).join('')}${grid.accounts?'<th scope="col">ID аккаунта</th>':''}<th scope="col" class="tp-draft-check-heading">Проверка</th></tr></thead><tbody>${grid.rows.map((row,i)=>`<tr><th scope="row"><strong>${esc(row.name)}</strong>${grid.repeat>1?`<small>Повтор ${row.repeat} из ${grid.repeat}</small>`:''}${tpDraftTrialHtml(state,i)}<details><summary>Serial</summary><code>${esc(row.serial)}</code></details></th>${grid.columns.map((col,j)=>tpDraftCellHtml(state,row,i,col,j,proposal)).join('')}${grid.accounts?tpDraftCellHtml(state,row,i,null,-1):''}${tpDraftStatusHtml(state,i)}</tr>`).join('')}</tbody></table></div>`:'<p class="tp-note">Телефоны не выбраны. Закройте пакет и выберите нужные телефоны в окне запуска.</p>'}
       <div class="tp-draft-tools"><label><input type="checkbox" onchange="tpDraftAccounts(this.checked)"${grid.accounts?' checked':''}${disabled}> Проверять ID аккаунта в каждой строке</label><button type="button" class="sm" onclick="$('tpCsvFile').click()"${disabled}>Заменить таблицу CSV</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" onchange="tpFile(this.files[0])"${disabled} hidden></div>${grid.accounts?'<p class="tp-readiness-meta">ID проверяет существующую привязку, не переключает вход. Оставьте пустым, чтобы использовать текущие аккаунты сценария.</p>':''}
       <p class="tp-readiness-meta">Черновик хранится до обновления этой страницы.</p></section>`;
 }
