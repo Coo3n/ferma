@@ -4390,22 +4390,41 @@ function recTeachForm() {
 }
 
 async function recTeachSubmit() {
+    const teach = REC.teach;
+    if (!teach || teach.saving) return;
+    const form = $('recTeachDialogForm'), steps = REC.steps, params = REC.params;
+    const serial = S.active, view = S.view;
+    const revision = JSON.stringify(recPayload(recMeta()));
+    const formSignature = () => JSON.stringify([$('teachKey')?.value, $('teachName')?.value,
+        $('teachGlobal')?.checked, document.querySelector('input[name="teachWhen"]:checked')?.value]);
+    const formRevision = formSignature();
+    const current = () => REC.teach === teach && REC.steps === steps && REC.params === params
+        && S.active === serial && S.view === view && $('recTeachDialogForm') === form
+        && formSignature() === formRevision
+        && JSON.stringify(recPayload(recMeta())) === revision;
     const выбран = document.querySelector('input[name="teachWhen"]:checked');
     const body = recPayload(recMeta());
     body.key = $('teachKey').value.trim();
     body.name = $('teachName').value.trim();
-    body.when = REC.teach.candidates[Number(выбран.value)].selector;
-    body.package = $('teachGlobal').checked ? '' : (REC.teach.package || '');
+    body.when = teach.candidates[Number(выбран.value)].selector;
+    body.package = $('teachGlobal').checked ? '' : (teach.package || '');
 
+    teach.saving = true;
     try {
         await post('/api/detours', body);
     } catch (e) {
         toast(e.message, 'bad');
         return;
+    } finally {
+        delete teach.saving;
+    }
+    if (!current()) {
+        await loadScenarios(true);
+        return;
     }
     closeModal();
-    const resume = REC.teach.resume;
-    const resumeAt = REC.teach.resumeAt;
+    const resume = teach.resume;
+    const resumeAt = teach.resumeAt;
     REC.teach = null;
     recBanner('');
     /* Вернуть отложенный сценарий; черновик переписываем им же, а не

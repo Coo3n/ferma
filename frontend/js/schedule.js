@@ -4,16 +4,22 @@
    20 минут друг к другу, — телефоны не стартуют разом. Здесь список смен,
    форма и точное время по телефонам. */
 
-const SCH = {items: [], loaded: false, open: new Set(), plans: {}, timer: null};
+const SCH = {items: [], loaded: false, open: new Set(), plans: {}, timer: null,
+    loadSeq: 0, revision: 0, planSeq: {}};
 const SCH_POLL_MS = 15000;
 const SCH_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const SCH_STATUS = {wait: 'Ожидает', started: 'Запущен', skipped: 'Пропущен', unknown: 'Исход неизвестен'};
 
 async function loadSchedules() {
+    const seq = ++SCH.loadSeq, revision = SCH.revision;
+    const current = () => seq === SCH.loadSeq && revision === SCH.revision;
     try {
-        SCH.items = await api('/api/schedules');
+        const items = await api('/api/schedules');
+        if (!current()) return;
+        SCH.items = items;
         SCH.loaded = true;
     } catch (e) {
+        if (!current()) return;
         if (!SCH.loaded) setHTML($('schList'), emptyBig({
             art: 'job', title: t('common.load_error'), text: t('common.load_error_hint'),
             action: {label: t('common.retry'), icon: 'refresh', onClick: 'loadSchedules()'},
@@ -177,8 +183,10 @@ function schCardHtml(s) {
 
 async function schToggle(id, input) {
     input.disabled = true;
+    SCH.revision++;
     try {
         const s = await post(`/api/schedules/${encodeURIComponent(id)}/toggle`, {enabled: input.checked});
+        SCH.revision++;
         toast(s.enabled ? 'расписание включено' : 'расписание выключено', 'ok');
         await loadSchedules();
     } catch (e) {
@@ -192,8 +200,10 @@ async function schToggle(id, input) {
 async function schDelete(id, btn) {
     if (!armConfirm(btn, 'Точно удалить?')) return;
     btn.disabled = true;
+    SCH.revision++;
     try {
         await api(`/api/schedules/${encodeURIComponent(id)}`, {method: 'DELETE'});
+        SCH.revision++;
         SCH.open.delete(id);
         delete SCH.plans[id];
         toast('расписание удалено', 'ok');
@@ -216,9 +226,15 @@ function schTogglePlan(id) {
 }
 
 async function schLoadPlan(id) {
+    const seq = SCH.planSeq[id] = (SCH.planSeq[id] || 0) + 1, revision = SCH.revision;
+    const current = () => seq === SCH.planSeq[id] && revision === SCH.revision
+        && SCH.open.has(id) && SCH.items.some(s => s.id === id);
     try {
-        SCH.plans[id] = await api(`/api/schedules/${encodeURIComponent(id)}/plan`);
+        const plan = await api(`/api/schedules/${encodeURIComponent(id)}/plan`);
+        if (!current()) return;
+        SCH.plans[id] = plan;
     } catch (e) {
+        if (!current()) return;
         SCH.plans[id] = {error: e.message};
     }
     setHTML($('schPlan-' + id), schPlanHtml(SCH.plans[id], id));
@@ -238,8 +254,10 @@ async function schReviewUnknown(id, btn) {
     btn.disabled = true;
     const error = btn.parentElement.querySelector('[role="alert"]');
     if (error) error.hidden = true;
+    SCH.revision++;
     try {
         SCH.plans[id] = await post(`/api/schedules/${encodeURIComponent(id)}/unknown/review`, JSON.parse(btn.dataset.review));
+        SCH.revision++;
         setHTML($('schPlan-' + id), schPlanHtml(SCH.plans[id], id));
         await loadSchedules();
     } catch (e) {
@@ -458,6 +476,7 @@ async function schSave(btn) {
     }
     btn.disabled = true;
     form.dataset.saving = 'true';
+    SCH.revision++;
     try {
         if (id) {
             await api(`/api/schedules/${encodeURIComponent(id)}`, {
@@ -466,6 +485,7 @@ async function schSave(btn) {
         } else {
             await post('/api/schedules', data);
         }
+        SCH.revision++;
         if ($('schForm') === form && $('modal').classList.contains('on')) closeModal();
         toast(id ? 'расписание сохранено' : 'расписание добавлено', 'ok');
         delete SCH.plans[id];

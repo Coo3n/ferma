@@ -737,6 +737,18 @@ function stCurSig() {
     return JSON.stringify([recPayload(meta).steps, REC.params]);
 }
 
+/* A validation/save belongs to the editor and phone that requested it.
+   Compare the payload too: typing does not replace the steps array. */
+function stEditorCurrent() {
+    const edit = REC.edit, teach = REC.teach, steps = REC.steps, params = REC.params;
+    const serial = S.active, view = S.view, builder = REC.builder, request = REC.editRequest;
+    const signature = () => JSON.stringify(recPayload(REC.edit?.meta || {}));
+    const revision = signature();
+    return () => REC.edit === edit && REC.teach === teach && REC.steps === steps
+        && REC.params === params && S.active === serial && S.view === view
+        && REC.builder === builder && REC.editRequest === request && signature() === revision;
+}
+
 function recRunAfterPending() {
     return REC.runAfterAt && Date.now() - REC.runAfterAt < 300000;
 }
@@ -864,15 +876,17 @@ async function recValidate() {
         return null;
     }
     if (!REC.runOpen) recRunOpen();
+    const current = stEditorCurrent();
     const body = recPayload(REC.edit ? REC.edit.meta : recMeta());
     if (S.active) body.serial = S.active;
     let result;
     try {
         result = await post('/api/recorder/validate', body);
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
         return null;
     }
+    if (!current()) return null;
     REC.issues = new Map();
     for (const item of result.errors.concat(result.warnings)) {
         const list = REC.issues.get(item.step) || [];
@@ -931,21 +945,23 @@ async function stEnsureSaved() {
     }
     const sig = stCurSig();
     if (sig === REC.savedSig) return true;
+    const current = stEditorCurrent();
     const body = recPayload(REC.edit.meta);
     body.key = REC.edit.key;
     body.overwrite = true;
     try {
         await post('/api/recorder/save', body);
     } catch (e) {
-        toast('не удалось сохранить перед запуском: ' + e.message, 'bad');
+        if (current()) toast('не удалось сохранить перед запуском: ' + e.message, 'bad');
         return false;
     }
+    if (!current()) return false;
     REC.savedSig = sig;
     REC.base = stSnap();
     localStorage.removeItem(recDraftKey());
     stSyncButtons();
     await loadScenarios(true);
-    return true;
+    return current();
 }
 
 /* Сохранение из формы с галкой «остаться»: сценарий становится правкой
@@ -1018,27 +1034,49 @@ async function recRunGo() {
 
 async function recRunStart() {
     if (!blockEmptyCheck()) return;
+    // Open before taking ownership: recValidate normally opens this panel too.
+    if (!REC.runOpen) recRunOpen();
+    const panel = $('recRun'), fromInput = $('runFrom'), onlyInput = $('runOnly'), shotsInput = $('runShots');
+    if (!REC.runOpen || !panel || !fromInput || !onlyInput || !shotsInput) return;
+    const fromValue = fromInput.value, from = Number(fromValue), only = !!onlyInput.checked;
+    const speed = Number(REC.runSpeed), shots = !!shotsInput.checked;
+    if (fromInput.value === '' || !Number.isInteger(from) || from < 0 || from >= REC.steps.length
+        || !Number.isFinite(speed) || speed <= 0) return;
+    const editorCurrent = stEditorCurrent();
+    const current = () => editorCurrent() && REC.runOpen && $('recRun') === panel
+        && $('runFrom') === fromInput && $('runOnly') === onlyInput && $('runShots') === shotsInput
+        && fromInput.value === fromValue && !!onlyInput.checked === only
+        && Number(REC.runSpeed) === speed && !!shotsInput.checked === shots;
     const check = await recValidate();
+    if (!current()) return;
     if (!check || !check.ok) {
         if (check) toast('в сценарии есть ошибки — запуск отменён', 'bad');
         return;
     }
     if (!(await stEnsureSaved())) return;
-    const from = Number(($('runFrom') || {}).value) || 0;
-    const only = !!($('runOnly') || {}).checked;
-    const speed = Number(REC.runSpeed) || 1;
+    if (!current()) return;
+    const edit = REC.edit, teach = REC.teach, serial = S.active, request = REC.editRequest;
+    const hSig = stHist.lastSig;
+    const ownsRun = () => REC.edit === edit && REC.teach === teach
+        && S.active === serial && REC.editRequest === request;
     let result;
     try {
         result = await post('/api/run', {scenario: REC.edit.key, serials: [S.active],
             start_step: from, stop_step: only ? from + 1 : null, speed: speed,
-            step_shots: !!($('runShots') || {}).checked});
+            step_shots: shots});
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
+        return;
+    }
+    // The scope was already sent. Edits or a closed panel must not forget the
+    // accepted job and unlock another launch. A different editor owns no status.
+    if (!ownsRun()) {
+        if (window.pollJobs) pollJobs();
         return;
     }
     const job = result.jobs[0];
-    REC.run = {id: job.id, job: job, active: true, stale: false, from: from, only: only,
-        hSig: stHist.lastSig, timer: null};
+    REC.run = {id: job.id, job: job, active: true, stale: !editorCurrent(), from: from, only: only,
+        hSig: hSig, timer: null};
     stRunRenderStatus();
     stRunPoll();
     if (window.pollJobs) pollJobs();
