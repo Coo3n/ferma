@@ -3,12 +3,11 @@
 function scenarioCreateOpen() {
     $('mTitle').textContent = t('scen.create');
     $('mBody').innerHTML = `<div class="scenario-create">
-      <button onclick="showOnceStart()"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span><b>${esc(t('scen.create_show_once'))}</b><small>${esc(t('scen.create_show_once_hint'))}</small></span></button>
       <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
-      <details><summary>${esc(t('scen.create_advanced'))}</summary><button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button></details>
+      <button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
     </div>`;
-    $('mActs').innerHTML = `${typeof showOnceLocal === 'function' && showOnceLocal()?.id ? '<button onclick="showOnceOpen(true)">Продолжить проверку записи</button>' : ''}<button class="ghost" onclick="scenarioCreateChoose('gallery')">${esc(t('scen.create_gallery'))}</button>
-        <button onclick="closeModal()">${esc(t('scen.create_cancel'))}</button>`;
+    $('mActs').innerHTML = typeof showOnceLocal === 'function' && showOnceLocal()?.id
+        ? '<button onclick="showOnceOpen(true)">Продолжить проверку записи</button>' : '';
     openModal();
 }
 

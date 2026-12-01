@@ -13,7 +13,7 @@
 
 .ai-head { display: grid; gap: var(--s2); }
 .ai-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.ai-bar button[data-act="settings"] { background: var(--panel2); border: 1px solid var(--line-soft); padding-inline: var(--s3); }
+.ai-bar .ai-settings { min-width: 44px; min-height: 44px; flex-shrink: 0; }
 .ai-meta { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .ai-spacer { flex: 1 1 0; }
 .ai-dim { color: var(--text2); font-size: var(--fs-1); }
@@ -176,3 +176,9 @@
 #aiWiz .ai-block-unavailable ul { display: grid; gap: var(--s2); max-height: 180px; overflow-y: auto; }
 .ai-block-unavailable small { display: block; margin-top: var(--s1); }
 @media (max-width: 560px) { .ai-build-mode { grid-template-columns: minmax(0, 1fr); } }
+
+/* Secondary composition controls stay available without competing with the task. */
+.ai-disclosure > summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.ai-disclosure[open] > summary { margin-bottom: var(--s2); color: var(--text); }
+.ai-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r1); }
+.ai-disclosure > .ai-build-mode { margin: 0; }

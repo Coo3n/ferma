@@ -98,7 +98,7 @@
 <a class="skip" href="#main" data-t="common.k_osnovnomu_soderzhimomu">К основному содержимому</a>
 
 <header>
-    <h1><a class="home-link" href="#start" aria-label="Главная">
+    <h1><a class="home-link" href="#fleet" aria-label="Главная">
         <span class="mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
                 <path d="M7 9.5h10v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 16.5z" fill="currentColor"/>
@@ -114,9 +114,13 @@
     </a></h1>
 
     <nav class="nav" aria-label="Разделы" data-t-aria-label="nav.razdely">
-        <button class="navbtn" data-view="start" onclick="showView('start')">
+        <button class="navbtn" data-view="fleet" onclick="showView('fleet')">
+            <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
+            <span data-t="nav.phones">Телефоны</span>
+        </button>
+        <button class="navbtn" data-view="start" onclick="showView('scen')">
             <svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg>
-            <span data-t="nav.task">Задача</span>
+            <span data-t="nav.task">Сценарии</span>
         </button>
         <button class="navbtn" data-view="jobs" onclick="showView('jobs')">
             <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>
@@ -125,10 +129,6 @@
                 <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
                 <span class="badge b-failed" id="navDeviations" hidden title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="navDeviationsCount"></span></span>
             </span>
-        </button>
-        <button class="navbtn" data-view="fleet" onclick="showView('fleet')">
-            <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
-            <span data-t="nav.phones">Телефоны</span>
         </button>
     </nav>
 
@@ -1018,8 +1018,8 @@
        видит, что нужный раздел уже включён, и ничего не переключает, —
        ни подсветка вкладки, ни анимация появления не перезапускаются. */
     (function () {
-        var name = location.hash.replace(/^#/, '').split('/')[0] || 'start';
-        if (!document.getElementById('view-' + name)) name = 'start';
+        var name = location.hash.replace(/^#/, '').split('/')[0] || 'fleet';
+        if (!document.getElementById('view-' + name)) name = 'fleet';
         document.getElementById('view-' + name).classList.add('on');
         window.syncAreaNav = function (view) {
             var area = ['fleet', 'device', 'accounts'].includes(view) ? 'fleet'

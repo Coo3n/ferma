@@ -527,6 +527,7 @@ function aiRender() {
     const selection = focused && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : null;
     const phoneScroll = box.querySelector('.ai-phones')?.scrollTop || 0;
     const scenarioActionsOpen = box.querySelector('.ai-scenario-actions')?.open || false;
+    const disclosures = [...box.querySelectorAll('details[data-ai-disclosure]')].map(el => [el.dataset.aiDisclosure, el.open]);
     const [body, side] = [aiStage0, aiStage1, aiStage2, aiStage3][W.stage]();
     box.innerHTML = aiHeader() + aiTrialRecoveryPanel() + aiStepper() + `<div class="ai-grid${side ? '' : ' ai-solo'}">
         <div class="ai-body">${body}</div>${side ? `<aside class="ai-side" aria-label="Сводка">${side}</aside>` : ''}</div>
@@ -535,6 +536,10 @@ function aiRender() {
     if (phones) phones.scrollTop = phoneScroll;
     const scenarioActions = box.querySelector('.ai-scenario-actions');
     if (scenarioActions) scenarioActions.open = scenarioActionsOpen;
+    for (const [key, open] of disclosures) {
+        const el = box.querySelector(`details[data-ai-disclosure="${key}"]`);
+        if (el) el.open = open;
+    }
     if (identity) {
         const el = [...box.querySelectorAll(`[${identity}]`)].find(el => el.getAttribute(identity) === value
             && (index === null || el.getAttribute('data-i') === index)
@@ -549,13 +554,15 @@ function aiRender() {
 function aiHeader() {
     const b = aiRunBadge(W.runs, W.dirty, W.steps.length > 0);
     const saved = W.saved && !W.dirty;
+    const needsSettings = aiDraftConnectionError({message: W.draftMsg})
+        || (W.set && (W.set.enabled === false || !W.set.url || !W.set.model));
     // Две плашки вместо четырёх: «сохранено/черновик» и состояние проверки. Этап виден в степпере,
     // версия — в подсказке (она нужна, чтобы понимать, к чему относится проверка).
     const ver = W.version ? ` title="${esc(t('ai.version_hint', {version: W.version}))}"` : '';
     return `<header class="ai-head">
       <div class="ai-bar">
         <button class="sm ghost" data-act="close">${aiIc('back')}<span>${esc(W.returnView === 'start' ? t('start.back') : t('scen.stsenarii'))}</span></button>
-        <button class="sm ghost" data-act="settings" aria-label="Настройки ИИ">${aiIc('gear')}<span>Настройки ИИ</span></button>
+        <button class="sm ghost ai-settings" data-act="settings" aria-label="Настройки ИИ" title="Настройки ИИ">${aiIc('gear')}${needsSettings ? '<span>Настройки ИИ</span>' : ''}</button>
       </div>
       <h2>${esc(W.name || t('ai.new_scenario'))}</h2>
       <div class="ai-meta"${ver}>
@@ -633,12 +640,15 @@ function aiStage0() {
           <option value="">Без телефона</option>
           ${phones.map(d => `<option value="${esc(d.serial)}" ${d.serial === W.serial ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
         </select></label>
-      ${aiBlocksForm()}
+      <details class="ai-disclosure" data-ai-disclosure="blocks" ${W.useBlocks ? 'open' : ''}>
+        <summary data-focus="saved-actions">${esc(W.useBlocks ? t('ai.saved_actions_active') : t('ai.use_saved_actions'))}</summary>
+        ${aiBlocksForm()}
+      </details>
       ${aiErr(W.draftMsg)}
       ${aiDraftConnectionError({message: W.draftMsg}) ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
-      ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : `<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>`}
+      ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : ` ${W.questions ? '<details class="ai-disclosure" data-ai-disclosure="restart"><summary data-focus="restart-draft">' + esc(t('ai.restart_draft')) + '</summary>' : ''}<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>${W.questions ? '</details>' : ''}`}
     </section>${qs}`;
-    const side = scen.length ? `<section class="ai-card">
+    const side = scen.length && W.returnView !== 'start' ? `<section class="ai-card">
       <label>${t('section.gallery')}
         <span class="ai-row">
           <select data-in="pick">

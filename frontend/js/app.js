@@ -20,7 +20,7 @@ const VIEWS = ['start', 'fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'd
    Уход с устройства ставит запись на паузу: она держит экран замороженным,
    а вне рабочего места это читается как зависший интерфейс. */
 function showView(name, replaceHistory = false) {
-    if (!VIEWS.includes(name)) name = 'start';
+    if (!VIEWS.includes(name)) name = 'fleet';
     if (name === 'device' && !S.active) {
         toast('сначала откройте телефон', 'bad');
         name = 'fleet';
@@ -83,7 +83,7 @@ function applyHash() {
         showView('device', true);
         return;
     }
-    showView(name || 'start', true);
+    showView(name || 'fleet', true);
 }
 
 window.addEventListener('hashchange', applyHash);
