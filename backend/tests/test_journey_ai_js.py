@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const sent=[];let response={ok:true,status:200,body:{job_id:'trial1'}},failNetwork=false;
-const ctx={console,URLSearchParams,crypto:require('crypto').webcrypto,
+const ctx={console,URLSearchParams,crypto:require('crypto').webcrypto,performance:require('perf_hooks').performance,
  location:{search:'?measure=candidate&case=screen-result'},
  document:{createElement:()=>({style:{}}),body:{append(){}},addEventListener(){}},
  addEventListener(){},setInterval:()=>1,clearInterval(){},t:k=>k,

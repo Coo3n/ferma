@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Literal
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..devices.runner import runner
 from .. import expected_outcome, config
 def code_revision():
@@ -59,10 +59,23 @@ class Strict(BaseModel):
 class Start(Strict):
     variant: Literal['baseline', 'candidate']
     case: Literal['screen-result', 'repeat-run', 'recover-run']
+CAPTURE_MAX_MS = 24 * 60 * 60 * 1000
+
 class Event(Strict):
     event_id: str = Field(pattern=r'^[a-f0-9-]{36}$')
     kind: Literal['click', 'change', 'submitted', 'abandoned']
     job_id: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    elapsed_ms: float | None = Field(default=None, ge=0, le=CAPTURE_MAX_MS, allow_inf_nan=False, strict=True)
+    anchor_rtt_ms: float | None = Field(default=None, ge=0, le=CAPTURE_MAX_MS, allow_inf_nan=False, strict=True)
+
+    @model_validator(mode='after')
+    def capture_pair(self):
+        if (self.elapsed_ms is None) != (self.anchor_rtt_ms is None):
+            raise ValueError('elapsed_ms и anchor_rtt_ms передаются вместе')
+        if self.elapsed_ms is not None and self.kind not in ('click', 'change'):
+            raise ValueError('Время фиксации разрешено только для действий')
+        return self
+
 @router.post('')
 def start(body: Start):
     with _lock:
@@ -71,10 +84,34 @@ def start(body: Start):
             raise HTTPException(409, 'Экспортируйте и очистите журнал замеров')
         key = str(uuid.uuid4())
         _rows[key] = dict(id=key, variant=body.variant, case=body.case, code_revision=code_revision(), synthetic=bool(os.environ.get("FARM_PREVIEW_PORT")), started_at=time.time(),
-            actions=0, action_times=[], events=set(), jobs={}, abandoned=False, first_confirmed_seconds=None,
-            first_confirmed_actions=None)
+            actions=0, action_bounds=[], events=set(), jobs={}, abandoned=False, first_confirmed_seconds=None,
+            first_confirmed_actions=None, first_confirmed_actions_min=None, first_confirmed_actions_max=None)
         save()
         return {'id': key}
+def action_interval(row, body):
+    received = max(0.0, time.time() - row['started_at'])
+    if body.elapsed_ms is None:
+        return [0.0, received]  # Legacy events have no trustworthy capture time.
+    lower = max(0.0, (body.elapsed_ms - body.anchor_rtt_ms) / 1000)
+    if lower > received:
+        raise HTTPException(422, 'Время действия позже получения события')
+    return [lower, min(body.elapsed_ms / 1000, received)]
+
+def recount_actions(row):
+    finish = row.get('first_confirmed_seconds')
+    if finish is None:
+        row.update(first_confirmed_actions=None, first_confirmed_actions_min=None, first_confirmed_actions_max=None)
+        return
+    bounds = list(row.get('action_bounds', []))
+    # Schema 1 stored absolute server receipt times, not action capture times.
+    bounds.extend([0.0, max(0.0, stamp - row['started_at'])] for stamp in row.get('action_times', []))
+    minimum = sum(upper <= finish for lower, upper in bounds)
+    maximum = sum(lower <= finish for lower, upper in bounds)
+    # Older records without per-action timing can only widen the upper count.
+    maximum += max(0, row['actions'] - len(bounds))
+    row.update(first_confirmed_actions_min=minimum, first_confirmed_actions_max=maximum,
+               first_confirmed_actions=minimum if minimum == maximum else None)
+
 def refresh(row):
     with runner._lock:
         for key, evidence in row['jobs'].items():
@@ -96,10 +133,11 @@ def refresh(row):
             if confirmed and (row['first_confirmed_seconds'] is None or
                     job.finished_at-row['started_at'] < row['first_confirmed_seconds']):
                 row['first_confirmed_seconds'] = max(0, job.finished_at-row['started_at'])
-                row['first_confirmed_actions'] = sum(t <= job.finished_at for t in row.get('action_times', []))
+    # Late deliveries change the count even after confirmation or job pruning.
+    recount_actions(row)
 def public(row):
     refresh(row)
-    return {k:v for k,v in row.items() if k not in ('events', 'action_times')}
+    return {k:v for k,v in row.items() if k not in ('events', 'action_times', 'action_bounds')}
 @router.post('/{key}/events')
 def event(key: str, body: Event):
     with _lock:
@@ -114,6 +152,7 @@ def event(key: str, body: Event):
             raise HTTPException(409, 'Лимит событий')
         if (body.kind == 'submitted') != (body.job_id is not None):
             raise HTTPException(422, 'job_id разрешён только для submitted')
+        bounds = action_interval(row, body) if body.kind in ('click', 'change') else None
         if body.job_id:
             with runner._lock:
                 job = runner.get(body.job_id)
@@ -124,7 +163,7 @@ def event(key: str, body: Event):
             row['jobs'].setdefault(body.job_id, {})
         if body.kind in ('click', 'change'):
             row['actions'] += 1
-            row.setdefault('action_times', []).append(time.time())
+            row.setdefault('action_bounds', []).append(bounds)
         row['abandoned'] |= body.kind == 'abandoned' and row['first_confirmed_seconds'] is None
         row['events'].add(body.event_id)
         result = public(row)
@@ -145,7 +184,7 @@ def export():
                 unknown_or_pending_jobs=sum(not j.get('terminal') for j in jobs),
                 interventions=sum(j.get('interventions', 0) for j in jobs)))
         save()
-        return {'schema':1, 'scope':'screen-only', 'summary_scope':'real-device-only', 'storage':'local-bounded-json', 'rows':rows, 'summary':summary}
+        return {'schema':2, 'action_counts_scope':'received-events', 'scope':'screen-only', 'summary_scope':'real-device-only', 'storage':'local-bounded-json', 'rows':rows, 'summary':summary}
 @router.delete('')
 def clear():
     with _lock:

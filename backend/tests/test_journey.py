@@ -159,3 +159,119 @@ def test_repeated_recovery_receipt_keeps_one_submitted_job(monkeypatch):
     event(key, 'submitted', job_id='recovered')
     event(key, 'submitted', job_id='recovered')
     assert j.export()['summary'][0]['submitted_jobs'] == 1
+
+
+def captured_journey(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(j, 'time', SimpleNamespace(time=lambda: clock[0]))
+    key = start()
+    job = SimpleNamespace(created_at=101.0, status='passed', finished_at=110.0,
+                          operator_actions=[], error=None)
+    monkeypatch.setattr(j.runner, 'get', lambda _: job)
+    monkeypatch.setattr(j.expected_outcome, 'for_job', lambda _: {'state':'confirmed'})
+    return key, clock
+
+
+@pytest.mark.parametrize('elapsed,rtt,received,want_min,want_max,want_scalar', [
+    (8000, 1000, 112, 1, 1, 1),    # delayed, definitely before completion
+    (10500, 1000, 112, 0, 1, None), # anchor interval straddles completion
+    (12000, 1000, 114, 0, 0, 0),   # definitely after completion
+    (11500, 2000, 111, 0, 1, None), # upper bound is capped at server receipt
+    (10000, 0, 112, 1, 1, 1),      # inclusive completion boundary
+    (10, 20, 112, 1, 1, 1),        # action captured before the start acknowledgement
+])
+def test_capture_interval_counts(monkeypatch, elapsed, rtt, received, want_min, want_max, want_scalar):
+    key, clock = captured_journey(monkeypatch)
+    clock[0] = received
+    event(key, 'submitted', job_id='job')
+    row = event(key, 'click', elapsed_ms=elapsed, anchor_rtt_ms=rtt)
+    assert row['actions'] == 1
+    assert row['first_confirmed_seconds'] == 10
+    assert row['first_confirmed_actions_min'] == want_min
+    assert row['first_confirmed_actions_max'] == want_max
+    assert row['first_confirmed_actions'] == want_scalar
+    assert 'action_bounds' not in row and 'action_times' not in row
+    if received == 111:
+        assert j._rows[key]['action_bounds'] == [[9.5, 11.0]]
+
+
+def test_late_capture_recounts_after_confirmation_prune_and_restart(monkeypatch):
+    key, clock = captured_journey(monkeypatch)
+    clock[0] = 112
+    assert event(key, 'submitted', job_id='job')['first_confirmed_actions'] == 0
+    clock[0] = 113
+    body = j.Event(event_id=str(uuid.uuid4()), kind='click', elapsed_ms=3000, anchor_rtt_ms=100)
+    assert j.event(key, body)['first_confirmed_actions'] == 1
+    assert j.event(key, body)['first_confirmed_actions'] == 1  # retry is not another action
+    monkeypatch.setattr(j.runner, 'get', lambda _: None)
+    clock[0] = 114
+    assert event(key, 'change', elapsed_ms=6000, anchor_rtt_ms=100)['first_confirmed_actions'] == 2
+    for _ in range(2):
+        report = j.export()
+        assert report['schema'] == 2
+        assert report['rows'][0]['first_confirmed_actions_min'] == 2
+        assert report['rows'][0]['first_confirmed_actions_max'] == 2
+    j._loaded_path = None
+    j._rows = {}
+    row = j.current(key)
+    assert row['first_confirmed_seconds'] == 10
+    assert row['first_confirmed_actions'] == 2
+
+
+@pytest.mark.parametrize('payload', [
+    {'elapsed_ms':1}, {'anchor_rtt_ms':1},
+    {'elapsed_ms':float('nan'), 'anchor_rtt_ms':0},
+    {'elapsed_ms':1, 'anchor_rtt_ms':float('inf')},
+    {'elapsed_ms':-1, 'anchor_rtt_ms':0},
+    {'elapsed_ms':1, 'anchor_rtt_ms':-1},
+    {'elapsed_ms':86400001, 'anchor_rtt_ms':0},
+    {'elapsed_ms':1, 'anchor_rtt_ms':86400001},
+    {'elapsed_ms':True, 'anchor_rtt_ms':0},
+    {'elapsed_ms':'100', 'anchor_rtt_ms':0},
+])
+def test_capture_metadata_is_paired_finite_and_bounded(payload):
+    with pytest.raises(ValidationError):
+        j.Event(event_id=str(uuid.uuid4()), kind='click', **payload)
+
+
+def test_future_capture_is_rejected_without_counting(monkeypatch):
+    key, clock = captured_journey(monkeypatch)
+    clock[0] = 111
+    with pytest.raises(j.HTTPException) as error:
+        event(key, 'click', elapsed_ms=13000, anchor_rtt_ms=1000)
+    assert error.value.status_code == 422
+    assert j.current(key)['actions'] == 0
+    assert len(j._rows[key]['events']) == 0
+
+
+def test_capture_metadata_is_for_actions_only():
+    with pytest.raises(ValidationError):
+        j.Event(event_id=str(uuid.uuid4()), kind='submitted', job_id='job', elapsed_ms=1, anchor_rtt_ms=0)
+
+
+def test_legacy_event_uses_receipt_as_upper_bound(monkeypatch):
+    key, clock = captured_journey(monkeypatch)
+    clock[0] = 105
+    event(key, 'click')
+    clock[0] = 112
+    event(key, 'submitted', job_id='job')
+    row = event(key, 'change')
+    assert row['first_confirmed_actions_min'] == 1
+    assert row['first_confirmed_actions_max'] == 2
+    assert row['first_confirmed_actions'] is None
+
+
+@pytest.mark.parametrize('stamps,minimum', [([104.0,112.0],1), ([],0)])
+def test_legacy_saved_timestamps_recount_conservatively(monkeypatch, stamps, minimum):
+    key, clock = captured_journey(monkeypatch)
+    row = j._rows[key]
+    row.pop('action_bounds', None)
+    row.update(actions=2, action_times=stamps, first_confirmed_seconds=10,
+               first_confirmed_actions=2)
+    j.save()
+    j._loaded_path = None
+    j._rows = {}
+    restored = j.current(key)
+    assert restored['first_confirmed_actions_min'] == minimum
+    assert restored['first_confirmed_actions_max'] == 2
+    assert restored['first_confirmed_actions'] is None

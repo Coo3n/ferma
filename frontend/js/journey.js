@@ -8,12 +8,25 @@
     label.textContent = 'Замер сценария · запуск';
     label.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:9999;background:#222;color:white;padding:6px;border-radius:4px;font-size:12px;pointer-events:none';
     document.body.append(label);
-    let chain = send('', {variant, case:task}).then(r => {id=r.id;label.textContent='Замер сценария · локально';})
+    // Server start lies between request and acknowledgement. performance.now
+    // supplies elapsed time only; client wall-clock values never leave the tab.
+    const anchor = performance.now();
+    let anchorRtt = 0;
+    let chain = send('', {variant, case:task}).then(r => {
+        anchorRtt = performance.now() - anchor;
+        id=r.id;label.textContent='Замер сценария · локально';
+    })
         .catch(() => {stopped=true;label.textContent='Замер недоступен';});
     function record(kind, job_id) {
+        // Capture before entering the serial network queue, including before ack.
+        const elapsed = kind === 'click' || kind === 'change' ? performance.now() - anchor : null;
         chain = chain.then(async () => {
             if (stopped || !id) return;
             const event = {event_id:crypto.randomUUID(), kind};
+            if (elapsed !== null) {
+                event.elapsed_ms = elapsed;
+                event.anchor_rtt_ms = anchorRtt;
+            }
             if (job_id) event.job_id=job_id;
             await send('/'+id+'/events', event);
         }).catch(() => {stopped=true;label.textContent='Замер прерван · данные неполные';});
