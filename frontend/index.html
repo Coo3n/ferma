@@ -739,6 +739,7 @@
                         </svg>
                         <span data-t="pult.ferma">Ферма</span>
                     </button>
+                    <button class="sm ghost pult-diagnostics" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Диагностика</button>
                     <div class="pult-id">
                         <strong id="pultName" data-t="pult.telefon">Телефон</strong>
                         <span class="pult-meta" id="pultMeta"></span>
@@ -787,12 +788,11 @@
                     </section>
                 </div>
                 <div class="pult-foot">
-                    <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
-                    <button class="sm ghost" onclick="devToolsOpen()" title="Ссылка, подключение и консоль" data-t="pult.upravlenie" data-t-title="pult.ssylka_pochinka_svyazi_konsol">
+                    <button class="sm ghost pult-tools" onclick="devToolsOpen()" aria-label="Приложения и ссылки" title="Ссылка, подключение и консоль" data-t="pult.upravlenie" data-t-aria-label="pult.upravlenie" data-t-title="pult.ssylka_pochinka_svyazi_konsol">
                         <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Приложения и ссылки</button>
                     <span class="sp"></span>
                     <!-- Запустить на этом телефоне — без возврата на ферму и галочек. -->
-                    <button class="sm" onclick="openRunDialog({serials: [S.active]})"
+                    <button class="sm pult-run" onclick="openRunDialog({serials: [S.active]})"
                             title="Запустить сценарий на этом телефоне" data-t-title="pult.zapustit_zdes_podskazka">
                         <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>
                         <span data-t="pult.zapustit_zdes">Запустить</span></button>
