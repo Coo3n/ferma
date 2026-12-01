@@ -94,6 +94,148 @@ async function jobReplayAnalyze(id) {
     }
 }
 
+/* One retained successful reference for the same failed step. Saved evidence only. */
+let jobComparisonState = {job: null, seq: 0, busy: false, data: null, error: false};
+
+function jobComparisonReset() {
+    jobComparisonState = {job: null, seq: jobComparisonState.seq + 1, busy: false, data: null, error: false};
+}
+
+function jobComparisonEligible(job) {
+    return typeof job.id === 'string' && /^[0-9a-f]{6,32}$/.test(job.id) && job.status === 'failed'
+        && !['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(job.error_info?.kind)
+        && !(job.timeline || []).some(step => step.status === 'failed' && step.private_screen);
+}
+
+function jobComparisonValid(data, id) {
+    const count = v => Number.isInteger(v) && v >= 0;
+    const identity = v => typeof v === 'string' && /^[0-9a-f]{6,32}$/.test(v);
+    if (!data || data.schema !== 1 || data.basis !== 'saved_run_comparison' || data.job_id !== id
+        || !['matched', 'no_comparable', 'unknown', 'unsupported'].includes(data.state)
+        || typeof data.message !== 'string' || (data.reason !== null && typeof data.reason !== 'string')
+        || !data.scope || !count(data.scope.jobs_scanned) || !count(data.scope.reports_read)
+        || typeof data.scope.truncated !== 'boolean') return false;
+    if (data.state !== 'matched') return data.comparison === null;
+    const c = data.comparison;
+    if (!c || !['trusted', 'reference'].includes(c.confidence) || !['available', 'limited'].includes(c.detail_state)
+        || c.inputs_equal !== true || !identity(c.baseline?.job_id) || c.baseline.job_id === id
+        || !Number.isFinite(c.baseline.finished_at) || c.baseline.finished_at <= 0
+        || !count(c.step?.index) || c.step.index >= 500 || typeof c.step.kind !== 'string'
+        || typeof c.step.label !== 'string' || c.step.label.length > 160
+        || !Array.isArray(c.unknown_environment) || !c.unknown_environment.every(v => typeof v === 'string')) return false;
+    const observation = (value, status, shot) => value && value.status === status
+        && [null, 'selector', 'tree-text', 'ocr', 'template', 'point'].includes(value.layer)
+        && (value.shot === null || value.shot === shot);
+    if (!observation(c.current, 'failed', '99_failure.jpg')
+        || !observation(c.baseline_step, 'ok', `step_${String(c.step.index + 1).padStart(2, '0')}.jpg`)) return false;
+    return c.current_target === null || (c.current_target
+        && ['absent', 'unique', 'ambiguous'].includes(c.current_target.state)
+        && Array.isArray(c.current_target.checks) && c.current_target.checks.length <= 16
+        && c.current_target.checks.every(v => v && count(v.target_index) && count(v.matches)
+            && [v.visible_matches, v.enabled_matches].every(n => n === null || (count(n) && n <= v.matches))));
+}
+
+function jobComparisonHtml(id) {
+    const state = jobComparisonState.job === id ? jobComparisonState : {};
+    if (state.busy) return '<p class="job-comparison-notice" role="status">Ищем сохранённый запуск для сравнения…</p>';
+    if (state.error) return `<p class="job-comparison-notice" role="alert">Не удалось загрузить сравнение</p><button type="button" class="sm secondary" onclick="jobComparisonLoad('${esc(id)}')">Повторить</button>`;
+    const data = state.data;
+    if (!data) return '';
+    if (data.state !== 'matched') return `<p class="job-comparison-notice">${esc(data.message)}</p>`;
+    const c = data.comparison, n = c.step.index + 1;
+    const layers = {'selector': 'по селектору', 'tree-text': 'по тексту дерева', 'ocr': 'по распознанному тексту', 'template': 'по шаблону', 'point': 'по координатам'};
+    const facts = [];
+    if (c.detail_state === 'available') {
+        if (c.baseline_step.layer) {
+            facts.push(c.step.kind === 'wait_gone'
+                ? `В успешном запуске: ожидание исчезновения выполнено (${layers[c.baseline_step.layer]})`
+                : `В успешном запуске: ${c.baseline_step.layer === 'point' ? 'действие выполнено' : 'цель найдена'} ${layers[c.baseline_step.layer]}`);
+        }
+        if (c.current_target) {
+            const checks = c.current_target.checks;
+            const matches = checks.length === 1 ? `${checks[0].matches} совпадений цели`
+                : checks.map(v => `цель ${v.target_index + 1}: ${v.matches}`).join('; ');
+            facts.push(c.step.kind === 'wait_gone'
+                ? `В сохранённом дереве сбоя: ${c.current_target.state === 'absent' ? 'Цель отсутствует' : 'Цель ещё присутствует'}. Это снимок после ожидания исчезновения, а не результат всего ожидания.`
+                : `В сохранённом дереве сбоя: ${matches}`);
+        }
+        facts.push(!c.current.layer ? 'При сбое: результат поиска не записан'
+            : c.current.layer === c.baseline_step.layer ? 'Способ поиска совпал'
+            : `При сбое: поиск ${layers[c.current.layer]}`);
+    }
+    const environmentLabels = {
+        environment: 'Среда не сохранена', language: 'Язык приложения не измерен', language_source: 'Язык приложения не измерен',
+        version_name: 'Версия приложения не сохранена', version_code: 'Версия приложения не сохранена',
+        android: 'Версия Android не сохранена', api: 'Версия Android не сохранена', system_locale: 'Язык системы не сохранён',
+        app_locale_override: 'Настройка языка приложения не сохранена', verification: 'Среда до и после запуска проверена не полностью'
+    };
+    const unknowns = [...new Set(c.unknown_environment.map(k => environmentLabels[k] || 'Часть среды не измерена'))];
+    const image = (jobId, observation, phase) => {
+        const caption = `${phase} · шаг ${n}`;
+        const url = `/api/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(observation.shot || '')}`;
+        return `<figure><figcaption>${esc(caption)} <span>${observation.status === 'ok' ? 'Выполнен' : 'Сбой'}</span></figcaption>${observation.shot
+            ? `<a href="${esc(url)}" target="_blank" rel="noopener" aria-label="${esc('Открыть снимок: ' + caption)}"><img src="${esc(url)}" alt="${esc(caption + ': ' + c.step.label)}" loading="lazy" onerror="this.hidden=true;this.parentElement.nextElementSibling.hidden=false"></a><p class="job-comparison-no-shot" hidden>Снимок недоступен</p>`
+            : '<p class="job-comparison-no-shot">Снимок не сохранён</p>'}</figure>`;
+    };
+    const date = new Date(c.baseline.finished_at * 1000).toLocaleString('ru-RU');
+    const report = `/api/jobs/${encodeURIComponent(c.baseline.job_id)}/report.html#step-${c.step.index}`;
+    return `<details class="job-comparison-result"><summary><span>Сравнить шаг ${n} с успешным запуском от ${esc(date)}</span><span class="job-comparison-confidence">${c.confidence === 'trusted' ? 'Сопоставимый запуск' : 'Среда проверена не полностью'}</span></summary>
+      <div class="job-comparison-body"><p class="job-comparison-step">${esc(c.step.label)}</p>
+      ${unknowns.length ? `<p class="job-comparison-unknown">${unknowns.slice(0, 2).map(esc).join(' · ')}</p>` : ''}
+      ${c.detail_state === 'limited' ? '<p>Подходящий запуск найден, но подробности этого шага не сохранены.</p>' : `<ul class="job-comparison-facts">${facts.slice(0, 3).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`}
+      <div class="job-comparison-frames">${image(id, c.current, 'При сбое')}${image(c.baseline.job_id, c.baseline_step, 'После успешного шага')}</div>
+      <p class="job-comparison-limit">Снимки сделаны в разные моменты шага. Наблюдения не устанавливают причину сбоя.</p>
+      <details class="job-comparison-basis"><summary>Что сопоставлено</summary><p>Принятые параметры и привязки совпадают. Это не подтверждает текущий вход в аккаунт или результат на платформе.</p><p>Сравниваются сохранённые входы и измеренная среда. Дерево экрана разобрано только для сбоя.</p>${unknowns.length > 2 ? `<p>${unknowns.slice(2).map(esc).join(' · ')}</p>` : ''}</details>
+      <a class="job-comparison-report" href="${esc(report)}" target="_blank" rel="noopener">Открыть этот шаг успешного запуска</a></div></details>`;
+}
+
+function jobComparisonPaint(id) {
+    const panel = $('jobComparison');
+    if (panel && S.job === id) setHTML(panel, jobComparisonHtml(id));
+}
+
+function jobComparisonSync(job) {
+    if (S.job !== job.id) return;
+    if (jobComparisonState.job !== job.id) {
+        jobComparisonReset();
+        jobComparisonState.job = job.id;
+    }
+    const state = jobComparisonState;
+    state.ready = jobComparisonEligible(job) && Number.isFinite(job.finished_at) && job.finished_at > 0;
+    state.reportListed = Array.isArray(job.artifacts) && job.artifacts.includes('report.json');
+    if (!state.ready) return;
+    // Completion precedes non-atomic report writing: an early read may see
+    // a missing or partial file. Publication permits one recheck of either;
+    // an already-published invalid report never causes automatic retries.
+    if (!state.busy && ['report_missing', 'report_invalid'].includes(state.data?.reason) && !state.loadedWithReport
+        && state.reportListed && !state.reportRechecked) {
+        state.reportRechecked = true;
+        state.data = null;
+    }
+    if (!state.busy && !state.data && !state.error) return jobComparisonLoad(job.id);
+}
+
+async function jobComparisonLoad(id) {
+    if (S.job !== id || jobComparisonState.job !== id || !jobComparisonState.ready
+        || jobComparisonState.busy || jobComparisonState.data) return;
+    const seq = jobComparisonState.seq + 1;
+    jobComparisonState = {...jobComparisonState, seq, busy: true, data: null, error: false,
+        loadedWithReport: jobComparisonState.reportListed};
+    jobComparisonPaint(id);
+    const current = () => S.job === id && jobComparisonState.job === id
+        && jobComparisonState.seq === seq && jobComparisonState.ready;
+    try {
+        const data = await api(`/api/jobs/${encodeURIComponent(id)}/failure-comparison`);
+        if (!current()) return;
+        if (!jobComparisonValid(data, id)) throw Error('Invalid comparison response');
+        jobComparisonState.data = data;
+    } catch (_) {
+        if (current()) jobComparisonState.error = true;
+    } finally {
+        if (current()) { jobComparisonState.busy = false; jobComparisonPaint(id); }
+    }
+}
+
 /* Action menus share one overlay model, including actions inside a scroller.
    Informational disclosures (for example files) remain in flow. */
 function runsMenuPlace(menu) {
@@ -852,6 +994,8 @@ function jobVisualStepsHtml(job) {
         assisted ? t('jobs.assisted', {n: assisted}) : ''].filter(Boolean);
     const replay = job.status === 'failed' && !['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(job.error_info?.kind)
         ? `<div id="jobReplay">${jobReplayHtml(job.id)}</div>` : '';
+    const comparison = jobComparisonEligible(job)
+        ? `<div id="jobComparison" data-job-id="${esc(job.id)}">${jobComparisonHtml(job.id)}</div>` : '';
     const err = info ? `<div class="jerr ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}</div>` : '';
     const rows = timeline.map(step => {
         const label = (window.jobLabelWords ? jobLabelWords(step.label) : step.label) || 'Название шага не сохранено';
@@ -868,7 +1012,7 @@ function jobVisualStepsHtml(job) {
           </button>${selected ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
-    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${replay}
+    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${comparison}${replay}
       <div class="job-steps-heading"><h4>Ход выполнения</h4>${job.step_total ? `<span>${timeline.length} из ${job.step_total} шагов начато</span>` : ''}</div>
       ${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
 }
@@ -885,7 +1029,18 @@ function paintJobSteps(job) {
     if (!box) return;
     const focused = document.activeElement;
     const stepIndex = focused && box.contains(focused) && focused.dataset.jobStep;
+    const comparison = box.querySelector?.('#jobComparison');
+    const retainComparison = comparison?.dataset.jobId === job.id && jobComparisonEligible(job);
+    const comparisonFocused = retainComparison && focused && comparison.contains(focused);
     setHTML(box, jobVisualStepsHtml(job));
+    // The step list can change while the operator reads the comparison. Move
+    // its original node back: native details, focus and loaded images survive.
+    if (retainComparison) {
+        const replacement = box.querySelector('#jobComparison');
+        if (replacement && replacement !== comparison) replacement.replaceWith(comparison);
+        jobComparisonPaint(job.id);
+        if (comparisonFocused) focused.focus({preventScroll: true});
+    }
     if (stepIndex !== false && stepIndex != null) box.querySelector(`[data-job-step="${stepIndex}"]`)?.focus({preventScroll: true});
 }
 
@@ -976,10 +1131,12 @@ async function refreshJobLog() {
     setHTML($('jobRepair'), jobRepairHtml(job));
     paintJobSteps(job);
     jobReplaySync(job);
+    jobComparisonSync(job);
     renderArtifacts(job);
 }
 
 function resetJobView() {
+    jobComparisonReset();
     jobReplayReset();
     jobStepView = {job: null, index: null, manual: false, data: null};
     S.job = null;

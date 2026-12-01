@@ -89,3 +89,16 @@ def test_api_отчёт_пачки(tmp, monkeypatch):
     with pytest.raises(HTTPException) as e:
         jobs_api.batch_report("xyz123")
     assert e.value.status_code == 404
+
+
+def test_step_anchors_use_actual_indices_and_escape_labels():
+    out = report.render_html(_rep(steps=[{'i': 0, 'label': '<hostile>', 'status': 'ok'},
+                                          {'i': 7, 'label': 'Last', 'status': 'ok'}]), {})
+    assert 'id="step-0"' in out and 'id="step-7"' in out
+    assert 'id="step-1"' not in out and '&lt;hostile&gt;' in out
+
+
+@pytest.mark.parametrize('index', ['x', -1, True, None, '<script>'])
+def test_malformed_index_has_no_anchor(index):
+    out = report.render_html(_rep(steps=[{'i': index, 'label': 'Malformed', 'status': 'ok'}]), {})
+    assert 'id="step-' not in out

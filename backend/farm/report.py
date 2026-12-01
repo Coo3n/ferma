@@ -215,16 +215,20 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
             + (f'<br><span class="muted">{_e(report["error"])}</span>'
                if info.get("title") and info["title"] != report["error"] else "") + '</div>')
     for s in steps:
+        index = s.get("i")
+        valid_index = type(index) is int and index >= 0
+        number = index + 1 if valid_index else "—"
+        anchor = f' id="step-{index}"' if valid_index else ""
         st = s.get("status") or "ok"
         layer = _layer_text(s)
         meta = [f'проходов: {_e(s.get("n", 1))}', _e(_secs(s.get("secs")))]
-        shot = _img(shots.get(s.get("shot") or ""), f'Кадр шага {s.get("i", 0) + 1}')
+        shot = _img(shots.get(s.get("shot") or ""), f'Кадр шага {number}')
         exp = _img(shots.get(s.get("expected") or ""), "Что ожидали увидеть")
         warn = (' <span class="badge" style="color:#9a6700">запасной способ</span>'
                 if s.get("degraded") else "")
         parts.append(
-            '<div class="card step"><div style="flex:1;min-width:220px">'
-            f'<b>Шаг {_e(s.get("i", 0) + 1)}.</b> {_e(s.get("label"))}<br>'
+            f'<div class="card step"{anchor}><div style="flex:1;min-width:220px">'
+            f'<b>Шаг {_e(number)}.</b> {_e(s.get("label"))}<br>'
             f'<span class="badge" style="color:{_COLOR.get(st, "#1f2328")}">'
             f'{_e(STATUS_RU.get(st, st))}</span> · '
             f'<span class="muted">{" · ".join(meta)}</span>'

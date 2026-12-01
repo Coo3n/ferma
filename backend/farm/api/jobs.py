@@ -234,9 +234,14 @@ def job_report(job_id: str, download: int = 0):
 
 @router.get("/{job_id}/artifacts/{name}")
 def artifact(job_id: str, name: str):
-    path = (Path(config.ARTIFACTS_DIR) / job_id / name).resolve()
+    if (not JOB_ID_RE.fullmatch(job_id) or not name or name in ('.', '..')
+            or any(c in name for c in ('/', '\\', '\x00'))):
+        raise HTTPException(400, "недопустимый путь артефакта")
     root = Path(config.ARTIFACTS_DIR).resolve()
-    if root not in path.parents or not path.is_file():
+    directory = root / job_id
+    path = directory / name
+    if (directory.is_symlink() or directory.resolve().parent != root
+            or path.is_symlink() or path.resolve().parent != directory or not path.is_file()):
         raise HTTPException(404, "артефакт не найден")
     # Внутри — текст с экрана телефона (UI-дерево, logcat). Открытый в
     # новой вкладке, он не должен исполняться как страница фермы.
@@ -268,6 +273,25 @@ def failure_analysis(job_id: str):
         return failure_replay.analyze(job, config.ARTIFACTS_DIR)
     except failure_replay.ReplayError as e:
         raise HTTPException(e.status, str(e)) from None
+
+
+@router.get('/{job_id}/failure-comparison')
+def failure_comparison(job_id: str):
+    from itertools import islice
+    from .. import failure_comparison as comparison, failure_replay
+    try:
+        failure_replay.validate_id(job_id)
+        job = runner.get(job_id)
+        if job is None:
+            raise HTTPException(404, 'Запуск и принятый снимок сценария недоступны.')
+        # Take references only: no log serialization or disk reads under runner lock.
+        with runner._lock:
+            recent = [runner.jobs[jid] for jid in islice(reversed(runner.order), 501)
+                      if jid in runner.jobs]
+        return comparison.compare(job, recent[:500], config.ARTIFACTS_DIR,
+                                  truncated=len(recent) > 500)
+    except failure_replay.ReplayError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
 
 
 @router.get("/{job_id}/obstacle")
