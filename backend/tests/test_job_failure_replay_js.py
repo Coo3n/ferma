@@ -103,12 +103,15 @@ const settle=()=>new Promise(setImmediate);
   requests[3].resolve({basis:'saved_snapshot',state:'unknown',checks:[],message:'<b>Нет XML</b>'});
   await settle();await show(job('dddddd'));assert.equal(requests.length,4);
   assert(panel.innerHTML.includes('&lt;b&gt;Нет XML&lt;/b&gt;'));
-  assert(panel.innerHTML.indexOf('Нет XML')<panel.innerHTML.indexOf('<details>'),'missing evidence reason must be visible');
+  assert(panel.innerHTML.indexOf('<details')<panel.innerHTML.indexOf('Нет XML'),'missing evidence explanation belongs in the disclosure');
+  assert(panel.innerHTML.includes('Данных для разбора недостаточно'));
+  assert(!/<details[^>]* open/.test(panel.innerHTML));
   assert(!panel.innerHTML.includes('<button'),'unknown is not a request error');
 
   await show(job('eeeeee'));requests[4].reject(Error('<b>network error</b>'));await settle();
   assert(panel.innerHTML.includes('&lt;b&gt;network error&lt;/b&gt;'));
   assert(panel.innerHTML.includes('Повторить разбор'));
+  assert(!panel.innerHTML.includes('<details'),'load error and retry remain visible, unlike missing evidence');
   await show(job('eeeeee'));assert.equal(requests.length,5,'errors must not retry on every poll');
   const retry=ctx.jobReplayAnalyze('eeeeee');assert.equal(requests.length,6);
   requests[5].resolve({basis:'saved_snapshot',state:'ambiguous',checks:[]});await retry;

@@ -100,6 +100,38 @@ def matches(xml, target):
         return False
 
 
+def default_display_rotation(display_dump):
+    """Current DisplayManager viewport only, never input history or snapshots.
+
+    New Android releases omit SurfaceOrientation from dumpsys input. Their
+    DisplayManager mViewports record names the valid active default display.
+    No guessed orientation from arbitrary orientation=0 occurrences is allowed.
+    """
+    lines = re.findall(r'^\s*mViewports=\[(.*)\]\s*$', display_dump, re.MULTILINE)
+    if len(lines) != 1:
+        raise ResumeError('Ориентация основного экрана не определена однозначно.')
+    raw = lines[0]
+    entries = re.findall(r'DisplayViewport\{([^{}]*)\}', raw)
+    remainder = re.sub(r'DisplayViewport\{[^{}]*\}', '', raw)
+    if not entries or remainder.strip(' ,'):
+        raise ResumeError('Формат viewport основного экрана не поддерживается.')
+    defaults = []
+    for entry in entries:
+        fields = {}
+        for key in ('displayId', 'type', 'valid', 'isActive', 'orientation'):
+            values = re.findall(r'(?:^|,\s*)' + key + r'=([^,]+)(?=,|$)', entry)
+            if len(values) != 1:
+                raise ResumeError('Viewport неоднозначен или повреждён.')
+            fields[key] = values[0].strip()
+        if fields['displayId'] == '0':
+            defaults.append(fields)
+    expected = {'displayId': '0', 'type': 'INTERNAL', 'valid': 'true',
+                'isActive': 'true', 'orientation': '0'}
+    if defaults != [expected]:
+        raise ResumeError('Для продолжения нужен единственный активный основной экран без поворота.')
+    return 0
+
+
 def observe(serial, package):
     """Strict adb-only observation; no fallback, restart, launch, scroll or click."""
     activity = adb.shell(serial, ['dumpsys', 'activity', 'activities'], timeout=10)
@@ -112,8 +144,14 @@ def observe(serial, package):
         raise ResumeError('Версия приложения не определена однозначно.')
     size = adb.screen_size(serial)
     rotation = adb.shell(serial, ['dumpsys', 'input'], timeout=10)
-    rotations = set(re.findall(r'SurfaceOrientation:\s*(\d+)', rotation))
-    if not size or rotations != {'0'}:
+    rotations = re.findall(r'^\s*SurfaceOrientation:\s*([^\s]+)\s*$', rotation, re.MULTILINE)
+    if not rotations:
+        if 'SurfaceOrientation' in rotation:
+            raise ResumeError('Формат ориентации экрана не поддерживается.')
+        # Do not use the historical inactive Viewport entries in InputReader.
+        default_display_rotation(adb.shell(serial, ['dumpsys', 'display'], timeout=10))
+        rotations = ['0']
+    if not size or rotations != ['0']:
         raise ResumeError('Для продолжения нужен подтверждённый вертикальный экран.')
     # A unique diagnostic file prevents stale XML on Android versions that
     # return rc=0 without replacing a failed dump. No screen recovery occurs.

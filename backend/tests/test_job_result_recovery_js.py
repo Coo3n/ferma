@@ -31,6 +31,33 @@ for(const kind of ['operation_uncertain','operation_unavailable']){
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(!html.includes('<img'),'missing evidence must never create imagery');
 assert(html.includes('editScenario')&&!html.includes('repair()'),'no tree offers the existing editor path');
+assert(html.indexOf('data-job-detail="diagnostics"')<html.indexOf('Снимок не сохранён'));
+assert(!/<details[^>]* open/.test(html),'empty saved evidence starts collapsed');
+ctx.jobResumeButton=j=>j.resume?.enabled?'<button onclick="continueRun()">Продолжить</button>':'';
+html=ctx.jobVisualStepsHtml({...job,resume:{enabled:true}});
+assert(html.indexOf('continueRun()')<html.indexOf('repair()'),'continuation is the next action');
+assert(html.indexOf('data-job-detail="diagnostics"')<html.indexOf('repair()'),'editing is available in a secondary disclosure');
+assert(html.includes('99_failure.jpg'),'available screenshot stays present');
+assert(html.indexOf('id="job-step-evidence-1"')<html.indexOf('data-job-detail="diagnostics"'),'real evidence stays outside the collapsed group');
+assert.equal(html.split('data-job-detail="diagnostics"').length,2,'one managed disclosure owns all secondary diagnostics');
+assert.equal(html.split('onclick="repair()"').length,2,'secondary action is not duplicated');
+vm.runInContext("jobComparisonState={job:'aaaaaa',data:{state:'no_comparable',message:'No retained baseline'}}",ctx);
+let diagnostic=ctx.jobComparisonHtml('aaaaaa');
+assert(diagnostic.includes('Нет запуска для сравнения'));
+assert(diagnostic.indexOf('<details')<diagnostic.indexOf('No retained baseline'));
+vm.runInContext("jobComparisonState={job:'aaaaaa',error:true}",ctx);
+diagnostic=ctx.jobComparisonHtml('aaaaaa');
+assert(diagnostic.includes('role="alert"')&&diagnostic.includes('jobComparisonLoad'));
+assert(!diagnostic.includes('<details'),'failed request is not an empty comparison');
+const group={open:false};
+nodes.jobComparison={innerHTML:'',closest:selector=>selector==='.job-failure-diagnostics'?group:null};
+ctx.jobComparisonPaint('aaaaaa');assert(group.open,'async comparison errors reveal their parent immediately');
+group.open=false;
+nodes.jobReplay={innerHTML:'',closest:()=>group};
+vm.runInContext("jobReplayState={job:'aaaaaa',error:'Network failed'}",ctx);
+ctx.jobReplayPaint('aaaaaa');assert(group.open,'async replay errors reveal their parent immediately');
+
+
 vm.runInContext("jobReplayState={job:'aaaaaa',data:{state:'absent',step:{index:1,label:'Continue'},checks:[{label:'secret-selector',matches:0}]}}",ctx);
 html=ctx.jobReplayHtml('aaaaaa');
 assert(html.indexOf('<details>')<html.indexOf('secret-selector'),'selector analysis starts collapsed');

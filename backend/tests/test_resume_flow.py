@@ -273,7 +273,8 @@ def test_group_all_prepared_before_any_queue_put(flow, monkeypatch):
 
 
 @pytest.mark.parametrize('marker', ['mResumedActivity:', 'topResumedActivity='])
-def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker):
+@pytest.mark.parametrize('rotation_format', ['legacy', 'android17'])
+def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker, rotation_format):
     calls = []
     def shell(serial, args, **kwargs):
         calls.append(args)
@@ -282,7 +283,11 @@ def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker):
         if args == ['dumpsys', 'package', 'org.example']:
             return 'versionCode=123 minSdk=23'
         if args == ['dumpsys', 'input']:
-            return 'SurfaceOrientation: 0'
+            return ('SurfaceOrientation: 0' if rotation_format == 'legacy' else
+                    'Viewport INTERNAL: displayId=-1, orientation=0, isActive=[0]')
+        if args == ['dumpsys', 'display']:
+            assert rotation_format == 'android17'
+            return ANDROID_DISPLAY_VIEWPORT
         if args[:2] == ['uiautomator', 'dump']:
             return 'UI hierchary dumped to: ' + args[2]
         if args[0] == 'cat':
@@ -297,3 +302,29 @@ def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker):
     assert len(set(paths)) == 2
     assert first['version'] == '123' and first['activity'] == 'org.example/.Main'
     assert calls[-1] == ['rm', '-f', paths[-1]]
+
+
+# Actual Android 17 emulator dumpsys display mViewports format. The input dump
+# also contains historical/inactive orientation=0 entries and is NOT proof.
+ANDROID_DISPLAY_VIEWPORT = "  mViewports=[DisplayViewport{type=INTERNAL, valid=true, isActive=true, displayId=0, uniqueId='local:4619827259835644672', physicalPort=0, orientation=0, densityDpi=440, xDpi=440.0, yDpi=440.0, logicalFrame=Rect(0, 0 - 1080, 2340), physicalFrame=Rect(0, 0 - 1080, 2340), deviceWidth=1080, deviceHeight=2340}]"
+
+
+def test_android_default_display_orientation():
+    assert resume.default_display_rotation(ANDROID_DISPLAY_VIEWPORT) == 0
+
+
+@pytest.mark.parametrize('bad', [
+    '',
+    ANDROID_DISPLAY_VIEWPORT.replace('valid=true', 'valid=false'),
+    ANDROID_DISPLAY_VIEWPORT.replace('isActive=true', 'isActive=false'),
+    ANDROID_DISPLAY_VIEWPORT.replace('displayId=0', 'displayId=1'),
+    ANDROID_DISPLAY_VIEWPORT.replace('orientation=0', 'orientation=1'),
+    ANDROID_DISPLAY_VIEWPORT.replace('orientation=0', 'orientation=2'),
+    ANDROID_DISPLAY_VIEWPORT.replace('orientation=0', 'orientation=3'),
+    ANDROID_DISPLAY_VIEWPORT.replace('orientation=0', 'orientation=unknown'),
+    ANDROID_DISPLAY_VIEWPORT + '\n' + ANDROID_DISPLAY_VIEWPORT,
+    ANDROID_DISPLAY_VIEWPORT.replace('orientation=0', 'orientation=0, orientation=1'),
+    ANDROID_DISPLAY_VIEWPORT.replace('type=INTERNAL', 'type=EXTERNAL'),
+])
+def test_android_default_display_unknown_ambiguous_rotated_fail_closed(bad):
+    with pytest.raises(ResumeError): resume.default_display_rotation(bad)
