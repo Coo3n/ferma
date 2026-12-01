@@ -30,14 +30,18 @@ function jobReplayHtml(id) {
         ? `<p class="job-replay-step">${esc(t('jobs.replay_step', {n:data.step.index + 1, label:data.step.label || ''}))}</p>` : '';
     const meaning = data.step && data.step.kind === 'wait_gone' ? t('jobs.replay_disappearance')
         : data.step && ['wait', 'expect'].includes(data.step.kind) ? t('jobs.replay_presence') : '';
-    return `<section class="job-replay-result" aria-live="polite"><strong><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> ${esc(title)}</strong>
-      ${step}<p>Разбор сохранённого экрана. Телефон не изменён.</p>${data.message ? `<p>${esc(data.message)}</p>` : ''}<details><summary>Что проверено и ограничения</summary><p>${esc(t('jobs.replay_snapshot'))}</p>${meaning ? `<p>${esc(meaning)}</p>` : ''}
+    return `<section class="job-replay-result" aria-live="polite">${data.message ? `<p>${esc(data.message)}</p>` : ''}<details><summary><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> ${esc(title)}</summary>
+      ${step}<p>Разбор сохранённого экрана. Телефон не изменён.</p><p>${esc(t('jobs.replay_snapshot'))}</p>${meaning ? `<p>${esc(meaning)}</p>` : ''}
       ${rows ? `<ul>${rows}</ul><p class="job-replay-limit">${esc(t('jobs.replay_limits'))}</p>` : ''}</details></section>`;
 }
 
 function jobReplayPaint(id) {
     const panel = $('jobReplay');
-    if (panel && S.job === id) setHTML(panel, jobReplayHtml(id));
+    if (panel && S.job === id) {
+        const open = panel.querySelector?.('details')?.open;
+        setHTML(panel, jobReplayHtml(id));
+        if (open && panel.querySelector?.('details')) panel.querySelector('details').open = true;
+    }
 }
 
 function jobReplaySync(job) {
@@ -903,11 +907,10 @@ function renderArtifacts(job) {
 
     const rl = reportLinks(job);
     const files = (job.artifacts || []).map(name => `<a href="/api/jobs/${job.id}/artifacts/${encodeURIComponent(name)}" target="_blank">${esc(name)}</a>`).join('');
-    const report = rl ? `<a class="btn sm" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : '';
     const download = rl ? `<a class="btn sm" href="/api/jobs/${encodeURIComponent(job.id)}/report.html?download=1">${esc(t('jobs.skachat_otchet'))}</a>` : '';
     box.hidden = !(отменяется || rl || files || job.status === 'failed');
     box.style.display = box.hidden ? 'none' : 'flex';
-    setHTML(box, report + (files || teachLink(job) ? runMoreHtml(download + files + teachLink(job), t('runs.files')) : download)
+    setHTML(box, (files || teachLink(job) ? runMoreHtml(download + files + teachLink(job), t('runs.files')) : download)
         + (отменяется ? cancellingNote() : '')
 );
 }
@@ -993,26 +996,29 @@ function jobVisualStepsHtml(job) {
         job.speed && job.speed < 1 ? `Замедление ×${job.speed}` : '',
         assisted ? t('jobs.assisted', {n: assisted}) : ''].filter(Boolean);
     const replay = job.status === 'failed' && !['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(job.error_info?.kind)
-        ? `<div id="jobReplay">${jobReplayHtml(job.id)}</div>` : '';
+        ? `<div id="jobReplay" data-job-id="${esc(job.id)}">${jobReplayHtml(job.id)}</div>` : '';
     const comparison = jobComparisonEligible(job)
         ? `<div id="jobComparison" data-job-id="${esc(job.id)}">${jobComparisonHtml(job.id)}</div>` : '';
-    const err = info ? `<div class="jerr ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}</div>` : '';
+    const err = info ? `<div class="jerr job-failure-summary ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}${jobRepairHtml(job)}</div>` : '';
+    const selectedStep = job.status === 'failed' ? timeline.find(step => step.i === jobStepView.index) : null;
+    const selectedLabel = selectedStep && ((window.jobLabelWords ? jobLabelWords(selectedStep.label) : selectedStep.label) || 'Название шага не сохранено');
+    const selectedEvidence = selectedStep ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>` : '';
     const rows = timeline.map(step => {
         const label = (window.jobLabelWords ? jobLabelWords(step.label) : step.label) || 'Название шага не сохранено';
         const [status, word] = jobStepStatus(job, step);
         const selected = step.i === jobStepView.index;
         const preview = step.shot ? `<img src="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(step.shot)}" alt="" loading="lazy" onerror="this.remove()">` : '';
         const time = step.secs != null ? `${step.secs} с` : '';
-        return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}">
+        return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}${step.shot ? '' : ' without-shot'}">
           <button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">
             <span class="job-step-preview" aria-hidden="true"><svg class="ic"><use href="#i-${jobStepIcon(label)}"/></svg>${preview}</span>
             <span class="job-step-copy"><span class="job-step-label"><span class="job-step-number">${step.i + 1}.</span> ${esc(label)}</span>
               <span class="job-step-meta"><span class="job-step-status">${word}</span>${time ? `<span>${esc(time)}</span>` : ''}${step.n > 1 ? `<span>Проходов: ${step.n}</span>` : ''}</span></span>
             <svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg>
-          </button>${selected ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
+          </button>${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
-    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${comparison}${replay}
+    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${selectedEvidence}${comparison}${replay}
       <div class="job-steps-heading"><h4>Ход выполнения</h4>${job.step_total ? `<span>${timeline.length} из ${job.step_total} шагов начато</span>` : ''}</div>
       ${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
 }
@@ -1032,7 +1038,15 @@ function paintJobSteps(job) {
     const comparison = box.querySelector?.('#jobComparison');
     const retainComparison = comparison?.dataset.jobId === job.id && jobComparisonEligible(job);
     const comparisonFocused = retainComparison && focused && comparison.contains(focused);
+    const replay = box.querySelector?.('#jobReplay');
+    const retainReplay = replay?.dataset?.jobId === job.id && job.status === 'failed';
+    const replayFocused = retainReplay && focused && replay.contains(focused);
     setHTML(box, jobVisualStepsHtml(job));
+    if (retainReplay) {
+        const replacement = box.querySelector('#jobReplay');
+        if (replacement && replacement !== replay) replacement.replaceWith(replay);
+        if (replayFocused) focused.focus({preventScroll: true});
+    }
     // The step list can change while the operator reads the comparison. Move
     // its original node back: native details, focus and loaded images survive.
     if (retainComparison) {
@@ -1096,7 +1110,7 @@ async function refreshJobLog() {
     const summary = $('jobSummary');
     if (summary) {
         summary.hidden = false;
-        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : ''}</div><p>${esc(job.device_name || job.serial)} <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span></p>`);
+        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : reportLinks(job) ? `<a class="btn sm job-summary-report" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : ''}</div><p>${esc(job.device_name || job.serial)} <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span></p>`);
     }
     syncJobLive(job);
 
@@ -1128,7 +1142,7 @@ async function refreshJobLog() {
     /* setHTML, а не innerHTML: в полосе миниатюра снимка — переписанная
        каждый опрос, она заново грузилась и мигала пустой рамкой. */
     setHTML(held, decisionBar(job));
-    setHTML($('jobRepair'), jobRepairHtml(job));
+    setHTML($('jobRepair'), '');
     paintJobSteps(job);
     jobReplaySync(job);
     jobComparisonSync(job);

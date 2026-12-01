@@ -64,7 +64,7 @@
 #view-jobs .job-error-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #view-jobs #jobReplay { flex: 1 1 100%; min-width: 0; }
 #view-jobs #jobReplay > p { margin-top: var(--s2); color: var(--dim); }
-#view-jobs .job-replay-result { margin-top: var(--s2); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel2); }
+#view-jobs .job-replay-result { margin-top: var(--s2); }
 #view-jobs .job-replay-result p { margin: var(--s2) 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 #view-jobs .job-replay-result ul { list-style: none; margin: var(--s3) 0 0; padding: 0; }
 #view-jobs .job-replay-result li + li { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
@@ -169,7 +169,7 @@
 #view-jobs .job-step-number { color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-jobs .job-step-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-top: var(--s1); color: var(--text2); font-size: var(--fs-1); line-height: 1.4; }
 #view-jobs .job-step-status { font-weight: 500; }
-#view-jobs .job-visual-step.ok .job-step-status { color: var(--ok); }
+#view-jobs .job-visual-step.ok .job-step-status { color: var(--text2); }
 #view-jobs .job-visual-step.failed .job-step-status { color: var(--bad); }
 #view-jobs .job-visual-step:is(.held, .blind, .skipped, .retried) .job-step-status { color: var(--warn); }
 #view-jobs .job-visual-step.running .job-step-status { color: var(--busy); }
@@ -236,8 +236,8 @@
 #jobArts > a { align-self: flex-start; flex: 0 0 auto; border-radius: var(--r1); }
 #jobArts > #jobReplay { order: -1; flex: 1 0 100%; padding: var(--s3) 0; }
 #jobReplay > button { border-color: var(--line-hover); }
-.job-replay-result > details { margin-top: var(--s3); }
-.job-replay-result > details > summary { cursor: pointer; color: var(--text2); }
+.job-replay-result > details { margin: 0; }
+.job-replay-result > details > summary { cursor: pointer; color: var(--text2); min-height: var(--ctl); padding-block: var(--s2); font-size: var(--fs-2); line-height: 1.5; }
 #view-jobs .job :is(.xstop,.xdel) { width: var(--ctl); height: var(--ctl); min-height: var(--ctl); padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 #view-jobs .job :is(.xstop,.xdel) .ic { width: var(--icon-md); height: var(--icon-md); }
 #view-jobs .job-visual-step.failed.selected { border-color: var(--bad-line); background: var(--bad-dim); }
@@ -296,3 +296,18 @@
 .job-comparison-report { display: inline-block; padding-block: var(--s2); }
 #jobComparison :is(summary, a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 640px) { .job-comparison-frames { grid-template-columns: minmax(0, 1fr); } }
+
+/* Failure: one decision with its saved evidence, then optional diagnostics. */
+#view-jobs .job-failure-summary { margin-bottom: var(--s3); padding: var(--s4); border-left: 3px solid var(--bad); border-radius: var(--r1); background: var(--bad-dim); }
+#view-jobs .job-failure-summary > b { display: block; font-size: var(--fs-3); line-height: var(--lh); }
+#view-jobs .job-failure-summary > p { max-width: 64ch; margin: var(--s2) 0 0; color: var(--text2); font-size: var(--fs-3); line-height: var(--lh); }
+#view-jobs .job-failure-summary :is(.dvn-repair,.job-repair-unavailable) { margin-top: var(--s3); }
+#view-jobs .job-selected-evidence { margin: var(--s3) 0 var(--s4); }
+#view-jobs .job-selected-evidence > h4 { margin: 0 0 var(--s2); font-size: var(--fs-3); overflow-wrap: anywhere; }
+#view-jobs .job-selected-evidence .job-step-evidence { padding: 0; border-top: 0; }
+#view-jobs .job-summary-report { flex: none; }
+#view-jobs .job-replay-result > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#view-jobs .job-replay-result > details > summary .ic { vertical-align: middle; }
+#view-jobs .job-visual-step.ok:not(.selected) { border-color: transparent; border-bottom-color: var(--line-soft); border-radius: 0; background: transparent; }
+#view-jobs .job-visual-step.without-shot .job-step-select { min-height: 56px; }
+#view-jobs .job-visual-step.without-shot .job-step-preview { height: 32px; background: transparent; }

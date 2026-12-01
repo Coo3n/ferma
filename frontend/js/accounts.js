@@ -413,6 +413,11 @@ document.addEventListener('input', ev => {
 });
 
 document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && $('accMore')?.open) {
+        accMoreClose(true);
+        ev.preventDefault();
+        return;
+    }
     if (ev.key === 'Escape' && !$('accAddMenu').hidden) {
         accAddMenuToggle(false);
         $('btnAccAdd').focus();
@@ -460,6 +465,19 @@ function accAddMenuToggle(open = $('accAddMenu').hidden) {
 
 document.addEventListener('click', ev => {
     if (!ev.target.closest('.acc-add-control')) accAddMenuToggle(false);
+    if (!ev.target.closest('#accMore')) accMoreClose();
+});
+
+function accMoreClose(restoreFocus = false) {
+    const menu = $('accMore');
+    if (!menu?.open) return;
+    menu.open = false;
+    if (restoreFocus) $('btnAccMore')?.focus();
+}
+
+document.addEventListener('focusout', ev => {
+    if (ev.target.closest('#accMore') && ev.relatedTarget && !ev.relatedTarget.closest('#accMore'))
+        accMoreClose();
 });
 
 /* Drafts stay in memory only, including passwords; never localStorage. */
@@ -499,9 +517,11 @@ function accSelAll(on) {
 }
 
 function accSelClear() {
+    const restoreFocus = !!document.activeElement?.closest?.('#accSelBar');
     ACC.sel.clear();
     ACC.bulkResult = null;
     renderAccounts();
+    if (restoreFocus) ($('accSelAll') || $('accSearch'))?.focus();
 }
 
 /* Панель выбора — только когда что-то выбрано: на пустом выборе ей нечего
@@ -524,27 +544,37 @@ function accPrepareScenario() {
 function renderAccSelBar() {
     const bar = $('accSelBar');
     const n = ACC.sel.size;
-    const focused = document.activeElement?.closest?.('#accSelBar button')?.id;
+    const focused = document.activeElement?.closest?.('#accSelBar button, #accSelBar summary')?.id;
+    const moreOpen = !!$('accMore')?.open;
     bar.hidden = !n && !ACC.bulkResult;
     if (bar.hidden) return setHTML(bar, '');
     const shown = new Set(accShownRows().map(a => a.id));
     const hidden = [...ACC.sel].filter(id => !shown.has(id)).length;
-    setHTML(bar, `${n ? `<span class="selbar-n">${t('accounts.vybrano', {n})}</span>
-      ${hidden ? `<span class="dim">${t('accounts.iz_nih_skryto', {n: hidden})}</span>` : ''}
-      <button class="sm primary" id="btnAccPrepare" onclick="accPrepareScenario()">Подготовить сценарий</button>
-      <button class="sm" id="btnAccUnbindSel" onclick="accUnbindSel(this)">
-        <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.otvyazat_ot_telefonov')}</button>
-      <button class="sm danger" id="btnAccDelSel" onclick="accDeleteSel(this)">
-        <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>${t('accounts.udalit_vybrannye', {n})}</span></button>
-      <span class="sp"></span>
-      <button class="sm ghost" onclick="accSelClear()">${t('accounts.snyat_vybor')}</button>` : ''}
+    setHTML(bar, `${n ? `<div class="acc-selection-count"><span class="selbar-n">${t('accounts.vybrano', {n})}</span>
+      ${hidden ? `<span class="dim">${t('accounts.iz_nih_skryto', {n: hidden})}</span>` : ''}</div>
+      <button class="sm ghost acc-selection-clear" id="btnAccClear" onclick="accSelClear()">${t('accounts.snyat_vybor')}</button>
+      <div class="acc-selection-actions">
+        <button class="sm primary" id="btnAccPrepare" onclick="accPrepareScenario()">Подготовить сценарий</button>
+        <details class="acc-more" id="accMore"${moreOpen ? ' open' : ''}>
+          <summary id="btnAccMore" aria-controls="accMoreActions">Ещё</summary>
+          <div class="acc-more-actions" id="accMoreActions" role="group" aria-label="Другие действия с выбранными аккаунтами">
+            <button class="sm ghost" id="btnAccUnbindSel" onclick="accUnbindSel(this)">
+              <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.otvyazat_ot_telefonov')}</button>
+            <button class="sm ghost danger" id="btnAccDelSel" onclick="accDeleteSel(this)">
+              <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>${t('accounts.udalit_vybrannye', {n})}</span></button>
+          </div>
+        </details>
+      </div>` : ''}
       ${ACC.bulkResult ? `<p id="accBulkResult" tabindex="-1" class="acc-bulk-result${ACC.bulkResult.error ? ' acc-bulk-error' : ''}" role="${ACC.bulkResult.error ? 'alert' : 'status'}">${esc(ACC.bulkResult.message)}${ACC.bulkResult.error ? ' ' + t('accounts.bulk_retry') : ''}</p>` : ''}`);
     const bound = ACC.items.filter(a => ACC.sel.has(a.id) && a.serial).length;
     const busy = ACC.bulkBusy || ACC.saving.size > 0 || ACC.binding.size > 0;
     disableWithReason($('btnAccUnbindSel'), !bound || busy, busy ? t('accounts.saving') : t('accounts.nikto_ne_privyazan'));
     disableWithReason($('btnAccDelSel'), busy, t('accounts.saving'));
     disableWithReason($('btnAccPrepare'), busy, t('accounts.saving'));
-    if (focused) ($(focused) || $('accBulkResult'))?.focus({preventScroll: true});
+    if (focused) {
+        const target = $(focused);
+        (target && !target.disabled ? target : $('btnAccMore') || $('accBulkResult'))?.focus({preventScroll: true});
+    }
 }
 
 async function accDeleteSel(btn) {

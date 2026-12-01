@@ -1,0 +1,50 @@
+"""Failure guidance stays beside its recovery, before saved evidence and diagnostics."""
+from pathlib import Path
+import subprocess
+from _node import require_node
+
+
+def test_failed_result_recovery_and_terminal_report():
+    source = Path(__file__).resolve().parents[2] / 'frontend/js/jobs.js'
+    script = r'''
+const assert=require('assert'),vm=require('vm'),fs=require('fs');
+const nodes={};
+const ctx={document:{},S:{job:'aaaaaa',deviations:[{job_id:'aaaaaa',kind:'fail'}]},
+ $:id=>nodes[id]??={innerHTML:'',style:{}},t:k=>k,esc:v=>String(v??'').replace(/</g,'&lt;'),
+ setHTML:(n,h)=>n.innerHTML=h,setText:(n,h)=>n.textContent=h,
+ deviationRepairButton:()=>'<button class="sm accent" onclick="repair()">Repair</button>'};
+ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const job={id:'aaaaaa',scenario_name:'Demo',scenario_key:'demo',status:'failed',step_index:1,
+ error_info:{kind:'not_found'},artifacts:['99_failure.jpg','failure_hierarchy.xml','failure_size.json'],
+ timeline:[{i:0,status:'ok',label:'Open'},{i:1,status:'failed',label:'Continue',shot:'99_failure.jpg'}]};
+let html=ctx.jobVisualStepsHtml(job);
+const repair=html.indexOf('onclick="repair()"'),evidence=html.indexOf('id="job-step-evidence-1"');
+assert(repair>html.indexOf('class="jerr') && repair<evidence,'cause and recovery precede evidence');
+assert(evidence<html.indexOf('id="jobComparison"'),'saved evidence precedes analysis');
+assert.equal(html.split('id="job-step-evidence-1"').length,2,'selected evidence has one owner');
+assert.equal(html.split('onclick="repair()"').length,2,'one recovery action');
+for(const kind of ['operation_uncertain','operation_unavailable']){
+ html=ctx.jobVisualStepsHtml({...job,error_info:{kind,title:'Unknown',hint:'Reconcile'}});
+ assert(!html.includes('repair()')&&!html.includes('id="jobReplay"'),'external uncertainty cannot offer screen repair');
+ assert(html.includes('Reconcile'));
+}
+html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
+assert(!html.includes('<img'),'missing evidence must never create imagery');
+assert(html.includes('editScenario')&&!html.includes('repair()'),'no tree offers the existing editor path');
+vm.runInContext("jobReplayState={job:'aaaaaa',data:{state:'absent',step:{index:1,label:'Continue'},checks:[{label:'secret-selector',matches:0}]}}",ctx);
+html=ctx.jobReplayHtml('aaaaaa');
+assert(html.indexOf('<details>')<html.indexOf('secret-selector'),'selector analysis starts collapsed');
+assert(!/<details[^>]* open/.test(html));
+ctx.jobStatusWord=s=>s;ctx.api=async()=>job;ctx.syncJobLive=()=>{};ctx.paintJobSteps=()=>{};ctx.jobReplaySync=()=>{};ctx.jobComparisonSync=()=>{};
+(async()=>{
+ for(const status of ['passed','failed','cancelled','running']){
+  ctx.api=async()=>({...job,status});await ctx.refreshJobLog();
+  const terminal=status!=='running';
+  assert.equal(nodes.jobSummary.innerHTML.includes('/report.html"'),terminal,'report belongs beside terminal outcome');
+  assert(!nodes.jobArts.innerHTML.includes('/report.html"'),'footer cannot duplicate report');
+  assert.equal(nodes.jobRepair.innerHTML,'','old external recovery slot stays empty');
+ }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+'''
+    result = subprocess.run([require_node(), '-e', script, str(source)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

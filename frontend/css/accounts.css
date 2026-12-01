@@ -18,6 +18,30 @@
 #view-accounts .acc-add-menu { position: absolute; right: 0; top: calc(100% + var(--s2)); z-index: 10; display: grid; gap: var(--s1); min-width: 180px; padding: var(--s2); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r2); }
 #view-accounts .acc-add-menu button { justify-content: flex-start; white-space: nowrap; }
 #view-accounts .acc-toolbar > button { min-height: 36px; padding-inline: var(--s3); }
+/* Keep the selected scope visible; secondary mutations stay in one disclosure. */
+#view-accounts .acc-selbar { padding: var(--s2) var(--s4); gap: var(--s2) var(--s4); flex-shrink: 0; }
+#view-accounts .acc-selection-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
+#view-accounts .acc-selection-count .selbar-n { font-weight: 600; }
+#view-accounts .acc-selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#view-accounts .acc-selection-actions > button { min-height: 36px; }
+#view-accounts .acc-selection-clear { margin-right: auto; min-height: 36px; color: var(--text2); }
+#view-accounts .acc-more { position: relative; }
+#view-accounts .acc-more > summary { display: flex; align-items: center; justify-content: center; gap: var(--s1); min-height: 36px; padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r2); list-style: none; cursor: pointer; color: var(--text2); }
+#view-accounts .acc-more > summary::-webkit-details-marker { display: none; }
+#view-accounts .acc-more > summary:hover, #view-accounts .acc-more[open] > summary { background: var(--panel3); color: var(--text); }
+#view-accounts .acc-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-accounts .acc-more-actions { position: absolute; z-index: 20; top: calc(100% + var(--s2)); right: 0; display: grid; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: var(--s2); border: 1px solid var(--line-hover); border-radius: var(--r2); background: var(--panel); box-shadow: 0 8px 24px #0003; }
+#view-accounts .acc-more-actions button { min-height: 40px; justify-content: flex-start; text-align: left; white-space: normal; }
+#view-accounts .acc-more-actions .danger { margin-top: var(--s1); border-top: 1px solid var(--line); border-radius: 0 0 var(--r1) var(--r1); color: var(--bad); }
+@media (max-width: 640px) {
+    #view-accounts .acc-selbar { gap: var(--s1) var(--s2); padding-inline: var(--s3); }
+    #view-accounts .acc-selection-count { flex: 1; }
+    #view-accounts .acc-selection-clear { margin-right: 0; }
+    #view-accounts .acc-selection-actions { flex: 1 0 100%; }
+    #view-accounts .acc-selection-actions > button { flex: 1; min-height: 44px; }
+    #view-accounts .acc-more > summary { min-height: 44px; }
+    #view-accounts .acc-more-actions button { min-height: 44px; }
+}
 #view-accounts .acc-workspace {
     display: grid;
     grid-template-columns: clamp(380px, 38vw, 600px) minmax(0, 1fr);
