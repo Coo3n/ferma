@@ -81,6 +81,7 @@ def flow(tmp_path, monkeypatch):
         state['text'] = 'B' if len(state['taps']) == 1 else 'C'
     monkeypatch.setattr(resume, 'observe', observe)
     monkeypatch.setattr(resume.adb, 'shell', shell)
+    monkeypatch.setattr(resume.adb, 'exec_out', lambda *args, **kwargs: b'invalid test screenshot')
     job = R.Job(id='abcdef123456', scenario_key='safe', scenario_name='safe',
                 serial='phone', device_name='phone', params={}, account_bindings=[],
                 account_platforms=[], _scenario=sc)
@@ -296,12 +297,18 @@ def test_read_only_probe_uses_fresh_dump_and_no_recovery(monkeypatch, marker, ro
         pytest.fail('unexpected screen action ' + repr(args))
     monkeypatch.setattr(resume.adb, 'shell', shell)
     monkeypatch.setattr(resume.adb, 'screen_size', lambda serial: (100, 200))
+    from farm import resume_observation
+    reads = []
+    def hierarchy(serial):
+        reads.append(serial)
+        return '<hierarchy rotation="0"><node /></hierarchy>'
+    monkeypatch.setattr(resume_observation, 'read_hierarchy', hierarchy)
     first, xml = resume.observe('phone', 'org.example')
     resume.observe('phone', 'org.example')
-    paths = [a[2] for a in calls if a[:2] == ['uiautomator', 'dump']]
-    assert len(set(paths)) == 2
+    assert reads == ['phone', 'phone']
     assert first['version'] == '123' and first['activity'] == 'org.example/.Main'
-    assert calls[-1] == ['rm', '-f', paths[-1]]
+    assert calls.count(['dumpsys', 'activity', 'activities']) == 4
+    assert not any(a[0] in ('uiautomator', 'input', 'cat', 'rm') for a in calls)
 
 
 # Actual Android 17 emulator dumpsys display mViewports format. The input dump
@@ -328,3 +335,62 @@ def test_android_default_display_orientation():
 ])
 def test_android_default_display_unknown_ambiguous_rotated_fail_closed(bad):
     with pytest.raises(ResumeError): resume.default_display_rotation(bad)
+
+
+def test_actual_guarded_failure_never_uses_recovering_artifacts(flow, monkeypatch, tmp_path):
+    import json
+    from farm.devices import runner as R
+    from farm.devices import pool
+    from farm import config
+    service, job, runner, state, env, q = flow
+    monkeypatch.setattr(config, 'ARTIFACTS_DIR', tmp_path / 'artifacts')
+    calls = []
+    def forbidden(*args, **kwargs):
+        calls.append('unsafe-control-helper')
+        raise RuntimeError('recovering control helper forbidden')
+    for name in ('dump_hierarchy', 'screenshot', 'save_screenshot', 'logcat_tail', 'size', 'current_app'):
+        monkeypatch.setattr(R.control, name, forbidden)
+    monkeypatch.setattr(pool, 'reset_uiautomator', forbidden)
+    recorded = []
+    monkeypatch.setattr(R.dv.deviations, 'record', lambda **kwargs: recorded.append(kwargs))
+    # Exercise optional step capture too: it must not indirectly connect/recover.
+    job.step_shots = True
+    R._execute(job)  # Actual collect/mark/report paths, no wrapper mocked away.
+    assert job.status == R.FAILED
+    assert job.failure_kind == 'resume_guarded'
+    assert calls == []
+    assert len(state['taps']) == 1
+    assert service.store.checkpoint(job.id)['boundary'] == 1
+    report = json.loads((tmp_path / 'artifacts' / job.id / 'report.json').read_text())
+    assert all(not step.get('shot') for step in report['steps'])
+    assert recorded and not recorded[0]['shot'] and not recorded[0]['obstacle_file']
+    assert any('восстановления' in line for line in job.lines)
+
+
+def test_environment_change_during_server_observation_is_rejected(monkeypatch):
+    from farm import resume_observation
+    env={'package':'org.example','activity':'org.example/.Main','version':'1','width':100,'height':200,'rotation':0}
+    reads=iter([env,{**env,'version':'2'}])
+    monkeypatch.setattr(resume,'_observe_environment',lambda *args:next(reads))
+    monkeypatch.setattr(resume_observation,'read_hierarchy',lambda serial:'<hierarchy><node /></hierarchy>')
+    with pytest.raises(ResumeError,match='изменилось'):resume.observe('phone','org.example')
+
+
+def test_actual_guarded_failure_links_only_successful_raw_screenshot(flow,monkeypatch,tmp_path):
+    import io,json
+    from PIL import Image
+    from farm import config
+    from farm.devices import runner as R
+    service,job,runner,state,env,q=flow
+    monkeypatch.setattr(config,'ARTIFACTS_DIR',tmp_path/'artifacts')
+    monkeypatch.setattr(R.dv.deviations,'record',lambda **kwargs:None)
+    raw=io.BytesIO();Image.new('RGB',(100,200),'green').save(raw,format='PNG')
+    captures=[]
+    def capture(serial,command,timeout):captures.append(command);return raw.getvalue()
+    monkeypatch.setattr(resume.adb,'exec_out',capture)
+    R._execute(job)
+    assert job.status==R.FAILED and captures==[['screencap','-p']]
+    path=tmp_path/'artifacts'/job.id
+    assert (path/'99_failure.jpg').is_file()
+    report=json.loads((path/'report.json').read_text())
+    assert report['steps'][-1]['shot']=='99_failure.jpg'

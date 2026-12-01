@@ -44,6 +44,10 @@ def explain(message: str, *, kind: str = "") -> dict:
     """{kind, title, hint, timeout}: по сообщению исключения."""
     # Explicit provenance from the caught exception, never inferred from a
     # previous operation or arbitrary exception text.
+    if kind == "resume_guarded":
+        return {"kind": kind, "timeout": False,
+                "title": "Сценарий остановлен для проверки",
+                "hint": "Проверьте экран телефона. Продолжение доступно только с подтверждённой границы. Если результат нажатия неизвестен, повтор заблокирован."}
     if kind == "account_screen_check":
         return {"kind": kind, "timeout": False, "title": str(message).split(": ", 1)[-1],
                 "hint": "Откройте собственный профиль и проверьте аккаунт и элемент логина. Затем запустите сценарий заново. Совпадение на экране не подтверждает серверную сессию."}

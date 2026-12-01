@@ -132,8 +132,8 @@ def default_display_rotation(display_dump):
     return 0
 
 
-def observe(serial, package):
-    """Strict adb-only observation; no fallback, restart, launch, scroll or click."""
+def _observe_environment(serial, package):
+    """Read-only package/activity/version/default-display identity."""
     activity = adb.shell(serial, ['dumpsys', 'activity', 'activities'], timeout=10)
     foreground = re.findall(r'(?:topResumedActivity|mResumedActivity)\s*[:=][^\n]*?\s([\w.]+/[\w.$]+)', activity)
     if len(set(foreground)) != 1 or foreground[0].split('/')[0] != package:
@@ -153,20 +153,19 @@ def observe(serial, package):
         rotations = ['0']
     if not size or rotations != ['0']:
         raise ResumeError('Для продолжения нужен подтверждённый вертикальный экран.')
-    # A unique diagnostic file prevents stale XML on Android versions that
-    # return rc=0 without replacing a failed dump. No screen recovery occurs.
-    path = '/data/local/tmp/farm_resume_' + uuid.uuid4().hex + '.xml'
-    try:
-        adb.shell(serial, ['uiautomator', 'dump', path], timeout=20)
-        xml = adb.shell(serial, ['cat', path], timeout=10)
-    finally:
-        try: adb.shell(serial, ['rm', '-f', path], timeout=10)
-        except Exception: pass
-    start, end = xml.find('<hierarchy'), xml.rfind('</hierarchy>')
-    if start < 0 or end < 0:
-        raise ResumeError('Свежая иерархия экрана недоступна.')
     return {'package': package, 'activity': foreground[0], 'version': next(iter(codes)),
-            'width': size[0], 'height': size[1], 'rotation': 0}, xml[start:end + len('</hierarchy>')]
+            'width': size[0], 'height': size[1], 'rotation': 0}
+
+
+def observe(serial, package):
+    """Fresh active-root observation from an existing server; no CLI/recovery."""
+    from .resume_observation import read_hierarchy
+    before = _observe_environment(serial, package)
+    xml = read_hierarchy(serial)
+    after = _observe_environment(serial, package)
+    if before != after:
+        raise ResumeError('Окружение приложения изменилось во время чтения экрана.')
+    return after, xml
 
 
 def _verify_code(sc, recipe):

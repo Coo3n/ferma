@@ -259,6 +259,10 @@ STEP_SHOT_QUALITY = 55
 def _step_shot(job: Job, entry: dict) -> None:
     """Снимок экрана после шага — чтобы в отчёте было видно, что вышло.
     В повторе по кругу файл один на шаг: остаётся последний проход."""
+    # Generic screenshots may connect/recover uiautomator. Guarded execution
+    # uses only its explicit durable observations, including on failure.
+    if job._resume_service is not None or job._resume_source:
+        return
     if not job.step_shots or entry.get("status") == "failed" or entry.get("private_screen"):
         return
     name = f"step_{entry['i'] + 1:02d}.jpg"
@@ -855,6 +859,7 @@ def _execute(job: Job) -> None:
     art_dir = Path(config.ARTIFACTS_DIR) / job.id
     sc = None
     ctx = None
+    guarded_resume = job._resume_service is not None or bool(job._resume_source)
     # Всё, что может бросить (mkdir, scenarios.get при OSError), — внутри try:
     # устройство уже занято, и без finally оно осталось бы занятым навсегда,
     # а задача — вечно RUNNING.
@@ -865,11 +870,14 @@ def _execute(job: Job) -> None:
         if sc is None or sc.module is None:
             raise StepFailed("сценарий пропал или не загружается")
 
-        if job._resume_service is not None or (_recipe_for(sc).get("meta") or {}).get("resume"):
+        if guarded_resume or (_recipe_for(sc).get("meta") or {}).get("resume"):
+            guarded_resume = True
             if job._resume_service is None:
                 raise StepFailed("Режим продолжения требует отдельного подготовленного запуска; пакеты и старые задачи не поддерживаются.")
             labels = _step_labels(sc)
             job.step_total = len(labels)
+            if job.step_shots:
+                job.add_line("Снимки шагов отключены в режиме продолжения: используются независимые контрольные наблюдения без восстановления сервисов.")
             job._resume_service.execute(job, lambda i: _open_step(job, i, labels))
             job._execution_returned = True
             with job._state_lock:
@@ -950,7 +958,8 @@ def _execute(job: Job) -> None:
         job.add_line("отменено")
     except (Exception, SystemExit) as e:  # noqa: BLE001 — sys.exit in a script must not kill its worker
         job.status = FAILED
-        job.failure_kind = getattr(e, "failure_kind", "") if isinstance(e, StepFailed) else ""
+        job.failure_kind = ("resume_guarded" if guarded_resume else
+                            getattr(e, "failure_kind", "") if isinstance(e, StepFailed) else "")
         job.error = f"{type(e).__name__}: {e}"
         job.add_line("ОШИБКА " + job.error)
         _mark_step(job, "failed")
@@ -958,7 +967,17 @@ def _execute(job: Job) -> None:
             job.add_line(traceback.format_exc(limit=6))
         # Сначала артефакты, потом отклонение: оно ссылается на слепок
         # преграды, и до его записи ссылаться было бы не на что.
-        if not getattr(e, "private_screen", False):
+        if guarded_resume:
+            job.add_line("Общие helpers артефактов отключены: подключения и восстановления UI-сервисов запрещены. Сохранены уже полученные контрольные наблюдения.")
+            try:
+                from ..resume_observation import capture_failure
+                capture_failure(job.serial, art_dir / "99_failure.jpg")
+                if job.timeline:
+                    job.timeline[-1]["shot"] = "99_failure.jpg"
+                job.add_line("Сохранён снимок падения: одиночный read-only screencap, без восстановления сервисов.")
+            except Exception as capture_error:
+                job.add_line(f"Нового снимка экрана нет: {capture_error}")
+        elif not getattr(e, "private_screen", False):
             _collect_failure_artifacts(job, art_dir)
             _mark_failed_step(job, ctx, art_dir, sc)
         try:
