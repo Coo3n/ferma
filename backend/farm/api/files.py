@@ -256,8 +256,10 @@ def _free_name(serial: str, folder: str, name: str) -> str:
         ext = "." + ext
     try:
         out = adb.shell(serial, ["ls", "-1A", _q(folder) + "/"], timeout=SHELL_TIMEOUT)
-    except adb.AdbError:
-        return name
+    except adb.AdbError as e:
+        # An unknown directory is not an empty directory: push would overwrite
+        # an existing name after a transient listing failure.
+        raise HTTPException(503, f"не удалось проверить имя файла, загрузка отменена: {str(e)[-200:]}") from e
     taken = {line.strip() for line in out.splitlines()}
     candidate, n = name, 1
     while candidate in taken:

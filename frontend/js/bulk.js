@@ -364,28 +364,48 @@ function bulkResFit(w, h, newW) {
 }
 /* разрешение: конец */
 
+/* A read belongs to one mounted control, request and set of phones. */
+function bulkReadOwner(id) {
+    const node = $(id), targets = JSON.stringify(bulkTargets().sort());
+    const request = node ? (node._bulkReadSeq = (node._bulkReadSeq || 0) + 1) : 0;
+    return () => node && node === $(id) && node._bulkReadSeq === request
+        && $('modal').classList.contains('on') && JSON.stringify(bulkTargets().sort()) === targets;
+}
+
+function bulkReadEdited(id) {
+    const node = $(id);
+    if (node) node._bulkEditSeq = (node._bulkEditSeq || 0) + 1;
+}
+
 const BULK_RES = {base: null};
 
 async function bulkResLoad() {
-    const info = $('bulkResInfo');
+    const info = $('bulkResInfo'), width = $('bulkResW'), height = $('bulkResH');
+    if (!info || !width || !height) return;
+    const current = bulkReadOwner('bulkResInfo'), edit = info._bulkEditSeq || 0;
+    const initial = [width.value, height.value];
+    BULK_RES.base = null;
     try {
         const res = await post('/api/bulk/display', {serials: bulkTargets()});
+        if (!current()) return;
         const groups = bulkResSummary(res.results);
         BULK_RES.base = groups[0] || null;
         info.textContent = groups.length
             ? 'Сейчас: ' + groups.map(g => `${g.size} — ${g.count}`).join(', ')
                 + (groups.length > 1 ? ` · у вас ${groups.length} разных размера` : '')
             : 'Размер телефонов узнать не удалось';
-        if (BULK_RES.base) {
-            $('bulkResW').value = BULK_RES.base.w;
-            $('bulkResH').value = BULK_RES.base.h;
+        if (BULK_RES.base && (info._bulkEditSeq || 0) === edit
+            && width.value === initial[0] && height.value === initial[1]) {
+            width.value = BULK_RES.base.w;
+            height.value = BULK_RES.base.h;
         }
     } catch (e) {
-        info.textContent = e.message;
+        if (current()) info.textContent = e.message;
     }
 }
 
 function bulkResWidthChanged() {
+    bulkReadEdited('bulkResInfo');
     const base = BULK_RES.base;
     if (!base || !$('bulkResKeep').checked) return;
     const w = Number($('bulkResW').value);
@@ -425,16 +445,23 @@ function bulkLinesPlan(names, rows, mode) {
 /* Файл в UTF-8, а Excel на русском сохраняет в Windows-1251: пробуем
    строго UTF-8 и, если не вышло, читаем как 1251. */
 async function bulkLinesLoad(file) {
-    if (!file) return;
-    const buf = await file.arrayBuffer();
-    let text;
+    const field = $('bulkLines'), current = bulkReadOwner('bulkLines');
+    if (!file || !field) return;
+    const edit = field._bulkEditSeq || 0, value = field.value;
     try {
-        text = new TextDecoder('utf-8', {fatal: true}).decode(buf);
+        const buf = await file.arrayBuffer();
+        if (!current() || (field._bulkEditSeq || 0) !== edit || field.value !== value) return;
+        let text;
+        try {
+            text = new TextDecoder('utf-8', {fatal: true}).decode(buf);
+        } catch (e) {
+            text = new TextDecoder('windows-1251').decode(buf);
+        }
+        field.value = text.replace(/^﻿/, '');
+        bulkLinesPreview();
     } catch (e) {
-        text = new TextDecoder('windows-1251').decode(buf);
+        if (current()) toast('Не удалось прочитать файл: ' + e.message, 'bad');
     }
-    $('bulkLines').value = text.replace(/^﻿/, '');
-    bulkLinesPreview();
 }
 
 function bulkLinesPreview() {
@@ -487,23 +514,28 @@ function bulkContactsGenerate() {
 let BULK_CT_ITEMS = [];
 
 async function bulkContactsFile(file) {
+    const btn = $('bulkCtAddBtn'), info = $('bulkCtInfo'), current = bulkReadOwner('bulkCtInfo');
     BULK_CT_ITEMS = [];
-    const btn = $('bulkCtAddBtn');
     if (btn) btn.style.display = 'none';
-    if (!file) return;
-    const buf = await file.arrayBuffer();
-    let text;
+    if (!file || !info || !btn) return;
     try {
-        text = new TextDecoder('utf-8', {fatal: true}).decode(buf);
+        const buf = await file.arrayBuffer();
+        if (!current() || btn !== $('bulkCtAddBtn')) return;
+        let text;
+        try {
+            text = new TextDecoder('utf-8', {fatal: true}).decode(buf);
+        } catch (e) {
+            text = new TextDecoder('windows-1251').decode(buf);
+        }
+        const items = bulkContactsParse(text);
+        info.textContent = items.length ? `Из файла: ${items.length} контактов` : 'В файле нет номеров';
+        if (items.length) {
+            BULK_CT_ITEMS = items;
+            btn.textContent = `Добавить ${items.length} ${declOfNum(items.length, ['контакт', 'контакта', 'контактов'])}`;
+            btn.style.display = '';
+        }
     } catch (e) {
-        text = new TextDecoder('windows-1251').decode(buf);
-    }
-    const items = bulkContactsParse(text);
-    $('bulkCtInfo').textContent = items.length ? `Из файла: ${items.length} контактов` : 'В файле нет номеров';
-    if (items.length && btn) {
-        BULK_CT_ITEMS = items;
-        btn.textContent = `Добавить ${items.length} ${declOfNum(items.length, ['контакт', 'контакта', 'контактов'])}`;
-        btn.style.display = '';
+        if (current()) info.textContent = 'Не удалось прочитать файл: ' + e.message;
     }
 }
 
@@ -702,10 +734,10 @@ function bulkPanel(kind) {
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     box.innerHTML = {
         app: `<div class="bp-row">
-            <select id="bulkApp" aria-label="Приложение"><option value="">загружаю список с телефонов…</option></select>
+            <select id="bulkApp" aria-label="Приложение" onchange="bulkAppDisarm()"><option value="">загружаю список с телефонов…</option></select>
             <button class="sm" onclick="bulkAppDo('launch')">Открыть</button>
             <button class="sm" onclick="bulkAppDo('stop')">Закрыть</button>
-            <button class="sm danger" onclick="bulkAppDo('clear', event)"><span>Очистить данные</span></button></div>
+            <button class="sm danger" id="bulkAppClear" onclick="bulkAppDo('clear', event)"><span>Очистить данные</span></button></div>
           <small class="dim">${esc(t('bulk.clear_data_hint'))}</small>`,
         url: `<div class="bp-row"><input id="bulkOpen" type="url" placeholder="https://…" aria-label="Ссылка"
               onkeydown="if(event.key==='Enter')bulkOpen()">
@@ -726,8 +758,8 @@ function bulkPanel(kind) {
             <input id="bulkResW" type="number" min="320" max="4000" placeholder="ширина" aria-label="Ширина"
                    oninput="bulkResWidthChanged()">
             <span>×</span>
-            <input id="bulkResH" type="number" min="320" max="4000" placeholder="высота" aria-label="Высота">
-            <input id="bulkResD" type="number" min="80" max="800" placeholder="плотность (необязательно)" aria-label="Плотность">
+            <input id="bulkResH" type="number" min="320" max="4000" placeholder="высота" aria-label="Высота" oninput="bulkReadEdited('bulkResInfo')">
+            <input id="bulkResD" type="number" min="80" max="800" placeholder="плотность (необязательно)" aria-label="Плотность" oninput="bulkReadEdited('bulkResInfo')">
           </div>
           <div class="bp-row">
             <label><input type="checkbox" id="bulkResKeep" checked> сохранить пропорции</label>
@@ -736,7 +768,7 @@ function bulkPanel(kind) {
           <small class="dim">${esc(t('bulk.resolution_hint'))}</small>`,
         lines: `<label for="bulkLines">${esc(t('bulk.lines_label'))}</label>
           <textarea id="bulkLines" rows="5" placeholder="по строке на телефон: логин, ссылка, текст"
-              aria-label="Строки" oninput="bulkLinesPreview()"></textarea>
+              aria-label="Строки" oninput="bulkReadEdited('bulkLines');bulkLinesPreview()"></textarea>
           <div class="bp-row">
             <input type="file" accept=".txt,.csv" aria-label="Файл" onchange="bulkLinesLoad(this.files[0])">
             <select id="bulkLinesMode" aria-label="Как раздать" onchange="bulkLinesPreview()">
@@ -815,15 +847,47 @@ async function bulkLoadApps() {
     }
 }
 
+function bulkAppDisarm(btn = $('bulkAppClear')) {
+    const prompt = btn?._bulkClearPrompt;
+    if (!prompt) return;
+    clearTimeout(prompt.timer);
+    prompt.label.textContent = prompt.text;
+    delete btn._bulkClearPrompt;
+    delete btn.dataset.armed;
+    btn.classList.remove('armed');
+}
+
+function bulkAppConfirm(btn, pkg, serials) {
+    const key = JSON.stringify([pkg, [...serials].sort()]);
+    if (btn._bulkClearPrompt?.key === key) {
+        bulkAppDisarm(btn); // One confirmation authorizes one dispatch.
+        return true;
+    }
+    bulkAppDisarm(btn);
+    const label = btn.querySelector('span') || btn;
+    const prompt = btn._bulkClearPrompt = {key, label, text: label.textContent};
+    btn.dataset.armed = '1';
+    btn.classList.add('armed');
+    const n = serials.length;
+    label.textContent = `Очистить на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}? Вход пропадёт`;
+    prompt.timer = setTimeout(() => {
+        if (btn._bulkClearPrompt === prompt) bulkAppDisarm(btn);
+    }, 4000);
+    return false;
+}
+
 function bulkAppDo(kind, ev) {
+    if (BULK_RUN.busy) return;
     const pkg = ($('bulkApp') || {}).value;
     if (!pkg) return toast('выберите приложение', 'bad');
     const name = recApp(pkg);
     if (kind === 'launch') return bulkAction({type: 'launch', package: pkg}, `Открыть ${name}`);
     if (kind === 'stop') return bulkAction({type: 'stop', package: pkg}, `Закрыть ${name}`);
-    const n = bulkTargets().length;
-    if (!armConfirm(ev.currentTarget, `Очистить на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}? Вход пропадёт`)) return;
-    bulkAction({type: 'shell', cmd: `pm clear ${pkg}`}, `Очистка ${name}`);
+    const serials = bulkTargets();
+    if (!serials.length) return toast('выберите телефоны в сети', 'bad');
+    if (!bulkAppConfirm(ev.currentTarget, pkg, serials)) return;
+    const action = {type: 'shell', cmd: `pm clear ${pkg}`}, jitter = bulkJitter();
+    return bulkRun(`Очистка ${name}`, serials, list => post('/api/bulk/action', {serials: list, action, jitter}));
 }
 
 /* ---------------------------------------------------------------- теги
@@ -1093,12 +1157,16 @@ function phrasesActiveItems() {
 }
 
 async function phrasesLoad() {
-    if (PH.loading) return;
+    // Reopening the panel must not replace an unsaved draft with a GET snapshot.
+    const dirty = () => PH.inflight || (PH.state && JSON.stringify(PH.state) !== JSON.stringify(PH.saved));
+    if (PH.loading || dirty()) return;
+    const version = PH.ver;
     PH.loading = true;
     PH.error = '';
     phrasesRender();
     try {
         const server = await api('/api/phrases');
+        if (PH.ver !== version || dirty()) return;
         let local = [];
         try { local = JSON.parse(localStorage.getItem(PHRASES_KEY) || '[]'); } catch (e) { local = []; }
         PH.saved = server;
@@ -1118,9 +1186,10 @@ async function phrasesLoad() {
     } catch (e) {
         if (!PH.state) PH.error = e.message;
         else toast(t('frazy.ne_zagruzilis', {err: e.message}), 'bad');
+    } finally {
+        PH.loading = false;
+        phrasesRender();
     }
-    PH.loading = false;
-    phrasesRender();
 }
 
 /* Правка: показываем сразу, на ферму уходит через паузу одним запросом. */
