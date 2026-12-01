@@ -18,7 +18,7 @@ let kind='all',days=[{dataset:{day:'1'}}];
 nodes.schForm.querySelector=()=>({dataset:{kind}});
 nodes.schForm.querySelectorAll=sel=>sel.includes('sch-days')?days:[];
 nodes.modal={classList:{contains:()=>true}};
-const c={console,window:{},S:{scenarios:[{key:'demo',name:'Demo'}],devices:[{serial:'a',name:'A',online:true}],hidden:new Set()},
+const c={console,window:{},store:{get:(k,d)=>d},S:{scenarios:[{key:'demo',name:'Demo'}],devices:[{serial:'a',name:'A',online:true}],hidden:new Set()},
  $:id=>nodes[id],t:k=>k,esc:String,setHTML:(e,s)=>e.innerHTML=s,setText:(e,s)=>e.textContent=s,
  disableWithReason:(e,off)=>e.disabled=off,toast(){},closeModal(){calls.push('close')},
  paramsRead:()=>({}),post:async(url,data)=>{calls.push({url,data});return {}},

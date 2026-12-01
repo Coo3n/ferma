@@ -246,6 +246,9 @@ function rdPresetReady() {
 
 function openRunDialog(opts) {
     opts = opts || {};
+    const pending = rdPendingCommand();
+    if (pending && !Array.isArray(opts.accountTargets) && !opts.dataMode
+        && (!S.scenarios.length || opts.mode === 'groups' || pending.source)) return rdOpenCommandRecovery(pending);
     if (!S.scenarios.length) return toast('сценариев пока нет — запишите первый', 'bad');
     if (opts.scenario && !S.scenarios.some(s => s.key === opts.scenario)) {
         return toast(t('schedule.scenario_missing', {name: opts.scenario}), 'bad');
@@ -554,6 +557,10 @@ function rdRenderCheck() {
         return;
     }
     if (rdCommandRender()) return;
+    if ($('rdScen')?._rdRecoveryOnly) {
+        if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Проверка завершена'; }
+        return;
+    }
     if (!RD.check && rdTargets().length) {
         rdReadinessRender();
         setHTML($('rdCheck'), `<div class="rd-empty">${esc(t('run.checking'))}</div>`);
@@ -710,7 +717,7 @@ function rdReadinessAcknowledge(value) {
 }
 
 function rdReadinessRender() {
-    if (RD.mode === 'devices' && rdCommandRender()) return;
+    if (rdCommandRender()) return;
     const box = $('rdReadiness');
     if (!box) return;
     const scope = rdReadinessScope(), result = rdReadinessFor();
@@ -937,11 +944,49 @@ function rdPendingCommand() {
     return store.get(RD_COMMAND_KEY, null);
 }
 
+// Recovery must remain reachable even after the scenario was deleted.
+function rdOpenCommandRecovery(pending) {
+    clearTimeout(RD.timer); ++RD.seq;
+    RD.mode = 'devices'; RD.dataMode = false; RD.submitting = false;
+    $('mTitle').textContent = 'Проверка отправленного запуска';
+    $('mBody').innerHTML = `<div class="rd"><input id="rdScen" type="hidden">
+      <p>Проверяем только ранее отправленную команду. Новый запуск не отправляется.</p>
+      ${pending.source === 'groups' ? '<p>Отправка остальных групп остановлена. После проверки выберите только оставшиеся группы для нового запуска.</p>' : ''}
+      <p id="rdFormError" class="rd-err" role="alert"></p></div>`;
+    $('mActs').innerHTML = `<button id="rdGo" class="primary" onclick="rdGo()">Проверить отправленный запуск</button>`;
+    const select = $('rdScen');
+    select._rdRecoveryOnly = true;
+    select._rdRecoveryPending = {...pending};
+    select._rdRecoveryCommand = pending.command_id;
+    modalSheet('wide'); openModal(); rdCommandRender();
+    return select;
+}
+
+// One shared reservation for ordinary UI entry points. No payload or secrets
+// are persisted. Callers with an uncertain command can only recover it.
+async function rdReserveCommand({isCurrent, pending = null, source = ''}) {
+    if (typeof navigator === 'undefined' || !navigator.locks?.request
+        || typeof crypto === 'undefined' || !crypto.randomUUID) {
+        throw Error('Для безопасного запуска нужен браузер с Web Locks и защищённое соединение (HTTPS или localhost).');
+    }
+    return navigator.locks.request(RD_COMMAND_KEY, () => {
+        if (!isCurrent()) return null;
+        const existing = rdPendingCommand() || pending;
+        if (existing) return {pending: existing};
+        const commandId = crypto.randomUUID();
+        store.set(RD_COMMAND_KEY, {command_id: commandId, ...(source ? {source} : {})});
+        if (rdPendingCommand()?.command_id !== commandId) {
+            throw Error('Не удалось сохранить ID запуска в браузере. Разрешите локальное хранилище и повторите. Задачи не отправлены.');
+        }
+        return {commandId};
+    });
+}
+
 function rdUnconfirmedCommand() {
     const select = $('rdScen');
     const commandId = select?._rdCommandId || select?._rdRecoveryCommand;
     return rdPendingCommand() || (commandId && !select._rdAccepted
-        ? {command_id: commandId} : null);
+        ? {...select._rdRecoveryPending, command_id: commandId} : null);
 }
 
 async function rdCommandClear(commandId) {
@@ -963,6 +1008,13 @@ function rdCommandReceipt(res, commandId) {
 }
 
 function rdCommandRender() {
+    if (RD.mode === 'groups') {
+        const owner = $('rdRepeat'), button = $('rdGroupStart');
+        if (!button || !(rdPendingCommand() || owner?._rdGroupPending)) return false;
+        button.disabled = !!owner?._groupSubmitting;
+        button.textContent = button.disabled ? 'Запускаю…' : 'Проверить отправленный запуск';
+        return true;
+    }
     if (RD.mode !== 'devices' || RD.dataMode) return false;
     const pending = rdUnconfirmedCommand(), select = $('rdScen'), go = $('rdGo');
     if (!pending || !select || !go || select._rdAccepted) return false;
@@ -1005,10 +1057,12 @@ async function rdRecoveredReceipt(res, select, isCurrent) {
 async function rdRecoverCommand(pending, select = $('rdScen')) {
     if (RD.mode !== 'devices' || RD.dataMode || RD.submitting || !select) return;
     const view = S.view;
-    const current = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view;
+    const current = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view
+        && (!select._rdRecoveryOwnerCurrent || select._rdRecoveryOwnerCurrent());
     RD.submitting = true;
     select._rdRetryCommand = null;
     select._rdRecoveryCommand = pending.command_id;
+    select._rdRecoveryPending = {...pending};
     rdCommandRender();
     try {
         if (typeof pending.command_id !== 'string' || !pending.command_id) throw Error('Повреждена запись отправленного запуска. Проверьте журнал запусков.');
@@ -1020,7 +1074,7 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
         await rdRecoveredReceipt(res, select, current);
     } catch (error) {
         if (!current()) return;
-        if (error.status === 404) {
+        if (error.status === 404 && !pending.source && !select._rdRecoveryOnly) {
             select._rdRetryCommand = pending.command_id;
             select._rdCommandMessage = 'Сервер пока не нашёл команду. Проверьте параметры и нажмите запуск для повторной отправки с тем же ID. Новая команда не создаётся.';
         } else if (error.status === 400 && rdCommandErrorCode(error) === 'run_command_rejected') {
@@ -1028,6 +1082,7 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
             await rdCommandClear(pending.command_id);
             select._rdCommandId = null;
             select._rdRecoveryCommand = null;
+            select._rdRecoveryPending = null;
             select._rdAcceptReceipt = null;
             select._rdAcceptReceiptId = null;
             if (!current()) return;
@@ -1040,17 +1095,18 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
     } finally {
         if ($('rdScen') === select) {
             RD.submitting = false;
-            if ($('modal').classList.contains('on')) rdRenderCheck();
+            if (current()) rdRenderCheck();
         }
     }
 }
 
 async function rdGo() {
     if (RD.mode === 'accounts' || RD.dataMode) return;
-    const sc = rdScenario();
-    if (!sc || RD.submitting || $('rdScen')?._rdAccepted) return;
+    if (RD.submitting || $('rdScen')?._rdAccepted) return;
     const pending = rdUnconfirmedCommand();
     if (pending && (!$('rdScen')._rdRetryCommand || $('rdScen')._rdRetryCommand !== pending.command_id)) return rdRecoverCommand(pending);
+    const sc = rdScenario();
+    if (!sc || $('rdScen')?._rdRecoveryOnly) return;
     if (!rdPresetReady()) return;
     if (RD.checkKey !== rdSelectionKey()) {
         rdRefresh();
@@ -1135,7 +1191,13 @@ async function rdGo() {
             }
             return {commandId, retry: !!existing};
         });
-        if (!reservation || !isCurrent()) return;
+        if (!reservation) return;
+        if (!isCurrent()) {
+            // Only a fresh reservation is known not to have queued work.
+            // A retry keeps the original uncertain command even before this POST.
+            if (reservation.commandId && !reservation.retry) await rdCommandClear(reservation.commandId);
+            return;
+        }
         if (reservation.recover) {
             RD.submitting = false;
             return await rdRecoverCommand(reservation.recover, select);
@@ -1261,6 +1323,8 @@ async function rdGroupsGo(ev) {
     if (btn && btn.disabled) return;
     const repeatInput = $('rdRepeat');
     if (!repeatInput || repeatInput._groupSubmitting) return;
+    const pending = rdPendingCommand() || repeatInput._rdGroupPending;
+    if (pending) return rdRecoverCommand(pending, rdOpenCommandRecovery(pending));
     const repeat = Number(repeatInput.value);
     const error = $('rdFormError');
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 200) {
@@ -1279,7 +1343,8 @@ async function rdGroupsGo(ev) {
     if (!plan.length) return toast('выберите сценарий хотя бы для одной группы', 'bad');
     /* Владение всем обработчиком, не только preflight: другой диалог нельзя
        закрывать или покидать после ответа старого запроса. */
-    const current = () => $('rdRepeat') === repeatInput && $('modal').classList.contains('on')
+    const view = S.view;
+    const current = () => $('rdRepeat') === repeatInput && $('modal').classList.contains('on') && S.view === view
         && plan.every(({sel}) => [...document.querySelectorAll('.grun select')].includes(sel));
     if (!current()) return;
     const readiness = rdReadinessFor();
@@ -1291,8 +1356,8 @@ async function rdGroupsGo(ev) {
         btn.disabled = true;
         btn.textContent = 'Запускаю…';
     }
+    let total = 0, phones = 0, acceptedGroups = 0;
     try {
-        let total = 0, phones = 0;
         for (const {sel, scenario, key} of plan) {
             if (!current()) return;
             // Earlier requests may take time. A later group must never adopt a new
@@ -1304,15 +1369,40 @@ async function rdGroupsGo(ev) {
             const devs = (sel._check && sel._check.devices) || {};
             const serials = Object.keys(devs).filter(s => RD_RUNNABLE.has(devs[s].status));
             if (!serials.length) continue;
-            try {
-                const res = await post('/api/run', {scenario, serials, repeat});
-                if (!current()) return;
-                total += res.jobs.length;
-                phones += serials.length;
-            } catch (e) {
-                if (!current()) return;
-                toast(`${sel.dataset.group}: ${e.message}`, 'bad');
+            const submitted = JSON.parse(JSON.stringify({scenario, serials, repeat}));
+            const reservation = await rdReserveCommand({isCurrent: current, source: 'groups', pending: repeatInput._rdGroupPending});
+            if (!reservation) return;
+            if (!current()) {
+                // Release only our unused reservation, never another owner's ID.
+                if (reservation.commandId) await rdCommandClear(reservation.commandId);
+                return;
             }
+            if (reservation.pending) {
+                return await rdRecoverCommand(reservation.pending, rdOpenCommandRecovery(reservation.pending));
+            }
+            // The lock may have waited while the user changed this group's
+            // scenario, recipients or repeat count. Recheck immediately before POST.
+            const readyNow = Object.keys(sel._check?.devices || {}).filter(s => RD_RUNNABLE.has(sel._check.devices[s].status));
+            if (key !== rdGroupSelectionKey(sel) || sel._checkKey !== key
+                || Number(repeatInput.value) !== repeat
+                || JSON.stringify(readyNow.sort()) !== JSON.stringify([...serials].sort())) {
+                await rdCommandClear(reservation.commandId);
+                throw Error('Выбор группы изменился во время подготовки. Проверьте состав и повторите запуск. Задачи этой группы не отправлены.');
+            }
+            submitted.command_id = reservation.commandId;
+            repeatInput._rdGroupPending = {command_id: reservation.commandId, source: 'groups'};
+            const res = await post('/api/run', submitted);
+            if (!rdCommandReceipt(res, reservation.commandId)) throw Error('Сервер не подтвердил результат запуска.');
+            await rdCommandClear(reservation.commandId);
+            repeatInput._rdGroupPending = null;
+            if (!current()) return;
+            total += res.jobs.length;
+            phones += serials.length;
+            acceptedGroups++;
+            // Accepted groups cannot be replayed by another click after a later
+            // group fails. The remaining selection never resumes automatically.
+            sel.value = '';
+            sel._check = null; sel._checkKey = null;
         }
         if (!current()) return;
         closeModal();
@@ -1322,11 +1412,20 @@ async function rdGroupsGo(ev) {
         } else {
             toast('в группах нет готовых телефонов', 'bad');
         }
+    } catch (e) {
+        if (!current()) return;
+        if (error) {
+            error.hidden = false;
+            error.textContent = repeatInput._rdGroupPending
+                ? `Принято групп: ${acceptedGroups}. Исход последней отправки неизвестен. Остальные группы остановлены. Проверьте отправленный запуск; повторной отправки не будет.`
+                : e.message;
+        } else toast(e.message, 'bad');
     } finally {
         repeatInput._groupSubmitting = false;
         if (current() && btn) {
             btn.disabled = ![...document.querySelectorAll('.grun select')].some(sel => sel.value);
-            btn.textContent = 'Запустить выбранные группы';
+            btn.textContent = repeatInput._rdGroupPending ? 'Проверить отправленный запуск' : 'Запустить выбранные группы';
+            rdReadinessInvalidate();
             rdReadinessRender();
         }
     }

@@ -97,8 +97,9 @@ def test_late_failure_stays_pending_and_unknown_success_never_unlocks_repost():
 def test_recovery_with_removed_scenarios_keeps_marker_and_does_not_crash():
     run_js(r'''
 (async()=>{const a=pult();storage.set('farm.run.pending-command.v1',JSON.stringify({command_id:'old-id'}));
- a.c.S.scenarios=[];a.c.pultCommands();await a.click();
- assert.equal(requests.length,0);assert.equal(gets.length,0);
+ a.c.S.scenarios=[];a.c.pultCommands();const check=a.click();await tick();
+ assert.equal(requests.length,0);assert.equal(gets.length,1);
+ assert.ok(gets[0].url.endsWith('old-id'));gets[0].reject(fail(409));await check;
  assert.equal(JSON.parse(storage.get('farm.run.pending-command.v1')).command_id,'old-id');
  console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
 ''')

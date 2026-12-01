@@ -1,6 +1,26 @@
 """Deferred transports exercise recorder ownership and schedule refresh ordering."""
 import pytest
-from test_mode_regressions_js import run_js
+from test_mode_regressions_js import run_js as run_mode_js
+
+
+def run_js(files, body):
+    # Exercise the production reservation helper with browser capabilities;
+    # transport fixtures below return the current durable command contract.
+    if 'steptools.js' in files:
+        files = [*files, 'rundialog.js']
+    setup = r'''
+let commandSequence=0;
+store={get:(key,fallback)=>storage.has(key)?JSON.parse(storage.get(key)):fallback,
+ set:(key,value)=>storage.set(key,JSON.stringify(value))};
+navigator={locks:{request:async(key,callback)=>callback()}};
+crypto={randomUUID:()=>`00000000-0000-4000-8000-${String(++commandSequence).padStart(12,'0')}`};
+function runReceipt(data,id='accepted'){
+ return {ok:true,command_id:data.command_id,batch:'fixture-batch',
+ jobs:[{id,batch:'fixture-batch',serial:data.serials?.[0],scenario_key:data.scenario,status:'queued'}]};
+}
+async function flushRun(){for(let i=0;i<16;i++)await Promise.resolve();}
+'''
+    return run_mode_js(files, body, setup)
 
 def test_teach_response_does_not_destroy_next_teach():
     run_js(['recorder.js'], r'''
@@ -77,7 +97,7 @@ def test_current_recorder_validation_save_and_run_still_complete():
     run_js(['recorder.js', 'blocks.js', 'steptools.js'], r'''
 REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];REC.edit={key:'first',meta:{name:'First'}};REC.runOpen=true;node('runFrom').value='0';
 blockEmptyCheck=()=>true;stRenderIssues=()=>{};stRunPaint=()=>{};stRunRenderStatus=()=>{};stRunPoll=()=>{};stSyncButtons=()=>{};loadScenarios=async()=>{};
-const calls=[];post=async(url,data)=>{calls.push({url,data});return url==='/api/recorder/validate'?{ok:true,errors:[],warnings:[]}:{jobs:[{id:'accepted'}]}};
+const calls=[];post=async(url,data)=>{calls.push({url,data});return url==='/api/recorder/validate'?{ok:true,errors:[],warnings:[]}:runReceipt(data)};
 await recRunGo();assert.deepEqual(calls.map(x=>x.url),['/api/recorder/validate','/api/recorder/save','/api/run']);
 assert.equal(calls[2].data.scenario,'first');assert.deepEqual(calls[2].data.serials,['phone-a']);assert.equal(REC.run.id,'accepted');
 ''')
@@ -127,7 +147,7 @@ assert.equal(SCH.plans.s.enabled,false);
 RUN_PANEL_SETUP = r'''
 REC.steps=Array.from({length:6},(_,i)=>({id:i+1,kind:'sleep',args:{seconds:1}}));
 REC.edit={key:'fixture',meta:{name:'Fixture'}};REC.savedSig=stCurSig();
-blockEmptyCheck=()=>true;recIcon=()=>'';recLabel=()=> 'step';store={get:()=>true};
+blockEmptyCheck=()=>true;recIcon=()=>'';recLabel=()=> 'step';
 stRenderIssues=()=>{};stRunPaint=()=>{};stRunRenderStatus=()=>{};stRunPoll=()=>{};stSyncButtons=()=>{};loadScenarios=async()=>{};
 const panel=node('recRun');panel.setAttribute=()=>{};
 Object.defineProperty(panel,'innerHTML',{set(html){
@@ -138,7 +158,7 @@ Object.defineProperty(panel,'innerHTML',{set(html){
 }});
 $=id=>nodes.get(id)||null;
 const calls=[];let release;
-post=(url,data)=>{calls.push({url,data});if(url==='/api/recorder/validate')return new Promise(r=>release=r);return Promise.resolve({jobs:[{id:'accepted'}]})};
+post=(url,data)=>{calls.push({url,data});if(url==='/api/recorder/validate')return new Promise(r=>release=r);return Promise.resolve(runReceipt(data))};
 '''
 
 
@@ -185,9 +205,9 @@ def test_scope_change_after_dispatch_keeps_accepted_job_tracking():
 recRunOpen();$('runFrom').value='5';$('runOnly').checked=true;
 let accept;post=(url,data)=>{calls.push({url,data});return url==='/api/recorder/validate'
  ? Promise.resolve({ok:true,errors:[],warnings:[]}) : new Promise(r=>accept=r)};
-const pending=recRunGo();for(let i=0;i<5;i++)await Promise.resolve();
+const pending=recRunGo();await flushRun();
 assert.equal(calls.length,2,'run must already be submitted before changing controls');
-recRunClose();accept({jobs:[{id:'accepted'}]});await pending;
+recRunClose();accept(runReceipt(calls.find(x=>x.url==='/api/run').data));await pending;
 assert.equal(REC.run?.id,'accepted','an already accepted job must still block duplicate launch');
 await recRunGo();assert.equal(calls.length,2);
 assert.equal(calls[1].data.start_step,5);assert.equal(calls[1].data.stop_step,6);
@@ -201,14 +221,14 @@ recRunOpen();stHistReset();const originalSignature=stHist.lastSig;
 let accept;post=(url,data)=>{calls.push({url,data});if(url==='/api/recorder/validate')return Promise.resolve({ok:true,errors:[],warnings:[]});
  if(url==='/api/run' && calls.filter(x=>x.url==='/api/run').length===1)return new Promise(r=>accept=r);
  return Promise.resolve({jobs:[{id:'duplicate'}]})};
-const pending=recRunGo();for(let i=0;i<5;i++)await Promise.resolve();
+const pending=recRunGo();await flushRun();
 assert.equal(calls.filter(x=>x.url==='/api/run').length,1);
 ''' + {
         'content': 'REC.steps[0].args.seconds=9;stHistNote();',
         'steps_replaced': "REC.steps=REC.steps.map(s=>({...s,args:{seconds:9}}));stHistNote();",
         'other_editor': "REC.edit={key:'other',meta:{name:'Other'}};REC.editRequest++;",
     }[edit] + r'''
-accept({jobs:[{id:'accepted'}]});await pending;
+accept(runReceipt(calls.find(x=>x.url==='/api/run').data));await pending;
 ''' + (r'''
 assert.equal(REC.run,null,'a different editor must not receive the old run');
 ''' if edit == 'other_editor' else r'''

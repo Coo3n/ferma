@@ -117,10 +117,10 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  assert.equal(nodes.rdReadiness._readiness.acknowledged,false,'expired acknowledgement authorized fresh errors');
  assert.equal(nodes.rdGroupStart.disabled,true);c.rdReadinessAcknowledge(true);
  assert.equal(nodes.rdGroupStart.disabled,false);
- let groupRun=c.rdGroupsGo({currentTarget:nodes.rdGroupStart});assert.deepEqual(requests.at(-1),{url:'/api/run',data:{scenario:'demo',serials:['a'],repeat:1}});
- resolve({jobs:[{id:'one'}]});await new Promise(setImmediate);
- assert.deepEqual(requests.at(-1),{url:'/api/run',data:{scenario:'other',serials:['a','b'],repeat:1}});
- resolve({jobs:[{id:'two'}]});await groupRun;
+ let groupRun=c.rdGroupsGo({currentTarget:nodes.rdGroupStart});await new Promise(setImmediate);assert.deepEqual(requests.at(-1),{url:'/api/run',data:{scenario:'demo',serials:['a'],repeat:1,command_id:'ordinary-3'}});
+ resolve({ok:true,batch:'batch-one',jobs:[{id:'one',batch:'batch-one'}]});await new Promise(setImmediate);
+ assert.deepEqual(requests.at(-1),{url:'/api/run',data:{scenario:'other',serials:['a','b'],repeat:1,command_id:'ordinary-4'}});
+ resolve({ok:true,batch:'batch-two',jobs:[{id:'two',batch:'batch-two'}]});await groupRun;
  assert.equal(closed,1);
 
  c.openRunDialog({mode:'groups'});timers.clear();groups=[{value:'demo',dataset:{group:'North'}},{value:'other',dataset:{group:'South'}}];
@@ -128,9 +128,9 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  scan=tick();groups[1].value='';c.rdReadinessInvalidate();await c.rdGroupCheck(groups[1]);resolve({devices:{a:measured(),b:measured()}});await scan;
  assert.ok(!nodes.rdReadiness.innerHTML.includes('Android 14'),'deselected group adopted late readiness');
  scan=tick();assert.deepEqual(requests.at(-1).data.serials,['a']);resolve({devices:{a:measured()}});await scan;
- groupRun=c.rdGroupsGo({currentTarget:nodes.rdGroupStart});const groupRequests=requests.length;
+ groupRun=c.rdGroupsGo({currentTarget:nodes.rdGroupStart});await new Promise(setImmediate);const groupRequests=requests.length;
  // A new modal owns the repeated IDs while a run response is still pending.
- open(['b']);resolve({jobs:[{id:'late'}]});await groupRun;assert.equal(closed,1,'late group success closed new dialog');assert.equal(requests.length,groupRequests);
+ open(['b']);resolve({ok:true,batch:'batch-late',jobs:[{id:'late',batch:'batch-late'}]});await groupRun;assert.equal(closed,1,'late group success closed new dialog');assert.equal(requests.length,groupRequests);
  groups=[];
  c.S.devices=Array.from({length:201},(_,i)=>({serial:'d'+i,online:true}));open(c.S.devices.map(d=>d.serial));account=tick();resolve(preflight(c.S.devices.map(d=>d.serial)));await account;const bound=requests.length;await tick();await c.rdGo();assert.equal(requests.length,bound,'oversize selection truncated or submitted');assert.ok(nodes.rdReadiness.innerHTML.includes('200'));assert.equal(nodes.rdGo.disabled,true);
  console.log('DONE');

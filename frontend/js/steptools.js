@@ -1013,6 +1013,29 @@ function recRunStep(index) {
     recRunGo();
 }
 
+/* Keep the local identity after another tab clears durable storage. Only an
+   authoritative receipt/rejection can release this editor's uncertain send. */
+function stRunPendingCommand() {
+    const recovery = REC.runRecovery;
+    if (recovery && (recovery.select._rdAccepted
+        || recovery.select._rdRecoveryCommand === null)) {
+        if (REC.runPending?.command_id === recovery.commandId) REC.runPending = null;
+        REC.runRecovery = null;
+    }
+    return REC.runPending || (typeof rdPendingCommand === 'function' && rdPendingCommand());
+}
+
+async function stRunRecoverCommand(pending) {
+    REC.runPending = pending;
+    const ownerCurrent = stEditorCurrent();
+    const select = rdOpenCommandRecovery(pending);
+    if (!select) return;
+    select._rdRecoveryOwnerCurrent = ownerCurrent;
+    REC.runRecovery = {select, commandId: pending.command_id};
+    await rdRecoverCommand(pending, select);
+    stRunPendingCommand();
+}
+
 async function recRunGo() {
     /* runStarting — пока идут проверка и сохранение: второй клик в это
        время ставил на телефон вторую проверку следом за первой. */
@@ -1033,6 +1056,8 @@ async function recRunGo() {
 }
 
 async function recRunStart() {
+    const pending = stRunPendingCommand();
+    if (pending) return stRunRecoverCommand(pending);
     if (!blockEmptyCheck()) return;
     // Open before taking ownership: recValidate normally opens this panel too.
     if (!REC.runOpen) recRunOpen();
@@ -1059,13 +1084,35 @@ async function recRunStart() {
     const hSig = stHist.lastSig;
     const ownsRun = () => REC.edit === edit && REC.teach === teach
         && S.active === serial && REC.editRequest === request;
-    let result;
+    let result, commandId = null;
     try {
-        result = await post('/api/run', {scenario: REC.edit.key, serials: [S.active],
+        const reservation = await rdReserveCommand({isCurrent: current,
+            pending: stRunPendingCommand(), source: 'builder'});
+        if (!reservation) return;
+        if (!current()) {
+            // No POST has happened: release only this cancelled reservation.
+            if (reservation.commandId) await rdCommandClear(reservation.commandId);
+            return;
+        }
+        if (reservation.pending) return await stRunRecoverCommand(reservation.pending);
+        commandId = reservation.commandId;
+        REC.runPending = {command_id: commandId, source: 'builder'};
+        result = await post('/api/run', {scenario: edit.key, serials: [serial],
             start_step: from, stop_step: only ? from + 1 : null, speed: speed,
-            step_shots: shots});
+            step_shots: shots, command_id: commandId});
+        if (!rdCommandReceipt(result, commandId)) {
+            throw Error('Сервер не подтвердил результат проверки. Проверьте отправленный запуск.');
+        }
+        await rdCommandClear(commandId);
+        if (REC.runPending?.command_id === commandId) REC.runPending = null;
     } catch (e) {
-        if (current()) toast(e.message, 'bad');
+        if (commandId && e.status === 400 && rdCommandErrorCode(e) === 'run_command_rejected') {
+            await rdCommandClear(commandId);
+            if (REC.runPending?.command_id === commandId) REC.runPending = null;
+        }
+        if (current()) toast(commandId && REC.runPending
+            ? 'Результат отправки неизвестен. Нажмите «Проверить», чтобы найти отправленный запуск без повторной отправки.'
+            : e.message, 'bad');
         return;
     }
     // The scope was already sent. Edits or a closed panel must not forget the

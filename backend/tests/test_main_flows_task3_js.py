@@ -11,13 +11,13 @@ JS = Path(__file__).resolve().parents[2] / "frontend" / "js"
 SCRIPT = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const [dir, test] = process.argv.slice(1);
-const nodes = {}, requests = [], notices = [];
+const nodes = {}, requests = [], notices = [], storage = new Map(); let commandSeq = 0;
 const element = () => ({innerHTML: '', textContent: '', value: '', dataset: {}, style: {},
     attrs: {}, setAttribute(k, v) {this.attrs[k] = String(v);},
     removeAttribute(k) {delete this.attrs[k];}, getAttribute(k) {return this.attrs[k] ?? null;},
     hidden: false, disabled: false, focus() {}, querySelector() {return null;},
     querySelectorAll() {return [];}, classList: {contains: () => true}});
-for (const id of ['mTitle', 'mBody', 'mActs', 'modal', 'rdRepeat', 'schParams', 'schName',
+for (const id of ['mTitle', 'mBody', 'mActs', 'modal', 'rdRepeat', 'rdScen', 'rdGo', 'rdFormError', 'schParams', 'schName',
     'schForm', 'schScen', 'schSave', 'schGroup', 'schTag', 'schFrom', 'schTo', 'schRuns',
     'jobLive', 'jobHeld', 'jobRepair', 'jobSteps', 'jobLog', 'jobLogEmpty', 'jobArts']) nodes[id] = element();
 nodes.rdRepeat.value = '1';
@@ -25,7 +25,9 @@ const select = {value: 'old', dataset: {group: 'g'}};
 let groupSelects = [select], modalOpen = true, closeCalls = 0, navigationCalls = 0;
 nodes.modal.classList.contains = () => modalOpen;
 const cell = element();
-const ctx = {window: {}, S: {devices: [{serial: 'a', group: 'g', online: true}],
+const ctx = {window: {}, navigator: {locks: {request: async (key, fn) => fn()}}, crypto: {randomUUID: () => 'group-' + ++commandSeq},
+    store: {get: (k,d) => storage.has(k) ? storage.get(k) : d, set: (k,v) => storage.set(k,v)},
+    clearTimeout() {}, modalSheet() {}, S: {devices: [{serial: 'a', group: 'g', online: true}],
     hidden: new Set(), scenarios: [{key: 'available', name: 'Available', params: []}]},
     $: id => nodes[id], CSS: {escape: s => s},
     document: {querySelector: () => cell, querySelectorAll: () => groupSelects},
@@ -38,8 +40,8 @@ const ctx = {window: {}, S: {devices: [{serial: 'a', group: 'g', online: true}],
     closeModal() {closeCalls++; modalOpen = false;}, openModal() {modalOpen = true;},
     showRuns() {navigationCalls++;},
     paramsFormHtml: () => '', paramsRead: () => ({}), emptyBig: () => '<empty>',
-    post: (url, body) => new Promise((resolve, reject) => requests.push({url, body, resolve, reject})),
-    api: async (url, opts) => {requests.push({url, opts}); return [];}};
+    post: (url, body) => new Promise((resolve, reject) => requests.push({url, body, resolve: result => resolve(url === '/api/run' ? {ok:true,command_id:body.command_id,batch:'batch',jobs:result.jobs.map(j=>({...j,batch:'batch'}))} : result), reject})),
+    api: (url, opts) => url.startsWith('/api/run/commands/') ? new Promise((resolve,reject)=>requests.push({url,resolve,reject})) : Promise.resolve([])};
 vm.createContext(ctx);
 for (const file of ['rundialog.js', 'schedule.js', 'jobs.js']) vm.runInContext(fs.readFileSync(dir + '/' + file, 'utf8'), ctx);
 // These group handlers run after rdGroupsOpen in the browser. Preserve that
@@ -165,12 +167,13 @@ Object.defineProperty(nodes.mBody, 'innerHTML', {get() {return this.html || '';}
             nodes.rdRepeat = element(); nodes.rdRepeat.value = '1';
             nodes.rdGroupStart = element(); ctx.openModal();
             const replacement = ctx.rdGroupsGo({currentTarget: nodes.rdGroupStart});
-            requests[2].resolve(ready); await flush();
-            assert.strictEqual(requests.filter(r => r.url === '/api/run').length, 2, 'old owner blocked new dialog');
+            await flush();
+            assert.strictEqual(requests[2].url, '/api/run/commands/group-1');
+            assert.strictEqual(requests.filter(r => r.url === '/api/run').length, 1, 'reopen duplicated the pending command');
             requests[1].resolve({jobs: [{id: 'old'}]}); await operation;
-            assert.strictEqual(modalOpen, true, 'old completion closed new dialog');
-            assert.strictEqual(nodes.rdGroupStart.disabled, true, 'old completion unlocked new submission');
-            requests[3].resolve({jobs: [{id: 'new'}]}); await replacement;
+            assert.strictEqual(modalOpen, true, 'old completion closed recovery dialog');
+            assert.strictEqual(navigationCalls, 0);
+            requests[2].resolve({ok:true,command_id:'group-1',batch:'batch',jobs:[{id:'old',batch:'batch'}]}); await replacement;
         }
         assert.strictEqual(navigationCalls, 1);
     } else if (test === 'valid_group_runs') {
@@ -178,7 +181,7 @@ Object.defineProperty(nodes.mBody, 'innerHTML', {get() {return this.html || '';}
         start(); await flush();
         const run = requests.find(r => r.url === '/api/run');
         assert.ok(run, 'current successful check must allow run');
-        assert.deepStrictEqual(JSON.parse(JSON.stringify(run.body)), {scenario: 'old', serials: ['a'], repeat: 1});
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(run.body)), {scenario: 'old', serials: ['a'], repeat: 1, command_id:'group-1'});
         run.resolve({jobs: [{id: 'accepted'}]}); await flush();
         assert.strictEqual(closeCalls, 1, 'owned dialog must close normally');
         assert.strictEqual(navigationCalls, 1, 'owned operation must show its accepted run');

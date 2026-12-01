@@ -36,3 +36,18 @@
 .tp-history-empty>div {display:grid;gap:var(--s1);min-width:0;max-width:52ch}
 .tp .tp-history-empty h3 {font-size:var(--fs-3);font-weight:600;line-height:1.4;margin:0}
 .tp .tp-history-empty p {font-size:var(--fs-2);line-height:1.5;color:var(--text2);margin:0}
+
+/* Filters are one navigation strip; each run keeps one explicit next action. */
+.tp-package-list-filters {gap:0;border-bottom:1px solid var(--line)}
+.tp-package-list-filters button {padding:var(--s2) var(--s3);border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--dim);height:auto}
+.tp-package-list-filters button[aria-pressed=true] {border-bottom-color:var(--accent);background:transparent;color:var(--text)}
+.tp-package-list-filters button:hover {background:var(--panel)}
+.tp-package-list-card {background:var(--panel);gap:var(--s3) var(--s4)}
+.tp-package-list-counts {font-size:var(--fs-2)}
+.tp-package-list-counts>div {column-gap:var(--s2)}
+.tp-package-list-card[data-state=ready] .tp-package-list-open {border-color:var(--accent-line);color:var(--accent)}
+@media(max-width:560px){
+ .tp-package-list-filters button {flex:1;padding-inline:var(--s2)}
+ .tp-package-list-heading {display:grid;gap:var(--s1)}
+ .tp-package-list-counts {padding-block:var(--s2);border-block:1px solid var(--line)}
+}

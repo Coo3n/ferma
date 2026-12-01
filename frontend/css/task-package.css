@@ -301,3 +301,21 @@
 .tp-cancel-prompt p {max-width:75ch}
 #tpCancelKeep,#tpCancelConfirm {min-height:44px;white-space:normal;height:auto}
 #tpCancelKeep:focus-visible,#tpCancelConfirm:focus-visible,#tpPackageSummary:focus-visible,#tpRecoveryHeading:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+
+/* Outcomes lead the page; filters and export read as secondary utilities. */
+.tp-intro:has(.tp-result-summary) {padding-bottom:var(--s3);border-bottom:1px solid var(--line)}
+.tp-intro .tp-result-summary {margin-top:var(--s2);font-size:var(--fs-4);line-height:1.5}
+.tp-intro .tp-result-counts {margin-top:var(--s2);font-size:var(--fs-2)}
+.tp-result-filters {gap:0;border-bottom:1px solid var(--line)}
+.tp-result-filters button {border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--dim);padding:var(--s2) var(--s3)}
+.tp-result-filters button[aria-pressed="true"] {border-bottom-color:var(--accent);box-shadow:none;color:var(--text)}
+.tp-result-filters button:hover {background:var(--panel)}
+.tp-result-download {border:0;background:transparent;padding-inline:var(--s2);color:var(--text2)}
+.tp-results-table td {overflow-wrap:anywhere}
+@media(max-width:560px){
+ .tp-results-table {border:0;border-radius:0}
+ .tp-results-table caption {padding:0 0 var(--s3);font-weight:550}
+ .tp-results-table tbody {display:grid;gap:var(--s3)}
+ .tp-results-table tbody>tr {padding:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel)}
+ .tp-results-table td:first-child {padding-bottom:var(--s2);border-bottom:1px solid var(--line);font-weight:550}
+}

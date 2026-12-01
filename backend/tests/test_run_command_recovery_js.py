@@ -25,10 +25,11 @@ function make(){
  post:(url,data)=>new Promise((resolve,reject)=>requests.push({url,data:JSON.parse(JSON.stringify(data)),resolve,reject})),
  api:url=>new Promise((resolve,reject)=>gets.push({url,resolve,reject}))};
  vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/rundialog.js','utf8'),c);
+ const renderReadiness=c.rdReadinessRender;
  c.rdReadinessRender=()=>{};c.rdReadinessFor=()=>({loading:false,hasErrors:false});
  c.rdRefresh=()=>{c.window.RD.check={counts:{ready:1},devices:{a:{status:'ready'}}};c.window.RD.checkKey=c.rdSelectionKey();nodes.rdTrialRow.hidden=true;c.rdRenderCheck()};
  function open(callback){c.openRunDialog({scenario:'demo',serials:['a'],onAccepted:callback});}
- return {c,nodes,open,values,shown,closed:()=>closed,hide:()=>visible=false};
+ return {c,nodes,open,values,shown,renderReadiness,closed:()=>closed,hide:()=>visible=false};
 }
 const tick=()=>new Promise(setImmediate);
 const receipt=id=>({ok:true,command_id:id,batch:'batch-one',jobs:[{id:'job-one',batch:'batch-one',serial:'a'}]});

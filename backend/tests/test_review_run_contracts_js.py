@@ -85,7 +85,7 @@ const sel={value:'demo',dataset:{group:'g'}},calls=[];
 const nodes={rdRepeat:{value:'0',attrs:{},
  setAttribute(k,v){this.attrs[k]=String(v)},removeAttribute(k){delete this.attrs[k]},
  getAttribute(k){return this.attrs[k]??null},focus(){}},modal:{classList:{contains:()=>true}}};
-const c={console,window:{},t:k=>k,S:{devices:[{serial:'a',group:'g',online:true}],hidden:new Set()},
+const c={console,window:{},store:{get:(k,d)=>d},t:k=>k,S:{devices:[{serial:'a',group:'g',online:true}],hidden:new Set()},
  $:id=>nodes[id],document:{querySelectorAll:()=>[sel]},toast(){},closeModal(){},showRuns(){},
  post:async(url,data)=>{calls.push({url,data});return {jobs:[{id:'job'}]}}};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/rundialog.js','utf8'),c);
