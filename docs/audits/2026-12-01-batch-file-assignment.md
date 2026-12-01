@@ -13,3 +13,8 @@ The existing editable task table now offers “Fill empty” within an explicitl
 ## Contract
 
 Proposal acceptance is bound to the exact dialog owner, grid, generation, schema, ordered rows and selected file metadata. Editing or a relevant async response invalidates the proposal. Application clears prior preview/readiness/trial/command receipts. Server-side file verification and the existing trial workflow remain required. No new page, modal or endpoint was introduced.
+
+
+## Additional narrow-layout verification
+
+Final batch-assignment UI was additionally checked inside a390px iframe browsing context. Available document width381px after the scrollbar; body381px, root349px/scrollWidth349px, proposal347px/scrollWidth347px. The existing table scrolls horizontally within its338px viewport (content706px), while the proposal text and actions wrap. This is browser layout evidence, not physical-device gesture verification.

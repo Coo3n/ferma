@@ -15,3 +15,8 @@ Implemented an automatic, read-only comparison inside an existing failed-job car
 ## Limits
 
 The reference catalogue uses retained in-memory jobs. Pruning or process restart can remove comparison candidates; legacy reports alone are insufficient. Complex control flow and uncertain/private input snapshots are excluded. Success images are post-step, failure images are captured at failure; these phases are labelled. Successful UI execution does not prove a platform-side transaction or current account session. Real-device coverage and time saved remain unmeasured.
+
+
+## Additional narrow-layout verification
+
+Comparison was additionally checked in an actual 390px and 760px iframe browsing context (same production frontend and synthetic backend). At 390px the comparison was 357px wide with scrollWidth357 and one image column331px; at760px it was727px wide with two344.5px columns. Both saved images loaded. This proves responsive layout in the browser engine, not physical touch or whole-application mobile coverage.

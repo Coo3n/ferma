@@ -28,7 +28,8 @@ async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.win
  assert.equal(calls[0].url,'/api/task-packages/preview');assert.equal(calls[0].data.csv,'serial,message\nA,hello');
  pending.shift().resolve(preview);await tick();
  assert.equal(calls.length,2,'exact column mapping must still receive server validation');
- assert.equal(calls[1].data.mapping.message,'param:message');pending.shift().resolve(preview);await imported;
+ assert.equal(calls[1].data.mapping.message,'param:message');pending.shift().resolve(preview);await tick();
+ assert.equal(calls.at(-1).url,'/api/devices/readiness');pending.shift().resolve({devices:{A:{status:'measured',age_ms:0,report:{}}}});await imported;
  assert.equal(nodes.mBody.scrollTop,0,'validated result retained file-picker scroll');
  assert.equal(focused?.id,'tpPreview','explicit validation did not focus the result');assert.equal(focused.options.preventScroll,true);
  focused=null;nodes.mBody.scrollTop=210;c.tpRender();
@@ -70,13 +71,13 @@ async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.win
  assert.match(nodes.mActs.innerHTML,/<button id="tpPreviewButton" onclick=/);
  assert.ok(nodes.mActs.innerHTML.includes('tpAccept'));
  assert.ok(nodes.tpRoot.innerHTML.includes('tpRollout(this.value)'));assert.ok(nodes.mActs.innerHTML.includes('tpAccept'));
- assert.ok(calls.every(call=>call.url==='/api/task-packages/preview'),'import dispatched work');
+ assert.ok(calls.every(call=>['/api/task-packages/preview','/api/devices/readiness'].includes(call.url)),'import dispatched work');
 
  // Replacing a file cannot reuse its predecessor's validated trial while the bytes load.
  let read;const replacement=c.tpFile({name:'replacement.csv',size:10,text:()=>new Promise(resolve=>read=resolve)});
  assert.equal(s.preview,null);assert.equal(s.trial,'');assert.equal(s.busy,true);
  assert.ok(!nodes.mActs.innerHTML.includes('tpAccept'),'old trial remains actionable while reading replacement');
- read('serial,message\nB,new');await tick();pending.shift().resolve(preview);await tick();pending.shift().resolve(preview);await replacement;
+ read('serial,message\nB,new');await tick();pending.shift().resolve(preview);await tick();pending.shift().resolve(preview);await tick();pending.shift().resolve({devices:{A:{status:'measured',age_ms:0,report:{}}}});await replacement;
  assert.equal(s.csvFileName,'replacement.csv');assert.equal(s.csvFileEdited,false);
  assert.ok(nodes.tpRoot.innerHTML.includes('Импортирован: replacement.csv'));
  await c.tpFile({name:'unreadable.csv',size:10,text:async()=>{throw Error('read failed');}});

@@ -30,7 +30,7 @@ uploads.shift().resolve(asset);await upload;
 assert.equal(state.assets[0].id,asset.id);assert.equal(posts.length,0,'upload starts package');
 await c.tpUploadAssets([{name:'clip.mp4',size:4}]);assert.equal(calls.filter(x=>x.opts?.method==='POST').length,1,'duplicate uploaded');
 assert.ok(state.assetError);state.csv='serial,file\nA,clip.mp4';state.mapping={serial:'serial',file:'file:path'};await c.tpPreview();
-assert.equal(JSON.stringify(posts.at(-1).data.assets),JSON.stringify({'clip.mp4':asset.id}));
+assert.equal(JSON.stringify(posts.find(p=>p.url==='/api/task-packages/preview').data.assets),JSON.stringify({'clip.mp4':asset.id}));
 assert.ok(nodes.tpRoot.innerHTML.includes('clip.mp4'));assert.ok(nodes.tpRoot.innerHTML.includes('Не передан'));
 c.tpRemoveAsset(asset.id);assert.equal(state.preview,null);assert.equal(state.assets.length,0);
 state.package={scenario:'demo',rows:[{line:2,serial:'A',status:'passed',files:[{...asset,parameter:'path'}],attempts:[{file_delivery:[{...asset,parameter:'path',status:'failed',error:'checksum unavailable'}]}]}]};c.tpRender();

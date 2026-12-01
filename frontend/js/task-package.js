@@ -74,20 +74,21 @@ function tpViewKey(element,root) {
         if(attr){parts.push([tag,attr,node.getAttribute(attr)]);if(attr==='id')break;}
         else if(tag==='details')parts.push([tag,node.className]);
         else if(node===element && tag==='summary')parts.push([tag]);
-        else if(node.matches?.('.tp-table'))parts.push(['table-scroll']);
+        else if(node.matches?.('.tp-table, .tp-draft-scroll'))parts.push(['table-scroll']);
     }
     return parts.length?JSON.stringify(parts.reverse()):null;
 }
-function tpAutoRender(state) {
-    if(!tpAutoVisible(state))return;
+function tpAutoRender(state,visibleOnly=true) {
+    const current=()=>visibleOnly?tpAutoVisible(state):tpCurrent(state);
+    if(!current())return;
     const root=state.root,acts=$('mActs'),body=$('mBody'),active=document.activeElement;
     const owner=[root,acts].find(node=>node?.contains?.(active));
     const focus=owner?tpViewKey(active,owner):null;
     const details=new Map([...(root.querySelectorAll?.('details') || [])].map(node=>[tpViewKey(node,root),node.open]));
-    const scroll=[body,root,...(root.querySelectorAll?.('.tp-table') || [])].filter(Boolean)
+    const scroll=[body,root,...(root.querySelectorAll?.('.tp-table, .tp-draft-scroll') || [])].filter(Boolean)
         .map(node=>({node,key:node===root || node===body?null:tpViewKey(node,root),top:node.scrollTop,left:node.scrollLeft}));
     tpRender();
-    if(!tpAutoVisible(state) || state.root!==root || $('mActs')!==acts)return;
+    if(!current() || state.root!==root || $('mActs')!==acts)return;
     for(const node of root.querySelectorAll?.('details') || []){
         const key=tpViewKey(node,root);if(details.has(key))node.open=details.get(key);
     }
@@ -98,7 +99,7 @@ function tpAutoRender(state) {
         if(target && !target.disabled && !target.closest?.('[hidden]'))target.focus({preventScroll:true});
     }
     for(const item of scroll){
-        const node=item.key?[...(root.querySelectorAll?.('.tp-table') || [])].find(node=>tpViewKey(node,root)===item.key):item.node;
+        const node=item.key?[...(root.querySelectorAll?.('.tp-table, .tp-draft-scroll') || [])].find(node=>tpViewKey(node,root)===item.key):item.node;
         if(node){node.scrollTop=item.top;node.scrollLeft=item.left;}
     }
 }
@@ -194,7 +195,7 @@ function tpRender() {
       <div id="tpPreview" tabindex="-1" aria-label="Результат проверки таблицы">${preview ? tpPreviewHtml(preview,state,launchOptions) : ''}</div>
       ${!preview?.valid?source:''}
       ${tpAssetsHtml(state,sc)}`;
-    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${state.busy || !state.csv.trim() || (state.grid && (!state.grid.rows.length || tpDraftSchemaIssue(state)))?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Выполнить пробу','tpAccept'):''}`;
+    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${state.busy || !state.csv.trim() || (state.grid && (!state.grid.rows.length || tpDraftSchemaIssue(state)))?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Запустить пробу','tpAccept'):''}`;
 }
 // Uploaded bytes are immutable. Selection belongs to this dialog; filenames
 // must be unique here, and the server is authoritative for matching/validation.
@@ -314,7 +315,7 @@ function tpPreviewHtml(preview,state,launchOptions='') {
     const hasFiles=(preview.rows || []).some(row=>row.files?.length);
     return `${preview.errors?.length ? `<p class="tp-error">${esc(tpErrorText(preview.errors))}</p>`:''}
       ${preview.valid?tpWavePlanHtml(state):''}
-      ${state.grid?'':`<div class="tp-table" tabindex="0" role="region" aria-label="Задания из таблицы"><table><caption>Задания · ${(preview.rows || []).length}</caption><thead><tr><th>Проба</th><th>Строка</th><th>Телефон</th>${hasFiles?'<th>Файл на телефон</th>':''}<th>Параметры</th><th>Проверка</th></tr></thead><tbody>${(preview.rows || []).map(row=>`<tr><td><input type="radio" name="tpTrial" aria-label="Проба: строка ${esc(row.line)}" value="${esc(row.row_id)}"${state.trial===row.row_id?' checked':''}${state.busy || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"></td><td>${esc(row.line)}</td><td>${esc(row.serial || '—')}</td>${hasFiles?`<td>${tpRowFiles(row,true)}</td>`:''}<td><code>${esc(JSON.stringify(row.params_preview || {}))}</code></td><td class="${row.errors?.length?'tp-error':''}">${esc(row.errors?.length?tpErrorText(row.errors):row.warnings?.length?row.warnings.join(' · '):'Данные корректны')}</td></tr>`).join('')}</tbody></table></div>`}
+      ${state.grid?'':`<div class="tp-table" tabindex="0" role="region" aria-label="Задания из таблицы"><table><caption>Задания · ${(preview.rows || []).length}</caption><thead><tr><th>Проба</th><th>Строка</th><th>Телефон</th>${hasFiles?'<th>Файл на телефон</th>':''}<th>Параметры</th><th>Проверка</th></tr></thead><tbody>${(preview.rows || []).map(row=>`<tr><td><input id="tpTrial-${esc(row.row_id)}" type="radio" name="tpTrial" aria-label="Проба: строка ${esc(row.line)}" value="${esc(row.row_id)}"${state.trial===row.row_id?' checked':''}${state.busy || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"></td><td>${esc(row.line)}</td><td>${esc(row.serial || '—')}</td>${hasFiles?`<td>${tpRowFiles(row,true)}</td>`:''}<td><code>${esc(JSON.stringify(row.params_preview || {}))}</code></td><td class="${row.errors?.length?'tp-error':''}">${esc(row.errors?.length?tpErrorText(row.errors):row.warnings?.length?row.warnings.join(' · '):'Данные корректны')}</td></tr>`).join('')}</tbody></table></div>`}
       ${preview.valid?launchOptions:''}
       ${preview.valid?`<p class="tp-note">Выберите строку для пробы и проверьте телефоны. Проверка ничего не запускает.</p>${tpReadinessHtml(state,'accept')}`:''}`;
 }
@@ -344,12 +345,15 @@ function tpWavePlanFor(state) {
 function tpWaveBlocked(state) {
     return state.rollout_mode==='waves' && state.wave_selection==='representative' && !tpWavePlanFor(state);
 }
-async function tpLoadWavePlan() {
+async function tpLoadWavePlan(preserveView=false) {
     const state=TP;
     if(!state || state.busy || state.pending || !tpCurrent(state))return;
     const scope=tpWaveScope(state);if(!scope || (state.wavePlan?.key===scope.key && state.wavePlan.loading))return;
-    const result={key:scope.key,loading:true,error:'',data:null};state.wavePlan=result;tpRender();
-    const current=()=>tpCurrent(state) && state.wavePlan===result && scope.key===tpWaveScope(state)?.key;
+    const input=preserveView?tpPreviewInputKey(state):null;
+    const render=()=>preserveView && typeof document!=='undefined'?tpAutoRender(state,false):tpRender();
+    const result={key:scope.key,loading:true,error:'',data:null};state.wavePlan=result;render();
+    const current=()=>tpCurrent(state) && state.wavePlan===result && scope.key===tpWaveScope(state)?.key
+        && (!preserveView || input===tpPreviewInputKey(state));
     try {
         const data=await post('/api/task-packages/plan',scope.payload);
         if(!current())return;
@@ -363,7 +367,12 @@ async function tpLoadWavePlan() {
             || !Number.isFinite(data.observed_at))throw Error('Состав волны не подтверждён. Получите план заново.');
         result.data=data;
     }catch(e){if(current())result.error=e.message || 'Не удалось получить состав волны.';}
-    finally {if(current()){result.loading=false;tpRender();}}
+    finally {
+        if(current()){result.loading=false;render();}
+        else if(preserveView && tpCurrent(state) && state.wavePlan===result && !state.pending && !state.package && input!==tpPreviewInputKey(state)){
+            tpDiscardChangedPreview(state);render();
+        }
+    }
 }
 function tpWavePlanHtml(state) {
     const pkg=state.package;
@@ -428,14 +437,25 @@ async function tpFile(file) {
         state.busy=false;state.csvReading='';state.mapping={};state.grid=null;tpChange('csv',text,false);
         state.csvFileName=file.name || 'CSV';state.csvFileEdited=false;tpRender();
         if(!text.trim()){state.error='Файл пуст. Выберите таблицу с заданиями.';tpRender();return;}
-        // Preview only: accepting the trial remains a separate explicit action.
+        // Preview and read-only preflight; accepting the trial still needs a click.
         await tpPreview();
     } catch(e){if(tpCurrent(state)&&seq===state.seq)state.error='Не удалось прочитать файл. Выберите файл ещё раз.';}
     finally {if(tpCurrent(state)&&seq===state.seq){state.busy=false;state.csvReading='';tpRender();}}
 }
+// A response belongs to the exact preparation that requested it, including
+// inputs whose normal UI handlers invalidate seq. No serialization mutates it.
+function tpPreviewInputKey(state) {
+    return JSON.stringify([state.scenario,S.scenarios.find(s=>s.key===state.scenario)?.params,
+        state.csv,state.delimiter,state.mapping,state.grid,state.assets,state.requirements,
+        state.rollout_mode,state.wave_selection]);
+}
+function tpDiscardChangedPreview(state) {
+    state.busy=false;state.preview=null;state.trial='';state.readiness=null;state.wavePlan=null;state.commands={};
+    state.error='Данные изменились во время проверки. Проверьте таблицу заново.';
+}
 async function tpPreview() {
     const state=TP;
-    if(!state || state.busy || state.pending || !state.csv.trim())return;
+    if(!state || state.busy || state.pending || !tpCurrent(state) || !state.csv.trim())return;
     if(state.grid){
         const issue=tpDraftSchemaIssue(state);
         if(issue || !state.grid.rows.length){state.error=issue || 'Выберите телефоны в окне запуска.';tpRender();return;}
@@ -443,30 +463,39 @@ async function tpPreview() {
     }
     if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     const seq=++state.seq; state.busy=true;state.error='';state.commands={};state.readiness=null;state.wavePlan=null;state.preview=null;state.trial='';tpRender();
+    let input=tpPreviewInputKey(state);
+    const current=()=>tpCurrent(state) && seq===state.seq && input===tpPreviewInputKey(state) && !state.pending && !state.package;
     try {
         const data=await post('/api/task-packages/preview',tpPreviewPayload(state));
-        if(!tpCurrent(state)||seq!==state.seq)return;
+        if(!current())return;
         state.preview=data;
         // Only exact declared names are suggested; the server revalidates.
         if(!Object.keys(state.mapping).length && data.headers?.length){
             const params=S.scenarios.find(s=>s.key===state.scenario)?.params || {};
             for(const h of data.headers)state.mapping[h]=['serial','account_id'].includes(h)?h:Object.hasOwn(params,h)?'param:'+h:h.startsWith('param:')&&Object.hasOwn(params,h.slice(6))?h:'';
+            input=tpPreviewInputKey(state);
             if(Object.values(state.mapping).some(Boolean)){
                 const checked=await post('/api/task-packages/preview',tpPreviewPayload(state));
-                if(!tpCurrent(state)||seq!==state.seq)return;
+                if(!current())return;
                 state.preview=checked;
             }
         }
         state.sourceOpen=!state.preview.valid;
         state.trial=state.preview.valid?state.preview.rows.find(r=>!r.errors?.length)?.row_id || '':'';
-    } catch(e){if(tpCurrent(state)&&seq===state.seq)state.error=e.message;}
-    finally {if(tpCurrent(state)&&seq===state.seq){
-        state.busy=false;tpRender();tpLoadWavePlan();
+    } catch(e){if(current()){state.error=e.message;state.preview=null;state.trial='';}}
+    finally {if(current()){
+        state.busy=false;tpRender();
         // Only this explicit transition resets the source form's scroll position.
         if(state.preview?.valid && !state.error){
             $('mBody').scrollTop=0;
             (state.grid?$('tpDraftTable'):$('tpPreview'))?.focus({preventScroll:true});
+            // Start the plan before readiness owns busy; either read may finish
+            // first. Neither rendering nor this continuation can launch work.
+            tpLoadWavePlan(true);
+            if(current())await tpCheckReadiness('accept',false,false,true);
         }
+    }else if(tpCurrent(state) && seq===state.seq && !state.pending && !state.package){
+        tpDiscardChangedPreview(state);if(typeof document!=='undefined')tpAutoRender(state,false);else tpRender();
     }}
 }
 // Diagnostics describe observations only. Launch always needs a separate click;
@@ -631,16 +660,19 @@ async function tpPrepareCommand(action) {
     if(result.loading || (result.hasErrors && !result.acknowledged))return;
     return tpCommand(action);
 }
-async function tpCheckReadiness(action,force=false,automatic=false) {
+async function tpCheckReadiness(action,force=false,automatic=false,preserveView=false) {
     const state=TP;
     if(!state || state.busy || state.pending || !tpCurrent(state))return;
     const scope=tpReadinessScope(state,action);if(!scope || tpRequirements(state).error)return;
     if(state.package && !automatic)state.resultDetailsOpen=true;
     const seq=++state.seq,generation=state.auto?.generation;
+    const input=preserveView?tpPreviewInputKey(state):null,preview=state.preview,trial=state.trial;
+    const render=()=> (automatic || preserveView) && typeof document!=='undefined'?tpAutoRender(state,!preserveView):tpRender();
     const current=()=>tpCurrent(state) && seq===state.seq && scope.key===tpReadinessScope(state,action)?.key
+        && (!preserveView || (input===tpPreviewInputKey(state) && preview===state.preview && trial===state.trial && !state.pending && !state.package))
         && (!automatic || (tpAutoVisible(state) && generation===state.auto?.generation && !state.auto.stopped));
     const result={...scope,action,loading:true,devices:[],error:'',hasErrors:false,acknowledged:false};
-    state.readiness=result;state.busy=true;state.error='';if(automatic)tpAutoRender(state);else tpRender();
+    state.readiness=result;state.busy=true;state.error='';render();
     try {
         const data=await post('/api/devices/readiness',{serials:scope.serials,force:force===true,...(scope.requirements?{requirements:scope.requirements}:{})});
         if(!current())return;
@@ -659,7 +691,10 @@ async function tpCheckReadiness(action,force=false,automatic=false) {
     } catch(e) {
         if(current()){result.error=e.message || 'Проверка недоступна. Повторите запрос.';result.hasErrors=true;}
     } finally {
-        if(current()){result.receivedAt=Date.now();result.loading=false;state.busy=false;if(automatic)tpAutoRender(state);else {tpRender();$('tpReadinessHeading')?.focus();}}
+        if(current()){result.receivedAt=Date.now();result.loading=false;state.busy=false;render();if(!automatic && !preserveView)$('tpReadinessHeading')?.focus();}
+        else if(preserveView && tpCurrent(state) && seq===state.seq && state.readiness===result && !state.pending && !state.package){
+            tpDiscardChangedPreview(state);render();
+        }
     }
 }
 function tpObservationAge(item) {

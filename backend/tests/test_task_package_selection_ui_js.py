@@ -60,8 +60,9 @@ async function tick(){await new Promise(r=>setImmediate(r));}
  const refreshed=c.tpPreview();assert.equal(c.tpWavePlanFor(s),null);
  resolve(plan());await tick();assert.equal(c.tpWavePlanFor(s),null);
  const preview={preview_id:'p-new',preview_revision:'v-new',valid:true,rows:Array.from({length:8},(_,i)=>({row_id:String(i+1),line:i+2,serial:'NEW-'+(i+1)}))};
- resolve(preview);await refreshed;assert.equal(requests.at(-1).data.preview_revision,'v-new');
- resolve(plan());await tick();assert.ok(c.tpWavePlanFor(s));assert.ok(nodes.tpRoot.innerHTML.includes('NEW-7'));
+ resolve(preview);await tick();assert.equal(requests.at(-2).url,'/api/task-packages/plan');assert.equal(requests.at(-2).data.preview_revision,'v-new');
+ assert.equal(requests.at(-1).url,'/api/devices/readiness');resolve(plan());
+ resolve({devices:Object.fromEntries(preview.rows.map(row=>[row.serial,{status:'measured',age_ms:0,report:{}}]))});await refreshed;await tick();assert.ok(c.tpWavePlanFor(s));assert.ok(nodes.tpRoot.innerHTML.includes('NEW-7'));
  c.tpTrial('2');c.tpRollout('all');resolve(plan('2'));await tick();assert.equal(c.tpWavePlanFor(s),null);assert.equal(s.wave_selection,'csv');
  console.log('DONE');
 })().catch(e=>{console.error(e);process.exitCode=1});
