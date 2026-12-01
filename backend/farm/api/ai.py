@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import json
 import os
 import platform
 import re
@@ -16,7 +18,7 @@ from dataclasses import replace
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse
 
-from .. import ai_blocks, ai_trial_commands, config, versions
+from .. import ai_blocks, ai_draft_commands, ai_trial_commands, config, versions
 from ..devices import registry
 from ..devices.runner import runner
 from ..recorder import save as saver, steps as schema
@@ -97,20 +99,18 @@ def composition_blocks():
     return {"blocks": ai_blocks.catalog(_block_jobs()), "limit": ai_blocks.MAX_BLOCKS}
 
 
-@router.post("/draft")
-def draft(payload: dict = Body(...)):
+def _draft_once(payload, cfg):
     task = str(payload.get("task") or "").strip()
     if not task:
         raise HTTPException(400, "опишите задачу словами")
     answers = [str(a) for a in payload.get("clarify_answers") or []]
     if review.safety.secret_goal(task, *answers):
         raise HTTPException(400, "в описании пароль или платёжные данные — такое нейросети не отправляем")
-    cfg = settings.get()
     if not cfg.url:
         raise HTTPException(400, "сначала укажите адрес нейросети в настройках")
     if payload.get("use_blocks") is True:
         try:
-            out = ai_blocks.draft(task, answers, payload.get("blocks"), _block_jobs())
+            out = ai_blocks.draft(task, answers, payload.get("blocks"), _block_jobs(), cfg=cfg)
         except ai_blocks.BlockError as error:
             status = 409 if error.code in {"stale_bundle", "missing_block", "changed_params", "unverified_block"} else 400
             raise HTTPException(status, error.detail())
@@ -123,7 +123,7 @@ def draft(payload: dict = Body(...)):
     if serial and cfg.vision == "yes" and cfg.enabled:
         full = "\n".join([task, *answers])
         try:
-            steps = vlm_plan.plan(serial, full)
+            steps = vlm_plan.plan(serial, full, cfg=cfg)
         except vlm_plan.PlanError as e:
             raise HTTPException(400, str(e))
         else:
@@ -131,7 +131,7 @@ def draft(payload: dict = Body(...)):
             return {"status": "steps", "steps": steps, "notes": [], "needs_screen": False,
                     "version": versions.version_of(steps)}
     try:
-        out = review.draft_text(task, answers)
+        out = review.draft_text(task, answers, cfg=cfg)
     except review.ModelReplyError as e:
         raise _model_error(e)
     if out["status"] == "steps":
@@ -139,6 +139,57 @@ def draft(payload: dict = Body(...)):
         if serial and cfg.vision != "yes":
             out["notes"].append("Модель не подтверждена как видящая картинки — черновик составлен только по тексту.")
     return out
+
+
+def _draft_connection(cfg):
+    # Only a one-way context digest is stored, never credentials or endpoint text.
+    return hashlib.sha256(json.dumps([cfg.url, getattr(cfg, 'model', ''), getattr(cfg, 'key', '')]).encode()).hexdigest()
+
+
+@router.get("/drafts/{command_id}")
+def draft_status(command_id: str):
+    try:
+        rec = ai_draft_commands.get(command_id, _draft_connection(settings.get()))
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    except (OSError, ai_draft_commands.sqlite3.Error):
+        raise HTTPException(503, "Не удалось прочитать результат черновика. Повторите получение результата.")
+    if rec is None:
+        raise HTTPException(404, "Запрос черновика не найден. Новая генерация не запущена.")
+    return rec
+
+
+@router.post("/draft")
+def draft(payload: dict = Body(...)):
+    cfg = settings.get()  # immutable provider snapshot for the first dispatch
+    command_id = payload.get("command_id", payload.get("request_id"))
+    if command_id is None:
+        return _draft_once(payload, cfg)
+    semantic = {k: payload.get(k) for k in ("task", "clarify_answers", "serial", "use_blocks", "blocks", "context_id")}
+    try:
+        rec, owner = ai_draft_commands.claim(command_id, semantic, _draft_connection(cfg))
+    except ValueError as error:
+        raise HTTPException(409, str(error))
+    except (OSError, ai_draft_commands.sqlite3.Error):
+        raise HTTPException(503, "Не удалось зарегистрировать черновик. Генерация не начата.")
+    if not owner:
+        if rec['state'] == 'completed':
+            return {**rec['result'], 'connection_current': ai_draft_commands.get(command_id, _draft_connection(cfg))['connection_current']}
+        return JSONResponse(rec, status_code=202)
+    try:
+        result = _draft_once(payload, cfg)
+        result = {**result, 'command_id': command_id, 'connection_current': _draft_connection(cfg) == _draft_connection(settings.get())}
+        try:
+            ai_draft_commands.complete(command_id, result)
+        except (OSError, ai_draft_commands.sqlite3.Error, ValueError):
+            raise HTTPException(503, "Не удалось сохранить результат черновика. Повторно модель не запускаем; получите результат или начните новую генерацию.")
+        return result
+    except Exception:
+        try:
+            ai_draft_commands.uncertain(command_id)
+        except (OSError, ai_draft_commands.sqlite3.Error):
+            pass  # durable claim still prevents a second dispatch
+        raise
 
 
 @router.post("/review")

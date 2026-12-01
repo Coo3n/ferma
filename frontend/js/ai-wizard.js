@@ -257,6 +257,7 @@ const W = {
     saved: false, dirty: false, version: null, editSeq: 0, req: {}, rid: 0, session: 0, phoneSeq: 0,
     task: '', serial: '', questions: null, answers: [], needsScreen: false, notes: [],
     draftInputSeq: 0, draftFailure: null, settingsRecovery: null,
+    draftOperation: null, connectionSeq: 0,
     findings: null, dropped: 0, reviewMsg: '',
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
@@ -341,6 +342,7 @@ function aiRecoveryCurrent(failure) {
 
 function aiRecoveryReset() { W.settingsRecovery = null; }
 function aiRecoveryInvalidate() {
+    W.connectionSeq++;
     const wasVerified = !!W.settingsRecovery?.verified;
     if (W.settingsRecovery) W.settingsRecovery.verified = null;
     return wasVerified;
@@ -372,7 +374,7 @@ async function aiRecoveryContinue() {
     if (!aiRecoveryReady() || W.busy.draft || W.busy.blocks) return;
     const withAnswers = W.settingsRecovery.failure.withAnswers;
     aiSettingsClose();
-    return aiDraft(withAnswers);
+    return aiDraft(withAnswers, true);
 }
 
 const AI_TRIAL_STORAGE = 'farm.ai-trial-commands.v1';
@@ -619,7 +621,7 @@ function aiStage0() {
       ${aiBlocksForm()}
       ${aiErr(W.draftMsg)}
       ${aiDraftConnectionError({message: W.draftMsg}) ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
-      <div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>
+      ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : `<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>`}
     </section>${qs}`;
     const side = scen.length ? `<section class="ai-card">
       <label>${t('section.gallery')}
@@ -932,6 +934,8 @@ function aiClick(e) {
         case 'blocks': return aiLoadBlocks();
         case 'scratch': return aiChange({target: {dataset: {in: 'useBlocks'}, value: 'scratch'}});
         case 'draft': return aiDraft(false);
+        case 'draft-recover': return aiRecoverDraft();
+        case 'draft-new': return aiDraft(!!W.draftOperation?.withAnswers, true);
         case 'answer': return aiDraft(true);
         case 'load': return aiLoad(W.pick);
         case 'up': case 'down': return aiMove(i, b.dataset.act === 'up' ? -1 : 1);
@@ -990,8 +994,74 @@ function aiMove(i, dir) {
 
 /* ------------------------------------------------------------------- шаг 0: черновик */
 
-async function aiDraft(withAnswers) {
+function aiDraftOwned(op) {
+    return !!op && W.draftOperation === op && aiCurrent(op.tok)
+        && op.tok.seq === W.editSeq && op.inputSeq === W.draftInputSeq && op.connection === W.connectionSeq
+        && op.input === aiDraftInputSnapshot();
+}
+function aiDraftPending() { return aiDraftOwned(W.draftOperation) && W.draftOperation.pending; }
+function aiDraftApply(op, r) {
+    if (r.command_id && r.command_id !== op.id) return;
+    if (r.connection_current === false) {
+        op.pending = false;
+        W.draftMsg = 'Подключение ИИ изменилось. Старый результат не применён; составьте новый черновик.';
+        return;
+    }
+    if (r.state && r.state !== 'completed') {
+        if (r.state === 'expired') op.pending = false;
+        W.draftMsg = r.state === 'inflight' ? 'Черновик ещё составляется. Получите результат позже.'
+            : r.state === 'expired' ? 'Срок хранения результата истёк. Повторного запроса к модели не было.'
+            : 'Исход генерации неизвестен. Получение результата не запускает модель повторно.';
+        return;
+    }
+    const task = op.task;
+    if (r.status === 'questions') {
+        W.questions = r.questions || [];
+        W.answers = [];
+        aiLive('Модель задала уточняющие вопросы');
+    } else if (r.status === 'steps' && Array.isArray(r.steps) && r.steps.length) {
+        W.questions = null;
+        W.steps = r.steps;
+        W.expectedForm = null;
+        W.notes = r.notes || [];
+        W.needsScreen = !!r.needs_screen;
+        W.key = null; W.recipe = null; W.saved = false; W.version = r.version || null;
+        W.dirty = true; W.findings = null; W.reviewMsg = ''; W.analysis = null; W.runs = []; W.run = null;
+        W.editSeq++;
+        if (!W.name) {
+          W.name = aiTitleFromTask(task);
+        }
+        W.stage = 1;
+        aiLive('Шаги составлены');
+    } else {
+        W.draftMsg = t('ai.no_steps_reply');
+    }
+
+    if (r.status === 'questions' || r.status === 'steps') op.pending = false;
+}
+
+async function aiRecoverDraft() {
+    const op = W.draftOperation;
+    if (!aiDraftPending() || W.busy.draft) return;
+    W.busy.draft = true;
+    W.draftMsg = '';
+    aiRender();
+    try {
+        const rec = await aiGet('/drafts/' + encodeURIComponent(op.id));
+        if (!aiDraftOwned(op)) return;
+        if (rec.command_id && rec.command_id !== op.id) return;
+        aiDraftApply(op, rec.state === 'completed'
+            ? {...rec.result, connection_current: rec.connection_current} : rec);
+    } catch (e) {
+        if (aiDraftOwned(op)) W.draftMsg = e.message;
+    } finally {
+        if (aiCurrent(op.tok)) { W.busy.draft = false; aiRender(); }
+    }
+}
+
+async function aiDraft(withAnswers, newGeneration = false) {
     if (!W.open || W.busy.draft || W.busy.blocks) return;
+    if (!newGeneration && aiDraftPending()) return aiRecoverDraft();
     const task = (W.task || '').trim();
     if (!task) {
         W.draftMsg = 'Опишите, что должен делать сюжет.';
@@ -1009,7 +1079,9 @@ async function aiDraft(withAnswers) {
     W.draftFailure = null;
     aiRender();
     aiLive('Составляю шаги');
-    const body = {task};
+    const commandId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
+        : `draft-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const body = {task, command_id: commandId};
     if (W.useBlocks) {
         body.use_blocks = true;
         body.blocks = chosen.map(b => ({key: b.key, bundle_revision: b.bundle_revision}));
@@ -1018,32 +1090,14 @@ async function aiDraft(withAnswers) {
     if (withAnswers) body.clarify_answers = (W.questions || []).map((_, i) => W.answers[i] || '');
     const attempted = {session: W.session, request: W.req.draft, editSeq: W.editSeq,
         inputSeq: W.draftInputSeq, input: aiDraftInputSnapshot(), withAnswers: !!withAnswers};
+    const op = {id: commandId, tok, input: aiDraftInputSnapshot(), inputSeq: W.draftInputSeq, connection: W.connectionSeq, task, withAnswers: !!withAnswers, pending: true};
+    W.draftOperation = op;
     try {
         const r = await aiPost('/draft', body);
-        if (!aiAccept(W, tok, r)) return;
-        if (r.status === 'questions') {
-            W.questions = r.questions || [];
-            W.answers = [];
-            aiLive('Модель задала уточняющие вопросы');
-        } else if (r.status === 'steps' && Array.isArray(r.steps) && r.steps.length) {
-            W.questions = null;
-            W.steps = r.steps;
-            W.expectedForm = null;
-            W.notes = r.notes || [];
-            W.needsScreen = !!r.needs_screen;
-            W.key = null; W.recipe = null; W.saved = false; W.version = r.version || null;
-            W.dirty = true; W.findings = null; W.reviewMsg = ''; W.analysis = null; W.runs = []; W.run = null;
-            W.editSeq++;
-            if (!W.name) {
-              W.name = aiTitleFromTask(task);
-            }
-            W.stage = 1;
-            aiLive('Шаги составлены');
-        } else {
-            W.draftMsg = t('ai.no_steps_reply');
-        }
+        if (!aiDraftOwned(op) || !aiAccept(W, tok, r)) return;
+        aiDraftApply(op, r);
     } catch (e) {
-        if (aiAccept(W, tok, {})) {
+        if (aiDraftOwned(op) && aiAccept(W, tok, {})) {
             W.draftMsg = e.message;
             if (aiDraftConnectionError(e)) W.draftFailure = {...attempted, message: e.message};
         }
@@ -1532,6 +1586,7 @@ async function aiSetClick(e) {
             return aiSetPaint();
         }
         if (a === 'probe') {
+            aiRecoveryInvalidate();
             const f = aiSetBody();
             const tok = aiBegin('probe');
             W.probeBusy = true; W.probe = null; aiSetPaint();
@@ -1564,6 +1619,7 @@ async function aiSetClick(e) {
             return aiTaskPoll();
         }
         if (a === 'connect') {
+            aiRecoveryInvalidate();
             const r = await aiPost('/local/connect', {model: b.dataset.m});
             if (!ownsConnection()) return;
             W.localMsg = '';

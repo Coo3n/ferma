@@ -226,7 +226,7 @@ def test_draft_secret_goal_never_reaches_any_model(api, monkeypatch, vision, cla
 def test_failed_vision_draft_is_not_silently_retried_as_text(api, monkeypatch):
     settings.save({"url": "http://fake/v1", "vision": "yes", "enabled": True})
 
-    def invalid(*args):
+    def invalid(*args, **kwargs):
         raise ai.vlm_plan.PlanError("шаг 2 в ответе модели недопустим")
 
     monkeypatch.setattr(ai.vlm_plan, "plan", invalid)

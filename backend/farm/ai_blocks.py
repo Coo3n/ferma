@@ -196,7 +196,7 @@ def _values(block, given):
 
 
 @purpose('draft')
-def draft(task, answers, selection, jobs=()):
+def draft(task, answers, selection, jobs=(), cfg=None):
     selected = _selected(selection, jobs)
     metadata = [{'key': key, 'name': b['row']['name'][:100], 'params': b['params'],
                  'step_count': len(b['steps'])} for key, b in selected.items()]
@@ -209,7 +209,7 @@ def draft(task, answers, selection, jobs=()):
               'Questions and notes in Russian. A verified block does not verify the new composition.\n'
               + json.dumps({'task': task, 'clarifications': answers, 'available_blocks': metadata}, ensure_ascii=False))
     try:
-        data = review.parse_json(client.chat([{'role': 'user', 'content': prompt}], max_tokens=1800))
+        data = review.parse_json(client.chat([{'role': 'user', 'content': prompt}], cfg=cfg, max_tokens=1800))
     except client.VlmError as error:
         raise review.ModelReplyError(f'нейросеть не ответила: {error}') from error
     # Recheck even a clarification response: accepted blocks may have changed while waiting.

@@ -160,11 +160,11 @@ def parse_steps(text: str, task: str = "") -> list:
 
 
 @purpose("plan")
-def plan(serial: str, task: str) -> list:
+def plan(serial: str, task: str, cfg=None) -> list:
     task = (task or "").strip()
     if not task:
         raise PlanError("опишите задачу словами")
-    cfg = settings.get()
+    cfg = cfg or settings.get()
     if not (cfg.enabled and cfg.url):
         raise PlanError("нейросеть-помощник выключен — включите его в настройках (значок в шапке)")
     if loc.is_autoglm(cfg.model):
@@ -204,7 +204,7 @@ def plan(serial: str, task: str) -> list:
     if not ok:
         raise PlanError(why or "лимит запросов к нейросети на сегодня исчерпан")
     try:
-        reply = client.ask(image, build_prompt(task), max_tokens=PLAN_MAX_TOKENS)
+        reply = client.ask(image, build_prompt(task), cfg=cfg, max_tokens=PLAN_MAX_TOKENS)
     except Exception as e:  # noqa: BLE001
         usage.refund("")                # ответа не было — квоту не тратим
         raise PlanError(f"нейросеть не ответила: {e}")

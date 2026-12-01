@@ -47,7 +47,7 @@ async function setup(withAnswers=false){
  route=()=>undefined;requests=[];opened=false;failDraft=true;ctx.apDialogReset();
  cfg={url:'https://model.test/v1',model:'test-model',enabled:true,key:'********',locked:[],max_per_job:3,max_per_day:80};
  Object.assign(W,{open:true,stage:0,session:0,editSeq:0,phoneSeq:0,req:{},busy:{},name:'',steps:[],
-  task:'Моя точная задача',serial:'phone-A',useBlocks:true,blocks:[{key:'one',eligible:true,bundle_revision:'r1'}],blockKeys:['one'],
+  draftOperation:null,task:'Моя точная задача',serial:'phone-A',useBlocks:true,blocks:[{key:'one',eligible:true,bundle_revision:'r1'}],blockKeys:['one'],
   questions:withAnswers?['Что ввести?']:null,answers:withAnswers?['Мой ответ']:[],draftMsg:'',draftFailure:null,settingsRecovery:null});
  AP.list=[];await f.aiDraft(withAnswers);assert(W.draftMsg);await f.aiSettings();
  return W.draftMsg;
@@ -60,7 +60,9 @@ async function main(){
   assert(f.apActions(W.set).includes(answers?'Продолжить с ответами':'Составить шаги'));
   assert.equal(drafts().length,1,'settings must never auto-generate a draft');
   failDraft=false;await f.apClick({currentTarget:{dataset:{pact:'draft-continue'}}});
-  assert(!opened);assert.equal(drafts().length,2);assert.deepEqual(drafts()[1].body,original);
+  assert(!opened);assert.equal(drafts().length,2);
+  const resumed=clone(drafts()[1].body);assert.notEqual(resumed.command_id,original.command_id);
+  delete resumed.command_id;delete original.command_id;assert.deepEqual(resumed,original);
  }
  await setup();await f.apConnect(true);f.aiSettingsClose();assert.equal(W.draftMsg,'');assert.equal(drafts().length,1);
  for(const kind of ['unsaved-test','save-only','probe-fail','mismatch']){
@@ -121,12 +123,12 @@ async function main(){
  for(const message of ['сначала укажите адрес нейросети в настройках','нейросеть не ответила: нейросеть ответила ошибкой 403',
   'нейросеть не ответила: нейросеть ответила ошибкой 404','нейросеть не ответила: нейросеть недоступна: соединение отклонено']){
   await setup();route=(m,p)=>p==='/api/ai/draft'?Promise.reject(Object.assign(Error(message),{status:502})):undefined;
-  await f.aiDraft(false);assert(f.aiStage0()[0].includes('Настроить подключение'),message);
+  await f.aiDraft(false,true);assert(f.aiStage0()[0].includes('Настроить подключение'),message);
  }
  for(const message of ['шаг 1 в ответе модели недопустим','неизвестный сценарий','Функция не найдена',
   'Сюжет изменился.','описание содержит пароль','в ответе модели нет подходящих шагов']){
   await setup();route=(m,p)=>p==='/api/ai/draft'?Promise.reject(Object.assign(Error(message),{status:404})):undefined;
-  await f.aiDraft(false);assert(!f.aiStage0()[0].includes('Настроить подключение'),message);
+  await f.aiDraft(false,true);assert(!f.aiStage0()[0].includes('Настроить подключение'),message);
  }
 }
 main().catch(e=>{console.error(e);process.exit(1)});

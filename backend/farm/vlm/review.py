@@ -193,8 +193,8 @@ def _text_step(raw):
 
 
 @purpose("draft")
-def draft_text(task: str, answers: list | None) -> dict:
-    cfg = settings.get()
+def draft_text(task: str, answers: list | None, cfg=None) -> dict:
+    cfg = cfg or settings.get()
     full = task.strip() + ("\nClarifications: " + "; ".join(a for a in (answers or []) if a) if answers else "")
     prompt = ("Draft an Android automation scenario WITHOUT seeing the screen. Task: " + full + "\n"
               "Answer ONLY with JSON: either {\"questions\": [\"...\"]} if the task is too vague to proceed "
