@@ -22,6 +22,7 @@ async function pollDevices(report = false) {
             $('view-fleet').classList.remove('loading');
             renderFleet();
         }
+        if (S.view === 'start') { S.devicesError = true; if (window.startRender) startRender(); }
         if (report === true) toast(e.message, 'bad');
         return;
     }
@@ -46,6 +47,7 @@ async function pollDevices(report = false) {
         S.devSig = signature;
         renderFleet();
     }
+    if (S.view === 'start' && window.startRender) startRender();
     syncDeviceNav();
     autoSelectFirst();
     // Активное устройство ушло из сети или вернулось — перезапустить экран,

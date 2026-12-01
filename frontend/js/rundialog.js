@@ -146,6 +146,7 @@ function rdPresetsRender(message = '', error = false) {
     if (!box || !sc) return;
     const list = rdPresetList(sc), canSave = rdPresetFields(sc).some(field => field.kind);
     box.hidden = !list.length && !canSave;
+    if ($('rdFlowPresets')) $('rdFlowPresets').hidden = box.hidden;
     if (box.hidden) { box.innerHTML = ''; return; }
     const selected = list.find(p => p.id === RD.parameterSet), check = selected && rdPresetCompatibility(sc, selected);
     box.innerHTML = `<div class="rd-presets-bar">
@@ -244,6 +245,37 @@ function rdPresetReady() {
 
 /* ------------------------------------------------------------- открыть */
 
+/* Presentation only: keep the original controls and their async owners alive. */
+function rdFlowShow(step, focus = true) {
+    if (!RD.flow || RD.submitting || !$('rdFlowPanel0')) return;
+    if (rdUnconfirmedCommand() && !$('rdScen')?._rdRetryCommand) step = 2;
+    step = Math.max(0, Math.min(2, step));
+    RD.flowStep = step;
+    for (let i = 0; i < 3; i++) {
+        $('rdFlowPanel' + i).hidden = i !== step;
+        $('rdFlowMark' + i)?.setAttribute('aria-current', i === step ? 'step' : 'false');
+    }
+    $('rdFlowBack').hidden = step === 0;
+    $('rdFlowNext').hidden = step === 2;
+    $('rdGo').hidden = step !== 2;
+    $('rdFlowNext').textContent = step === 0 ? t('runflow.to_phones') : t('runflow.to_review');
+    if (step === 2) rdFlowSummary();
+    if (focus) $('rdFlowTitle' + step)?.focus();
+}
+
+function rdFlowNext() {
+    if (!RD.flow || RD.submitting) return;
+    rdFlowShow((RD.flowStep || 0) + 1);
+}
+
+function rdFlowSummary() {
+    const box = $('rdFlowSummary');
+    if (!RD.flow || !box) return;
+    const scenario = rdScenario();
+    setHTML(box, `<strong>${esc(scenario?.name || '')}</strong><span>${esc(t('runflow.summary', {
+        n: rdTargets().length, repeat: $('rdRepeat')?.value || 1}))}</span>${RD.parameterSetReview ? `<p class="rd-err" role="status">${esc(t('runflow.preset_review'))}</p>` : ''}`);
+}
+
 function openRunDialog(opts) {
     opts = opts || {};
     const pending = rdPendingCommand();
@@ -255,6 +287,8 @@ function openRunDialog(opts) {
     }
     RD.mode = Array.isArray(opts.accountTargets) ? 'accounts' : opts.mode || 'devices';
     RD.dataMode = opts.dataMode === true;
+    RD.flow = RD.mode === 'devices' && !RD.dataMode;
+    RD.flowStep = 0;
     clearTimeout(RD.timer); ++RD.seq;
     if (RD.mode === 'groups') return rdGroupsOpen();
 
@@ -283,7 +317,10 @@ function openRunDialog(opts) {
     RD.submitting = false;
 
     $('mTitle').textContent = RD.mode === 'accounts' ? 'Сценарий для выбранных аккаунтов' : RD.dataMode ? 'Запуск с разными данными' : 'Запуск сценария';
-    $('mBody').innerHTML = `<div class="rd">
+    $('mBody').innerHTML = `<div class="rd${RD.flow ? ' rd-flow' : ''}">
+      ${RD.flow ? `<ol class="rd-flow-progress" id="rdFlowProgress" aria-label="${esc(t('runflow.progress'))}">
+        <li id="rdFlowMark0">1. ${esc(t('runflow.scenario'))}</li><li id="rdFlowMark1">2. ${esc(t('runflow.phones'))}</li><li id="rdFlowMark2">3. ${esc(t('runflow.review'))}</li></ol>
+        <section id="rdFlowPanel0" class="rd-flow-panel"><h3 id="rdFlowTitle0" tabindex="-1">${esc(t('runflow.scenario'))}</h3>` : ''}
       ${RD.mode === 'accounts' || RD.dataMode ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к данным для каждой строки.</p>' : ''}
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
@@ -292,21 +329,32 @@ function openRunDialog(opts) {
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
             ${RD.mode === 'accounts' || RD.dataMode ? 'hidden' : ''}>Запустить с разными данными</button></div>
+        ${RD.flow ? `<details id="rdFlowPresets" class="rd-flow-options"><summary>${esc(t('runflow.presets'))}</summary>` : ''}
         <div id="rdPresets" class="rd-presets" hidden></div>
+        ${RD.flow ? '</details>' : ''}
         <div id="rdParams" oninput="rdReadinessChanged()" onchange="rdReadinessChanged()"></div>
       </section>
+      ${RD.flow ? `</section><section id="rdFlowPanel1" class="rd-flow-panel" hidden><h3 id="rdFlowTitle1" tabindex="-1">${esc(t('runflow.phones'))}</h3>` : ''}
       <section class="rd-recipients" aria-label="Телефоны для запуска">
         <div class="rd-who" id="rdWho"></div></section>
+      ${RD.flow ? `</section><section id="rdFlowPanel2" class="rd-flow-panel" hidden><h3 id="rdFlowTitle2" tabindex="-1">${esc(t('runflow.review'))}</h3>
+        <div id="rdFlowSummary" class="rd-flow-summary"></div>
+        <button type="button" class="sm ghost" onclick="rdFlowShow(0)">${esc(t('runflow.edit_settings'))}</button>
+        <details class="rd-flow-options"><summary>${esc(t('runflow.repeats'))}</summary>` : ''}
       <label class="bulk-row rd-repeat">Повторов на каждом
         <input type="number" id="rdRepeat" value="1" min="1" max="200" oninput="rdReadinessChanged()"></label>
+      ${RD.flow ? '</details>' : ''}
       <label class="rd-trial" id="rdTrialRow" hidden>
         <input type="checkbox" id="rdTrial" checked onchange="rdReadinessChanged()">
         <span><b>${esc(t('run.proba'))}</b><small id="rdTrialHint"></small></span></label>
       <div class="rd-check" id="rdCheck" role="status" aria-live="polite"></div>
       <div id="rdReadiness" class="rd-readiness" hidden></div>
+      ${RD.flow ? '</section>' : ''}
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
+      ${RD.flow ? `<button id="rdFlowBack" onclick="rdFlowShow(RD.flowStep - 1)" hidden>${esc(t('runflow.back'))}</button><span class="sp"></span>
+        <button class="primary" id="rdFlowNext" onclick="rdFlowNext()">${esc(t('runflow.to_phones'))}</button>` : ''}
       ${RD.mode === 'accounts' || RD.dataMode ? '<button class="primary" id="rdAccountTable" onclick="rdOpenTable()">Подготовить данные</button>' : '<button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>'}`;
     modalSheet('wide');
     const sel = $('rdScen');
@@ -318,6 +366,7 @@ function openRunDialog(opts) {
     openModal();
     if (typeof rdMatchReset === 'function') rdMatchReset(sel);
     rdScenarioChanged();
+    rdFlowShow(0, false);
 }
 
 function rdScenarioChanged() {
@@ -551,12 +600,13 @@ function rdRunnable() {
 }
 
 function rdRenderCheck() {
+    rdFlowSummary();
     if (RD.mode === 'accounts' || RD.dataMode) return;
     if ($('rdScen')?._rdAccepted) {
         if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Запуск принят'; }
         return;
     }
-    if (rdCommandRender()) return;
+    if (rdCommandRender()) { rdFlowShow(2, false); return; }
     if ($('rdScen')?._rdRecoveryOnly) {
         if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Проверка завершена'; }
         return;
@@ -1124,6 +1174,8 @@ async function rdGo() {
         repeatInput.setAttribute('aria-invalid', 'true');
         repeatInput.setAttribute('aria-describedby', 'rdFormError');
         if (error) { error.hidden = false; error.textContent = t('run.repeat_invalid'); }
+        const repeatDetails = repeatInput.closest?.('details');
+        if (repeatDetails) repeatDetails.open = true;
         repeatInput.focus();
         return;
     }

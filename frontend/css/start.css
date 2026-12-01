@@ -1,0 +1,29 @@
+#view-start { overflow: auto; }
+.start-workspace { width: min(100%, 58rem); margin-inline: auto; padding: clamp(var(--s5), 5vw, calc(var(--s6) * 2)); }
+.start-entry h2 { font-size: calc(var(--fs-5) * 1.6); line-height: 1.2; margin: 0 0 var(--s4); text-wrap: balance; }
+.start-intro { max-width: 62ch; color: var(--text2); font-size: var(--fs-4); line-height: var(--lh); margin: 0; }
+.start-path { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); list-style: none; padding: 0; margin: var(--s6) 0; color: var(--text2); }
+.start-path li { display: flex; align-items: center; gap: var(--s2); }
+.start-path li span { color: var(--dim); font-variant-numeric: tabular-nums; }
+.start-next { border-block: 1px solid var(--line); padding-block: var(--s5); }
+.start-next p { color: var(--text); max-width: 65ch; line-height: var(--lh); margin: 0 0 var(--s4); }
+.start-actions, .start-links { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.start-actions button { min-height: calc(var(--ctl) + var(--s3)); }
+.start-trial-note { font-size: var(--fs-2); color: var(--text2); max-width: 70ch; line-height: var(--lh); margin: var(--s4) 0 0; }
+.start-current { margin-top: calc(var(--s6) * 1.5); }
+.start-current h3 { font-size: var(--fs-4); margin: 0 0 var(--s3); }
+.start-current-content { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s4); }
+.start-current-content p { color: var(--dim); margin: 0; line-height: var(--lh); }
+.start-current-content .start-attention { color: var(--warn); }
+@media (max-width: 600px) {
+    .start-workspace { padding: var(--s5) var(--s4); }
+    .start-entry h2 { font-size: calc(var(--fs-5) * 1.25); }
+    .start-path { flex-direction: column; gap: var(--s3); }
+    .start-actions { align-items: stretch; flex-direction: column; }
+}
+
+.home-link { display: flex; align-items: center; gap: var(--s2); color: inherit; text-decoration: none; border-radius: var(--r1); }
+.home-link:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s1); }
+
+.start-task-label { display: block; font-size: var(--fs-3); margin-bottom: var(--s2); }
+.start-task-input { display: block; width: 100%; min-height: calc(var(--ctl) * 2); resize: vertical; margin-bottom: var(--s4); font: inherit; line-height: var(--lh); }

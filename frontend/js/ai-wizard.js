@@ -469,7 +469,18 @@ function aiLive(text) {
 
 /* ------------------------------------------------------------------- вход */
 
-function aiOpen() {
+function aiHasDraft() {
+    return !!(W.task || W.name || W.steps.length || W.key || W.dirty || W.questions?.length || W.answers.length || W.draftOperation || W.stage);
+}
+
+function aiOpen(options = {}) {
+    // Entry may seed a blank task, but never overwrite an in-progress scenario.
+    if (!aiHasDraft() && typeof options.task === 'string') {
+        W.task = options.task;
+        W.draftInputSeq++;
+        if (!W.serial && options.serial) aiSelectPhone(options.serial);
+    }
+    W.returnView = options.returnView === 'start' ? 'start' : null;
     W.open = true;
     const sec = $('view-scen');
     sec.classList.add('ai-on');
@@ -494,6 +505,10 @@ function aiClose() {
     W.open = false;
     $('view-scen').classList.remove('ai-on');
     $('aiWiz').hidden = true;
+    if (W.returnView === 'start') {
+        W.returnView = null;
+        showView('start');
+    }
 }
 
 /* ------------------------------------------------------------------- рендер */
@@ -539,7 +554,7 @@ function aiHeader() {
     const ver = W.version ? ` title="${esc(t('ai.version_hint', {version: W.version}))}"` : '';
     return `<header class="ai-head">
       <div class="ai-bar">
-        <button class="sm ghost" data-act="close">${aiIc('back')}<span>Сценарии</span></button>
+        <button class="sm ghost" data-act="close">${aiIc('back')}<span>${esc(W.returnView === 'start' ? t('start.back') : t('scen.stsenarii'))}</span></button>
         <button class="sm ghost" data-act="settings" aria-label="Настройки ИИ">${aiIc('gear')}<span>Настройки ИИ</span></button>
       </div>
       <h2>${esc(W.name || t('ai.new_scenario'))}</h2>

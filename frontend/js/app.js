@@ -15,7 +15,7 @@ const VIEWS = ['start', 'fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'd
 
 /* ------------------------------------------------------------- навигация */
 
-/* Верхний уровень: Ферма / Сценарии / Задачи и раскрытое устройство.
+/* Верхний уровень: Задача / Результаты / Телефоны.
 
    Уход с устройства ставит запись на паузу: она держит экран замороженным,
    а вне рабочего места это читается как зависший интерфейс. */
@@ -30,13 +30,7 @@ function showView(name, replaceHistory = false) {
     S.view = name;
     document.querySelectorAll('.view').forEach(view =>
         view.classList.toggle('on', view.id === 'view-' + name));
-    /* «Приложения» и «Расписание» — вкладки раздела «Сценарии». */
-    const navName = (name === 'apps' || name === 'schedule' || name === 'gallery') ? 'scen' : name;
-    document.querySelectorAll('.navbtn').forEach(button => {
-        const on = button.dataset.view === navName;
-        button.classList.toggle('on', on);
-        button.setAttribute('aria-current', on ? 'page' : 'false');
-    });
+    syncAreaNav(name);
 
     const hash = name === 'device' ? `#device/${S.active}` : '#' + name;
     /* pushState, а не replace: кнопка «Назад» браузера возвращает на прошлый
@@ -170,7 +164,7 @@ async function pollStatus() {
         const deviated = status.deviations_unseen || 0;
         const dvnBadge = $('navDeviations');
         dvnBadge.hidden = !deviated;
-        setText(dvnBadge, deviated);
+        setText($('navDeviationsCount'), deviated);
         document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
     } catch (e) {
         S.startStatus = null;

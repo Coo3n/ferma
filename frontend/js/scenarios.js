@@ -50,6 +50,8 @@ async function loadScenarios(reload) {
     try {
         list = await api('/api/scenarios' + (reload ? '?reload=true' : ''));
     } catch (e) {
+        S.scenariosError = true;
+        if (S.view === 'start' && window.startRender) startRender();
         if (!S.scenariosLoaded) setHTML($('scList'), emptyBig({
             art: 'scenario', title: t('common.load_error'), text: t('common.load_error_hint'),
             action: {label: t('common.retry'), icon: 'refresh', onClick: 'loadScenarios()'},
@@ -58,12 +60,15 @@ async function loadScenarios(reload) {
         scRenderTrialRecovery();
         return;
     }
+    S.scenariosError = false;
+    if (S.view === 'start' && window.startRender && S.scenariosLoaded) startRender();
     const sig = JSON.stringify(list);
     if (sig === scSig && !reload) return;
     scSig = sig;
     scRecipeCache.clear();
     S.scenarios = list;
     S.scenariosLoaded = true;
+    if (S.view === 'start' && window.startRender) startRender();
 
     scRenderList();
 

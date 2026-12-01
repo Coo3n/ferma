@@ -53,6 +53,9 @@
     <link rel="stylesheet" href="css/header-polish.css">
     <link rel="stylesheet" href="css/empty-states.css">
     <link rel="stylesheet" href="css/device-connect.css">
+    <link rel="stylesheet" href="css/start.css">
+    <link rel="stylesheet" href="css/run-flow.css">
+    <link rel="stylesheet" href="css/navigation.css">
     <!-- Первый кадр не показываем, пока app.js не выберет раздел по адресу:
          в разметке «Ферма» выбрана по умолчанию, и при обновлении на другой
          вкладке подсветка было видно, как она перескакивает. Страховка — если
@@ -95,7 +98,7 @@
 <a class="skip" href="#main" data-t="common.k_osnovnomu_soderzhimomu">К основному содержимому</a>
 
 <header>
-    <h1>
+    <h1><a class="home-link" href="#start" aria-label="Главная">
         <span class="mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
                 <path d="M7 9.5h10v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 16.5z" fill="currentColor"/>
@@ -108,44 +111,24 @@
             </svg>
         </span>
         <span class="wm">Android&nbsp;Farm</span>
-    </h1>
+    </a></h1>
 
     <nav class="nav" aria-label="Разделы" data-t-aria-label="nav.razdely">
-        <button class="navbtn" data-view="fleet" onclick="showView('fleet')" data-t="nav.ferma">
-            <svg class="ic" aria-hidden="true">
-                <use href="#i-grid"/>
-            </svg>
-            Ферма
+        <button class="navbtn" data-view="start" onclick="showView('start')">
+            <svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg>
+            <span data-t="nav.task">Задача</span>
         </button>
-        <button class="navbtn" data-view="scen" onclick="showView('scen')" data-t="nav.stsenarii">
-            <svg class="ic" aria-hidden="true">
-                <use href="#i-scroll"/>
-            </svg>
-            Сценарии
+        <button class="navbtn" data-view="jobs" onclick="showView('jobs')">
+            <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>
+            <span data-t="nav.results">Результаты</span>
+            <span class="nav-counts">
+                <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
+                <span class="badge b-failed" id="navDeviations" hidden title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="navDeviationsCount"></span></span>
+            </span>
         </button>
-        <button class="navbtn" data-view="jobs" onclick="showView('jobs')" data-t="nav.zapuski">
-            <svg class="ic" aria-hidden="true">
-                <use href="#i-activity"/>
-            </svg>
-            Запуски
-            <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
-        </button>
-        <!-- «Проблемы» — не вид журнала запусков, а очередь решений: что ферма не
-             смогла и ждёт человека. Это первое, что нужно увидеть с любой
-             страницы, поэтому свой раздел со значком, а не вкладка в «Запусках». -->
-        <button class="navbtn" data-view="deviations" onclick="showView('deviations')">
-            <svg class="ic" aria-hidden="true">
-                <use href="#i-alert"/>
-            </svg>
-            <span data-t="nav.problemy">Проблемы</span>
-            <span class="badge b-failed" id="navDeviations" hidden
-                  title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"></span>
-        </button>
-        <button class="navbtn" data-view="accounts" onclick="showView('accounts')" data-t="nav.akkaunty">
-            <svg class="ic" aria-hidden="true">
-                <use href="#i-shield"/>
-            </svg>
-            Аккаунты
+        <button class="navbtn" data-view="fleet" onclick="showView('fleet')">
+            <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
+            <span data-t="nav.phones">Телефоны</span>
         </button>
     </nav>
 
@@ -196,6 +179,21 @@
 </header>
 
 <main id="main">
+    <nav class="area-nav" data-area="start" aria-label="Работа с задачами" data-t-aria-label="nav.task_sections" hidden>
+        <a href="#scen" data-section="scen"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></a>
+        <a href="#gallery" data-section="gallery" data-t="gallery.tab">Готовые</a>
+        <a href="#schedule" data-section="schedule" data-t="apk.tab_raspisanie">Расписание</a>
+        <a href="#apps" data-section="apps"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></a>
+    </nav>
+    <nav class="area-nav" data-area="jobs" aria-label="Результаты работы" data-t-aria-label="nav.result_sections" hidden>
+        <a href="#jobs" data-section="jobs" data-t="nav.zapuski">Запуски</a>
+        <a href="#deviations" data-section="deviations"><span data-t="nav.problemy">Проблемы</span><b class="tab-n" data-dvn-count></b></a>
+    </nav>
+    <nav class="area-nav" data-area="fleet" aria-label="Телефоны и аккаунты" data-t-aria-label="nav.phone_sections" hidden>
+        <a href="#fleet" data-section="fleet" data-t="nav.phone_list">Список телефонов</a>
+        <a href="#accounts" data-section="accounts" data-t="nav.akkaunty">Аккаунты</a>
+    </nav>
+    <section class="view" id="view-start" aria-label="Начало работы"><div id="startContent"></div></section>
 
     <!-- ============================================================ ФЕРМА -->
     <section class="view loading" id="view-fleet" aria-label="Все телефоны" data-t-aria-label="fleet.vse_telefony">
@@ -808,16 +806,6 @@
     <section class="view" id="view-scen" aria-label="Сценарии" data-t-aria-label="scen.stsenarii">
         <div class="section-head compact-heading scen-heading">
             <h2 data-t="section.scen">Сценарии</h2>
-            <div class="seg runs-seg" role="tablist" aria-label="Сценарии и приложения" data-t-aria-label="apk.stsenarii_tabs">
-                <button class="sm on" role="tab" aria-selected="true"
-                        onclick="showView('scen')"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
-            </div>
             <div class="section-actions" id="scenActions">
                 <button class="sm ghost" onclick="recTipsOpen()" data-t="tips.link"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg>Советы</button>
                 <button class="sm primary" id="btnScenRecord" onclick="scenarioCreateOpen()" data-t="scen.create">
@@ -841,16 +829,7 @@
          «Приложение готово»). Вкладка «Сценариев», а не пятый раздел. -->
     <section class="view" id="view-apps" aria-label="Приложения для сценариев" data-t-aria-label="apk.razdel"
              ondragover="event.preventDefault()" ondrop="apkDrop(event)">
-        <div class="section-head apps-heading"><h2 data-t="section.apps">Приложения</h2>            <div class="seg runs-seg" role="tablist" aria-label="Сценарии и приложения" data-t-aria-label="apk.stsenarii_tabs">
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('scen')"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
-                <button class="sm on" role="tab" aria-selected="true"
-                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
-            </div>
+        <div class="section-head apps-heading"><h2 data-t="section.apps">Приложения</h2>
 <div class="section-actions" id="appsActions"><button class="sm" id="btnApkAdd" onclick="apkPick()" data-t="apk.dobavit">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-upload"/>
@@ -866,16 +845,6 @@
          из backend/scenarios/gallery в обычный список. -->
     <section class="view" id="view-gallery" aria-label="Готовые сценарии" data-t-aria-label="gallery.razdel">
         <div class="section-head compact-heading gal-heading"><h2 data-t="section.gallery">Готовые сценарии</h2>
-            <div class="seg runs-seg" role="tablist" aria-label="Сценарии и приложения" data-t-aria-label="apk.stsenarii_tabs">
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('scen')"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
-                <button class="sm on" role="tab" aria-selected="true"
-                        onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
-            </div>
             <div class="gal-filter-group" role="group" aria-label="Поиск сценариев"><div class="find section-search gal-find">
                 <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
                 <input type="text" id="galSearch" placeholder="Название, платформа или шаг"
@@ -1000,16 +969,6 @@
          раздел: это тоже ответ на «что и когда запускается». -->
     <section class="view" id="view-schedule" aria-label="Расписание запусков" data-t-aria-label="schedule.raspisanie_zapuskov">
         <div class="section-head schedule-heading"><h2 data-t="section.schedule">Расписание</h2>
-            <div class="seg runs-seg" role="tablist" aria-label="Сценарии и приложения" data-t-aria-label="apk.stsenarii_tabs">
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('scen')"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></button>
-                <button class="sm on" role="tab" aria-selected="true"
-                        onclick="showView('schedule')"><span data-t="apk.tab_raspisanie">Расписание</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('gallery')"><span data-t="gallery.tab">Готовые</span></button>
-                <button class="sm" role="tab" aria-selected="false"
-                        onclick="showView('apps')"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></button>
-            </div>
             <div class="section-actions" id="scheduleActions"><button class="sm primary" id="btnSchNew" onclick="schEdit()" data-t="schedule.novaya_smena">
                 <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>
                 Добавить расписание
@@ -1059,12 +1018,27 @@
        видит, что нужный раздел уже включён, и ничего не переключает, —
        ни подсветка вкладки, ни анимация появления не перезапускаются. */
     (function () {
-        var name = location.hash.replace(/^#/, '').split('/')[0] || 'fleet';
-        if (!document.getElementById('view-' + name)) name = 'fleet';
+        var name = location.hash.replace(/^#/, '').split('/')[0] || 'start';
+        if (!document.getElementById('view-' + name)) name = 'start';
         document.getElementById('view-' + name).classList.add('on');
-        var nav = (name === 'deviations' || name === 'schedule') ? 'jobs' : name === 'apps' ? 'scen' : name;
-        var btn = document.querySelector('.navbtn[data-view="' + nav + '"]');
-        if (btn) { btn.classList.add('on'); btn.setAttribute('aria-current', 'page'); }
+        window.syncAreaNav = function (view) {
+            var area = ['fleet', 'device', 'accounts'].includes(view) ? 'fleet'
+                : ['jobs', 'deviations'].includes(view) ? 'jobs' : 'start';
+            document.querySelectorAll('.navbtn').forEach(function (button) {
+                var active = button.dataset.view === area;
+                button.classList.toggle('on', active);
+                if (active) button.setAttribute('aria-current', 'page');
+                else button.removeAttribute('aria-current');
+            });
+            document.querySelectorAll('.area-nav').forEach(function (nav) {
+                nav.hidden = nav.dataset.area !== area || view === 'start' || view === 'device';
+            });
+            document.querySelectorAll('[data-section]').forEach(function (link) {
+                if (link.dataset.section === view) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+        };
+        syncAreaNav(name);
     })();
 </script>
 </main>
@@ -1152,6 +1126,7 @@
 <script src="js/ai-wizard.js"></script>
 <script src="js/scenario-comparison.js"></script>
 <script src="js/ai-providers.js"></script>
+<script src="js/start.js"></script>
 <script src="js/app.js"></script>
 <script src="js/onboarding.js"></script>
 <script src="js/coach.js"></script>
