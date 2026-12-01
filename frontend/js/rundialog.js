@@ -307,12 +307,14 @@ function openRunDialog(opts) {
     sel._rdAccepted = false;
     sel.value = S.scenarios.some(s => s.key === key) ? key : S.scenarios[0].key;
     openModal();
+    if (typeof rdMatchReset === 'function') rdMatchReset(sel);
     rdScenarioChanged();
 }
 
 function rdScenarioChanged() {
     const sc = rdScenario();
     if (!sc) return;
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('scenario');
     store.set(RD_LAST_KEY, sc.key);
     if ($('rdParameters')) $('rdParameters').hidden = false;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
@@ -336,6 +338,8 @@ function rdOpenTable() {
         }
         const handoff={scenario:sc.key,serials,devices:serials.map(serial=>({serial,name:S.devices.find(d=>d.serial===serial)?.name || serial})),
             values,schema:sc.params || {},repeat:Number($('rdRepeat')?.value || 1)};
+        const requirements = typeof rdMatchAcceptedRequirements === 'function' ? rdMatchAcceptedRequirements() : null;
+        if (requirements) handoff.requirements = requirements;
         tpDraftBuild(handoff); // Validate capacity/schema before leaving this form.
         clearTimeout(RD.timer);++RD.seq;
         tpOpen(sc.key,{handoff});
@@ -363,6 +367,7 @@ function rdRenderWho() {
         : RD.who === 'all' ? 'Все в сети' : 'Выбрано телефонов';
     const names = targets.slice(0, 3).map(serial => rdName(serial) || serial).join(', ');
     const unavailable = RD.who === 'phones' ? RD.picked.size - targets.length : 0;
+    const matchedSelection = typeof rdMatchAccepted === 'function' && rdMatchAccepted();
     const btn = (who, label) => `<button type="button" class="sm${RD.who === who ? ' on' : ''}"
         aria-pressed="${RD.who === who}"
         onclick="rdSetWho('${who}')">${label}</button>`;
@@ -370,7 +375,7 @@ function rdRenderWho() {
         <div class="rd-recipient-copy"><h3>${targets.length ? `${esc(scope)} · ${targets.length}` : 'Выберите телефоны'}</h3>
           ${targets.length ? `<p>${esc(names)}${targets.length > 3 ? ` и ещё ${targets.length - 3}` : ''}</p>` : ''}
           ${targets.length === 1 && rdOnline(S.devices).length === 1 ? '<small>Единственный телефон в сети</small>' : ''}
-          ${unavailable ? `<small>Недоступны: ${unavailable}. Они не запустятся.</small>` : ''}</div>
+          ${unavailable ? `<small>Недоступны: ${unavailable}. ${matchedSelection ? 'Проверьте принятый состав.' : 'Они не запустятся.'}</small>` : ''}</div>
         ${targets.length ? `<button type="button" id="rdRecipientsToggle" class="sm" onclick="rdToggleRecipients()"
           aria-expanded="${RD.recipientEditor}" aria-controls="rdRecipientEditor">${RD.recipientEditor ? 'Скрыть выбор' : 'Изменить телефоны'}</button>` : ''}
       </div>
@@ -381,10 +386,11 @@ function rdRenderWho() {
         <button type="button" class="sm" onclick="rdSetWho('all')">Все ${rdOnline(S.devices).length} в сети</button>
       </div>
       ${RD.who === 'phones' ? rdPickerHtml() : ''}
-      ${RD.who === 'group' && groups.length ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="RD.group=this.value;rdRenderWho();rdRefresh()">${groups.map(g =>
+      ${RD.who === 'group' && groups.length ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="rdSetScope('group',this.value)">${groups.map(g =>
         `<option value="${esc(g)}" ${g === RD.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
-      ${RD.who === 'tag' && tags.length ? `<select id="rdTag" aria-label="Тег" onchange="RD.tag=this.value;rdRenderWho();rdRefresh()">${tags.map(tg =>
+      ${RD.who === 'tag' && tags.length ? `<select id="rdTag" aria-label="Тег" onchange="rdSetScope('tag',this.value)">${tags.map(tg =>
         `<option value="${esc(tg)}" ${tg === RD.tag ? 'selected' : ''}>${esc(tg)}</option>`).join('')}</select>` : ''}
+      ${typeof rdMatchHtml === 'function' ? rdMatchHtml() : ''}
       ${groups.length > 1 ? `<button type="button" class="sm ghost rd-group-mode" onclick="openRunDialog({mode:'groups'})" title="Открыть все группы фермы и назначить каждой свой сценарий">Разные сценарии по группам</button>` : ''}` : ''}</div>`;
     if (focusId && $(focusId)) $(focusId).focus();
     else if (focusAction) [...root.querySelectorAll('button[onclick]')]
@@ -415,6 +421,8 @@ function rdPickerHtml() {
 }
 
 function rdPick(serial) {
+    if (RD.submitting) return;
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     if (RD.picked.has(serial)) RD.picked.delete(serial);
     else RD.picked.add(serial);
     rdRenderWho();
@@ -433,6 +441,8 @@ function rdPickQuery(value) {
 }
 
 function rdPickShown(on) {
+    if (RD.submitting) return;
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     const q = RD.query.trim().toLowerCase();
     S.devices.filter(d => d.online && !S.hidden.has(d.serial) && (!q || [d.name, d.group, ...(d.tags || [])]
         .some(v => String(v || '').toLowerCase().includes(q))))
@@ -444,6 +454,7 @@ function rdPickShown(on) {
 function rdSetWho(who) {
     if (RD.submitting || !['phones', 'group', 'tag', 'all'].includes(who)
         || (who === 'group' && !rdGroups().length) || (who === 'tag' && !rdTags().length)) return;
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     if (who === 'all') {
         // Фиксируем именно эти телефоны: подключившиеся позже не входят в запуск.
         RD.picked = new Set(rdOnline(S.devices));
@@ -452,6 +463,14 @@ function rdSetWho(who) {
     } else RD.who = who;
     rdRenderWho();
     if (who === 'all') $('rdRecipientsToggle')?.focus();
+    rdRefresh();
+}
+
+function rdSetScope(field, value) {
+    if (RD.submitting || !['group', 'tag'].includes(field)) return;
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
+    RD[field] = value;
+    rdRenderWho();
     rdRefresh();
 }
 
@@ -469,14 +488,16 @@ function rdRefresh() {
 
 function rdSelectionKey() {
     const sc = rdScenario();
-    return JSON.stringify([sc && sc.key, rdTargets().slice().sort()]);
+    const accepted = typeof rdMatchAccepted === 'function' ? rdMatchAccepted() : null;
+    return JSON.stringify([sc && sc.key, (accepted?.serials || rdTargets()).slice().sort()]);
 }
 
 async function rdPreflight() {
     const select = $('rdScen');
     if (!select || !$('modal').classList.contains('on')) return;
     const sc = rdScenario();
-    const serials = rdTargets();
+    const accepted = typeof rdMatchAccepted === 'function' ? rdMatchAccepted() : null;
+    const serials = accepted?.serials || rdTargets();
     const seq = ++RD.seq;
     const key = rdSelectionKey();
     const current = () => seq === RD.seq && $('rdScen') === select
@@ -570,9 +591,11 @@ function rdReadinessScope() {
         const serials = [...new Set(groups.flatMap(g => g.serials))].sort();
         return serials.length ? {serials, groups, key: JSON.stringify(['groups', groups, repeat])} : null;
     }
-    const sc = rdScenario(), serials = rdTargets().slice().sort();
-    return sc && serials.length ? {serials,
-        key: JSON.stringify(['devices', sc.key, serials, rdParams(), repeat, rdTrialOn()])} : null;
+    const accepted = typeof rdMatchAccepted === 'function' ? rdMatchAccepted() : null;
+    const sc = rdScenario(), serials = (accepted?.serials || rdTargets()).slice().sort();
+    const requirements = accepted?.requirements || null;
+    return sc && serials.length ? {serials, ...(requirements ? {requirements} : {}),
+        key: JSON.stringify(['devices', sc.key, serials, rdParams(), repeat, rdTrialOn(), ...(requirements ? [requirements] : [])])} : null;
 }
 
 function rdReadinessFor() {
@@ -597,6 +620,7 @@ function rdReadinessUpdate() {
 }
 
 function rdReadinessChanged() {
+    if (typeof rdMatchChanged === 'function') rdMatchChanged('parameters');
     rdReadinessInvalidate();
     rdReadinessUpdate();
     rdReadinessQueue();
@@ -628,8 +652,9 @@ async function rdCheckReadiness(force = false) {
         && $('modal').classList.contains('on') && scope.key === rdReadinessScope()?.key;
     rdReadinessUpdate();
     try {
-        const data = await post('/api/devices/readiness', {serials: scope.serials, force: force === true});
+        const data = await post('/api/devices/readiness', {serials: scope.serials, force: force === true, ...(scope.requirements ? {requirements: scope.requirements} : {})});
         if (!current()) return;
+        result.raw = data;
         result.devices = scope.serials.map(serial => {
             const item = data?.devices?.[serial];
             const valid = item && ['measured', 'partial', 'offline', 'error'].includes(item.status)
@@ -675,6 +700,9 @@ function rdReadinessRender() {
     const devices = [...(result?.devices || [])].sort((a, b) => tpReadinessEvidencePriority(a) - tpReadinessEvidencePriority(b));
     const counts = devices.reduce((all, d) => { all[d.status] = (all[d.status] || 0) + 1; return all; }, {});
     const button = RD.mode === 'groups' ? $('rdGroupStart') : $('rdGo');
+    const matchIssue = RD.mode !== 'groups' && typeof rdMatchAcceptedIssue === 'function'
+        ? rdMatchAcceptedIssue(result && {data: result.raw, receivedAt: result.receivedAt}) : '';
+    const matchNote = matchIssue ? `<p class="tp-error" role="status">${esc(matchIssue)}</p>` : '';
     if (RD.mode === 'groups' && button) button.disabled = busy || !scope
         || [...document.querySelectorAll('.grun select')].some(sel => sel.value && sel._checking);
     if (button && scope && (oversized || !result || result.loading || (result.hasErrors && !result.acknowledged))) {
@@ -682,21 +710,22 @@ function rdReadinessRender() {
         if (!busy) button.textContent = result?.loading || !result && !oversized ? 'Проверяю телефоны…'
             : RD.mode === 'groups' ? 'Запустить выбранные группы' : `Запустить на ${rdRunnable().length}`;
     } else if (button && RD.mode === 'groups' && !busy) button.textContent = 'Запустить выбранные группы';
+    if (button && matchIssue) button.disabled = true;
     box.hidden = !scope;
     if (!scope) { setHTML(box, ''); return; }
     const retry = `<button type="button" class="sm ghost" onclick="rdCheckReadiness(true)"${busy ? ' disabled' : ''}>Проверить заново</button>`;
     if (oversized) return setHTML(box, '<p class="tp-error" role="alert">За один запуск можно проверить до 200 телефонов. Выберите меньше телефонов или групп и запустите их отдельными партиями.</p>');
     if (expired) return setHTML(box, `<div class="rd-readiness-line" role="status">Android: измерение устарело. ${retry}</div>`);
-    if (!result || result.loading) return setHTML(box, '<p class="tp-readiness-meta" role="status">Проверяю Android… до 20 секунд. Задания не запускаются.</p>');
+    if (!result || result.loading) return setHTML(box, matchNote + '<p class="tp-readiness-meta" role="status">Проверяю Android… до 20 секунд. Задания не запускаются.</p>');
     const summary = Object.keys(names).filter(status => counts[status]).map(status => `${names[status].toLowerCase()}: ${counts[status]}`).join(' · ');
-    setHTML(box, `<details class="rd-readiness-details"><summary>Android: ${esc(summary || 'проверка недоступна')}</summary>
+    setHTML(box, `${matchNote}<details class="rd-readiness-details"><summary>Android: ${esc(summary || 'проверка недоступна')}</summary>
       <div class="tp-readiness">
         <div class="rd-readiness-line"><p class="tp-readiness-meta">Допуск приложения не проверен. Неизвестные значения и частичные измерения не означают отказ.</p>${retry}</div>
         ${scope.groups ? `<p class="tp-readiness-meta">${scope.groups.map(g => `${esc(g.group)}: ${g.serials.length}`).join(' · ')}</p>` : ''}
-        ${devices.length ? `<div class="tp-readiness-details"><ul>${devices.map(d => tpReadinessEvidenceDevice(d, names, false, rdName(d.serial) || d.serial)).join('')}</ul></div>` : ''}
+        ${devices.length ? `<div class="tp-readiness-details"><ul>${devices.map(d => tpReadinessEvidenceDevice(d, names, !!scope.requirements, rdName(d.serial) || d.serial)).join('')}</ul></div>` : ''}
       </div></details>
       ${result.error ? `<p class="tp-error" role="alert">Проверка не завершена: ${esc(result.error)}</p>` : ''}
-      ${result.hasErrors ? `<label class="rd-readiness-consent"><input id="rdReadinessConsent" type="checkbox" onchange="rdReadinessAcknowledge(this.checked)"${result.acknowledged ? ' checked' : ''}${busy ? ' disabled' : ''}><span>Продолжить без полной диагностики. Недоступные телефоны могут не запуститься.</span></label>` : ''}`);
+      ${result.hasErrors && !scope.requirements ? `<label class="rd-readiness-consent"><input id="rdReadinessConsent" type="checkbox" onchange="rdReadinessAcknowledge(this.checked)"${result.acknowledged ? ' checked' : ''}${busy ? ' disabled' : ''}><span>Продолжить без полной диагностики. Недоступные телефоны могут не запуститься.</span></label>` : ''}`);
 }
 
 /* ------------------------------------------------------ пробный запуск
@@ -908,6 +937,13 @@ async function rdGo() {
     const readiness = rdReadinessFor();
     if (!readiness) return rdCheckReadiness();
     if (readiness.loading || (readiness.hasErrors && !readiness.acknowledged)) return;
+    const matchIssue = typeof rdMatchAcceptedIssue === 'function'
+        ? rdMatchAcceptedIssue({data: readiness.raw, receivedAt: readiness.receivedAt}) : '';
+    if (matchIssue) {
+        if (error) { error.hidden = false; error.textContent = matchIssue; }
+        rdRenderCheck();
+        return;
+    }
     RD.submitting = true;
     go.disabled = true;   // двойной клик давал два пакета по 40 задач
     go.textContent = 'Запускаю…';

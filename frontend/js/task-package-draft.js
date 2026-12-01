@@ -49,8 +49,10 @@ function tpDraftPrepare(previous,scenario,options,pending) {
     if(options.fresh)TP_DRAFT_SAVED=null;
     const draftId='draft-'+(++TP_DRAFT_SEQUENCE);
     if(!options.handoff)return {draftId};
-    const grid=tpDraftBuild(options.handoff);
-    return {draftId,scenario:options.handoff.scenario,grid,...tpDraftPayload(grid),draftNotice:'Выбор и общие значения перенесены. Измените нужные ячейки.'};
+    const grid=tpDraftBuild(options.handoff),rules=options.handoff.requirements;
+    const conditions=rules?{requirements:{min_api:rules.min_api==null?'':String(rules.min_api),
+        apps:tpDraftCopy(rules.apps || []),emulator_policy:rules.emulator_policy || 'unspecified'}}:{};
+    return {draftId,scenario:options.handoff.scenario,grid,...tpDraftPayload(grid),...conditions,draftNotice:'Выбор и общие значения перенесены. Измените нужные ячейки.'};
 }
 function tpDraftRememberCommand(state,pending) {
     if(pending.action==='accept' && state.draftId)TP_DRAFT_COMMANDS.set(pending.payload.command_id,state.draftId);

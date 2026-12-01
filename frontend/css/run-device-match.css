@@ -1,0 +1,23 @@
+/* An optional mode within the recipient chooser, not another launch panel. */
+.rd-match { width: 100%; min-width: 0; border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+.rd-match > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
+.rd-match p { margin: var(--s2) 0; color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); overflow-wrap: anywhere; }
+.rd-match-controls { display: flex; align-items: flex-end; gap: var(--s2); flex-wrap: wrap; margin-block: var(--s3); }
+.rd-match label { display: grid; gap: var(--s1); min-width: 0; font-size: var(--fs-2); color: var(--text2); }
+.rd-match label small { color: var(--dim); }
+.rd-match-controls input { width: 6rem; max-width: 100%; }
+.rd-match-conditions { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--s2); }
+.rd-match-conditions input { width: 100%; min-width: 0; }
+.rd-match-results { min-width: 0; }
+.rd-match-results .rd-match-result-title { color: var(--text); font-weight: 600; }
+.rd-match-results .rd-match-error { color: var(--bad); }
+.rd-match-results .rd-match-warning { color: var(--warn); }
+.rd-match-list { display: grid; gap: var(--s2); padding: 0; list-style: none; margin-block: var(--s2); max-height: 18rem; overflow: auto; }
+.rd-match-list li { min-width: 0; border-bottom: 1px solid var(--line-soft); padding-block: var(--s2); overflow-wrap: anywhere; }
+.rd-match-list strong, .rd-match-list small { display: block; }
+.rd-match-list small { color: var(--dim); }
+.rd-match-results details { margin-block: var(--s2); }
+.rd-match button { white-space: normal; max-width: 100%; }
+@media (max-width: 480px) {
+    .rd-match-conditions { grid-template-columns: minmax(0, 1fr); }
+}
