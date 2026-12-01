@@ -1,10 +1,13 @@
 'use strict';
 
 /* A task-first entrance. Rendering is read-only; existing owners handle actions.
-   Task text stays in memory only, never in browser storage. */
+   Entry text stays in memory until the wizard takes ownership; the wizard can recover tab-local input. */
 let startTask = '';
 function startTaskInput(value) { startTask = value; }
-function startHasDraft() { return typeof aiHasDraft === 'function' && aiHasDraft(); }
+function startHasDraft() {
+    if (typeof aiInputDraftRestore === 'function') aiInputDraftRestore();
+    return typeof aiHasDraft === 'function' && aiHasDraft();
+}
 function startTaskOpen() {
     const state = startState();
     if (state === 'connect') return deviceConnectOpen();

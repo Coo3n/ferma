@@ -266,6 +266,41 @@ const W = {
     set: null, setTimer: null, local: null, task2: null,
 };
 
+// Only editable input belongs in tab-local storage. Never serialize W: it also
+// contains credentials, execution evidence and pending command ownership.
+const AI_INPUT_DRAFT_KEY = 'ai-wizard-input-v1';
+let aiInputDraftRestored = false;
+
+function aiInputDraftClear() {
+    try { sessionStorage.removeItem(AI_INPUT_DRAFT_KEY); } catch (_) { /* storage may be disabled */ }
+}
+
+function aiInputDraftSave() {
+    if (W.stage !== 0 || W.steps.length || W.key || W.useBlocks || !W.task
+        || W.task.length > 20000 || W.serial.length > 512) return aiInputDraftClear();
+    try {
+        sessionStorage.setItem(AI_INPUT_DRAFT_KEY, JSON.stringify({version: 1, task: W.task, serial: W.serial}));
+    } catch (_) { aiInputDraftClear(); }
+}
+
+function aiInputDraftRestore() {
+    if (aiInputDraftRestored) return;
+    aiInputDraftRestored = true;
+    if (aiHasDraft()) return;
+    try {
+        const raw = sessionStorage.getItem(AI_INPUT_DRAFT_KEY);
+        if (!raw) return;
+        if (raw.length > 130000) return aiInputDraftClear();
+        const draft = JSON.parse(raw);
+        if (!draft || draft.version !== 1 || typeof draft.task !== 'string'
+            || !draft.task || draft.task.length > 20000 || typeof draft.serial !== 'string'
+            || draft.serial.length > 512) return aiInputDraftClear();
+        W.task = draft.task;
+        W.serial = draft.serial;
+        W.draftInputSeq++;
+    } catch (_) { aiInputDraftClear(); }
+}
+
 function aiBegin(ch, extra) {
     W.req[ch] = (W.req[ch] || 0) + 1;
     return Object.assign({ch, n: W.req[ch], seq: W.editSeq, session: W.session,
@@ -289,6 +324,7 @@ function aiInvalidate() {
 function aiSelectPhone(serial) {
     if (serial === W.serial) return;
     W.serial = serial;
+    aiInputDraftSave();
     W.phoneSeq++;
     for (const ch of ['draft', 'run']) {
         W.req[ch] = (W.req[ch] || 0) + 1;
@@ -474,11 +510,13 @@ function aiHasDraft() {
 }
 
 function aiOpen(options = {}) {
+    aiInputDraftRestore();
     // Entry may seed a blank task, but never overwrite an in-progress scenario.
     if (!aiHasDraft() && typeof options.task === 'string') {
         W.task = options.task;
         W.draftInputSeq++;
         if (!W.serial && options.serial) aiSelectPhone(options.serial);
+        aiInputDraftSave();
     }
     W.returnView = options.returnView === 'start' ? 'start' : null;
     W.open = true;
@@ -490,6 +528,12 @@ function aiOpen(options = {}) {
         $('aiWiz').addEventListener('click', aiClick);
         $('aiWiz').addEventListener('change', aiChange);
         $('aiWiz').addEventListener('input', aiInput);
+        window.addEventListener?.('beforeunload', event => {
+            // Closing the wizard keeps its unsaved steps in memory.
+            if (!W.dirty) return;
+            event.preventDefault();
+            event.returnValue = '';
+        });
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && W.open && W.run && aiIsActive(W.run.status)) aiPollStart();
         });
@@ -956,7 +1000,7 @@ function aiStage3() {
 
 function aiInput(e) {
     const el = e.target, k = el.dataset.in;
-    if (k === 'task') { W.task = el.value; W.draftInputSeq++; }
+    if (k === 'task') { W.task = el.value; W.draftInputSeq++; aiInputDraftSave(); }
     else if (k === 'expectedText' || k === 'expectedApp') aiExpectedInput(k === 'expectedText' ? 'text' : 'package', el.value);
     else if (k === 'phoneQuery') { W.phoneQuery = el.value; aiRender(); }
     else if (k === 'name') {
@@ -986,6 +1030,7 @@ function aiChange(e) {
     if (el.dataset.in === 'useBlocks') {
         W.draftInputSeq++;
         W.useBlocks = el.value === 'saved';
+        aiInputDraftSave();
         W.questions = null; W.answers = []; W.draftMsg = '';
         if (W.useBlocks) return aiLoadBlocks();
         W.req.blocks = (W.req.blocks || 0) + 1;
@@ -1110,6 +1155,7 @@ function aiDraftApply(op, r) {
         W.answers = [];
         aiLive('Модель задала уточняющие вопросы');
     } else if (r.status === 'steps' && Array.isArray(r.steps) && r.steps.length) {
+        aiInputDraftClear();
         W.questions = null;
         W.steps = r.steps;
         W.expectedForm = null;
@@ -1206,6 +1252,7 @@ async function aiLoad(key) {
     try {
         const r = await api('/api/recorder/recipe/' + encodeURIComponent(key));
         if (!aiCurrent(tok) || !aiAccept(W, tok, {})) return;
+        aiInputDraftClear();
         W.recipe = r;
         W.key = key;
         W.name = (r.meta && r.meta.name) || key;
