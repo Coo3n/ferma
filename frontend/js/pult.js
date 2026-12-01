@@ -357,26 +357,95 @@ async function pultRecents() {
 
 /* Команды — кнопки в пульте: одно нажатие запускает короткую запись на этом
    телефоне. Список берётся из уже загруженных сценариев, без запросов. */
+function pultPendingCommand() {
+    const recovery = PULT.cmdRecovery;
+    if (recovery && (recovery.select._rdAccepted
+        || recovery.select._rdRecoveryCommand === null)) {
+        // A confirmed/rejected dialog releases only its own pult owner.
+        if (PULT.cmdPending?.command_id === recovery.commandId) PULT.cmdPending = null;
+        PULT.cmdRecovery = null;
+    }
+    return (typeof rdPendingCommand === 'function' && rdPendingCommand()) || PULT.cmdPending;
+}
+
 function pultCommands() {
     if (!S.scenariosLoaded) return;   // заготовки из разметки стоят, пока список не пришёл
     const cmds = (S.scenarios || []).filter(s => s.command);
-    const sig = cmds.map(s => s.key + s.name).join('|') + '#' + S.active;
+    const pending = pultPendingCommand();
+    const sig = JSON.stringify([cmds.map(s => [s.key, s.name, s.description]), S.active,
+        !!PULT.cmdBusy, pending || null]);
     if (sig === PULT.cmdSig) return;
     PULT.cmdSig = sig;
-    if (!cmds.length) $('pultCmds').innerHTML = `<span class="pult-hint">${t('cmd.pusto')}</span>`;
-    else $('pultCmds').innerHTML = cmds.map(s => `<button class="chip cmd" data-live data-cmd="${esc(s.key)}"
+    const box = $('pultCmds');
+    if (pending) box.innerHTML = `<button class="chip cmd" data-recover ${PULT.cmdBusy ? 'disabled' : ''}>
+        ${PULT.cmdBusy ? 'Проверяю отправленный запуск…' : 'Проверить отправленный запуск'}</button>`;
+    else if (!cmds.length) box.innerHTML = `<span class="pult-hint">${t('cmd.pusto')}</span>`;
+    else box.innerHTML = cmds.map(s => `<button class="chip cmd" ${PULT.cmdBusy ? 'disabled' : 'data-live'} data-cmd="${esc(s.key)}"
         title="${esc(s.description || '')}"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg>${esc(s.name)}</button>`).join('');
-    $('pultCmds').onclick = async ev => {
-        const key = ev.target.closest('button') && ev.target.closest('button').dataset.cmd;
-        if (!key || !S.active) return;
-        try {
-            await post('/api/run', {scenario: key, serials: [S.active]});
-            toast(t('cmd.zapusheno', {name: (cmds.find(s => s.key === key) || {}).name || key}), 'ok');
-        } catch (e) {
-            toast(e.message, 'bad');
-        }
+    box.onclick = ev => {
+        const button = ev.target.closest('button');
+        if (!button) return;
+        return pultCommandRun(button.dataset.cmd);
     };
     if (window.syncInteractive) syncInteractive();
+}
+
+async function pultCommandRun(key) {
+    const serial = S.active, view = S.view, box = $('pultCmds');
+    const scenario = (S.scenarios || []).find(s => s.key === key && s.command);
+    if (!serial || PULT.cmdBusy || window.RD?.submitting || (!scenario && !pultPendingCommand())) return;
+    const current = () => S.active === serial && S.view === view && $('pultCmds') === box;
+    PULT.cmdBusy = true; // Before the first await: even a second physical click cannot reserve again.
+    let commandId = null;
+    try {
+        pultCommands();
+        if (typeof navigator === 'undefined' || !navigator.locks?.request
+            || typeof crypto === 'undefined' || !crypto.randomUUID
+            || typeof rdPendingCommand !== 'function') {
+            throw Error('Для безопасного запуска нужен браузер с Web Locks и защищённое соединение (HTTPS или localhost).');
+        }
+        const reservation = await navigator.locks.request(RD_COMMAND_KEY, () => {
+            if (!current()) return null;
+            const pending = pultPendingCommand();
+            if (pending) return {pending};
+            const id = crypto.randomUUID();
+            store.set(RD_COMMAND_KEY, {command_id: id});
+            if (rdPendingCommand()?.command_id !== id) {
+                throw Error('Не удалось сохранить ID запуска в браузере. Задачи не отправлены.');
+            }
+            PULT.cmdPending = {command_id: id};
+            return {commandId: id};
+        });
+        if (!reservation || !current()) return;
+        if (reservation.pending) {
+            // Reuse the ordinary dialog's recovery and explicit same-ID retry.
+            // Keep a local owner even if another tab clears durable storage.
+            PULT.cmdPending = reservation.pending;
+            const previousSelect = $('rdScen');
+            openRunDialog({scenario: scenario?.key, serials: [serial]});
+            const select = $('rdScen');
+            if (!select || select === previousSelect) return; // No scenarios: the dialog could not open.
+            PULT.cmdRecovery = {select, commandId: reservation.pending.command_id};
+            await rdRecoverCommand(reservation.pending, select);
+            pultPendingCommand();
+            return;
+        }
+        commandId = reservation.commandId;
+        const res = await post('/api/run', {scenario: scenario.key, serials: [serial], command_id: commandId});
+        if (!rdCommandReceipt(res, commandId)) throw Error('Сервер не подтвердил результат запуска. Проверьте отправленный запуск.');
+        await rdCommandClear(commandId);
+        if (PULT.cmdPending?.command_id === commandId) PULT.cmdPending = null;
+        if (current()) toast(t('cmd.zapusheno', {name: scenario.name || scenario.key}), 'ok');
+    } catch (error) {
+        if (commandId && error.status === 400 && rdCommandErrorCode(error) === 'run_command_rejected') {
+            await rdCommandClear(commandId);
+            if (PULT.cmdPending?.command_id === commandId) PULT.cmdPending = null;
+        }
+        if (current()) toast(error.message, 'bad');
+    } finally {
+        PULT.cmdBusy = false;
+        pultCommands();
+    }
 }
 
 /* --------------------------------------------------------------- действия */
