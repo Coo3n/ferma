@@ -13,7 +13,8 @@ function jobResumePending(id) {
     return command;
 }
 function jobResumeButton(job) {
-    if (job.status !== 'failed' || !job.resume?.enabled) return '';
+    if (job.status !== 'failed' || !job.resume?.enabled || job.resume.attempt_id
+        || job.resume.outcome?.coverage === 'suffix') return '';
     return `<p><button class="sm" type="button" data-job="${esc(job.id)}" onclick="jobResumeOpen(this.dataset.job)">Продолжить оставшиеся шаги</button></p>`;
 }
 function jobResumeCurrent(state) {
@@ -93,14 +94,15 @@ async function jobResumeSubmit() {
             state.receipt = attempt === 'unknown'
                 ? 'Команда принята, но результат неизвестен. Повторный запуск заблокирован: проверьте телефон.'
                 : 'Продолжение остановилось со сбоем. Повторная проверка не отправляет действия заново.';
-            return;
         }
-        if (!['claimed', 'running', 'confirmed'].includes(attempt))
+        if (!['claimed', 'running', 'confirmed', 'failed', 'unknown'].includes(attempt))
             throw Error('Состояние принятой команды не подтверждено. Проверьте отправленную команду ещё раз.');
         let job;
         try { job = await api(`/api/jobs/${encodeURIComponent(data.job_id)}`); }
         catch (_) {
-            if (jobResumeCurrent(state)) state.receipt = 'Команда сохранена, но данные запуска недоступны. Повторная проверка не создаст новый запуск.';
+            if (jobResumeCurrent(state)) state.receipt = state.receipt
+                ? state.receipt + ' Данные запуска недоступны.'
+                : 'Команда сохранена, но данные запуска недоступны. Повторная проверка не создаст новый запуск.';
             return;
         }
         if (!jobResumeCurrent(state)) return;

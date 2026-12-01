@@ -8,17 +8,22 @@ def test_resume_identity_and_editor_contract():
     source = Path(__file__).resolve().parents[2] / 'frontend/js/resume-ui.js'
     script = r'''
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
-const storage=new Map(),nodes={},requests=[];let uid=0, response, open=true, picked=0, missing=false;
+const storage=new Map(),nodes={},requests=[];let uid=0, response, open=true, picked=0, missing=false;const pickedIds=[];
 for(const id of ['mTitle','mBody','mActs','jobResumePanel']) nodes[id]={innerHTML:'',textContent:''};
 nodes.modal={classList:{contains:()=>open}};
 const ctx={console,Set,crypto:{randomUUID:()=>`command-${++uid}`},
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
- $:id=>nodes[id],esc:v=>String(v??'').replace(/</g,'&lt;'),modalSheet(){},openModal(){open=true},closeModal(){open=false},toast(){},pickJob(){picked++},api:async()=>{if(missing)throw Error('missing');return {id:'new'}},
+ $:id=>nodes[id],esc:v=>String(v??'').replace(/</g,'&lt;'),modalSheet(){},openModal(){open=true},closeModal(){open=false},toast(){},pickJob(id){picked++;pickedIds.push(id)},api:async()=>{if(missing)throw Error('missing');return {id:'new'}},
  post:async(path,body)=>{requests.push({path,body:JSON.stringify(body)});return response(path,body)}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 (async()=>{
 const wait=text=>({kind:'wait',any:[`text="${text}", packageName="com.example.app"`]}),tap={kind:'tap',args:{x:1,y:2}},steps=[wait('Home'),tap,wait('Done')];
 assert(ctx.recResumeSupported(steps,{}));
+assert(ctx.jobResumeButton({id:'source',status:'failed',resume:{enabled:true}}).includes('jobResumeOpen'));
+for(const resume of [{enabled:true,attempt_id:'child'}, {enabled:true,outcome:{coverage:'suffix'}}]) {
+ assert.equal(ctx.jobResumeButton({id:'child',status:'failed',resume}),'','consumed continuation cannot offer another continuation');
+}
+
 assert(!ctx.recResumeSupported([wait('Home'),{kind:'click'},wait('Done')],{}));
 assert(!ctx.recResumeSupported(steps,{name:'x'}));
 assert(!ctx.recResumeSupported([wait('Home'),{...tap,retries:1},wait('Done')],{}));
@@ -36,14 +41,25 @@ assert(nodes.mActs.innerHTML.includes('Проверить отправленну
 await ctx.jobResumeSubmit();assert.equal(requests.at(-1).body,original);assert.equal(uid,1);
 response=()=>({job_id:'new',source_job_id:'abc',attempt:{state:'claimed'}});await ctx.jobResumeSubmit();
 await ctx.jobResumeOpen('abc');await ctx.jobResumeSubmit();assert.equal(requests.at(-1).body,original);assert.equal(uid,1);
-// Unknown, failed and unavailable receipts never navigate to a nonexistent job.
-const alreadyPicked=picked;
+// A failed/unknown receipt still has useful details when its job exists.
 for(const state of ['unknown','failed']) {
+ const before=picked;
+ await ctx.jobResumeOpen('abc');response=()=>({job_id:'new',source_job_id:'abc',attempt:{state}});
+ await ctx.jobResumeSubmit();assert.equal(picked,before+1);assert.equal(pickedIds.at(-1),'new');
+ assert(!open);assert.equal(storage.size,1);assert.equal(requests.at(-1).body,original);
+}
+// Without a journal job, keep the actual outcome and never promise/open details.
+missing=true;const alreadyPicked=picked;
+for(const state of ['unknown','failed','claimed']) {
  await ctx.jobResumeOpen('abc');response=()=>({job_id:'new',source_job_id:'abc',attempt:{state}});
  await ctx.jobResumeSubmit();assert.equal(picked,alreadyPicked);assert(open);assert.equal(storage.size,1);
+ assert(nodes.jobResumePanel.innerHTML.toLowerCase().includes('данные запуска недоступны'));
+ if(state==='unknown')assert(nodes.jobResumePanel.innerHTML.includes('результат неизвестен'));
+ if(state==='failed')assert(nodes.jobResumePanel.innerHTML.includes('остановилось со сбоем'));
+ assert(!nodes.mActs.innerHTML.includes('Выполнить оставшиеся шаги'));
+ assert.equal(requests.at(-1).body,original,'checking a receipt cannot create another command');
 }
-missing=true;await ctx.jobResumeOpen('abc');response=()=>({job_id:'new',source_job_id:'abc',attempt:{state:'claimed'}});
-await ctx.jobResumeSubmit();assert.equal(picked,alreadyPicked);assert(nodes.jobResumePanel.innerHTML.includes('данные запуска недоступны'));missing=false;
+missing=false;
 // A definitive rejection alone allows a new preview and command.
 await ctx.jobResumeOpen('abc');response=()=>{const e=Error('stale preview');e.command_consumed=false;throw e};
 await ctx.jobResumeSubmit();assert.equal(storage.size,0);assert(nodes.mActs.innerHTML.includes('Проверить телефон'));
