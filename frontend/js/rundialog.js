@@ -249,7 +249,8 @@ function openRunDialog(opts) {
     if (opts.scenario && !S.scenarios.some(s => s.key === opts.scenario)) {
         return toast(t('schedule.scenario_missing', {name: opts.scenario}), 'bad');
     }
-    RD.mode = opts.mode || 'devices';
+    RD.mode = Array.isArray(opts.accountTargets) ? 'accounts' : opts.mode || 'devices';
+    clearTimeout(RD.timer); ++RD.seq;
     if (RD.mode === 'groups') return rdGroupsOpen();
 
     const key = opts.scenario || store.get(RD_LAST_KEY, '') || S.scenario || S.scenarios[0].key;
@@ -260,7 +261,8 @@ function openRunDialog(opts) {
     const active = S.devices.find(d => d.serial === S.active && d.online);
     /* opts.serials/opts.params — «Перезапустить упавшие» (jobs.js): те же
        телефоны и параметры, но через это же окно — со сводкой готовности. */
-    const supplied = Object.hasOwn(opts, 'serials');
+    const supplied = RD.mode === 'accounts' || Object.hasOwn(opts, 'serials');
+    if (RD.mode === 'accounts') opts = {...opts, serials: opts.accountTargets.map(row => row.serial).filter(Boolean)};
     const online = rdOnline(S.devices);
     // Недоступный прежний выбор не заменяем другим телефоном. Подстановка
     // только при открытии: снятие выбора или новый poll её не восстанавливают.
@@ -275,15 +277,16 @@ function openRunDialog(opts) {
     RD.checkKey = null;
     RD.submitting = false;
 
-    $('mTitle').textContent = 'Запуск сценария';
+    $('mTitle').textContent = RD.mode === 'accounts' ? 'Подготовить сценарий для аккаунтов' : 'Запуск сценария';
     $('mBody').innerHTML = `<div class="rd">
+      ${RD.mode === 'accounts' ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к таблице.</p>' : ''}
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
             `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
       <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
-            >Разные данные для каждого телефона</button></div>
+            ${RD.mode === 'accounts' ? 'hidden' : ''}>Разные данные для каждого телефона</button></div>
         <div id="rdPresets" class="rd-presets" hidden></div>
         <div id="rdParams" oninput="rdReadinessChanged()" onchange="rdReadinessChanged()"></div>
       </section>
@@ -299,12 +302,13 @@ function openRunDialog(opts) {
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
-      <button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>`;
+      ${RD.mode === 'accounts' ? '<button class="primary" id="rdAccountTable" onclick="rdOpenTable()">Подготовить таблицу</button>' : '<button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>'}`;
     modalSheet('wide');
     const sel = $('rdScen');
     // The callback belongs to this DOM owner, never the next opened dialog.
     sel._rdOnAccepted = typeof opts.onAccepted === 'function' ? opts.onAccepted : null;
     sel._rdAccepted = false;
+    sel._rdAccountTargets = RD.mode === 'accounts' ? tpDraftAccountTargets(opts.accountTargets) : null;
     sel.value = S.scenarios.some(s => s.key === key) ? key : S.scenarios[0].key;
     openModal();
     if (typeof rdMatchReset === 'function') rdMatchReset(sel);
@@ -316,7 +320,7 @@ function rdScenarioChanged() {
     if (!sc) return;
     if (typeof rdMatchChanged === 'function') rdMatchChanged('scenario');
     store.set(RD_LAST_KEY, sc.key);
-    if ($('rdParameters')) $('rdParameters').hidden = false;
+    if ($('rdParameters')) $('rdParameters').hidden = RD.mode === 'accounts' && !Object.keys(sc.params || {}).length;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
     $('rdParams').innerHTML = paramsFormHtml(sc, preset, 'rd_');
     RD.parameterSet = ''; RD.parameterSetReview = false; RD.parameterSetEditor = false;
@@ -327,6 +331,8 @@ function rdScenarioChanged() {
 
 function rdOpenTable() {
     if (RD.submitting) return;
+    const owner=$('rdScen');
+    if (RD.mode === 'accounts' && (!owner?._rdAccountTargets || !$('modal')?.classList.contains('on'))) return;
     const sc=rdScenario();if(!sc)return;
     try {
         const serials=RD.who==='phones'?[...RD.picked]:rdTargets();
@@ -338,6 +344,7 @@ function rdOpenTable() {
         }
         const handoff={scenario:sc.key,serials,devices:serials.map(serial=>({serial,name:S.devices.find(d=>d.serial===serial)?.name || serial})),
             values,schema:sc.params || {},repeat:Number($('rdRepeat')?.value || 1)};
+        if (owner._rdAccountTargets) handoff.accountTargets = tpDraftAccountTargets(owner._rdAccountTargets);
         const requirements = typeof rdMatchAcceptedRequirements === 'function' ? rdMatchAcceptedRequirements() : null;
         if (requirements) handoff.requirements = requirements;
         tpDraftBuild(handoff); // Validate capacity/schema before leaving this form.
@@ -356,6 +363,11 @@ function rdToggleRecipients() {
 
 function rdRenderWho() {
     const root = $('rdWho');
+    if (RD.mode === 'accounts') {
+        const rows=$('rdScen')?._rdAccountTargets || [];
+        root.innerHTML=`<div class="rd-recipient-summary"><div class="rd-recipient-copy"><h3>Выбрано аккаунтов: ${rows.length}</h3><p>Аккаунты и их телефоны уже выбраны, включая скрытые фильтром.</p></div></div>`;
+        return;
+    }
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     const focusAction = focused && focused.getAttribute('onclick');
     const focusId = focused?.id;
@@ -477,6 +489,7 @@ function rdSetScope(field, value) {
 /* ------------------------------------------------- сводка готовности */
 
 function rdRefresh() {
+    if (RD.mode === 'accounts') { clearTimeout(RD.timer); ++RD.seq; rdReadinessInvalidate(); return; }
     clearTimeout(RD.timer);
     ++RD.seq;  // invalidate in-flight requests now, not after the debounce
     RD.check = null;
@@ -493,6 +506,7 @@ function rdSelectionKey() {
 }
 
 async function rdPreflight() {
+    if (RD.mode === 'accounts') return;
     const select = $('rdScen');
     if (!select || !$('modal').classList.contains('on')) return;
     const sc = rdScenario();
@@ -532,6 +546,7 @@ function rdRunnable() {
 }
 
 function rdRenderCheck() {
+    if (RD.mode === 'accounts') return;
     if ($('rdScen')?._rdAccepted) {
         if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Запуск принят'; }
         return;
@@ -583,6 +598,7 @@ function rdRenderCheck() {
 const RD_READINESS_TTL_MS = 30000;
 
 function rdReadinessScope() {
+    if (RD.mode === 'accounts') return null;
     const repeat = $('rdRepeat')?.value;
     if (RD.mode === 'groups') {
         const groups = [...document.querySelectorAll('.grun select')].filter(sel => sel.value)
@@ -627,6 +643,7 @@ function rdReadinessChanged() {
 }
 
 function rdReadinessQueue() {
+    if (RD.mode === 'accounts') return;
     const box = $('rdReadiness');
     if (!box || !$('modal').classList.contains('on')) return;
     clearTimeout(box._timer);
@@ -875,6 +892,7 @@ function rdAutobindKey(platform, serials = rdTargets()) {
 }
 
 async function rdAutobind(platform) {
+    if (RD.mode === 'accounts') return;
     const select = $('rdScen');
     if (!select || !$('modal').classList.contains('on') || RD.submitting) return;
     const serials = rdTargets();
@@ -909,6 +927,7 @@ function rdParams() {
 }
 
 async function rdGo() {
+    if (RD.mode === 'accounts') return;
     const sc = rdScenario();
     if (!sc || RD.submitting || $('rdScen')?._rdAccepted) return;
     if (!rdPresetReady()) return;

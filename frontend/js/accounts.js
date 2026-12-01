@@ -72,9 +72,10 @@ async function loadAccounts() {
     ACC.items = items;
     ACC.loaded = true;
     accLoadFeedback();
-    /* Выбор переживает перезагрузку списка, но не удалённые строки. */
+    /* Выбор переживает обновление списка; исчезнувшие ID требуют явного исключения. */
     const ids = new Set(ACC.items.map(a => a.id));
-    ACC.sel = new Set([...ACC.sel].filter(id => ids.has(id)));
+    // A selected record removed elsewhere stays explicit until the operator clears it.
+    // Preparation will show its ID as unavailable, never silently shrink the scope.
     for (const id of ACC.drafts.keys()) if (!ids.has(id)) ACC.drafts.delete(id);
     renderAccounts();
 }
@@ -506,6 +507,20 @@ function accSelClear() {
 /* Панель выбора — только когда что-то выбрано: на пустом выборе ей нечего
    предложить. Считает и выбранные вне фильтра — удалятся и они, поэтому
    об этом говорим прямо. */
+function accPrepareScenario() {
+    if (!ACC.sel.size) return;
+    if (ACC.bulkBusy || ACC.saving.size || ACC.binding.size)
+        return toast('Дождитесь сохранения аккаунтов и привязок.', 'bad');
+    if ([...ACC.sel].some(id => ACC.drafts.has(id)))
+        return toast('У выбранных аккаунтов есть несохранённые изменения. Сохраните или отмените их перед подготовкой.', 'bad');
+    const accountTargets = [...ACC.sel].map(id => {
+        const item = ACC.items.find(a => a.id === id);
+        return item ? {account_id: item.id, serial: item.serial || '', platform: item.platform || ''}
+            : {account_id: id, serial: '', platform: '', missing: true};
+    });
+    openRunDialog({accountTargets});
+}
+
 function renderAccSelBar() {
     const bar = $('accSelBar');
     const n = ACC.sel.size;
@@ -516,6 +531,7 @@ function renderAccSelBar() {
     const hidden = [...ACC.sel].filter(id => !shown.has(id)).length;
     setHTML(bar, `${n ? `<span class="selbar-n">${t('accounts.vybrano', {n})}</span>
       ${hidden ? `<span class="dim">${t('accounts.iz_nih_skryto', {n: hidden})}</span>` : ''}
+      <button class="sm primary" id="btnAccPrepare" onclick="accPrepareScenario()">Подготовить сценарий</button>
       <button class="sm" id="btnAccUnbindSel" onclick="accUnbindSel(this)">
         <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.otvyazat_ot_telefonov')}</button>
       <button class="sm danger" id="btnAccDelSel" onclick="accDeleteSel(this)">
@@ -527,6 +543,7 @@ function renderAccSelBar() {
     const busy = ACC.bulkBusy || ACC.saving.size > 0 || ACC.binding.size > 0;
     disableWithReason($('btnAccUnbindSel'), !bound || busy, busy ? t('accounts.saving') : t('accounts.nikto_ne_privyazan'));
     disableWithReason($('btnAccDelSel'), busy, t('accounts.saving'));
+    disableWithReason($('btnAccPrepare'), busy, t('accounts.saving'));
     if (focused) ($(focused) || $('accBulkResult'))?.focus({preventScroll: true});
 }
 

@@ -49,6 +49,7 @@ function tpAutoPause(state) {
     if(auto.checking){state.seq++;state.busy=false;state.readiness=null;auto.checking=false;}
 }
 function tpAutoStop(state) {
+    if(state)state.cancelIntent=null;
     const auto=state?.auto;if(!auto)return;
     tpAutoPause(state);auto.stopped=true;auto.observer?.disconnect();
     document.removeEventListener('visibilitychange',auto.visibility);
@@ -57,6 +58,7 @@ function tpAutoStop(state) {
     window.removeEventListener('popstate',auto.leave);
 }
 function tpAutoScope(state) {
+    if(state.cancelIntent)return null;
     const pkg=state.package,rows=pkg?.rows || [];
     if(!pkg?.can_start || pkg.cancelled || pkg.snapshot_available===false
         || !rows.some(r=>r.attempts?.length)
@@ -97,6 +99,7 @@ function tpAutoRender(state,visibleOnly=true) {
         const target=[...(owner.querySelectorAll?.('button, input, select, textarea, a, summary, [tabindex]') || [])]
             .find(node=>tpViewKey(node,owner)===focus);
         if(target && !target.disabled && !target.closest?.('[hidden]'))target.focus({preventScroll:true});
+        else if(['tpCancelKeep','tpCancelConfirm'].includes(active?.id))$('tpPackageSummary')?.focus({preventScroll:true});
     }
     for(const item of scroll){
         const node=item.key?[...(root.querySelectorAll?.('.tp-table, .tp-draft-scroll') || [])].find(node=>tpViewKey(node,root)===item.key):item.node;
@@ -426,6 +429,10 @@ function tpMap(column,value) {
 async function tpFile(file) {
     if (!file || !TP || TP.busy || TP.pending) return;
     const state=TP;
+    if(state.grid?.accountTargets) {
+        state.error='Для другой таблицы начните отдельную подготовку. Здесь сохранены выбранные аккаунты и их телефоны.';
+        tpRender();return;
+    }
     // Invalidate the previous trial before reading a replacement file.
     tpChange('csv',state.csv,false);
     const seq=state.seq;
@@ -505,6 +512,7 @@ async function tpPreview() {
 function tpHydratePackage(state,pkg) {
     if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
     state.package=pkg;
+    if(state.cancelIntent && !tpCancelIntentCurrent(state,state.cancelIntent))state.cancelIntent=null;
     const rules=pkg.requirements;
     state.requirements={min_api:rules?.min_api==null?'':String(rules.min_api),
         emulator_policy:rules?.emulator_policy || 'unspecified',
@@ -640,7 +648,7 @@ function tpReadinessFor(state,action) {
 }
 function tpLaunchButton(state,action,label,id='') {
     const result=tpReadinessFor(state,action),ready=result && !result.loading;
-    const blocked=state.busy || !!tpRequirements(state).error || !tpReadinessScope(state,action) || (action==='accept' && tpWaveBlocked(state)) || (ready && result.hasErrors && !result.acknowledged);
+    const blocked=state.busy || !!tpRequirements(state).error || !tpReadinessScope(state,action) || (action==='accept' && (tpWaveBlocked(state) || (!state.pending && state.grid?.accountTargets && !!tpDraftSchemaIssue(state)))) || (ready && result.hasErrors && !result.acknowledged);
     const title=result?.loading?'Проверяю телефоны…':!ready?(action==='accept'?'Проверить телефоны перед пробой':action==='start'?'Проверить телефоны перед запуском':'Проверить телефоны перед повтором'):label;
     return `<button data-tp-launch="${action}" data-tp-label="${esc(label)}"${id?` id="${id}"`:''} class="${action==='retry-failed'?'':'primary'}" onclick="tpPrepareCommand('${action}')"${blocked?' disabled':''}>${title}</button>`;
 }
@@ -651,8 +659,12 @@ function tpReadinessAcknowledge(value) {
 }
 async function tpPrepareCommand(action) {
     const state=TP;
-    if(!state || state.busy || !tpCurrent(state))return;
+    if(!state || state.busy || state.cancelIntent || state.package?.cancelled || !tpCurrent(state))return;
     if(state.pending)return tpResume();
+    if(action==='accept' && state.grid?.accountTargets) {
+        const issue=tpDraftSchemaIssue(state);
+        if(issue){state.error=issue;tpRender();return;}
+    }
     if(tpRequirements(state).error || (action==='accept' && tpWaveBlocked(state)))return;
     if(!tpReadinessScope(state,action))return;
     const result=tpReadinessFor(state,action);
@@ -803,12 +815,41 @@ function tpReadinessHtml(state,action) {
       ${result.hasErrors?`<label class="tp-readiness-consent"><input id="tpReadinessConsent" type="checkbox" onchange="tpReadinessAcknowledge(this.checked)"${result.acknowledged?' checked':''}${state.busy?' disabled':''}><span>Продолжить без полной диагностики. Недоступные телефоны могут не запуститься.</span></label>`:`<p class="tp-readiness-meta">${incomplete?'Проверка завершена с неполными данными.':'Измерение завершено.'} Для запуска нажмите отдельную кнопку ниже.</p>`}`}
       </div><p class="tp-readiness-meta">${scope.requirements?'Сравниваем только выбранные условия. Допуск приложения, сервера и Play Integrity неизвестны.':'Это измерения ADB shell. Root приложения, Play Integrity и допуск сервером не проверены; неизвестное значение не означает отказ.'}</p></section>`;
 }
-async function tpCommand(action) {
+function tpCanCancel(pkg) {
+    return !!pkg && !pkg.cancelled && (pkg.rows || []).some(row=>['pending','queued','running','preparing','executing','held'].includes(row.status));
+}
+function tpCancelIntentCurrent(state,intent) {
+    return !!intent && state.cancelIntent===intent && intent.owner===state && intent.root===state.root
+        && tpCurrent(state) && intent.package_id===state.package?.package_id
+        && intent.manifest_revision===state.package?.manifest_revision && tpCanCancel(state.package);
+}
+function tpCancelDismiss(state,intent) {
+    if(!tpCancelIntentCurrent(state,intent) || state.busy || state.pending)return;
+    state.cancelIntent=null;tpRender();
+    ($('tpCancelOpen') || $('tpPackageSummary'))?.focus({preventScroll:true});
+}
+async function tpCommand(action,cancelIntent=null) {
     const state=TP;
     if(!state || state.busy || !tpCurrent(state))return;
+    if(action==='accept' && !state.pending && state.grid?.accountTargets) {
+        const issue=tpDraftSchemaIssue(state);
+        if(issue){state.error=issue;tpRender();return;}
+    }
     if(action==='accept' && (!state.preview?.valid || !state.trial || tpWaveBlocked(state)))return;
     const pkg=state.package;
     if(action!=='accept' && !pkg)return;
+    if(action==='cancel') {
+        if(state.pending || !tpCanCancel(pkg))return;
+        if(cancelIntent) {
+            if(!tpCancelIntentCurrent(state,cancelIntent))return;
+            // Consume before creating/persisting a command; stale clicks cannot resend.
+            state.cancelIntent=null;
+        } else {
+            if(tpCancelIntentCurrent(state,state.cancelIntent))return;
+            state.cancelIntent={owner:state,root:state.root,package_id:pkg.package_id,manifest_revision:pkg.manifest_revision};
+            tpRender();$('tpCancelPrompt')?.scrollIntoView?.({block:'nearest'});$('tpCancelKeep')?.focus({preventScroll:true});return;
+        }
+    } else if(state.cancelIntent || pkg?.cancelled)return;
     const selection=state.rollout_mode==='waves'?(state.wave_selection || 'csv'):'csv';
     const key=action==='accept'?`accept:${state.preview.preview_revision}:${state.trial}:${state.rollout_mode}:${selection}`:`${action}:${pkg.manifest_revision}:${pkg.next_wave_index || ''}`;
     const rules=tpRequirements(state).value,receipt=action==='cancel'?null:tpReadinessFor(state,action)?.receipt_id;
@@ -822,7 +863,9 @@ async function tpCommand(action) {
     try {tpPendingSave(pending);} catch(e){state.error=e.message;tpRender();return;}
     if(typeof tpDraftRememberCommand==='function')tpDraftRememberCommand(state,pending);
     state.pending=pending;
-    return tpSend(state,pending);
+    const sending=tpSend(state,pending);
+    if(action==='cancel')$('tpRecoveryHeading')?.focus({preventScroll:true});
+    return sending;
 }
 function tpReviewOpen(rowId) {
     const state=TP,row=state?.package?.rows?.find(r=>r.row_id===rowId);
@@ -866,7 +909,7 @@ async function tpReconcile() {
     state.pending=pending;state.reviewError='';return tpSend(state,pending);
 }
 function tpRecoveryRender(state) {
-    state.root.innerHTML=`<div class="tp-intro"><div><h3>${state.busy?'Проверяю команду…':'Проверим отправленную команду'}</h3><p>Запрос мог уже дойти до фермы. Сначала получим его результат, чтобы не повторить задание.</p></div></div><p class="tp-error" role="alert">${esc(state.error || '')}</p>`;
+    state.root.innerHTML=`<div class="tp-intro"><div><h3 id="tpRecoveryHeading" tabindex="-1">${state.busy?'Проверяю команду…':'Проверим отправленную команду'}</h3><p>Запрос мог уже дойти до фермы. Сначала получим его результат, чтобы не повторить задание.</p></div></div><p class="tp-error" role="alert">${esc(state.error || '')}</p>`;
     $('mActs').innerHTML=`<button class="primary" onclick="tpResume()"${state.busy?' disabled':''}>Проверить команду</button>`;
 }
 async function tpResume() {
@@ -889,7 +932,11 @@ async function tpSend(state,pending) {
         const rejected=!accepted && e.status>=400 && e.status<500;
         if(rejected)tpPendingClear(pending);
         if(tpCurrent(state)){if(rejected){state.pending=null;state.commands={};}state.error=e.message;}
-    } finally {if(tpCurrent(state)){state.busy=false;tpRender();}}
+    } finally {if(tpCurrent(state)){
+        const restoreCancelFocus=pending.action==='cancel' && typeof document!=='undefined' && document.activeElement?.id==='tpRecoveryHeading';
+        state.busy=false;tpRender();
+        if(restoreCancelFocus)($('tpRecoveryHeading') || $('tpPackageSummary'))?.focus({preventScroll:true});
+    }}
 }
 
 // Command evidence is frozen by the server; never recompute its age at render.
@@ -1001,7 +1048,9 @@ function tpResultDetailsToggle(element) {
 }
 function tpRenderPackage(state) {
     if($('mTitle'))$('mTitle').textContent='Пакет заданий';
+    if(state.cancelIntent && !tpCancelIntentCurrent(state,state.cancelIntent))state.cancelIntent=null;
     tpAutoSync(state);
+    const cancelIntent=state.cancelIntent;
     const pkg=state.package,rows=pkg.rows || [],disabled=state.busy?' disabled':'',hasFiles=rows.some(row=>row.files?.length);
     const attentionRows=rows.filter(tpNeedsAttention),attention=state.resultFilter==='attention';
     const renderedRows=attention?attentionRows:rows;
@@ -1025,8 +1074,10 @@ function tpRenderPackage(state) {
     const finalRunning=!rows.some(r=>r.status==='pending') && rows.some(r=>['queued','running','preparing','executing'].includes(r.status));
     const problemRow=!pkg.cancelled && !pkg.can_start && rows.find(r=>!r.resolution && (['failed','unknown','needs_review','blocked','cancelled'].includes(r.status)
         || (r.status==='passed' && r.attempts?.at(-1)?.clean_trial===false)));
+    const stopping=rows.some(row=>['queued','running','preparing','executing','cancelling','held'].includes(row.status));
     const waveNote=allClean?`Все задания завершены · ${rows.length}`:pkg.cancelled?'Пакет остановлен.':pkg.wave_block_reason || (pkg.can_start?`Заданий на следующем этапе: ${pkg.next_wave_count}. Запуск — отдельной кнопкой.`:finalRunning?'Выполняется последняя волна.':'Проверьте результаты последней волны.');
-    state.root.innerHTML=`<div class="tp-intro"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3>${esc(scenario)}</h3><p class="tp-result-summary">${esc(resultSummary)}</p>${resultCounts?`<p class="tp-result-counts">${resultCounts}</p>`:''}</div></div>
+    state.root.innerHTML=`<div class="tp-intro"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3 id="tpPackageSummary" tabindex="-1">${esc(scenario)}</h3><p class="tp-result-summary">${esc(resultSummary)}</p>${resultCounts?`<p class="tp-result-counts">${resultCounts}</p>`:''}</div></div>
+      ${pkg.cancelled?`<p id="tpCancelStatus" class="tp-note" role="status">${stopping?'Остановка запрошена. Продолжение пакета отключено.':'Пакет остановлен. Продолжить или повторить задания в нём нельзя.'}</p>`:''}
       ${state.auto?.error?`<p class="tp-error" role="alert">${esc(state.auto.error)}</p>`:''}
       ${tpReviewHtml(state)}
       <div class="tp-result-tools"><div class="tp-result-filters" role="group" aria-label="Показать строки"><button type="button" id="tpFilter-all" aria-pressed="${!attention}" onclick="tpResultFilter('all')">Все · ${rows.length}</button><button type="button" id="tpFilter-attention" aria-pressed="${attention}" onclick="tpResultFilter('attention')">Требуют внимания · ${attentionRows.length}</button></div>${tpExecutionSummary(pkg) && /^[a-f0-9]{32}$/.test(pkg.package_id || '')?`<a class="tp-result-download" href="/api/task-packages/${pkg.package_id}/results.csv" download aria-label="Скачать CSV всех строк пакета">Скачать CSV</a>`:''}</div>
@@ -1038,7 +1089,7 @@ function tpRenderPackage(state) {
         const outcome=({execution_completed:'Сценарий завершён',not_observed:'Нет подтверждения результата',needs_review:'Нужна проверка результата'})[typeof evidence==='string'?evidence:''] || evidence?.label || '';
         return `<tr role="row" id="tpResult-${esc(row.row_id)}" tabindex="-1"><td role="cell"><span class="tp-result-label" aria-hidden="true">Строка</span>${esc(row.line)}${row.row_id===pkg.trial_row_id?' · проба':''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Телефон</span>${esc(row.serial)}</td>${hasFiles?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Доставка файлов</span>${tpRowFiles(row)}</td>`:''}${hasAccounts?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Аккаунт</span>${esc(String(row.account_id || row.account?.id || '').trim() || '—')}</td>`:''}<td role="cell"><span class="tp-result-label" aria-hidden="true">Состояние</span>${esc(statusLabel)}${row.status==='unknown' && !row.resolution?'<small class="tp-unknown-result">Проверьте результат вручную. Эта строка не будет запущена повторно.</small>':''}${!row.resolution && (row.error || last?.error)?`<small class="tp-error">${esc(row.error || last.error)}</small>`:''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Результат</span>${!row.resolution && outcome?`<small>${esc(outcome)}</small>`:''}${row.resolution?.kind==='operator_confirmed_complete'?`<details class="tp-review-evidence"><summary>Результат проверен человеком</summary><p>${esc(row.resolution.evidence)}</p><small>${esc(tpReadinessTime(row.resolution.reviewed_at))} · Исход прогона неизвестен; это не подтверждение фермы.</small>${row.error || last?.error?`<small>${esc(row.error || last.error)}</small>`:''}</details>`:''}${row.can_reconcile?`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpReviewOpen(this.dataset.row)"${disabled}>Проверить результат</button>`:''}${job?(state.unavailableJobs?.has(job)?'<small role="status">Журнал запуска недоступен. Сохранённый результат — в этой строке.</small>':`<button class="sm" data-job="${esc(job)}" onclick="return tpOpenJob(this.dataset.job)"${disabled}>Открыть запуск</button>`):'—'}</td></tr>`;
     }).join('')}</tbody></table></div>`:''}
-      ${pkg.rollout_mode==='waves' && !allClean?(problemRow?`<div class="tp-note tp-wave-stopped" role="status"><strong>${problemRow.status==='failed'?'Волна остановлена: есть ошибка':'Волна остановлена: нужна проверка'}</strong><button class="sm" data-row="${esc(problemRow.row_id)}" onclick="tpInspectRow(this.dataset.row)">Посмотреть строку ${esc(problemRow.line)}</button></div>`:`<p class="tp-note">Поэтапный запуск: 1 → ${esc(pkg.wave_size)} → остаток. ${esc(waveNote)}</p>`):''}
+      ${pkg.rollout_mode==='waves' && !allClean && !pkg.cancelled?(problemRow?`<div class="tp-note tp-wave-stopped" role="status"><strong>${problemRow.status==='failed'?'Волна остановлена: есть ошибка':'Волна остановлена: нужна проверка'}</strong><button class="sm" data-row="${esc(problemRow.row_id)}" onclick="tpInspectRow(this.dataset.row)">Посмотреть строку ${esc(problemRow.line)}</button></div>`:`<p class="tp-note">Поэтапный запуск: 1 → ${esc(pkg.wave_size)} → остаток. ${esc(waveNote)}</p>`):''}
       ${pkg.trial_review_required?'<p class="tp-note">Проба завершилась, но полнота выполнения не подтверждена или потребовалась помощь. Проверьте сценарий и создайте новый пакет.</p>':''}
       <details id="tpResultDetails" class="tp-result-details" data-tp-key="result-details"${state.resultDetailsOpen || tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' open':''} ontoggle="tpResultDetailsToggle(this)"><summary>Подробности${tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' · требуется проверка телефонов':''}</summary><div class="tp-result-details-content">
       ${tpExecutionInsightsHtml(pkg)}
@@ -1048,8 +1099,15 @@ function tpRenderPackage(state) {
       ${pkg.can_start || pkg.can_retry?tpReadinessHtml(state,tpReadinessFor(state,'retry-failed')?'retry-failed':pkg.can_start?'start':'retry-failed'):tpAcceptedRequirementsHtml(state)}
       ${tpReadinessHistoryHtml(pkg)}
       </div></details>
+      ${cancelIntent?`<section id="tpCancelPrompt" class="tp-cancel-prompt" aria-labelledby="tpCancelTitle"><h4 id="tpCancelTitle">Остановить весь пакет?</h4><p id="tpCancelHelp">Текущие задания получат команду остановки, незапущенные строки будут отменены. Продолжить или повторить задания в этом пакете будет нельзя. Уже выполненные действия не отменятся.</p></section>`:''}
       <p class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>`;
-    $('mActs').innerHTML=`${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${rows.some(r=>['pending','queued','running','preparing','executing','held'].includes(r.status))?`<button class="danger" onclick="tpCommand('cancel')"${disabled}>Остановить пакет</button>`:''}`;
+    $('mActs').innerHTML=cancelIntent?`<button type="button" id="tpCancelKeep"${disabled}>Не останавливать</button><button type="button" id="tpCancelConfirm" class="danger" aria-describedby="tpCancelHelp"${disabled}>Остановить пакет</button>`:
+        `${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${!pkg.cancelled && pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${!pkg.cancelled && pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${tpCanCancel(pkg)?`<button type="button" id="tpCancelOpen" class="danger" onclick="tpCommand('cancel')"${disabled}>Остановить пакет</button>`:''}`;
+    // Bind this render's owner/intent, never resolve a stale button against a new TP.
+    if(cancelIntent){
+        if($('tpCancelKeep'))$('tpCancelKeep').onclick=()=>tpCancelDismiss(state,cancelIntent);
+        if($('tpCancelConfirm'))$('tpCancelConfirm').onclick=()=>tpCommand('cancel',cancelIntent);
+    }
 }
 // Package outcomes survive restarts; the detailed runner journal may not.
 // Probe only the clicked job, before leaving the durable package history.

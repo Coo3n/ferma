@@ -294,3 +294,10 @@
 .tp-result-details-content>* {min-width:0}
 .tp-result-details .tp-execution-insights {border-top:0;padding-top:0}
 .tp-result-details-content>.tp-note {margin:0}
+
+/* A scoped decision stays with the package results and the existing footer. */
+.tp-cancel-prompt {display:grid;gap:var(--s2);padding:var(--s3);border:1px solid var(--warn,#e8bd6b);border-radius:var(--r2);background:var(--panel);font-size:var(--fs-2);line-height:1.6;overflow-wrap:anywhere}
+.tp-cancel-prompt h4 {font-size:var(--fs-2);font-weight:650}
+.tp-cancel-prompt p {max-width:75ch}
+#tpCancelKeep,#tpCancelConfirm {min-height:44px;white-space:normal;height:auto}
+#tpCancelKeep:focus-visible,#tpCancelConfirm:focus-visible,#tpPackageSummary:focus-visible,#tpRecoveryHeading:focus-visible {outline:2px solid var(--accent);outline-offset:3px}

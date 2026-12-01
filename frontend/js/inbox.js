@@ -50,7 +50,7 @@ function inboxHtml() {
         <div class="inbox-acts">
           <button class="sm primary" onclick="inboxOpenRun('${esc(job.id)}')">${esc(t('inbox.open_run'))}</button>
           <button class="sm" onclick="inboxOpenPhone('${esc(job.serial)}')">${esc(t('inbox.otkryt_telefon'))}</button>
-           ${runMoreHtml(`<button class="sm" onclick="inboxRerun('${esc(job.id)}')">${esc(t('inbox.zapustit_snova'))}</button>
+           ${runMoreHtml(`<button class="sm" onclick="inboxRerun('${esc(job.id)}')">${esc(job.task_package_id ? 'Результаты строк' : t('inbox.zapustit_snova'))}</button>
            <button class="sm ghost inbox-dismiss" title="${esc(t('inbox.dismiss_hint'))}" onclick="inboxSeen('${esc(job.id)}')">${esc(t('inbox.dismiss'))}</button>`)}
         </div>
       </section>`;
@@ -82,7 +82,7 @@ function inboxOpen() {
    под курсором каждые полторы секунды. */
 function inboxRender() {
     const {held, failed} = inboxItems();
-    const sig = JSON.stringify([...held, ...failed].map(j => ({id:j.id, status:j.status,
+    const sig = JSON.stringify([...held, ...failed].map(j => ({id:j.id, status:j.status, task_package_id:j.task_package_id,
         held_kind:j.held_kind, held_at:j.held_at, held_reason:j.held_reason, step_index:j.step_index,
         step_label:j.step_label, held_hint:j.held_hint, repairable:j.repairable,
         artifacts:j.artifacts, error_info:j.error_info, error:j.error})));
@@ -108,6 +108,8 @@ function inboxRerun(id) {
     const job = (S.jobs || []).find(j => j.id === id);
     if (!job) return;
     closeModal();
+    // Package attempts must use their own retry eligibility and frozen scenario.
+    if (job.task_package_id) return tpShow(job.task_package_id);
     openRunDialog({scenario: job.scenario_key, serials: [job.serial], params: job.params});
 }
 
