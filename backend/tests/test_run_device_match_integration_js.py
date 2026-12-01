@@ -8,6 +8,8 @@ PRELUDE = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let now=Date.parse('2026-12-01T10:00:00Z'),visible=true,values={text:'true'},closed=0;
 class Clock extends Date {static now(){return now;}}
+const storage=new Map();let commandSeq=0,lock=Promise.resolve();
+const locks={request:(key,fn)=>{const next=lock.then(fn);lock=next.catch(()=>{});return next}};
 const nodes={},requests=[],tables=[];const node=id=>({id,value:'',checked:true,hidden:false,disabled:false,innerHTML:'',textContent:'',
  contains:()=>false,getAttribute:()=>null,setAttribute(){},removeAttribute(){},querySelectorAll:()=>[],focus(){this.focused=true}});
 for(const id of ['mTitle','mBody','mActs','rdScen','rdPresets','rdParams','rdWho','rdGo','rdCheck','rdRepeat','rdTrial','rdTrialRow','rdTrialHint','rdFormError','rdReadiness','rdRecipientsToggle','rdMatchResults','rdMatchPropose','rd_text'])nodes[id]=node(id);
@@ -16,16 +18,16 @@ Object.defineProperty(nodes.mBody,'innerHTML',{set(html){this.html=html;nodes.rd
 const revision='a'.repeat(64),devices=[{serial:'a',name:'Alpha',online:true,enabled:true,group:'North'},
  {serial:'b',name:'Beta',online:true,enabled:true,group:'North'}];
 let measuredApi=33,missing=false;
-const c={console,window:{},Date:Clock,S:{view:'fleet',devices,hidden:new Set(),selected:new Set(),scenarios:[{key:'demo',name:'Demo',params:{text:{default:''}}},{key:'other',name:'Other',params:{}}]},FLEET:{},
+const c={console,window:{},navigator:{locks},crypto:{randomUUID:()=>`match-${++commandSeq}`},Date:Clock,S:{view:'fleet',devices,hidden:new Set(),selected:new Set(),scenarios:[{key:'demo',name:'Demo',params:{text:{default:''}}},{key:'other',name:'Other',params:{}}]},FLEET:{},
  $:id=>nodes[id],document:{activeElement:null,querySelectorAll:()=>[]},PLATFORM_NAMES:{vk:'VK'},
- t:k=>k,esc:v=>String(v).replaceAll('<','&lt;').replaceAll('"','&quot;'),store:{get:(k,d)=>d,set(){}},
+ t:k=>k,esc:v=>String(v).replaceAll('<','&lt;').replaceAll('"','&quot;'),store:{get:(k,d)=>storage.has(k)?JSON.parse(storage.get(k)):d,set:(k,v)=>storage.set(k,JSON.stringify(v))},
  paramsRead:()=>({...values}),paramsFormHtml:()=>'',setHTML:(el,s)=>el.innerHTML=s,disableWithReason:(el,d)=>el.disabled=d,
  toast(){},modalSheet(){},openModal(){visible=true},closeModal(){visible=false;closed++},showRuns(){},setTimeout:()=>1,clearTimeout(){},declOfNum:(n,words)=>words[2],
  api:async url=>{requests.push({url});return {blocks:[{key:'demo',bundle_revision:revision,accounts_complete:true,needs_accounts:[],error:''}]};},
  post:async(url,data)=>{requests.push({url,data:JSON.parse(JSON.stringify(data))});
   if(url==='/api/run/preflight')return {counts:{ready:data.serials.length},devices:Object.fromEntries(data.serials.map(serial=>[serial,{status:devices.find(d=>d.serial===serial)?.online?'ready':'offline'}]))};
   if(url==='/api/devices/readiness')return response(data);
-  if(url==='/api/run')return {ok:true,batch:'batch',jobs:[{id:'job',batch:'batch'}]};
+  if(url==='/api/run')return {ok:true,command_id:data.command_id,batch:'batch',jobs:[{id:'job',batch:'batch'}]};
   throw Error('Forbidden '+url);
  }};
 function response(data){return {requirements:data.requirements||null,requirements_revision:data.requirements?revision:null,
@@ -61,6 +63,7 @@ assert.equal(requests.filter(r=>r.url==='/api/run').length,0,'accepted recipient
 assert.ok(nodes.rdFormError.textContent.includes('состав') || nodes.rdReadiness.innerHTML.includes('состав'));
 c.rdPick('b');assert.equal(c.rdMatchAccepted(),null);await ready();await c.rdGo();
 assert.deepEqual(requests.filter(r=>r.url==='/api/run').at(-1).data.serials,['a'],'explicit manual membership may release exact guard');
+assert.equal(closed,1,'accepted command must complete the run dialog');
 ''')
 
 
@@ -80,6 +83,7 @@ assert.equal(requests.filter(r=>r.url==='/api/run').length,0,'ack bypassed unkno
 missing=false;measuredApi=33;await c.rdCheckReadiness(true);await c.rdGo();
 const submitted=requests.filter(r=>r.url==='/api/run').at(-1).data;assert.deepEqual(submitted.serials,['a','b']);
 assert.ok(!('requirements' in submitted),'ordinary backend has no atomic requirement enforcement contract');
+assert.equal(closed,1,'accepted command must complete the run dialog');
 ''')
 
 

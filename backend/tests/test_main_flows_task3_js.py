@@ -42,6 +42,9 @@ const ctx = {window: {}, S: {devices: [{serial: 'a', group: 'g', online: true}],
     api: async (url, opts) => {requests.push({url, opts}); return [];}};
 vm.createContext(ctx);
 for (const file of ['rundialog.js', 'schedule.js', 'jobs.js']) vm.runInContext(fs.readFileSync(dir + '/' + file, 'utf8'), ctx);
+// These group handlers run after rdGroupsOpen in the browser. Preserve that
+// mode when supplying its DOM directly; ordinary recovery has a different owner.
+ctx.window.RD.mode = 'groups';
 // Account preflight and submission races begin after Android readiness.
 // The real readiness gate and scope races are covered in test_run_readiness_js.
 ctx.rdReadinessFor = () => ({loading: false, hasErrors: false});

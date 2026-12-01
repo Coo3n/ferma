@@ -1161,7 +1161,8 @@ async function rdGo() {
         if (reservation.retry) await rdRecoveredReceipt(res, select, isCurrent);
         else await acceptReceipt(res);
     } catch (e) {
-        if ($('rdScen') === select && error) {
+        if (!isCurrent()) return;
+        if (error) {
             error.hidden = false;
             error.textContent = e.message;
             if (rdPendingCommand()) select._rdCommandMessage = 'Ответ на отправку не получен или не подтверждён. Сначала проверьте отправленный запуск; повторной отправки не будет.';

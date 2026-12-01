@@ -27,6 +27,16 @@ const c = {
 vm.createContext(c);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), c);
 const A = c.window.ACC;
+// Initial and failed device loading must not claim a saved phone is missing.
+assert.equal(c.accDeviceName('phone-1'), 'Загружаем телефон…');
+c.S.devicesLoaded = true;
+c.S.devicesError = true;
+assert.equal(c.accDeviceName('phone-1'), 'Телефон не проверен');
+c.S.devicesError = false;
+assert.equal(c.accDeviceName('phone-1'), 'accounts.telefon_ne_v_ferme');
+c.S.devices = [{serial:'phone-1', name:'Телефон 1'}];
+assert.equal(c.accDeviceName('phone-1'), 'Телефон 1');
+
 A.sel = new Set(['visible', 'filtered', 'missing']);
 const emit = (type, event) => (listeners[type] || []).forEach(fn => fn(event));
 let prevented = 0;

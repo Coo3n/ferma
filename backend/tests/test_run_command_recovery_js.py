@@ -162,3 +162,18 @@ def test_data_mode_ignores_pending_ordinary_command_without_dispatch():
  a.open();const recovery=a.c.rdGo();await tick();assert.equal(gets.length,1);gets[0].reject(fail(409));await recovery;
  assert.equal(requests.length,1);console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
 ''')
+
+
+def test_late_submission_failure_does_not_report_into_replacement_dialog():
+    run_js(r'''
+(async()=>{const a=make();a.open();const first=a.c.rdGo();await tick();
+ const id=requests[0].data.command_id;a.open();
+ a.nodes.rdFormError.hidden=false;a.nodes.rdFormError.textContent='Replacement form message';
+ requests[0].reject(Error('Old request lost'));await first;
+ assert.equal(toasts.length,0,'old submission reported an error into the replacement flow');
+ assert.equal(a.nodes.rdFormError.textContent,'Replacement form message');
+ assert.equal(a.closed(),0);assert.deepEqual(a.shown,[]);
+ const recovery=a.c.rdGo();await tick();assert.equal(requests.length,1,'old failure cleared durable identity');
+ assert.ok(gets.at(-1).url.endsWith(id));gets.at(-1).resolve(receipt(id));await recovery;
+ assert.deepEqual(a.shown,['batch-one']);console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')

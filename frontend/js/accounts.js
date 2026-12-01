@@ -89,7 +89,10 @@ function accDevice(serial) {
 function accDeviceName(serial) {
     if (!serial) return '';
     const d = accDevice(serial);
-    return d ? d.name : t('accounts.telefon_ne_v_ferme');
+    if (d) return d.name;
+    if (!S.devicesLoaded) return 'Загружаем телефон…';
+    if (S.devicesError) return 'Телефон не проверен';
+    return t('accounts.telefon_ne_v_ferme');
 }
 
 /* Платформа и поиск — общая часть: по ней же считаются числа на чипах. */
