@@ -353,8 +353,8 @@ let modalReturn = null;
 
 function modalFocusables() {
     return [...$('modal').querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
-        .filter(el => !el.disabled && el.offsetParent !== null);
+        'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null);
 }
 
 document.addEventListener('keydown', ev => {
@@ -413,7 +413,13 @@ function openModal() {
     modalSized = false;
     /* Диалог сменил диалог — вернуть фокус надо туда, откуда открыли
        первый, а не на кнопку внутри листа. */
-    if (!modal.classList.contains('on')) modalReturn = document.activeElement;
+    if (!modal.classList.contains('on')) {
+        const opener = document.activeElement;
+        // A menu may close before opening this dialog. Return to its visible
+        // disclosure, not the action now hidden inside the closed details.
+        const closedMenu = opener?.closest('details:not([open])');
+        modalReturn = closedMenu?.querySelector('summary') || opener;
+    }
     modal.classList.add('on');
     const actions = $('mActs');
     modalDismissDuplicates();

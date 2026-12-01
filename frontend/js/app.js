@@ -11,7 +11,7 @@ const POLL_SCENARIOS_MS = 15000;
    разделе. */
 const POLL_DEVIATIONS_MS = 6000;
 
-const VIEWS = ['fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'deviations', 'schedule', 'accounts'];
+const VIEWS = ['start', 'fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'deviations', 'schedule', 'accounts'];
 
 /* ------------------------------------------------------------- навигация */
 
@@ -20,7 +20,7 @@ const VIEWS = ['fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'deviations
    Уход с устройства ставит запись на паузу: она держит экран замороженным,
    а вне рабочего места это читается как зависший интерфейс. */
 function showView(name, replaceHistory = false) {
-    if (!VIEWS.includes(name)) name = 'fleet';
+    if (!VIEWS.includes(name)) name = 'start';
     if (name === 'device' && !S.active) {
         toast('сначала откройте телефон', 'bad');
         name = 'fleet';
@@ -53,6 +53,7 @@ function showView(name, replaceHistory = false) {
        открыто, — иначе он обновлялся бы лишь со следующим опросом. */
     if (window.syncDeviceNav) syncDeviceNav();
 
+    if (name === 'start' && window.startRender) startRender();
     if (name === 'fleet') renderFleet();
     if (name === 'accounts') loadAccounts();
     if (name === 'apps') apkShow();
@@ -88,7 +89,7 @@ function applyHash() {
         showView('device', true);
         return;
     }
-    showView(name || 'fleet', true);
+    showView(name || 'start', true);
 }
 
 window.addEventListener('hashchange', applyHash);
@@ -98,6 +99,15 @@ window.addEventListener('hashchange', applyHash);
 document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if ($('modal').classList.contains('on')) return;
+    if (ev.key === 'Escape') {
+        const menu = ev.target.closest('#recMore[open]');
+        if (menu) {
+            ev.preventDefault();
+            menu.open = false;
+            menu.querySelector('summary').focus();
+            return;
+        }
+    }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
     // Живая клавиатура забирает нажатия себе — см. screen.js.
     if (window.canInteract && canInteract() && $('kbCapture').checked) return;
@@ -134,6 +144,8 @@ async function pollStatus() {
         if (scr && window.disableWithReason) disableWithReason(scr, !status.scrcpy, 'Установите scrcpy на компьютер фермы');
 
         const jobs = status.jobs || {};
+        S.startStatus = {running: jobs.running || 0, queued: jobs.queued || 0, held: jobs.held || 0};
+        if (S.view === 'start' && window.startRender) startRender();
         const held = jobs.held || 0;
         if (window.notifyHeld) notifyHeld(held);
         /* Отменяемая задача ещё держит устройство, пока шаг не дошёл до
@@ -161,6 +173,8 @@ async function pollStatus() {
         setText(dvnBadge, deviated);
         document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
     } catch (e) {
+        S.startStatus = null;
+        if (S.view === 'start' && window.startRender) startRender();
         setHTML($('stStatus'), '<span style="color:var(--bad)">сервер недоступен</span>');
     }
 }
