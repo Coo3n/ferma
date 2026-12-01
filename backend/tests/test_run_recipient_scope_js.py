@@ -7,8 +7,7 @@ from _node import require_node
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_run_recipient_disclosure_keeps_explicit_scope():
-    script = r"""
+PRELUDE = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={},requests=[],tables=[];let focused=null;
 const node=id=>nodes[id]||=( {id,value:'',innerHTML:'',textContent:'',hidden:false,disabled:false,
@@ -37,7 +36,21 @@ const c={window:{},S:{scenarios:[{key:'demo',name:'Demo',params:{text:{default:'
 };
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
 async function check(want){await c.rdPreflight();assert.deepEqual(requests.at(-1),{url:'/api/run/preflight',data:{scenario:'demo',serials:want}})}
-(async()=>{
+"""
+
+
+def run_js(body):
+    script = PRELUDE + "\n(async()=>{" + body + "\nconsole.log('DONE');})().catch(error=>{console.error(error);process.exitCode=1});"
+    result = subprocess.run(
+        [require_node(), "-e", script, str(ROOT / "frontend/js/rundialog.js")],
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "DONE" in result.stdout, "async recipient checks did not finish"
+
+
+def test_run_recipient_disclosure_keeps_explicit_scope():
+    run_js(r"""
  c.openRunDialog({scenario:'demo',serials:['a','hidden','offline','missing']});
  assert.ok(!nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'valid caller selection must start as a summary');
  assert.ok(nodes.rdWho.innerHTML.includes('Alpha'),'summary must identify the selected phone');
@@ -51,8 +64,8 @@ async function check(want){await c.rdPreflight();assert.deepEqual(requests.at(-1
  c.rdToggleRecipients();await check(['a','b']);
  c.rdToggleRecipients();c.rdSetWho('tag');await check(['b']);
  c.rdSetWho('all');await check(['a','b','c']);
- c.rdSetWho('phones');await check(['a']);
- c.rdPick('a');assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'empty selection must remain editable');
+ c.rdToggleRecipients();c.rdSetWho('phones');await check(['a','b','c']);
+ c.rdPickShown(false);assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'empty selection must remain editable');
  const count=requests.length;await c.rdPreflight();assert.equal(requests.length,count,'empty selection must not become all phones');
  c.openRunDialog({scenario:'demo',serials:[]});
  assert.deepEqual(Array.from(c.rdTargets()),[],'an explicit empty selection must not fall back to active phone');
@@ -70,12 +83,81 @@ async function check(want){await c.rdPreflight();assert.deepEqual(requests.at(-1
  c.rdCancelTable();assert.equal(nodes.rdParams.innerHTML,params);await check(['a']);
  c.rdOpenTable();c.rdOpenTable(true);assert.deepEqual(tables,['demo']);
  assert.ok(requests.every(r=>r.url==='/api/run/preflight'),'test must never dispatch devices');
- console.log('DONE');
-})().catch(error=>{console.error(error);process.exitCode=1});
-"""
-    result = subprocess.run(
-        [require_node(), "-e", script, str(ROOT / "frontend/js/rundialog.js")],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "DONE" in result.stdout
+""")
+
+
+def test_only_online_phone_is_suggested_once_without_dispatch():
+    run_js(r"""
+ c.S.selected.clear();c.S.active='';c.S.devices=[{serial:'a',name:'Alpha',online:true}];
+ const before=requests.length;c.openRunDialog({scenario:'demo'});
+ assert.deepEqual(Array.from(c.rdTargets()),['a'],'only available phone should not need a selection click');
+ assert.ok(nodes.rdWho.innerHTML.includes('Alpha') && nodes.rdWho.innerHTML.includes('Единственный телефон в сети'));
+ assert.ok(!nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'suggestion opens a summary, not bulk controls');
+ assert.ok(nodes.rdWho.innerHTML.includes('Изменить телефоны'));
+ assert.equal(nodes.rdGo.disabled,true,'suggestion is not readiness');
+ assert.equal(requests.length,before,'opening must not submit or dispatch');
+ await check(['a']);
+ c.S.devices.push({serial:'b',name:'Beta',online:true});
+ c.rdRenderWho();assert.deepEqual(Array.from(c.rdTargets()),['a'],'a new device must not broaden the suggestion');
+ assert.ok(!nodes.rdWho.innerHTML.includes('Единственный телефон в сети'),'the sole-phone label must stay truthful');
+ c.rdToggleRecipients();c.rdPickShown(false);c.rdRenderWho();
+ assert.deepEqual(Array.from(c.rdTargets()),[],'clearing selection must not restore the suggestion');
+ assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'));
+ c.S.devices[0].online=false;c.rdRenderWho();
+ assert.deepEqual(Array.from(c.rdTargets()),[],'render must not pick a different sole online phone');
+ assert.ok(requests.every(r=>r.url==='/api/run/preflight'));
+""")
+
+
+def test_singleton_fallback_never_replaces_explicit_or_stale_recipients():
+    run_js(r"""
+ c.S.devices=[{serial:'a',name:'Alpha',online:true},{serial:'hidden',online:true},{serial:'offline',online:false}];
+ c.S.selected.clear();c.S.active='';
+ for(const serials of [[],['offline'],['hidden'],['missing'],null,undefined]){
+  c.openRunDialog({scenario:'demo',serials});
+  assert.deepEqual(Array.from(c.rdTargets()),[],'caller-provided empty/unavailable scope must stay empty');
+ }
+ for(const unavailable of ['offline','hidden','missing']){
+  c.S.selected=new Set([unavailable]);c.openRunDialog({scenario:'demo'});
+  assert.deepEqual(Array.from(c.rdTargets()),[],'stale selection must not become the sole available phone');
+  c.S.selected.clear();c.S.active=unavailable;c.openRunDialog({scenario:'demo'});
+  assert.deepEqual(Array.from(c.rdTargets()),[],'unavailable active phone must not be replaced');c.S.active='';
+ }
+ c.S.devices.push({serial:'b',name:'Beta',online:true});
+ c.S.selected=new Set(['b']);c.S.active='a';c.S.query='no matches';c.FLEET.group='different';c.FLEET.tag='different';
+ c.openRunDialog({scenario:'demo'});assert.deepEqual(Array.from(c.rdTargets()),['b'],'explicit selection beats active and filters');
+ c.openRunDialog({scenario:'demo',serials:['a']});assert.deepEqual(Array.from(c.rdTargets()),['a'],'caller beats prior selection');
+ c.S.selected.clear();c.S.active='';c.openRunDialog({scenario:'demo'});assert.deepEqual(Array.from(c.rdTargets()),[],'two candidates require explicit choice');
+ c.S.devices=[];c.openRunDialog({scenario:'demo'});assert.deepEqual(Array.from(c.rdTargets()),[]);
+ assert.equal(requests.length,0);
+""")
+
+
+def test_all_online_freezes_twelve_recipients_and_keeps_manual_picker():
+    run_js(r"""
+ c.S.selected.clear();c.S.active='';
+ c.S.devices=Array.from({length:12},(_,i)=>({serial:'d'+i,name:'Phone '+i,online:true}));
+ c.S.devices.push({serial:'hidden',online:true},{serial:'offline',online:false});
+ c.openRunDialog({scenario:'demo'});
+ assert.deepEqual(Array.from(c.rdTargets()),[],'twelve phones must never be assumed');
+ c.rdPick('d0');c.rdPick('d1');
+ assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'choosing one must not collapse the multi-phone picker');
+ c.rdSetWho('all');
+ const expected=Array.from({length:12},(_,i)=>'d'+i),params=nodes.rdParams.innerHTML;
+ assert.deepEqual(Array.from(c.rdTargets()),expected);
+ assert.ok(!nodes.rdWho.innerHTML.includes('id="rdPickQ"'),'explicit all must finish selection and show a summary');
+ await check(expected);
+ c.S.devices.push({serial:'new',name:'New phone',online:true});
+ c.rdRenderWho();await check(expected);
+ assert.ok(nodes.rdWho.innerHTML.includes('Выбрано телефонов · 12') && nodes.rdWho.innerHTML.includes('и ещё 9'));
+ assert.equal(focused?.id,'rdRecipientsToggle','collapsed selection must not drop keyboard focus');
+ c.rdToggleRecipients();c.rdSetWho('phones');await check(expected);
+ assert.equal(nodes.rdParams.innerHTML,params,'changing disclosure must retain parameters');
+ c.S.devices[0].online=false;
+ assert.deepEqual(Array.from(c.rdRunnable()),[],'membership loss must invalidate earlier readiness');
+ c.rdRenderWho();assert.ok(nodes.rdWho.innerHTML.includes('Недоступны: 1'));
+ await check(expected.slice(1));
+ c.rdPickShown(false);assert.deepEqual(Array.from(c.rdTargets()),[],'clear must not select the newly connected phone');
+ assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'));
+ assert.ok(requests.every(r=>r.url==='/api/run/preflight'),'selection and preflight must never dispatch devices');
+""")

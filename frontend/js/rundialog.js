@@ -253,15 +253,20 @@ function openRunDialog(opts) {
     if (RD.mode === 'groups') return rdGroupsOpen();
 
     const key = opts.scenario || store.get(RD_LAST_KEY, '') || S.scenario || S.scenarios[0].key;
-    /* По умолчанию — конкретные телефоны, а не вся ферма: отмечены выбранные
-       на ферме, а если ничего не выбрано — открытый в пульте. Запуск на всех
-       сразу — только явным выбором «Все в сети». */
+    /* Сохраняем явный состав. Без него предлагаем открытый телефон или
+       единственный в сети. Несколько телефонов — только явным выбором. */
     RD.who = 'phones';
     RD.query = '';
     const active = S.devices.find(d => d.serial === S.active && d.online);
     /* opts.serials/opts.params — «Перезапустить упавшие» (jobs.js): те же
        телефоны и параметры, но через это же окно — со сводкой готовности. */
-    RD.picked = new Set(opts.serials || (S.selected.size ? S.selected : active ? [active.serial] : []));
+    const supplied = Object.hasOwn(opts, 'serials');
+    const online = rdOnline(S.devices);
+    // Недоступный прежний выбор не заменяем другим телефоном. Подстановка
+    // только при открытии: снятие выбора или новый poll её не восстанавливают.
+    const sole = !supplied && !S.selected.size && !S.active && online.length === 1 ? online : [];
+    RD.picked = new Set(supplied ? opts.serials || []
+        : S.selected.size ? S.selected : active ? [active.serial] : sole);
     RD.recipientEditor = !rdTargets().length;
     RD.preset = opts.params ? {key: opts.scenario, params: opts.params} : null;
     RD.group = rdGroups()[0] || '';
@@ -366,6 +371,7 @@ function rdRenderWho() {
     root.innerHTML = `<div class="rd-recipient-summary">
         <div class="rd-recipient-copy"><h3>${targets.length ? `${esc(scope)} · ${targets.length}` : 'Выберите телефоны'}</h3>
           ${targets.length ? `<p>${esc(names)}${targets.length > 3 ? ` и ещё ${targets.length - 3}` : ''}</p>` : ''}
+          ${targets.length === 1 && rdOnline(S.devices).length === 1 ? '<small>Единственный телефон в сети</small>' : ''}
           ${unavailable ? `<small>Недоступны: ${unavailable}. Они не запустятся.</small>` : ''}</div>
         ${targets.length ? `<button type="button" id="rdRecipientsToggle" class="sm" onclick="rdToggleRecipients()"
           aria-expanded="${RD.recipientEditor}" aria-controls="rdRecipientEditor">${RD.recipientEditor ? 'Скрыть выбор' : 'Изменить телефоны'}</button>` : ''}
@@ -374,7 +380,7 @@ function rdRenderWho() {
         ${btn('phones', esc(t('run.telefony', {n: rdOnline(S.devices.filter(d => RD.picked.has(d.serial))).length})))}
         ${groups.length ? btn('group', 'Группа') : ''}
         ${tags.length ? btn('tag', 'По тегу') : ''}
-        ${btn('all', `Все в сети · ${rdOnline(S.devices).length}`)}
+        <button type="button" class="sm" onclick="rdSetWho('all')">Все ${rdOnline(S.devices).length} в сети</button>
       </div>
       ${RD.who === 'phones' ? rdPickerHtml() : ''}
       ${RD.who === 'group' && groups.length ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="RD.group=this.value;rdRenderWho();rdRefresh()">${groups.map(g =>
@@ -440,8 +446,14 @@ function rdPickShown(on) {
 function rdSetWho(who) {
     if (RD.submitting || !['phones', 'group', 'tag', 'all'].includes(who)
         || (who === 'group' && !rdGroups().length) || (who === 'tag' && !rdTags().length)) return;
-    RD.who = who;
+    if (who === 'all') {
+        // Фиксируем именно эти телефоны: подключившиеся позже не входят в запуск.
+        RD.picked = new Set(rdOnline(S.devices));
+        RD.who = 'phones';
+        RD.recipientEditor = false;
+    } else RD.who = who;
     rdRenderWho();
+    if (who === 'all') $('rdRecipientsToggle')?.focus();
     rdRefresh();
 }
 
