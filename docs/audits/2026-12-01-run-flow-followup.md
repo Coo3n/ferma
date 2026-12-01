@@ -43,3 +43,11 @@
 - У обычного запуска поздняя ошибка не переходит в новый диалог. 96 профильных synthetic tests у исполнителя;43 целевых проверены после интеграции с аккаунтами.
 - Проверенные UI изменения отправлены в main907067b; дальнейшие коммиты и ещё не завершённые возможности не считать опубликованными по этой записи.
 - Продолжение только не начатых заданий проходит интеграцию. Независимое ревью выявило удержание лимита после передачи строк (исправлено) и неявное преобразование пустых параметров схемой (исправляется). До закрытия второго замечания функция не считается готовой.
+
+## Final integration update
+
+The remainder flow is implemented in 0013d24. Both review findings are fixed: source capacity release and incompatible scalar conversion. Root: 158 package tests plus 14 final UI tests passed. Browser: one of two rows prepared; completed row excluded; explicit trial created one queued synthetic job, with no worker or physical device. Transferred rows now link to their successor.
+
+Pult command submission protection is implemented in 43aea1b and independently reviewed; 21 focused tests passed. Group and builder run paths remain outside durable command recovery. If all scenarios are absent, pult recovery cannot open the shared dialog; the pending ID remains and dispatch stays blocked.
+
+This update supersedes the earlier in-progress status above. Full product and physical-device validation remain incomplete.
