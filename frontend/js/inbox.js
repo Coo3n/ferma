@@ -83,7 +83,7 @@ function inboxOpen() {
 function inboxRender() {
     const {held, failed} = inboxItems();
     const sig = JSON.stringify([...held, ...failed].map(j => ({id:j.id, status:j.status,
-        held_kind:j.held_kind, held_reason:j.held_reason, step_index:j.step_index,
+        held_kind:j.held_kind, held_at:j.held_at, held_reason:j.held_reason, step_index:j.step_index,
         step_label:j.step_label, held_hint:j.held_hint, repairable:j.repairable,
         artifacts:j.artifacts, error_info:j.error_info, error:j.error})));
     if (sig === INBOX.sig) return;

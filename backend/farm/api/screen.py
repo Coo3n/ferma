@@ -28,6 +28,10 @@ log = logging.getLogger("farm.screen")
 SHELL_TIMEOUT = 30
 
 
+class ActionRejected(ValueError):
+    """The request was rejected with no device changes, so retry is safe."""
+
+
 def _require_online(serial: str):
     device = registry.get(serial)
     if device is None or not device.online:
@@ -145,9 +149,12 @@ def _resolution_set(serial, p):
     """Размер (и плотность) экрана одинаковые на всех телефонах — чтобы
     записанные клики попадали в те же места. Сначала проверка чисел, потом
     телефон: кривой запрос не должен оставить экран наполовину переставленным."""
-    commands = [display.size_command(p.get("width"), p.get("height"))]
-    if p.get("density") not in (None, ""):
-        commands.append(display.density_command(p.get("density")))
+    try:
+        commands = [display.size_command(p.get("width"), p.get("height"))]
+        if p.get("density") not in (None, ""):
+            commands.append(display.density_command(p.get("density")))
+    except (ValueError, TypeError) as error:
+        raise ActionRejected(str(error)) from error
     for cmd in commands:
         adb.shell(serial, cmd, timeout=SHELL_TIMEOUT)
     _forget_display(serial)
@@ -165,17 +172,21 @@ def _contacts_add(serial, p):
     """Контакты на телефон: список из файла (одинаковый у всех) или случайные
     по шаблону (у каждого телефона свои — одинаковые «друзья» у сорока
     аккаунтов выглядят подозрительно)."""
-    if p.get("items"):
-        items = p["items"]
-        if not isinstance(items, list) or len(items) > contacts.MAX_ITEMS:
-            raise ValueError(f"в списке не больше {contacts.MAX_ITEMS} контактов")
-    elif p.get("generate"):
-        g = p["generate"]
-        numbers = contacts.generate(g.get("prefix"), g.get("length"), g.get("count"))
-        items = [{"name": n, "number": n} for n in numbers]
-    else:
-        raise ValueError("нет ни списка контактов, ни шаблона номеров")
-    for script in contacts.insert_scripts(items):
+    try:
+        if p.get("items"):
+            items = p["items"]
+            if not isinstance(items, list) or len(items) > contacts.MAX_ITEMS:
+                raise ValueError(f"в списке не больше {contacts.MAX_ITEMS} контактов")
+        elif p.get("generate"):
+            g = p["generate"]
+            numbers = contacts.generate(g.get("prefix"), g.get("length"), g.get("count"))
+            items = [{"name": n, "number": n} for n in numbers]
+        else:
+            raise ValueError("нет ни списка контактов, ни шаблона номеров")
+        scripts = contacts.insert_scripts(items)
+    except (ValueError, TypeError) as error:
+        raise ActionRejected(str(error)) from error
+    for script in scripts:
         contacts.check_output(adb.shell(serial, script, timeout=120))
     return {"ok": True, "added": len(items)}
 

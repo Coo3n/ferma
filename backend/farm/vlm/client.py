@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import settings
+from . import settings, usage_ledger
 
 
 class VlmError(RuntimeError):
@@ -89,15 +89,19 @@ def ask(image_bytes: bytes, prompt: str, cfg: "settings.Settings | None" = None,
     if cfg.key:
         headers["Authorization"] = "Bearer " + cfg.key
     req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
-            return _text_of(json.loads(resp.read().decode("utf-8", "replace")))
-    except urllib.error.HTTPError as e:
-        raise VlmError(f"нейросеть ответила ошибкой {e.code}") from None
-    except (urllib.error.URLError, OSError) as e:
-        raise VlmError(f"нейросеть недоступна: {_human(getattr(e, 'reason', e))}") from None
-    except ValueError:
-        raise VlmError("нейросеть прислала не JSON") from None
+    with usage_ledger.Call(cfg.model) as call:
+        call.attempt()
+        try:
+            with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
+                reply = json.loads(resp.read().decode("utf-8", "replace"))
+                call.received(reply)
+                return _text_of(reply)
+        except urllib.error.HTTPError as e:
+            raise VlmError(f"нейросеть ответила ошибкой {e.code}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise VlmError(f"нейросеть недоступна: {_human(getattr(e, 'reason', e))}") from None
+        except ValueError:
+            raise VlmError("нейросеть прислала не JSON") from None
 
 
 # ---- ниже: общий чат (текст и/или картинки) и список моделей; ask() выше не менялся ----
@@ -150,14 +154,21 @@ def chat(messages: list, cfg: "settings.Settings | None" = None, images: list | 
                 break
     body = {"model": cfg.model, "temperature": 0, "max_tokens": int(max_tokens), "messages": msgs}
     req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), _headers(cfg), method="POST")
-    try:
-        return _text_of(_call(req, cfg.timeout))
-    except VlmError as e:
-        if e.status != 400 or urlsplit(url).hostname != "api.openai.com":
-            raise
-    req = urllib.request.Request(url, json.dumps(_openai_variant(body)).encode("utf-8"),
-                                 _headers(cfg), method="POST")
-    return _text_of(_call(req, cfg.timeout))
+    with usage_ledger.Call(cfg.model) as call:
+        call.attempt()
+        try:
+            reply = _call(req, cfg.timeout)
+            call.received(reply)
+            return _text_of(reply)
+        except VlmError as e:
+            if e.status != 400 or urlsplit(url).hostname != "api.openai.com":
+                raise
+        req = urllib.request.Request(url, json.dumps(_openai_variant(body)).encode("utf-8"),
+                                     _headers(cfg), method="POST")
+        call.attempt()
+        reply = _call(req, cfg.timeout)
+        call.received(reply)
+        return _text_of(reply)
 
 
 def list_models(cfg: "settings.Settings | None" = None) -> list:

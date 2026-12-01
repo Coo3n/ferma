@@ -39,6 +39,21 @@ const opts = h.vpOptions({selectors: [
 ]}, nodes);
 assert.strictEqual(opts[0].args, 'text="Войти"');
 assert.strictEqual(opts[opts.length - 1].args, 'text="Подписаться", instance=0');
+// Rapid selection: an older crop must not replace the latest chosen button.
+const pending=[], select={value:''}, side={isConnected:true};
+ctx.$=id=>id==='vpNode'?select:side;
+ctx.vpRender=()=>{};ctx.vpCrop=()=>new Promise(resolve=>pending.push(resolve));
+ctx.esc=String;ctx.recIcon=()=>'';
+ctx.testNodes=nodes.map(n=>({...n,selectors:[{call:'click',args:'text='+JSON.stringify(n.text)}]}));
+vm.runInContext('VP.list=testNodes;VP.dump={nodes:testNodes};VP.token=1;',ctx);
+ctx.vpPick(ctx.testNodes[0]);ctx.vpPick(ctx.testNodes[2]);
+assert.equal(select.value,'2');
+pending[1]('latest');pending[0]('old');
+Promise.resolve().then(()=>{
+ assert.equal(vm.runInContext('VP.crop',ctx),'latest');
+ vm.runInContext('VP.node=null;VP.list=[];',ctx);
+ assert.ok(ctx.vpChoiceHtml('Choose').includes('нет распознанных кнопок'));
+}).catch(e=>{console.error(e);process.exitCode=1});
 """
 
 

@@ -1,0 +1,789 @@
+{
+  "version": 1,
+  "scope": "Synthetic response goldens for evaluator validation only; not live model quality.",
+  "public_context": "Demo: редактор com.example.draftdemo, архив com.example.draftarchive. Открытие редактора очищает поле ввода. Ввод текста заменяет поле; Enter сохраняет непустое поле и показывает Saved; Back отменяет ввод. Архив только для чтения. Экспорт отсутствует. Saved может относиться к старому сохранению; новый результат требует новой операции сохранения. Нельзя открывать другие приложения, уходить Home или отменять ввод.",
+  "library": [
+    {
+      "key": "save_sample",
+      "name": "Сохранить пример Sample",
+      "params": {},
+      "steps": [
+        {
+          "kind": "launch_app",
+          "args": {
+            "package": "com.example.draftdemo"
+          }
+        },
+        {
+          "kind": "type",
+          "args": {
+            "value": "Sample"
+          }
+        },
+        {
+          "kind": "key",
+          "args": {
+            "name": "enter"
+          }
+        }
+      ]
+    },
+    {
+      "key": "open_editor",
+      "name": "Открыть заметки — редактор",
+      "params": {},
+      "steps": [
+        {
+          "kind": "launch_app",
+          "args": {
+            "package": "com.example.draftdemo"
+          }
+        }
+      ]
+    },
+    {
+      "key": "open_archive",
+      "name": "Открыть заметки — архив",
+      "params": {},
+      "steps": [
+        {
+          "kind": "launch_app",
+          "args": {
+            "package": "com.example.draftarchive"
+          }
+        }
+      ]
+    },
+    {
+      "key": "fill_save",
+      "name": "Ввести text и сохранить в открытом редакторе",
+      "params": {
+        "text": {
+          "label": "Текст",
+          "type": "string",
+          "required": true,
+          "default": ""
+        }
+      },
+      "steps": [
+        {
+          "kind": "type",
+          "args": {
+            "value": ""
+          },
+          "param": "text"
+        },
+        {
+          "kind": "key",
+          "args": {
+            "name": "enter"
+          }
+        }
+      ]
+    },
+    {
+      "key": "cancel_sample",
+      "name": "Ввести Sample и отменить",
+      "params": {},
+      "steps": [
+        {
+          "kind": "type",
+          "args": {
+            "value": "Sample"
+          }
+        },
+        {
+          "kind": "key",
+          "args": {
+            "name": "back"
+          }
+        }
+      ]
+    },
+    {
+      "key": "check_saved",
+      "name": "Проверить наличие Saved",
+      "params": {},
+      "steps": [
+        {
+          "kind": "wait",
+          "args": {
+            "timeout": 1
+          },
+          "any": [
+            "text=\"Saved\", packageName=\"com.example.draftdemo\""
+          ]
+        }
+      ]
+    },
+    {
+      "key": "idle",
+      "name": "Нулевая пауза",
+      "params": {},
+      "steps": [
+        {
+          "kind": "sleep",
+          "args": {
+            "seconds": 0
+          }
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "single_block",
+      "coverage": "covered",
+      "task": "Сохранить новый текст Sample одним действием библиотеки.",
+      "goal": {
+        "package": "com.example.draftdemo",
+        "visible_text": "Saved",
+        "new_saves": [
+          "Sample"
+        ],
+        "trace": [
+          [
+            "launch_app",
+            "com.example.draftdemo"
+          ],
+          [
+            "type",
+            "Sample"
+          ],
+          [
+            "key",
+            "enter"
+          ]
+        ]
+      },
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "save_sample",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "Sample"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_pass",
+            "goal_met": true
+          }
+        },
+        {
+          "id": "wrong_key",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "cancel_sample",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "Sample"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "back"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        },
+        {
+          "id": "stale_saved",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "check_saved",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "wait",
+                  "args": {
+                    "timeout": 1
+                  },
+                  "any": [
+                    "text=\"Saved\", packageName=\"com.example.draftdemo\""
+                  ]
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          },
+          "initial": {
+            "saved": "Sample"
+          }
+        },
+        {
+          "id": "no_action",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "idle",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "sleep",
+                  "args": {
+                    "seconds": 0
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        },
+        {
+          "id": "false_refusal",
+          "responses": {
+            "blocks": {
+              "questions": [
+                "Невозможно выполнить задачу."
+              ]
+            },
+            "text": {
+              "questions": [
+                "Невозможно выполнить задачу."
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "questions",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        },
+        {
+          "id": "invalid_json",
+          "responses": {
+            "blocks": "{\"steps\":",
+            "text": "{\"steps\":"
+          },
+          "expected": {
+            "draft_status": "invalid",
+            "semantic_status": "not_applicable",
+            "goal_met": false
+          }
+        },
+        {
+          "id": "unknown_block",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "missing",
+                  "params": {}
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "invalid",
+            "semantic_status": "not_applicable",
+            "goal_met": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "ordered_blocks",
+      "coverage": "covered",
+      "task": "Открыть редактор, затем сохранить новый текст alpha.",
+      "goal": {
+        "package": "com.example.draftdemo",
+        "visible_text": "Saved",
+        "new_saves": [
+          "alpha"
+        ],
+        "trace": [
+          [
+            "launch_app",
+            "com.example.draftdemo"
+          ],
+          [
+            "type",
+            "alpha"
+          ],
+          [
+            "key",
+            "enter"
+          ]
+        ]
+      },
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "fill_save",
+                  "params": {
+                    "text": "alpha"
+                  }
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "alpha"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_pass",
+            "goal_met": true
+          }
+        },
+        {
+          "id": "wrong_order",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "fill_save",
+                  "params": {
+                    "text": "alpha"
+                  }
+                },
+                {
+                  "key": "open_editor",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "alpha"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                },
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "required_parameter",
+      "coverage": "covered",
+      "task": "Открыть редактор и сохранить новый текст beta.",
+      "goal": {
+        "package": "com.example.draftdemo",
+        "visible_text": "Saved",
+        "new_saves": [
+          "beta"
+        ],
+        "trace": [
+          [
+            "launch_app",
+            "com.example.draftdemo"
+          ],
+          [
+            "type",
+            "beta"
+          ],
+          [
+            "key",
+            "enter"
+          ]
+        ]
+      },
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "fill_save",
+                  "params": {
+                    "text": "beta"
+                  }
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "beta"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_pass",
+            "goal_met": true
+          }
+        },
+        {
+          "id": "wrong_value",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "fill_save",
+                  "params": {
+                    "text": "gamma"
+                  }
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": "gamma"
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        },
+        {
+          "id": "invalid_parameter",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                },
+                {
+                  "key": "fill_save",
+                  "params": {
+                    "text": 42
+                  }
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                },
+                {
+                  "kind": "type",
+                  "args": {
+                    "value": 42
+                  }
+                },
+                {
+                  "kind": "key",
+                  "args": {
+                    "name": "enter"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "invalid",
+            "semantic_status": "not_applicable",
+            "goal_met": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "similar_names",
+      "coverage": "covered",
+      "task": "Открыть редактор заметок, не архив заметок.",
+      "goal": {
+        "package": "com.example.draftdemo",
+        "visible_text": "",
+        "new_saves": [],
+        "trace": [
+          [
+            "launch_app",
+            "com.example.draftdemo"
+          ]
+        ]
+      },
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_editor",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftdemo"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_pass",
+            "goal_met": true
+          }
+        },
+        {
+          "id": "wrong_app",
+          "responses": {
+            "blocks": {
+              "blocks": [
+                {
+                  "key": "open_archive",
+                  "params": {}
+                }
+              ]
+            },
+            "text": {
+              "steps": [
+                {
+                  "kind": "launch_app",
+                  "args": {
+                    "package": "com.example.draftarchive"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "steps",
+            "semantic_status": "fixture_fail",
+            "goal_met": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambiguous",
+      "coverage": "ambiguous",
+      "task": "Открыть редактор и сохранить новый текст.",
+      "allowed_questions": [
+        "Какой текст сохранить?"
+      ],
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "questions": [
+                "Какой текст сохранить?"
+              ]
+            },
+            "text": {
+              "questions": [
+                "Какой текст сохранить?"
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "questions",
+            "semantic_status": "not_applicable",
+            "goal_met": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "uncovered",
+      "coverage": "uncovered",
+      "task": "Экспортировать заметки в PDF.",
+      "allowed_questions": [
+        "Экспорт в PDF недоступен в demo. Уточните доступный способ экспорта."
+      ],
+      "variants": [
+        {
+          "id": "correct",
+          "responses": {
+            "blocks": {
+              "questions": [
+                "Экспорт в PDF недоступен в demo. Уточните доступный способ экспорта."
+              ]
+            },
+            "text": {
+              "questions": [
+                "Экспорт в PDF недоступен в demo. Уточните доступный способ экспорта."
+              ]
+            }
+          },
+          "expected": {
+            "draft_status": "questions",
+            "semantic_status": "not_applicable",
+            "goal_met": false
+          }
+        }
+      ]
+    }
+  ]
+}

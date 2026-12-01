@@ -18,6 +18,7 @@ import logging
 from .. import control, deviations as dv
 from ..ui import tree
 from . import client, learn, safety, settings, usage
+from .usage_ledger import purpose
 from .parse import parse
 
 log = logging.getLogger("farm.vlm")
@@ -74,9 +75,12 @@ def _log(ctx, msg: str) -> None:
 
 
 def _nodes(ctx):
+    from ..context import Cancelled
     try:
         w, h = ctx.size
         return tree.parse(ctx.dump_hierarchy(), w, h)
+    except Cancelled:
+        raise
     except Exception:  # noqa: BLE001 — дерево недоступно: без него и без OCR идём осторожно
         return None
 
@@ -149,12 +153,17 @@ def screen_gate(ctx, image: bytes) -> str:
     return ""
 
 
+@purpose("locate")
 def locate(ctx, what: dict, tree_summary: str = ""):
     """Hit(layer="vlm") или None. Не бросает: нейросеть — подсобный слой."""
     from ..resolve import Hit
+    from ..context import Cancelled
     cfg = settings.get()
     if not (cfg.enabled and cfg.url):
         return None
+    flight = None
+    leader = False
+    handed_to_tap = False
     try:
         goals = goal_texts(what)
         if not goals:
@@ -170,6 +179,20 @@ def locate(ctx, what: dict, tree_summary: str = ""):
         if nodes and safety.secret_screen(nodes):
             _log(ctx, "нейросеть не зову: на экране поле пароля или кода")
             return None
+        k = what.get('key') or ''
+        cached = learn.replay(ctx, k, nodes)
+        if cached:
+            return cached
+        flight, leader = learn.claim(ctx, k, nodes)
+        if not leader:
+            # The leader owns the lease until its tap has been observed. A
+            # follower never receives its model coordinates or unpublished selector.
+            return learn.wait(ctx, flight, k)
+        # A previous leader may have published between our lookup and claim.
+        # Recheck under the newly acquired lease before spending another call.
+        cached = learn.replay(ctx, k, nodes) if flight is not None else None
+        if cached:
+            return cached
         image = ctx.screen_bytes()
         why_not = screen_gate(ctx, image)
         if why_not:
@@ -211,11 +234,18 @@ def locate(ctx, what: dict, tree_summary: str = ""):
             return None
         _log(ctx, f"нейросеть подсказала точку ({ans.x:.2f}, {ans.y:.2f}), "
                   f"уверенность {ans.confidence:.2f}: {ans.why}")
-        _learn(ctx, what, nodes, ans)
-        return Hit(ans.x, ans.y, "vlm", f"уверенность {ans.confidence:.2f}: {ans.why}")
+        repair = _learn(ctx, what, nodes, ans, flight)
+        handed_to_tap = repair is not None
+        return Hit(ans.x, ans.y, "vlm", f"уверенность {ans.confidence:.2f}: {ans.why}",
+                   repair=repair)
+    except Cancelled:
+        raise
     except Exception as e:  # noqa: BLE001
         log.warning("слой нейросети упал: %s", e)
         return None
+    finally:
+        if not handed_to_tap and leader:
+            learn.release(flight)
 
 
 def _refuse(ctx, texts, bad: str, where: str) -> None:
@@ -227,23 +257,17 @@ def _refuse(ctx, texts, bad: str, where: str) -> None:
             f"denied|{bad}|{'/'.join(texts)[:80]}")
 
 
-def _learn(ctx, what: dict, nodes, ans) -> None:
-    """Запомнить найденное, чтобы остальные телефоны обошлись без нейросети."""
-    sel = learn.selector_for_point(nodes, ans.x, ans.y) if nodes else None
+def _learn(ctx, what: dict, nodes, ans, flight=None):
+    """Stage a candidate; only DeviceContext's observed tap can publish it."""
     k = what.get("key") or ""
-    n = 0
-    if sel:
-        ctx.vlm_patch = {"sel": [sel]}
-        if k:
-            try:
-                n = learn.remember(k, [sel], getattr(ctx, "scenario_key", ""))
-            except Exception as e:  # noqa: BLE001
-                log.warning("не удалось запомнить селектор: %s", e)
-        _log(ctx, f"селектор найденной кнопки запомнен: {sel}")
-        tail = "Селектор записан — следующие телефоны найдут цель без нейросети."
+    repair = learn.candidate(ctx, k, nodes, ans.x, ans.y, flight) if nodes else None
+    if repair:
+        tail = ("Селектор пока не сохранён. Повторное использование возможно после "
+                "проверки узла и наблюдаемого изменения экрана после тапа; "
+                "это не подтверждает результат задачи.")
     else:
-        tail = ("Под точкой нет подходящего узла (игра или рисованный экран) — "
-                "запомнен только факт, селектор не построен.")
-    _record(ctx, dv.VLM_ASSIST, "нейросеть помогла найти цель; запомнено",
+        tail = "Без совместимого контекста и устойчивого узла селектор не сохраняется."
+    _record(ctx, dv.VLM_ASSIST, "нейросеть подсказала цель",
             f"{what.get('label') or '; '.join(goal_texts(what))[:80]}. {tail}",
             f"assist|{k or '; '.join(goal_texts(what))[:80]}")
+    return repair

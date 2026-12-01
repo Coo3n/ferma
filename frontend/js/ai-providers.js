@@ -1,11 +1,58 @@
-/* Окно «Подключить нейросеть»: плитки провайдеров вместо двух карточек.
+/* Единые настройки ИИ: подключение модели, помощник по экрану и его лимиты.
    Грузится ПОСЛЕ ai-wizard.js и подменяет aiSetPaint / aiServerCard (присваиванием в window,
    поэтому вызовы внутри ai-wizard.js попадают сюда) и оборачивает aiSetClick.
    Локальная Ollama остаётся прежней: aiLocalCard и её действия не менялись.
    Ключ в браузер не приходит (только маска) и уходит лишь вместе с формой подключения. */
 
 const AP = {list: null, loading: false, err: '', sel: null, changing: false, key: '', model: '', url: '',
-    region: '', models: null, mErr: '', mseq: 0, busy: false, status: null};
+    region: '', models: null, mErr: '', mseq: 0, mBusy: false, manualModel: false, modelTimer: null,
+    selectionSeq: 0, busy: false, status: null,
+    edits: {}, limitsOpen: false, clearKey: false, usage: null, usageErr: '',
+    usageBusy: false, usageLoaded: false, usageOpen: false, usageSeq: 0};
+
+function apDialogOwner() {
+    const panel = $('aiSet'), seq = AP.selectionSeq;
+    return () => !!panel && panel.isConnected && $('aiSet') === panel
+        && !!$('modal')?.classList.contains('on') && AP.selectionSeq === seq;
+}
+
+function apDialogReset() {
+    if (AP.modelTimer) clearTimeout(AP.modelTimer);
+    AP.selectionSeq++; AP.mseq++; AP.usageSeq++;
+    if ($('apKey')) $('apKey').value = '';
+    Object.assign(AP, {sel: null, changing: false, key: '', model: '', url: '', region: '',
+        models: null, mErr: '', mBusy: false, manualModel: false, modelTimer: null,
+        busy: false, status: null, edits: {}, limitsOpen: false, clearKey: false,
+        usage: null, usageErr: '', usageBusy: false, usageLoaded: false, usageOpen: false});
+    W.probe = null; W.pullAsk = null;
+}
+
+const apLocked = (d, field) => (d.locked || []).includes(field);
+const apDisabled = (d, field) => AP.busy || apLocked(d, field) ? ' disabled' : '';
+const apLockNote = (d, field) => apLocked(d, field) ? `<small class="ap-locked">${esc(t('vlm.locked_field'))}</small>` : '';
+
+function apLocalBlocked(d, model) {
+    const url = 'http://127.0.0.1:11434/v1';
+    return (apLocked(d, 'url') && d.url !== url) || (apLocked(d, 'model') && d.model !== model)
+        || (apLocked(d, 'key') && !!d.key && d.url !== url);
+}
+
+function apApplySettings(data) {
+    W.set = data; W.setErr = ''; AP.edits = {};
+    if (typeof vlmChipSet === 'function') vlmChipSet(data);
+}
+
+function apReadEdits() {
+    for (const [id, field] of [['apEnabled', 'enabled'], ['apJob', 'max_per_job'], ['apDay', 'max_per_day']]) {
+        const input = $(id);
+        if (input && !input.disabled) AP.edits[field] = field === 'enabled' ? input.checked : Number(input.value);
+    }
+}
+
+function apEdited() {
+    AP.status = null;
+    if ($('apStatus')) $('apStatus').hidden = true;
+}
 
 const AP_NAMES = {
     openai: ['OpenAI', 'ChatGPT'], claude: ['Claude', 'Anthropic'], gemini: ['Gemini', 'Google'],
@@ -75,33 +122,50 @@ function apUrl() {
     return r ? r.base_url : p.base_url;
 }
 
-const apSavedKey = (d, url) => !!(d && d.key && apNorm(d.url) === apNorm(url));
+const apSavedKey = (d, url) => !!(d && d.key && String(d.url || '').trim() === String(url || '').trim());
+
+function apModelsInvalidate() {
+    if (AP.modelTimer) clearTimeout(AP.modelTimer);
+    AP.modelTimer = null; AP.mseq++; AP.mBusy = false;
+    AP.models = null; AP.mErr = ''; AP.manualModel = false;
+}
 
 async function apFetchModels() {
-    const url = apUrl();
-    if (!url) return;
+    const url = apUrl(), provider = AP.sel, key = AP.key;
+    const panel = $('aiSet'), modal = $('modal');
+    const d = W.set || {};
+    if (AP.modelTimer) clearTimeout(AP.modelTimer);
+    AP.modelTimer = null;
+    if (!url || AP.clearKey || AP.busy || !panel || !modal?.classList.contains('on')
+        || (apLocked(d, 'url') && url !== d.url)) return;
     const tok = ++AP.mseq;
-    AP.mErr = '';
+    // A reply belongs to this selection, connection and instance of the dialog.
+    const current = () => tok === AP.mseq && AP.sel === provider && apUrl() === url && AP.key === key
+        && panel.isConnected && $('aiSet') === panel && modal.classList.contains('on');
+    AP.mErr = ''; AP.mBusy = true; apModelsPaint();
     const body = {url};
-    if (AP.key) body.key = AP.key;
+    if (key) body.key = key;
     try {
         const r = await aiPost('/models', body);
-        if (tok !== AP.mseq) return;
-        AP.models = (r.models || []).map(m => m.id);
-        AP.mErr = r.error ? (/\b40[13]\b/.test(r.error) ? 'Неверный ключ' : 'Список моделей не получен — введите название вручную') : '';
-        if (!AP.model && AP.models.length) AP.model = AP.models[0];
+        if (!current()) return;
+        AP.models = [...new Set((r.models || []).filter(m => typeof m?.id === 'string' && m.id.trim()).map(m => m.id))];
+        AP.mErr = r.error ? (/\b40[13]\b/.test(r.error) ? 'Ключ не принят. Проверьте его и повторите.' : 'Не удалось получить список моделей.')
+            : AP.models.length ? '' : 'Сервер вернул пустой список моделей.';
+        if (!AP.model && !AP.manualModel && !apLocked(W.set || {}, 'model') && AP.models.length) AP.model = AP.models[0];
     } catch (e) {
-        if (tok !== AP.mseq) return;
+        if (!current()) return;
         AP.models = null;
-        AP.mErr = 'Список моделей не получен — введите название вручную';
+        AP.mErr = 'Не удалось получить список моделей. Проверьте соединение и повторите.';
     }
-    aiSetPaint();
+    if (current()) { AP.mBusy = false; apModelsPaint(); }
 }
 
 function apPick(id) {
     const d = W.set;
     const was = apProvOf(d);
-    AP.sel = id; AP.changing = true; AP.key = ''; AP.model = ''; AP.models = null; AP.mErr = ''; AP.status = null;
+    apReadEdits();
+    apModelsInvalidate(); AP.selectionSeq++; AP.busy = false;
+    AP.sel = id; AP.changing = true; AP.key = ''; AP.clearKey = false; AP.model = ''; AP.models = null; AP.mErr = ''; AP.status = null;
     AP.region = ''; AP.url = '';
     const p = apPreset(id);
     if (p && p.regions) AP.region = was && was.id === id && was.region ? was.region : p.regions[0].id;
@@ -109,46 +173,193 @@ function apPick(id) {
         AP.model = d.model || '';
         if (id === 'custom') AP.url = d.url || '';
     }
+    if (apLocked(d || {}, 'model')) AP.model = d.model || '';
     aiSetPaint();
-    if (id !== 'local' && was && was.id === id && apSavedKey(d, apUrl())) apFetchModels();
+    if (id !== 'local' && (apSavedKey(d, apUrl()) || (id === 'custom' && apUrl()))) apFetchModels();
 }
 
-async function apConnect() {
+function apBody() {
     const d = W.set || {};
-    const url = apUrl(), model = AP.model.trim(), cloud = AP.sel !== 'custom';
-    if (!url) AP.status = {kind: 'bad', text: 'Укажите адрес сервера'};
-    else if (cloud && !AP.key && !apSavedKey(d, url)) AP.status = {kind: 'bad', text: 'Вставьте ключ'};
-    else if (!model) AP.status = {kind: 'bad', text: 'Выберите или введите модель'};
-    else AP.status = null;
-    if (AP.status) return aiSetPaint();
-    AP.busy = true; AP.status = {kind: '', text: 'Проверяю связь и картинки…'};
-    aiSetPaint();
-    try {
-        const body = {enabled: true, url, model, max_per_job: d.max_per_job, max_per_day: d.max_per_day};
-        if (AP.key) body.key = AP.key;
-        await api('/api/vlm', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-        const r = await aiPost('/probe', {url, model});
-        AP.status = apProbeStatus(r);
-        W.probe = r;
-        AP.busy = false;
-        await aiSetLoad();
-        if (AP.status.kind !== 'bad') { AP.sel = null; AP.changing = false; AP.key = ''; }
-    } catch (e) {
-        AP.busy = false;
-        AP.status = {kind: 'bad', text: apHuman(e.message)};
+    apReadEdits();
+    const editing = AP.sel && AP.sel !== 'local';
+    const values = Object.assign({enabled: !!d.enabled, max_per_job: d.max_per_job, max_per_day: d.max_per_day,
+        url: editing ? apUrl() : d.url || '', model: editing ? AP.model.trim() : d.model || ''}, AP.edits);
+    for (const field of d.locked || []) if (field in values) values[field] = d[field];
+    const key = AP.key.trim();
+    if (editing && !values.url) throw Error('Укажите адрес сервера');
+    if (editing && !values.model) throw Error('Выберите или введите модель');
+    if (editing && AP.sel !== 'custom' && !key && !apSavedKey(d, values.url)) throw Error('Вставьте ключ');
+    const body = Object.fromEntries(Object.entries(values).filter(([field]) => !apLocked(d, field)));
+    // Не отправляем пустой ключ: сервер сохраняет его только для прежнего URL.
+    if (editing && !apLocked(d, 'key')) {
+        if (AP.clearKey && apSavedKey(d, values.url)) body.key = '';
+        else if (key) body.key = key;
     }
+    return {body, url: values.url, model: values.model};
+}
+
+async function apConnect(check = true) {
+    const current = apDialogOwner();
+    if (AP.busy || !current() || !W.set) return;
+    let form;
+    try { form = apBody(); } catch (e) { AP.status = {kind: 'bad', text: e.message}; return aiSetPaint(); }
+    AP.busy = true; AP.mseq++; AP.mBusy = false;
+    AP.status = {kind: '', text: 'Сохраняю настройки…'};
     aiSetPaint();
+    let saved = false;
+    try {
+        const data = await api('/api/vlm', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form.body)});
+        if (!current()) return;
+        saved = true;
+        apApplySettings(data); AP.key = ''; AP.clearKey = false; AP.sel = null; AP.changing = false;
+        AP.status = {kind: 'ok', text: t('vlm.saved')};
+        aiSetPaint();
+        if (check && data.url && data.model) {
+            AP.status = {kind: '', text: 'Настройки сохранены. Проверяю связь и картинки…'};
+            aiSetPaint();
+            const r = await aiPost('/probe', {url: data.url, model: data.model});
+            if (!current()) return;
+            W.probe = r;
+            AP.status = apProbeStatus(r);
+            if (AP.status.kind === 'bad') AP.status.text = t('vlm.saved_check_failed', {text: AP.status.text});
+            // Проба может обновить vision. Только сервер знает итоговый конфиг.
+            const fresh = await api('/api/vlm');
+            if (!current()) return;
+            apApplySettings(fresh);
+            if (fresh.url !== data.url || fresh.model !== data.model) {
+                W.probe = null;
+                AP.status = {kind: 'warn', text: 'Подключение изменилось на сервере. Проверьте связь ещё раз.'};
+            }
+        }
+    } catch (e) {
+        if (!current()) return;
+        AP.status = {kind: 'bad', text: saved ? t('vlm.saved_check_failed', {text: apHuman(e.message)}) : apHuman(e.message)};
+    } finally {
+        if (current()) { AP.busy = false; aiSetPaint(); if (check) apUsageLoad(true); }
+    }
+}
+
+/* Проверка несохранённой формы остаётся отдельным действием и не меняет настройки. */
+async function apTest() {
+    const current = apDialogOwner();
+    if (AP.busy || !current() || !W.set) return;
+    let form;
+    try { form = apBody(); } catch (e) { AP.status = {kind: 'bad', text: e.message}; return aiSetPaint(); }
+    AP.busy = true; AP.status = {kind: '', text: t('vlm.proveryayu')}; aiSetPaint();
+    try {
+        const r = await api('/api/vlm/test', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form.body)});
+        if (!current()) return;
+        AP.status = {kind: r.ok ? 'ok' : 'bad', text: r.ok ? t('vlm.svyaz_ok', {text: r.reply}) : t('vlm.svyaz_ploho', {text: r.error})};
+    } catch (e) { if (current()) AP.status = {kind: 'bad', text: apHuman(e.message)}; }
+    finally { if (current()) { AP.busy = false; aiSetPaint(); apUsageLoad(true); } }
 }
 
 /* ------------------------------------------------------------------- разметка */
 
-function apChip(d) {
-    const pv = apProvOf(d);
-    const nm = pv ? (AP_NAMES[pv.id] || [pv.id])[0] : '';
-    const v = d.vision === 'yes' ? 'понимает картинки' : d.vision === 'no' ? 'только текст' : 'картинки не проверены';
-    return `<div class="ap-now"><span class="ap-dot" data-kind="${d.vision === 'yes' ? 'ok' : 'warn'}" aria-hidden="true"></span>
-      <div class="ap-nowtxt"><span><b>${esc(nm)}</b>${d.model ? ' · ' + esc(d.model) : ''}</span><small>${v}</small></div>
-      <button class="sm" data-pact="change" aria-expanded="${AP.changing ? 'true' : 'false'}">Сменить</button></div>`;
+function apConnection(d, choosing) {
+    const id = AP.sel || apProvOf(d)?.id;
+    const name = (AP_NAMES[id] || [id || 'Свой сервер'])[0];
+    const title = choosing ? 'Выберите ИИ' : name;
+    const vision = d.vision === 'yes' ? 'Понимает картинки' : d.vision === 'no' ? 'Только текст' : 'Картинки не проверены';
+    const description = choosing ? 'Облачный сервис или модель на вашем компьютере.'
+        : AP.sel ? AP.sel === 'local' ? 'Модели на компьютере фермы' : 'Настройки подключения'
+        : d.model || 'Модель не выбрана';
+    const icon = AP_ICON[id] || `<span>${esc(AP_MONO[id] || name.slice(0, 2))}</span>`;
+    return `<section class="ap-connection" aria-label="Подключение ИИ">
+      <i class="ap-connection-icon" aria-hidden="true">${choosing ? AP_ICON.custom : icon}</i>
+      <div class="ap-connection-body"><h3>${esc(title)}</h3><p class="ap-connection-model">${esc(description)}</p>
+        ${!choosing && !AP.sel && d.model ? `<span class="ap-connection-capability">${esc(vision)}</span>` : ''}</div>
+        ${!choosing || d.url ? `<div class="ap-connection-actions">
+          ${!choosing && !AP.sel && d.url ? `<button class="ap-configure" data-pact="edit"${AP.busy ? ' disabled' : ''}>Настроить</button>` : ''}
+          <button class="sm ghost" data-pact="change" aria-expanded="${choosing}"${apDisabled(d, 'url')}>${choosing ? 'Вернуться к подключению' : d.url ? 'Сменить ИИ' : 'Выбрать ИИ'}</button>
+        </div>` : ''}
+      </section>`;
+}
+
+function apHelper(d) {
+    const v = Object.assign({}, d, AP.edits);
+    return `<section class="ap-helper" aria-label="${esc(t('vlm.helper'))}">
+      <label class="vlm-switch ap-switch"><input id="apEnabled" type="checkbox" role="switch" aria-describedby="apHelperHint"${v.enabled ? ' checked' : ''}${apDisabled(d, 'enabled')}>
+        <span><b>${esc(t('vlm.helper'))}</b><small id="apHelperHint">${esc(t('vlm.helper_hint'))}</small>${apLockNote(d, 'enabled')}</span></label>
+      <details class="ap-limits" id="apLimits"${AP.limitsOpen ? ' open' : ''}>
+        <summary>${esc(t('vlm.gruppa_limity'))}<span>${esc(t('vlm.segodnya', {n: d.used_today || 0, m: d.max_per_day}))}</span></summary>
+        <div class="ap-limit-fields">
+          <label>${esc(t('vlm.na_zadachu'))}<input id="apJob" type="number" min="0" max="50" value="${esc(v.max_per_job ?? 3)}"${apDisabled(d, 'max_per_job')}>${apLockNote(d, 'max_per_job')}</label>
+          <label>${esc(t('vlm.v_sutki'))}<input id="apDay" type="number" min="0" max="100000" value="${esc(v.max_per_day ?? 80)}"${apDisabled(d, 'max_per_day')}>${apLockNote(d, 'max_per_day')}</label>
+        </div><p class="ai-note">${esc(t('vlm.limits_hint'))}</p>
+      </details></section>`;
+}
+
+/* Actual requests are independent of the screen-assistant quota and provider selection.
+   Patch only this region after loading so typing in connection settings keeps focus. */
+const AP_PURPOSE = {draft: 'Черновик сценария', plan: 'План по экрану', review: 'Проверка шагов',
+    analyze: 'Разбор запуска', locate: 'Поиск на экране', advise: 'Подсказка', agent: 'Управление телефоном',
+    probe: 'Проверка подключения', connection_test: 'Проверка подключения', unknown: 'Запрос к ИИ'};
+const apUsageNumber = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('ru-RU') : 'Неизвестно';
+
+function apUsageHTML() {
+    const u = AP.usage, d = u?.today;
+    const warning = AP.usageErr ? '<p class="ai-note" role="status">Не удалось обновить расход. <button class="sm" data-usage-refresh>Повторить</button></p>' : '';
+    if (!u || !d || (!(d.calls > 0) && !(u.recent?.length) && u.complete !== false)) return warning;
+    const tokens = u.complete === false ? null : d.tokens?.total;
+    const known = d.reported_tokens?.total;
+    const partial = tokens == null && known > 0 ? `<small>Известно не менее ${apUsageNumber(known)}</small>` : '';
+    const rows = (u.recent || []).slice(0, 5).map(r => `<li><span><b>${esc(AP_PURPOSE[r.purpose] || AP_PURPOSE.unknown)}</b><small>${esc(r.model || 'Модель не указана')} · ${esc(r.day || '')}</small></span>
+        <span>${r.status === 'error' ? '<small class="ap-usage-error">Ошибка</small>' : ''}${apUsageNumber(r.tokens?.total)}<small>токенов</small></span></li>`).join('');
+    return `${warning}<section class="ap-usage" aria-label="Расход ИИ">
+      <h3>Расход сегодня</h3>
+      <dl class="ap-usage-totals"><div><dt>Запросы</dt><dd>${apUsageNumber(d.calls)}</dd></div><div><dt>Токены</dt><dd${tokens == null ? ' class="ap-usage-unknown"' : ''}>${apUsageNumber(tokens)}</dd>${partial}</div></dl>
+      <details class="ap-usage-details" id="apUsageDetails"${AP.usageOpen ? ' open' : ''}>
+      <summary>История и подробности</summary>
+      <p class="ai-note">Все модели · ${esc(u.day || '')}. Отдельно от лимита помощи по экрану.</p>
+      ${d.retry_count || d.errors ? `<p class="ai-note">${d.retry_count ? `Повторных попыток: ${apUsageNumber(d.retry_count)}` : ''}${d.retry_count && d.errors ? ' · ' : ''}${d.errors ? `Запросов с ошибкой: ${apUsageNumber(d.errors)}` : ''}</p>` : ''}
+      ${u.complete === false ? '<p class="ap-usage-error">Учёт неполный: часть данных недоступна.</p>' : tokens == null ? '<p class="ai-note">Не все ответы содержат число токенов.</p>' : ''}
+      ${rows ? `<ul class="ap-usage-list" aria-label="Последние запросы">${rows}</ul>` : ''}
+      <button class="sm" data-usage-refresh${AP.usageBusy ? ' disabled' : ''}>${AP.usageBusy ? 'Обновляю…' : 'Обновить расход'}</button>
+    </details></section>`;
+}
+
+function apUsagePaint() {
+    const host = $('apUsage');
+    if (!host) return;
+    host.innerHTML = apUsageHTML();
+    host.querySelectorAll('[data-usage-refresh]').forEach(b => b.addEventListener('click', apUsageLoad));
+    const details = $('apUsageDetails');
+    if (details) details.addEventListener('toggle', () => { if ($('apUsageDetails') === details) AP.usageOpen = details.open; });
+}
+
+async function apUsageLoad(force = false) {
+    const panel = $('aiSet');
+    if ((AP.usageBusy && force !== true) || !aiSetAlive() || !panel) return;
+    const seq = ++AP.usageSeq;
+    const current = () => AP.usageSeq === seq && $('aiSet') === panel && panel.isConnected && aiSetAlive();
+    AP.usageBusy = true; AP.usageLoaded = true; AP.usageErr = ''; apUsagePaint();
+    try {
+        const data = await api('/api/vlm/usage');
+        if (!current()) return;
+        if (!data?.actual?.today) throw new Error('Usage unavailable');
+        AP.usage = data.actual;
+    } catch (e) {
+        if (current()) AP.usageErr = 'unavailable';
+    } finally {
+        if (current()) { AP.usageBusy = false; apUsagePaint(); }
+    }
+}
+
+function apLockedSummary(d) {
+    const names = {enabled: 'помощь по экрану', url: 'адрес', key: 'ключ', model: 'модель',
+        max_per_job: 'лимит на запуск', max_per_day: 'лимит в сутки'};
+    return (d.locked || []).length ? `<p class="ai-note">${esc(t('vlm.ot_servera', {list: d.locked.map(f => names[f] || f).join(', ')}))}</p>` : '';
+}
+
+function apActions(d) {
+    const editing = AP.sel && AP.sel !== 'local';
+    const canTest = editing || !!d.url;
+    return `<div class="ap-actions">
+      ${AP.status ? `<p id="apStatus" class="ai-msg" data-kind="${AP.status.kind}" role="status" aria-live="polite">${esc(AP.status.text)}</p>` : ''}
+      ${canTest ? `<button class="ap-test" data-pact="test"${AP.busy ? ' disabled' : ''}>${esc(t('vlm.proverit'))}</button>` : ''}
+      <button class="primary" data-pact="${editing ? 'connect' : 'save'}"${AP.busy ? ' disabled' : ''}>${editing ? 'Сохранить и проверить' : esc(t('vlm.sohranit'))}</button>
+      </div>`;
 }
 
 function apTiles() {
@@ -161,32 +372,65 @@ function apTiles() {
     }).join('')}</div>`;
 }
 
+function apModelsHTML(d) {
+    const ms = AP.models || [], selected = AP.model;
+    const unlisted = selected && !ms.includes(selected);
+    const ready = !!apUrl() && !AP.clearKey && (AP.sel === 'custom' || AP.key.trim() || apSavedKey(d, apUrl()));
+    const hint = AP.mBusy ? 'Получаю доступные модели…' : AP.mErr || (ms.length ? 'Список получен от сервиса. Поддержку картинок проверим при подключении.'
+        : ready ? 'Загрузите модели, доступные для этого подключения.' : 'Вставьте ключ, чтобы получить доступные модели.');
+    return `<label class="ap-lbl" for="${AP.manualModel ? 'apModelTxt' : 'apModel'}">Модель</label>
+      ${AP.manualModel ? `<input id="apModelTxt" value="${esc(selected)}" placeholder="Точное имя модели" autocomplete="off" aria-describedby="apModelHint"${apDisabled(d, 'model')}>`
+        : `<select id="apModel" aria-describedby="apModelHint"${apDisabled(d, 'model')}>
+          ${!selected ? '<option value="">Выберите модель</option>' : ''}
+          ${unlisted ? `<option value="${esc(selected)}" selected>${esc(selected)} · выбрана ранее</option>` : ''}
+          ${ms.map(m => `<option value="${esc(m)}"${m === selected ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>`}
+      ${apLockNote(d, 'model')}
+      <p class="ai-note" id="apModelHint" role="status"${AP.mErr ? ' data-kind="warn"' : ''}>${esc(hint)}</p>
+      <div class="ap-model-actions">
+        <button class="sm" data-pact="models"${AP.busy || AP.mBusy || !ready ? ' disabled' : ''}>${AP.mBusy ? 'Загружаю…' : ms.length ? 'Обновить список' : 'Получить модели'}</button>
+        <button class="sm" data-pact="model-manual"${apDisabled(d, 'model')}>${AP.manualModel ? 'Выбрать из списка' : 'Ввести имя вручную'}</button>
+      </div>`;
+}
+
+function apModelsBind() {
+    const m = $('apModel'), input = $('apModelTxt');
+    if (m) m.addEventListener('change', () => { AP.model = m.value; apEdited(); });
+    if (input) input.addEventListener('input', () => { AP.model = input.value; apEdited(); });
+}
+
+function apModelsPaint() {
+    const host = $('apModelsHost');
+    if (!host) return aiSetPaint();
+    const active = typeof document !== 'undefined' && host.contains(document.activeElement) ? document.activeElement : null;
+    const focus = active?.id, start = active?.selectionStart, end = active?.selectionEnd;
+    host.innerHTML = apModelsHTML(W.set || {});
+    host.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
+    apModelsBind();
+    if (focus && $(focus)) {
+        $(focus).focus({preventScroll: true});
+        if (start != null) $(focus).setSelectionRange?.(start, end);
+    }
+}
+
 function apPanel(d) {
     const id = AP.sel, custom = id === 'custom';
     const p = apPreset(id) || {};
     const url = apUrl();
     const saved = apSavedKey(d, url);
-    const st = AP.status;
-    const hints = AP.models && AP.models.length ? [] : (p.models_hint || []).filter(m => m !== AP.model);
-    const ms = AP.models || [];
-    const other = !ms.includes(AP.model) && (AP.model || !ms.length);
-    const modelCtl = ms.length
-        ? `<select id="apModel" aria-label="Модель">${ms.map(m => `<option value="${esc(m)}"${m === AP.model ? ' selected' : ''}>${esc(m)}</option>`).join('')}
-            <option value="__other"${other ? ' selected' : ''}>Другая…</option></select>
-          ${other ? `<input id="apModelTxt" value="${esc(AP.model)}" placeholder="название модели" autocomplete="off" aria-label="Название модели">` : ''}`
-        : `<input id="apModelTxt" value="${esc(AP.model)}" placeholder="название модели" autocomplete="off" aria-label="Название модели">`;
+    const presets = custom && typeof vlmPresets === 'function' ? `<details class="ap-presets"><summary>Модели для управления телефоном</summary>
+        <label>${esc(t('vlm.preset'))}<select id="apPreset" aria-label="${esc(t('vlm.preset'))}"${apDisabled(d, 'model')}>
+          <button type="button"><selectedcontent></selectedcontent></button>
+          ${vlmPresets().map(x => `<option value="${esc(x.id)}" data-model="${esc(x.model || '')}"${x.id === vlmPresetOf(AP.model).id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
+        </select></label><p class="ai-note">${esc(vlmPresetOf(AP.model).hint)}</p></details>` : '';
     return `<div class="ap-panel">
-      <h3>${esc((AP_NAMES[id] || [id])[0])}</h3>
-      ${custom ? `<label>Адрес<input id="apUrl" value="${esc(AP.url)}" placeholder="http://127.0.0.1:1234/v1" autocomplete="off"></label>` : ''}
-      ${p.regions ? `<label>Регион<select id="apRegion">${p.regions.map(r => `<option value="${esc(r.id)}"${r.id === AP.region ? ' selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>` : ''}
+      ${custom ? `<label>Адрес<input id="apUrl" value="${esc(AP.url)}" placeholder="http://127.0.0.1:1234/v1" autocomplete="off"${apDisabled(d, 'url')}>${apLockNote(d, 'url')}</label>` : ''}
+      ${p.regions ? `<label>Регион<select id="apRegion"${apDisabled(d, 'url')}>${p.regions.map(r => `<option value="${esc(r.id)}"${r.id === AP.region ? ' selected' : ''}>${esc(r.title)}</option>`).join('')}</select>${apLockNote(d, 'url')}</label>` : ''}
       <label><span class="ap-lbl">Ключ${custom ? ' (если нужен)' : ''}${!custom && p.key_url ? `<a class="ai-link" href="${esc(p.key_url)}" target="_blank" rel="noopener">Где взять ключ</a>` : ''}</span>
-        <input id="apKey" type="password" value="${esc(AP.key)}" autocomplete="off" placeholder="${saved ? 'ключ сохранён — менять не нужно' : custom ? 'для локальных не нужен' : 'вставьте ключ'}"></label>
-      <div class="ap-field"><span class="ap-lbl">Модель</span>${modelCtl}
-        ${AP.mErr ? `<p class="ai-note" data-kind="warn">${esc(AP.mErr)}</p>` : ''}
-        ${hints.length ? `<div class="ap-hints">${hints.map(m => `<button class="sm" data-pact="hint" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}</div>
+        <input id="apKey" type="password" value="${esc(AP.key)}" autocomplete="off" placeholder="${AP.clearKey && saved ? esc(t('vlm.key_will_delete')) : saved ? 'ключ сохранён — менять не нужно' : custom ? 'для локальных не нужен' : 'вставьте ключ'}"${AP.clearKey && saved ? ' disabled' : apDisabled(d, 'key')}>${apLockNote(d, 'key')}</label>
+      ${saved ? `<div class="ap-key-action"><button class="sm ap-key-delete" data-pact="key-clear" aria-pressed="${AP.clearKey}"${apDisabled(d, 'key')}>${esc(AP.clearKey ? t('vlm.keep_key') : t('vlm.delete_key'))}</button></div>` : ''}
+      <div class="ap-field" id="apModelsHost">${apModelsHTML(d)}</div>
+      ${presets}
       ${p.note ? `<p class="ai-note">${esc(p.note)}</p>` : ''}
-      <button class="primary" data-pact="connect"${AP.busy ? ' disabled' : ''}>Подключить</button>
-      ${st ? `<p class="ai-msg" data-kind="${st.kind}" role="status">${esc(st.text)}</p>` : ''}
       <p class="ai-dim">${custom ? 'Шаги и скриншоты уходят на этот сервер' : 'Шаги и скриншоты уходят к провайдеру'}</p></div>`;
 }
 
@@ -194,59 +438,123 @@ window.aiServerCard = function (d) {
     if (!d) return `${aiErr(W.setErr || 'Настройки не загрузились')}<button data-sact="reload">Повторить</button>`;
     if (AP.list === null) return AP.err
         ? `${aiErr(AP.err)}<button data-pact="reload">Повторить</button>` : '<p class="ai-note">Загружаю…</p>';
-    const connected = !!(d.enabled && d.url);
-    const show = !connected || AP.changing;
-    const done = !AP.sel && AP.status && AP.status.kind !== 'bad' ? `<p class="ai-msg" data-kind="${AP.status.kind}" role="status">${esc(AP.status.text)}</p>` : '';
-    return `${connected ? apChip(d) : ''}${connected ? done : ''}
-      ${show ? apTiles() : ''}
-      ${show && AP.sel && AP.sel !== 'local' ? apPanel(d) : ''}
-      ${show && AP.sel === 'local' ? `<section class="ai-card ap-local" aria-label="Локальная модель">${aiLocalCard()}</section>` : ''}`;
+    const choosing = !AP.sel && (AP.changing || !d.url);
+    if (choosing) return `${apConnection(d, true)}${apTiles()}`;
+    return `${apConnection(d, choosing)}
+      ${AP.sel && AP.sel !== 'local' ? apPanel(d) : ''}
+      ${AP.sel === 'local' ? `<section class="ai-card ap-local" aria-label="Локальная модель">${aiLocalCard()}</section>` : ''}
+      ${apHelper(d)}${apLockedSummary(d)}<div id="apUsage"></div>${apActions(d)}`;
 };
 
 window.aiSetPaint = function () {
     if (!aiSetAlive()) return;
     if (AP.list === null && !AP.loading && !AP.err) apLoad();
     const box = $('aiSet');
-    if ($('mTitle')) $('mTitle').textContent = 'Подключить нейросеть';
+    if ($('mTitle')) $('mTitle').textContent = 'Настройки ИИ';
+    if (W.set && typeof vlmChipSet === 'function' && VLM.data !== W.set) vlmChipSet(W.set);
     box.innerHTML = `<div class="ap">${aiServerCard(W.set)}</div>`;
+    apUsagePaint();
+    if (W.set && !AP.usageLoaded) apUsageLoad();
     box.querySelectorAll('[data-sact]').forEach(b => b.addEventListener('click', aiSetClick));
     box.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
-    const k = $('apKey'), m = $('apModel'), t = $('apModelTxt'), u = $('apUrl'), r = $('apRegion');
+    box.querySelectorAll('[data-sact="connect"]').forEach(b => {
+        if (AP.busy || apLocalBlocked(W.set || {}, b.dataset.m)) b.disabled = true;
+    });
+    const k = $('apKey'), u = $('apUrl'), r = $('apRegion');
+    apModelsBind();
     if (k) {
-        k.addEventListener('input', () => { AP.key = k.value; });
-        k.addEventListener('change', () => { AP.key = k.value.trim(); if (AP.key) apFetchModels(); });
+        k.addEventListener('input', () => {
+            AP.key = k.value.trim(); AP.clearKey = false; apModelsInvalidate(); apEdited(); apModelsPaint();
+            if (AP.key.trim()) AP.modelTimer = setTimeout(apFetchModels, 500);
+        });
+        k.addEventListener('change', () => {
+            AP.key = k.value.trim();
+            if (AP.key && !AP.mBusy && AP.models === null) apFetchModels();
+        });
     }
     if (u) {
-        u.addEventListener('input', () => { AP.url = u.value; });
-        u.addEventListener('change', () => { AP.models = null; AP.mErr = ''; if (AP.url.trim()) apFetchModels(); });
+        u.addEventListener('input', () => {
+            AP.url = u.value; AP.key = ''; AP.clearKey = false;
+            if ($('apKey')) $('apKey').value = '';
+            apModelsInvalidate(); apEdited(); apModelsPaint();
+        });
+        u.addEventListener('change', () => { aiSetPaint(); if (AP.url.trim()) apFetchModels(); });
     }
-    if (t) t.addEventListener('input', () => { AP.model = t.value; });
-    if (m) m.addEventListener('change', () => {
-        AP.model = m.value === '__other' ? '' : m.value;
-        aiSetPaint();
-        if (m.value === '__other' && $('apModelTxt')) $('apModelTxt').focus();
+    if (r) r.addEventListener('change', () => {
+        AP.region = r.value; AP.key = ''; AP.clearKey = false; AP.model = '';
+        apModelsInvalidate(); apEdited(); aiSetPaint();
+        if (apSavedKey(W.set, apUrl())) apFetchModels();
     });
-    if (r) r.addEventListener('change', () => { AP.region = r.value; AP.models = null; AP.mErr = ''; AP.model = ''; aiSetPaint(); if (AP.key || apSavedKey(W.set, apUrl())) apFetchModels(); });
+    for (const [id, field] of [['apEnabled', 'enabled'], ['apJob', 'max_per_job'], ['apDay', 'max_per_day']]) {
+        const input = $(id);
+        if (input) input.addEventListener(field === 'enabled' ? 'change' : 'input', () => {
+            AP.edits[field] = field === 'enabled' ? input.checked : Number(input.value);
+            apEdited();
+        });
+    }
+    const limits = $('apLimits');
+    if (limits) limits.addEventListener('toggle', () => { if ($('apLimits') === limits) AP.limitsOpen = limits.open; });
+    if ($('apPreset')) $('apPreset').addEventListener('change', () => {
+        const preset = vlmPresets().find(p => p.id === $('apPreset').value);
+        if (preset?.model) AP.model = preset.model;
+        apEdited();
+        aiSetPaint();
+    });
 };
 
 function apClick(e) {
     const b = e.currentTarget, a = b.dataset.pact;
+    if (b.disabled) return;
     if (a === 'reload') { AP.err = ''; return apLoad(); }
-    if (a === 'change') { AP.changing = !AP.changing; AP.sel = null; AP.status = null; return aiSetPaint(); }
+    if (a === 'edit') return apPick(apProvOf(W.set)?.id || 'custom');
+    if (a === 'change') {
+        apReadEdits(); AP.selectionSeq++; apModelsInvalidate(); AP.busy = false;
+        AP.changing = !AP.changing || !!AP.sel; AP.sel = null; AP.key = ''; AP.clearKey = false; AP.status = null;
+        return aiSetPaint();
+    }
     if (a === 'pick') return apPick(b.dataset.id);
-    if (a === 'hint') { AP.model = b.dataset.m; return aiSetPaint(); }
+    if (a === 'models') return apFetchModels();
+    if (a === 'model-manual' && !apLocked(W.set || {}, 'model')) {
+        AP.manualModel = !AP.manualModel; apModelsPaint();
+        if (AP.manualModel) $('apModelTxt')?.focus();
+        return;
+    }
+    if (a === 'key-clear' && !apLocked(W.set || {}, 'key')) {
+        AP.clearKey = !AP.clearKey; AP.key = ''; apModelsInvalidate();
+        apEdited(); return aiSetPaint();
+    }
+    if (a === 'hint') { AP.model = b.dataset.m; apEdited(); return aiSetPaint(); }
     if (a === 'connect') return apConnect();
+    if (a === 'save') return apConnect(false);
+    if (a === 'test') return apTest();
 }
 
 /* Локальная модель подключается старым обработчиком; после успеха схлопываем окно до строки «сейчас». */
 (function () {
     const old = aiSetClick;
     window.aiSetClick = async function (e) {
-        const a = e.currentTarget.dataset.sact;
+        const a = e.currentTarget.dataset.sact, model = e.currentTarget.dataset.m;
+        const current = apDialogOwner();
+        if (a === 'connect') {
+            if (AP.busy || !current() || apLocalBlocked(W.set || {}, model)) return;
+            apReadEdits(); AP.busy = true; AP.status = null; aiSetPaint();
+        }
         await old.call(this, e);
-        if (a === 'connect' && W.probe && apProvOf(W.set) && apProvOf(W.set).id === 'local') {
-            AP.status = apProbeStatus(W.probe);
-            if (AP.status.kind !== 'bad') { AP.sel = null; AP.changing = false; }
+        if (a === 'connect' && current()) {
+            apUsageLoad(true);
+            AP.busy = false;
+            if (!W.localMsg && W.set && apProvOf(W.set)?.id === 'local' && W.set.model === model) {
+                const probe = W.probe;
+                // Подключение не включает помощника само: применяем именно состояние формы.
+                if (Object.keys(AP.edits).length) {
+                    await apConnect(false);
+                    if (!current()) return;
+                    if (AP.status?.kind === 'bad') return;
+                }
+                AP.status = probe ? apProbeStatus(probe) : {kind: 'warn', text: 'Модель подключена. Связь не проверена.'};
+                if (AP.status.kind === 'bad') AP.status.text = t('vlm.saved_check_failed', {text: AP.status.text});
+                AP.sel = null; AP.changing = false; AP.key = ''; AP.clearKey = false;
+            }
             aiSetPaint();
         }
     };

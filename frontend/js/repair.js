@@ -144,9 +144,9 @@ function repairParseSel(args) {
 }
 
 /* Патч цели для POST /api/jobs/<id>/decide: то, что принимает
-   farm.context.normalize_target. Без img: при той же ширине имя кропа
-   переиспользуется, так что старый img бегущей задачи указывает на
-   переписанный файл; резолвер идёт по sel/text/at. text: [] нужен, когда у
+   farm.context.normalize_target. img: null исключает старый кроп из
+   замороженного запуска: новая картинка сохранена для следующего запуска,
+   а этот повтор ищет исправленную цель по sel/text/at. text: [] нужен, когда у
    нового шага текстов нет: click_target заменяет только присланные ключи, и
    без него остались бы тексты старого шага. */
 function repairPatchFromStep(step) {
@@ -176,6 +176,7 @@ function repairPatchFromStep(step) {
         patch.near = step.near ? repairParseSel(step.near) : null;
         patch.at_rel = (step.within || step.near) && step.point_rel ? step.point_rel.slice() : null;
     }
+    if (Object.keys(patch).length) patch.img = null;
     return patch;
 }
 
@@ -254,7 +255,13 @@ function repairSaveBody(recipe, key, fallbackWidth) {
         body.assets = recipe.assets;
         body.screen_width = recipe.screen_width || fallbackWidth || null;
     }
+    if (recipe.revision) body.expected_revision = recipe.revision;
     return body;
+}
+
+function repairRecipeUrl(o) {
+    return "/api/recorder/recipe/" + encodeURIComponent(o.scenarioKey)
+        + (o.jobId ? "?job_id=" + encodeURIComponent(o.jobId) : "");
 }
 
 /* ------------------------------------------------------------------ DOM */
@@ -343,6 +350,7 @@ function repairMessage(text, retry) {
         + `<p>${esc(text)}</p></div>`,
         '<span class="sp"></span>'
         + (retry ? '<button class="sm" id="rpRetry">Повторить</button>' : '')
+        + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(RP.opts) : '')
         + (RP.opts.scenarioKey ? `<button id="rpEdit">${esc(t('repair.open_editor'))}</button>` : '')
         + '<button class="primary" id="rpClose">Закрыть</button>',
         retry ? 'rpRetry' : 'rpClose')) return;
@@ -394,7 +402,7 @@ async function repairLoad() {
     let recipe, dump;
     try {
         [recipe, dump] = await Promise.all([
-            repairRequest('/api/recorder/recipe/' + encodeURIComponent(o.scenarioKey)),
+            repairRequest(repairRecipeUrl(o)),
             repairRequest(o.dumpUrl),
         ]);
     } catch (e) {
@@ -429,7 +437,7 @@ async function repairLoad() {
 function repairPicker() {
     const o = RP.opts, hold = o.mode === 'hold';
     const n = o.stepIndex + 1;
-    const banner = hold
+    const banner = o.rolloutGroup ? 'Укажите новую цель. Сначала создадим кандидата, затем отдельно проверим копию сценария на одном телефоне.' : hold
         ? t('repair.pick_hold', {n})
         : t('repair.pick_fail', {n});
     const boxes = RP.list.map((node, i) => {
@@ -448,9 +456,10 @@ function repairPicker() {
         </div>
         <p class="rp-hover" id="rpHover" aria-live="polite"></p>
         </div><div class="rp-selection"><div class="rp-diff" id="rpDiff"></div>
-        <p class="rp-hint">${esc(hold ? t('repair.effect_hold') : t('repair.effect_fail'))}</p></div></div>
+        <p class="rp-hint">${esc(o.rolloutGroup ? 'Исходный сценарий и старые запуски сейчас не изменятся.' : hold ? t('repair.effect_hold') : t('repair.effect_fail'))}</p></div></div>
         <p class="rp-status" id="rpStatus" role="status"></p>`,
         '<span class="sp"></span>'
+        + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(o) : '')
         + '<button class="sm" id="rpCancel">Отмена</button>'
         + `<button class="primary" id="rpSave">${hold ? 'Сохранить и повторить' : 'Сохранить шаг'}</button>`, 'rpStage')) return;
     $('rpCancel').onclick = closeModal;
@@ -544,7 +553,7 @@ function repairRefresh() {
               + 'Кликните по элементу на экране</div></div>');
     const btn = $('rpSave');
     disableWithReason(btn, !b || RP.busy, 'сначала выберите элемент на экране');
-    btn.textContent = RP.confirmed ? 'Всё равно заменить'
+    btn.textContent = RP.opts.rolloutGroup ? 'Создать кандидата' : RP.confirmed ? 'Всё равно заменить'
         : (RP.opts.mode === 'hold' ? 'Сохранить и повторить' : 'Сохранить шаг');
 }
 
@@ -610,6 +619,19 @@ function repairPost(path, data) {
 async function repairSubmit() {
     if (RP.busy || !RP.built) return;
     const o = RP.opts, hold = o.mode === 'hold';
+    if (o.rolloutGroup) {
+        const token = RP.token;
+        repairBusy(true, 'Готовлю кандидата…');
+        try {
+            const data = await repairRolloutCandidate(o, RP.built);
+            if (token !== RP.token || repairSession() !== 'live') return;
+            closeModal();
+            await repairRolloutOpen(data.id);
+        } catch (e) {
+            if (token === RP.token && repairSession() === 'live') { repairBusy(false); repairStatus(e.message, 'bad'); }
+        }
+        return;
+    }
     /* Колбэк берём сейчас: RP.opts к концу сохранения может принадлежать уже
        другому диалогу. */
     const done = o.onDone;
@@ -625,7 +647,7 @@ async function repairSubmit() {
     let fresh, step, sent = false;
     try {
         /* Свежий рецепт: за время выбора его могли отредактировать. */
-        fresh = await api('/api/recorder/recipe/' + encodeURIComponent(o.scenarioKey));
+        fresh = await api(repairRecipeUrl(o));
         if (!alive()) return;   // закрыли, пока ничего не отправлено
         const plan = repairPlan(fresh, o.stepIndex, o.mode);
         if (!plan.ok) {
@@ -678,7 +700,7 @@ async function repairSubmit() {
         }
         try {
             await repairPost('/api/jobs/' + encodeURIComponent(o.jobId) + '/decide',
-                repairDecideBody(step));
+                {...repairDecideBody(step), held_at: o.heldAt});
         } catch (e) {
             finish();
             if (/не ждёт/.test(e.message)) {

@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import ast
 import copy
 import hashlib
 import json
@@ -23,9 +24,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from .. import config, control, deviations as dv, obstacle, scenarios, stepflow
+from .. import accounts, config, control, deviations as dv, obstacle, scenarios, stepflow, execution, versions
+from .. import compatibility_environment
 from ..explain import explain
-from ..context import (Cancelled, Finished, DeviceContext, HOLD_DECISIONS, HOLD_DROP, HOLD_GO, HOLD_SKIP,
+from ..context import (BudgetReached, Cancelled, Finished, DeviceContext, HOLD_DECISIONS, HOLD_DROP, HOLD_GO, HOLD_SKIP,
                        HOLD_RETRY, HOLD_WORDS, StepFailed, normalize_target)
 from ..recorder import codegen as recorder_codegen, save as recorder_save, steps as recorder_steps
 from .registry import registry
@@ -75,6 +77,7 @@ class Job:
     started_at: float | None = None
     finished_at: float | None = None
     error: str = ""
+    failure_kind: str = ""
     lines: list = field(default_factory=list)
     artifacts: list = field(default_factory=list)
     # Остановка на человеке: чем задача встала, когда, и что человек ответил.
@@ -88,6 +91,9 @@ class Job:
     decision: str = ""
     # Исправленная цель к решению «повторить»; click_target забирает её раз.
     target_patch: dict | None = None
+    operator_actions: list = field(default_factory=list)
+    # Evidence must survive absent/stale line maps and later successful retries.
+    review_flags: list[str] = field(default_factory=list)
     # Отладка: с какого шага начать (с нуля) и во сколько раз замедлить.
     # Один id на одно нажатие «Запустить»: «Запуски» показывают ход именно
     # этого запуска («12 из 40 готово»), а не всей истории.
@@ -104,9 +110,20 @@ class Job:
     step_total: int = 0
     step_label: str = ""
     timeline: list = field(default_factory=list)
+    operations: list = field(default_factory=list)
     # Секунды по причинам (settle | wait_target | sleep | resolve); тот же dict,
     # что у ctx, поэтому растёт вживую. «other» считается при выдаче.
     time_by_reason: dict = field(default_factory=dict)
+    compatibility_environment: dict | None = field(default=None, repr=False)
+    account_bindings: list[dict] | None = field(default=None, repr=False)
+    account_platforms: list[str] | None = field(default=None, repr=False)
+    task_package_id: str = ""
+    task_row_id: str = ""
+    task_attempt: int = 0
+    _package_execution_revision: str = field(default="", repr=False)
+    _package_bundle_revision: str = field(default="", repr=False)
+    _package_service: object | None = field(default=None, repr=False)
+    _scenario: object | None = field(default=None, repr=False)
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _decided: threading.Event = field(default_factory=threading.Event, repr=False)
     _state_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
@@ -133,9 +150,15 @@ class Job:
     def to_dict(self, with_log: bool = False) -> dict:
         d = {
             "id": self.id,
+            "task_package_id": self.task_package_id,
+            "task_row_id": self.task_row_id,
+            "task_attempt": self.task_attempt,
             "scenario_key": self.scenario_key,
             "scenario_name": self.scenario_name,
+            "execution_revision": getattr(self._scenario, "execution_revision", self._package_execution_revision),
+            "execution_bundle_revision": getattr(self._scenario, "execution_bundle_revision", self._package_bundle_revision),
             "serial": self.serial,
+            "account_bindings": copy.deepcopy(self.account_bindings),
             "device_name": self.device_name,
             "params": self.params,
             "status": self.status,
@@ -149,7 +172,8 @@ class Job:
             # доехать запасным слоем (шаблон/координаты) с пониженным запасом
             # прочности. Без этого поля узнать об этом можно было только
             # сверив id задачи со списком «Отклонения» вручную.
-            "degraded": dv.deviations.job_has_kind(self.id, dv.LAYER),
+            "degraded": "fallback" in self.review_flags or dv.deviations.job_has_kind(self.id, dv.LAYER),
+            "review_flags": list(self.review_flags),
             "log_size": len(self.lines),
             "held_reason": self.held_reason,
             "held_kind": self.held_kind,
@@ -157,6 +181,7 @@ class Job:
             "held_at": self.held_at,
             "held_hint": self.held_hint,
             "decision": self.decision,
+            "operator_actions": [dict(a) for a in self.operator_actions],
             "batch": self.batch,
             "start_step": self.start_step,
             "stop_step": self.stop_step,
@@ -168,18 +193,20 @@ class Job:
             # Можно ли починить остановку кликом по скрину. Читает рецепт с
             # диска, поэтому только у задач, которые сейчас ждут.
             "repairable": self.status == HELD and self.held_kind not in ("blind", "lost")
-                          and hold_repairable(self.scenario_key, self.step_index),
+                          and hold_repairable(self.scenario_key, self.step_index, self._scenario),
         }
         d["time_by_reason"] = self.time_report()
         if self.error:
-            d["error_info"] = explain(self.error)
+            d["error_info"] = explain(self.error, kind=self.failure_kind)
         if with_log:
+            d["compatibility_environment"] = compatibility_environment.for_job(self)
             d["timeline"] = [dict(t) for t in self.timeline]
+            d["operations"] = [dict(op) for op in self.operations]
             d["log"] = self.lines
         return d
 
 
-def hold_repairable(scenario_key: str, step_index: int) -> bool:
+def hold_repairable(scenario_key: str, step_index: int, scenario=None) -> bool:
     """Чинится ли остановленный шаг кликом по скрину (repair.js, режим hold).
 
     Зеркало repairPlan(..., 'hold'): шаг — click с селектором, и рендерится он
@@ -190,7 +217,9 @@ def hold_repairable(scenario_key: str, step_index: int) -> bool:
     """
     if not scenario_key or step_index < 0:
         return False
-    steps = (recorder_save.load_recipe(scenario_key) or {}).get("steps") or []
+    recipe = (_recipe_for(scenario) if scenario is not None
+              else recorder_save.load_recipe(scenario_key) or {})
+    steps = recipe.get("steps") or []
     if step_index >= len(steps):
         return False
     step = steps[step_index]
@@ -207,7 +236,7 @@ STEP_SHOT_QUALITY = 55
 def _step_shot(job: Job, entry: dict) -> None:
     """Снимок экрана после шага — чтобы в отчёте было видно, что вышло.
     В повторе по кругу файл один на шаг: остаётся последний проход."""
-    if not job.step_shots or entry.get("status") == "failed":
+    if not job.step_shots or entry.get("status") == "failed" or entry.get("private_screen"):
         return
     name = f"step_{entry['i'] + 1:02d}.jpg"
     try:
@@ -242,8 +271,17 @@ def _open_step(job: Job, index: int, labels: list) -> None:
     job.add_line(f"▶ шаг {index + 1}/{job.step_total}: {job.step_label}")
 
 
+def _note_account_check(job: Job, record: dict) -> None:
+    if job.timeline:
+        entry = job.timeline[-1]
+        entry["private_screen"] = True
+        entry.setdefault("account_checks", []).append(dict(record))
+
+
 def _mark_step(job: Job, status: str) -> None:
     """Пометить текущий шаг: retried/blind/skipped/failed (сильнейший статус остаётся)."""
+    if status in ("skipped", "blind") and status not in job.review_flags:
+        job.review_flags.append(status)
     if not job.timeline:
         return
     rank = {"ok": 0, "retried": 1, "blind": 2, "skipped": 3, "failed": 4}
@@ -258,6 +296,8 @@ def _note_layer(job: Job, hit) -> None:
     В повторе по кругу шаг один на все проходы: побеждает худший слой —
     один «запасной» проход среди сотни чистых нельзя затирать чистым.
     """
+    if hit.layer != "selector" and "fallback" not in job.review_flags:
+        job.review_flags.append("fallback")
     if not job.timeline:
         return
     cur = job.timeline[-1]
@@ -271,6 +311,17 @@ def _note_layer(job: Job, hit) -> None:
 def _app_version(job: Job) -> dict | None:
     """Версия целевого приложения для шапки отчёта: пакет берётся из
     параметров запуска; устройство недоступно или пакета нет — просто None."""
+    # A single explicit recorded app has bounded before/after observations.
+    # Reuse those facts instead of making another ADB call or guessing params.
+    environment = compatibility_environment.for_job(job)
+    apps = (environment or {}).get("apps", [])
+    if len(apps) == 1:
+        app = apps[0]
+        before, after = app.get("before") or {}, app.get("after") or {}
+        version = (before.get("version_name"), before.get("version_code"))
+        if (all(version) and version == (after.get("version_name"), after.get("version_code"))
+                and str(version[1]).isdigit()):
+            return {"package": app["package"], "name": version[0], "code": int(version[1])}
     pkg = (job.params or {}).get("package")
     if not pkg or not isinstance(pkg, str):
         return None
@@ -284,9 +335,7 @@ def _app_version(job: Job) -> dict | None:
 
 def _finish_timeline(job: Job, art_dir: Path) -> None:
     """Закрыть последний шаг и положить отчёт `report.json` рядом с артефактами."""
-    if not job.timeline:
-        return
-    last = job.timeline[-1]
+    last = job.timeline[-1] if job.timeline else {}
     if "open" in last:
         last["secs"] = round(last.get("secs", 0) + time.time() - last.pop("open"), 2)
         if job.status == PASSED:
@@ -294,10 +343,16 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
     job.timeline.sort(key=lambda t: t["i"])   # после повторов — снова по порядку шагов
     try:
         report = {"job": job.id, "scenario": job.scenario_name,
+                  "execution_revision": getattr(job._scenario, "execution_revision", ""),
+                  "execution_bundle_revision": getattr(job._scenario, "execution_bundle_revision", ""),
+                  "execution_dependencies": getattr(job._scenario, "execution_dependencies", {}),
+                  "operator_actions": [dict(a) for a in job.operator_actions],
+                  "review_flags": list(job.review_flags),
+                  "operations": [dict(op) for op in job.operations],
                   "device": job.device_name, "status": job.status,
                   "error": job.error,
                   "time_by_reason": job.time_report(),
-                  "error_info": explain(job.error) if job.error else None,
+                  "error_info": explain(job.error, kind=job.failure_kind) if job.error else None,
                   "serial": job.serial, "finished_at": job.finished_at,
                   "app_version": _app_version(job),
                   "steps": [{"layer": None, "detail": "", "degraded": False,
@@ -307,6 +362,10 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
             json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
     except OSError as e:
         job.add_line(f"отчёт не записался: {e}")
+    from .. import block_verification
+    block_verification.record_completed(job)
+    from .. import device_run_evidence
+    device_run_evidence.record_completed(job)
 
 
 def step_index_from_frames(frames, scenario_path, line_map: dict) -> int:
@@ -332,6 +391,11 @@ def step_index_from_exc(exc: BaseException, scenario_path, line_map: dict) -> in
                                   scenario_path, line_map)
 
 
+def _recipe_for(sc) -> dict:
+    frozen = getattr(sc, "execution_recipe", None)
+    return frozen if frozen is not None else (recorder_save.load_recipe(sc.key) or {})
+
+
 def verified_line_map(sc) -> dict:
     """Карта «строка .py → шаг» — только если она описывает код, который РЕАЛЬНО шёл.
 
@@ -345,13 +409,18 @@ def verified_line_map(sc) -> dict:
     """
     if sc is None or not getattr(sc, "recorded", False):
         return {}
-    рецепт = recorder_save.load_recipe(sc.key) or {}
+    рецепт = _recipe_for(sc)
     ожидаемый = рецепт.get("code_sha256")
     if not ожидаемый:
         return _rebuilt_line_map(sc, рецепт)
     if ожидаемый != getattr(sc, "sha256", ""):
         return {}
-    return recorder_save.load_line_map(sc.key)
+    if getattr(sc, "execution_recipe", None) is None:
+        return recorder_save.load_line_map(sc.key)
+    try:
+        return {int(k): int(v) for k, v in (рецепт.get("line_map") or {}).items()}
+    except (AttributeError, TypeError, ValueError):
+        return {}
 
 
 def _rebuilt_line_map(sc, рецепт: dict) -> dict:
@@ -550,7 +619,8 @@ def _record_hold(job: Job, что: str, miss: str = "", sc=None, obstacle: str =
             step_index=step_index,
             miss=miss,
             obstacle_file=obstacle,
-            signature=f"hold|{job.id}",
+            signature=f"hold|{job.id}|{job.held_at}",
+            held_at=job.held_at,
         )
     except Exception as e:  # noqa: BLE001 — запись не должна ломать остановку
         job.add_line(f"отклонение об остановке не записалось: {e}")
@@ -623,12 +693,13 @@ def _mark_failed_step(job: Job, ctx, art_dir: Path | None = None, sc=None) -> No
     # Слепок цели из записи («что ожидали увидеть») — рядом с кадром падения.
     try:
         if art_dir is not None and sc is not None and getattr(sc, "recorded", False):
-            steps = (recorder_save.load_recipe(sc.key) or {}).get("steps", [])
+            steps = _recipe_for(sc).get("steps", [])
             crop = steps[last["i"]].get("crop") if 0 <= last["i"] < len(steps) else None
             if crop:
                 if not isinstance(crop, str) or not recorder_save.ASSET_RE.fullmatch(crop):
                     raise ValueError("недопустимое имя снимка цели")
-                data = (recorder_save.assets_dir(sc.key) / crop).read_bytes()
+                assets = Path(sc.path).with_name(Path(sc.path).stem + "_assets")
+                data = (assets / crop).read_bytes()
                 (art_dir / "99_expected.png").write_bytes(data)
                 last["expected"] = "99_expected.png"
     except Exception as e:  # noqa: BLE001 — отчёт важнее слепка
@@ -642,9 +713,84 @@ def _step_labels(sc) -> list:
     """Подписи шагов из рецепта; пусто у написанных руками сценариев."""
     if not getattr(sc, "recorded", False):
         return []
-    рецепт = recorder_save.load_recipe(sc.key) or {}
+    рецепт = _recipe_for(sc)
     return [recorder_steps.label_of(st) for st in рецепт.get("steps", [])
             if isinstance(st, dict)]
+
+
+def _account_platforms(sc) -> list[str] | None:
+    """Known account requirements from frozen root and static ctx.run closure.
+
+    Dynamic/legacy requirements stay conservative. This is an initial status
+    filter, not app-session proof; ctx.account also checks every actual read.
+    """
+    paths = getattr(getattr(sc, 'execution_scenarios', None), 'paths', None)
+    if not isinstance(paths, dict):
+        return None
+    pending, seen, platforms = [sc.key], set(), set()
+    while pending:
+        key = pending.pop()
+        if key in seen:
+            continue
+        if key not in paths:
+            return None
+        seen.add(key)
+        try:
+            raw = Path(paths[key]).read_bytes()
+            tree = ast.parse(raw)
+            blocks, dynamic = execution._blocks(raw)
+        except (OSError, SyntaxError, ValueError):
+            return None
+        if dynamic:
+            return None
+        pending.extend(blocks - seen)
+        calls = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        context_names = {n.args.args[0].arg for n in tree.body
+                         if isinstance(n, ast.FunctionDef) and n.name == 'run' and n.args.args}
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                imported.update(a.asname or a.name.split('.')[0] for a in node.names)
+                modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or '']
+                if getattr(node, 'level', 0) or any(m.split('.')[0] in paths for m in modules):
+                    return None  # Local helpers can hide account/run dependencies.
+            if isinstance(node, ast.Attribute) and node.attr in ('account', 'check_account_screen') and id(node) not in calls:
+                return None  # Aliased account method.
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Name) and node.func.id in {'getattr', 'eval', 'exec'}:
+                return None
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ('account', 'check_account_screen'):
+                arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == 'platform'), None)
+                if not isinstance(arg, ast.Constant) or arg.value not in accounts.PLATFORMS:
+                    return None
+                platforms.add(arg.value)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                receiver = node.func.value if isinstance(node.func, ast.Attribute) else node.func
+                if (isinstance(receiver, ast.Name) and receiver.id in imported
+                        and any(isinstance(a, ast.Name) and a.id in context_names for a in node.args)):
+                    return None
+    return sorted(platforms)
+
+
+def clean_trial(job: Job) -> bool:
+    """The same conservative evidence gate for ordinary trials and CSV packages."""
+    return job.status == PASSED and not job.operator_actions and not job.review_flags and not any(
+        t.get("degraded") or t.get("status") in ("skipped", "blind") for t in job.timeline)
+
+
+def _package_done(job: Job) -> None:
+    # Also covers pre-start failures/cancellation, before package snapshot release.
+    from .. import device_run_evidence
+    device_run_evidence.record_completed(job)
+    if job._package_service is not None:
+        try:
+            job._package_service.job_done(job)
+        except Exception:
+            # Keep the durable nonterminal attempt: restart reports unknown and
+            # no retry/start gate can infer success from this in-memory job.
+            log.exception("task package terminal write failed for %s", job.id)
 
 
 def _execute(job: Job) -> None:
@@ -690,7 +836,7 @@ def _execute(job: Job) -> None:
     try:
         art_dir.mkdir(parents=True, exist_ok=True)
         job.add_line(f"старт «{job.scenario_name}» на {job.device_name}")
-        sc = scenarios.get(job.scenario_key)
+        sc = job._scenario or scenarios.get(job.scenario_key)
         if sc is None or sc.module is None:
             raise StepFailed("сценарий пропал или не загружается")
 
@@ -707,7 +853,14 @@ def _execute(job: Job) -> None:
             scenario_name=job.scenario_name,
             hold=lambda что, miss="", kind="", obstacle="": _hold(job, что, miss, sc, kind, obstacle),
             take_target_patch=lambda: _take_patch(job),
+            account_bindings=job.account_bindings,
+            account_platforms=job.account_platforms,
         )
+        ctx.operation_note = job.operations.append
+        ctx._execution_scenarios = getattr(sc, "execution_scenarios", None)
+        ctx.check_cancel()  # Validate accepted accounts before any device operation.
+        compatibility_environment.capture_run_environment(job)
+        ctx._compatibility_package = lambda package: compatibility_environment.capture_run_environment(job, package)
         control.clear_logcat(job.serial)
         job.time_by_reason = ctx.time_by_reason
         ctx.speed = job.speed
@@ -726,7 +879,10 @@ def _execute(job: Job) -> None:
                          f"экран должен быть в нужном состоянии")
         ctx.step_mark = lambda st: _mark_step(job, st)
         ctx.layer_note = lambda hit: _note_layer(job, hit)
+        ctx.account_check_note = lambda record: _note_account_check(job, record)
         try:
+            if job._package_service is not None:
+                job._package_service.before_scenario(job)
             if line_map:
                 with stepflow.StepTracer(module.run.__code__, line_map,
                                          lambda i: _open_step(job, i, labels)):
@@ -734,6 +890,10 @@ def _execute(job: Job) -> None:
             else:
                 module.run(ctx)
         except Finished as e:
+            # An exhausted budget is a successful stop, not a full execution.
+            # A final nested call may already cover every outer timeline index.
+            if isinstance(e, BudgetReached) and 'budget_exhausted' not in job.review_flags:
+                job.review_flags.append('budget_exhausted')
             job.add_line(f"сценарий закончен досрочно: {e}")
         # Финальный adb-вызов мог вернуться уже после принятой отмены.
         # Проверка и публикация успеха атомарны относительно Runner.cancel.
@@ -749,6 +909,7 @@ def _execute(job: Job) -> None:
         job.add_line("отменено")
     except (Exception, SystemExit) as e:  # noqa: BLE001 — sys.exit in a script must not kill its worker
         job.status = FAILED
+        job.failure_kind = getattr(e, "failure_kind", "") if isinstance(e, StepFailed) else ""
         job.error = f"{type(e).__name__}: {e}"
         job.add_line("ОШИБКА " + job.error)
         _mark_step(job, "failed")
@@ -756,8 +917,9 @@ def _execute(job: Job) -> None:
             job.add_line(traceback.format_exc(limit=6))
         # Сначала артефакты, потом отклонение: оно ссылается на слепок
         # преграды, и до его записи ссылаться было бы не на что.
-        _collect_failure_artifacts(job, art_dir)
-        _mark_failed_step(job, ctx, art_dir, sc)
+        if not getattr(e, "private_screen", False):
+            _collect_failure_artifacts(job, art_dir)
+            _mark_failed_step(job, ctx, art_dir, sc)
         try:
             idx = (step_index_from_exc(e, sc.path, verified_line_map(sc))
                    if sc is not None else -1)
@@ -766,6 +928,7 @@ def _execute(job: Job) -> None:
             idx = -1
         _record_failure(job, art_dir, idx, getattr(e, "miss", "") or "")
     finally:
+        compatibility_environment.seal_run_environment(job)
         job.finished_at = time.time()
         registry.release(job.serial, job.id)
         _finish_timeline(job, art_dir)
@@ -797,6 +960,9 @@ class Trial:
     started: int = 0    # сколько телефонов получили задачи после пробы
     skipped: int = 0    # сколько пропущено: к моменту запуска не в сети
     error: str = ""
+    review_required: bool = False
+    _scenario: object | None = field(default=None, repr=False)
+    _account_bindings: dict | None = field(default=None, repr=False)
     _launch_pending: bool = field(default=True, repr=False)
     _cancelled_serials: set[str] = field(default_factory=set, repr=False)
 
@@ -807,6 +973,7 @@ class Trial:
             "serial": self.serial,
             "device_name": self.device_name,
             "job_status": job.status if job else "",
+            "review_required": self.review_required,
             "rest": len(self.rest),
             "started": self.started,
             "skipped": self.skipped,
@@ -831,10 +998,11 @@ class Runner:
     def submit(self, scenario_key: str, serials: list[str], params: dict | None = None,
                repeat: int = 1, start_step: int = 0, speed: float = 1.0,
                stop_step: int | None = None, batch: str | None = None,
-               step_shots: bool = False) -> list[Job]:
+               step_shots: bool = False, *, _scenario=None,
+               expected_version: str | None = None, _account_bindings=None) -> list[Job]:
         repeat = normalize_repeat(repeat)
         serials = list(dict.fromkeys(serials))
-        sc = scenarios.get(scenario_key)
+        sc = _scenario or scenarios.get(scenario_key)
         if sc is None:
             raise ValueError(f"сценарий «{scenario_key}» не найден")
         if sc.error:
@@ -864,6 +1032,14 @@ class Runner:
             if dev is None:
                 raise ValueError(f"устройство {serial} не подключено")
             devices.append((serial, dev))
+        sc = execution.freeze(sc)
+        if expected_version is not None and versions.version_of(_recipe_for(sc).get("steps", [])) != expected_version:
+            raise ValueError("сценарий изменён: повторите проверку версии")
+        bindings = (accounts.snapshot_bindings(serials) if _account_bindings is None
+                    else _account_bindings)
+        account_platforms = _account_platforms(sc)
+        if any(serial not in bindings for serial in serials):
+            raise ValueError('нет принятого снимка привязки аккаунтов: создайте новый запуск')
         created: list[Job] = []
         for serial, dev in devices:
             for _ in range(repeat):
@@ -879,6 +1055,9 @@ class Runner:
                     batch=batch,
                     speed=speed,
                     step_shots=bool(step_shots),
+                    _scenario=sc,
+                    account_bindings=copy.deepcopy(bindings[serial]),
+                    account_platforms=account_platforms,
                 )
                 with self._lock:
                     self.jobs[job.id] = job
@@ -891,6 +1070,22 @@ class Runner:
         with self._lock:
             self._prune()   # раз на запуск: проход по журналу, а не по задаче
         return created
+
+    def submit_rows(self, prepared: list[Job], before_enqueue) -> None:
+        """Register a fully validated, durably claimed package without serial dedupe.
+
+        No validation or submit() loop is permitted after the first enqueue.
+        The package service holds this same lock across durable claim/register.
+        """
+        with self._lock:
+            queues = {job.serial: self._queue_for(job.serial) for job in prepared}
+            before_enqueue()  # All worker creation succeeded; durable claim precedes jobs.
+            for job in prepared:
+                self.jobs[job.id] = job
+                self.order.append(job.id)
+            for job in prepared:
+                queues[job.serial].put(job.id)
+            self._prune()
 
     # ---------------------------------------------------------------- проба
     def submit_trial(self, scenario_key: str, serials: list[str], params: dict | None = None,
@@ -910,11 +1105,14 @@ class Runner:
             if registry.get(serial) is None:
                 raise ValueError(f"устройство {serial} не подключено")
         with self._lock:
-            jobs = self.submit(scenario_key, [first], params, 1, batch=batch)
+            bindings = accounts.snapshot_bindings(serials)
+            jobs = self.submit(scenario_key, [first], params, 1, batch=batch,
+                               _account_bindings=bindings)
             job = jobs[0]
             trial = Trial(batch=job.batch, job_id=job.id, serial=first, device_name=job.device_name,
                           rest=[s for s in serials if s != first], scenario_key=scenario_key,
-                          params=copy.deepcopy(job.params), repeat=repeat)
+                          params=copy.deepcopy(job.params), repeat=repeat, _scenario=job._scenario,
+                          _account_bindings=bindings)
             self.trials[job.batch] = trial
             # Задача могла кончиться раньше, чем план лёг в словарь.
             done = job.status in DONE
@@ -936,6 +1134,13 @@ class Runner:
                 log.info("проба %s не прошла (%s): остальные %d ждут", trial.batch,
                          job.status, len(trial.rest))
                 return
+            assisted = bool(job.operator_actions)
+            if not clean_trial(job):
+                trial.state = TRIAL_FAILED
+                trial.review_required = True
+                trial.error = ("Потребовалась помощь оператора. Проверьте сценарий заново без вмешательств."
+                               if assisted else "Есть пропуски или запасные способы поиска. Проверьте результат перед запуском остальных.")
+                return
             trial.state = TRIAL_STARTED
         self._trial_launch(trial)
 
@@ -955,10 +1160,12 @@ class Runner:
             try:
                 if online:
                     self.submit(trial.scenario_key, online, trial.params, trial.repeat,
-                                batch=trial.batch)
+                                batch=trial.batch, _scenario=trial._scenario,
+                                _account_bindings=trial._account_bindings)
                 if trial.repeat > 1:
                     self.submit(trial.scenario_key, [trial.serial], trial.params,
-                                trial.repeat - 1, batch=trial.batch)
+                                trial.repeat - 1, batch=trial.batch, _scenario=trial._scenario,
+                                _account_bindings=trial._account_bindings)
                 trial.started = len(online)
             except (ValueError, TypeError) as e:
                 # Часть задач могла встать; повторная постановка их удвоит.
@@ -1006,11 +1213,12 @@ class Runner:
                     job.held_at = None
                     job.add_line("отмена принята — прерываю на ближайшем шаге")
             if queued:
+                _package_done(job)
                 self._trial_settle(job)
             return True
 
     def decide(self, job_id: str, decision: str,
-               target: dict | None = None) -> bool:
+               target: dict | None = None, *, expected_held_at=...) -> bool:
         """Ответ человека остановленной задаче. False — задача не ждёт ответа.
 
         `target` — исправленная цель click_target, только вместе с «повторить».
@@ -1027,10 +1235,17 @@ class Runner:
         with self._lock:  # двойной клик: второй ответ не должен затирать первый
             if job.status != HELD or job._decided.is_set():
                 return False
+            # A delayed answer belongs to the waiting episode the UI displayed.
+            # Internal callers may omit the check; the HTTP API always supplies it.
+            if expected_held_at is not ... and (isinstance(expected_held_at, bool)
+                                                or expected_held_at != job.held_at):
+                return False
             if decision == HOLD_GO and job.held_kind != "blind":
                 raise ValueError("«продолжить как есть» — только для шага вслепую")
             job.decision = decision
             job.target_patch = патч or None
+            job.operator_actions.append({"step_index": job.step_index, "decision": decision,
+                                         "target_changed": bool(патч), "at": time.time()})
             job.add_line(f"человек решил: {HOLD_WORDS[decision]}")
             job._decided.set()
         return True
@@ -1207,7 +1422,23 @@ class Runner:
             job = self.jobs.get(job_id)
             if job is None or job.status != QUEUED:
                 continue
-            _execute(job)
+            try:
+                if job._package_service is not None:
+                    with self._lock:
+                        if job.status != QUEUED:
+                            continue
+                        job._package_service.before_job(job)
+                        job.status = RUNNING
+                _execute(job)
+            except Exception:
+                if job._package_service is None:
+                    raise
+                job.status = FAILED
+                job.error = "Не удалось завершить учёт строки; проверьте сохранённый исход пакета."
+                job.finished_at = time.time()
+                log.exception("task package execution barrier failed for %s", job.id)
+            finally:
+                _package_done(job)
             self._trial_settle(job)
 
 

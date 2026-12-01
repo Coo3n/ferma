@@ -603,14 +603,25 @@
 }
 
 .recbar-row.sub {
+    position: relative;
     margin-top: var(--s2);
     padding-top: var(--s2);
     border-top: 1px solid var(--line-soft);
 }
 
-/* Exit is a secondary action, save is a distinct primary target. */
-#btnRecModeOff { margin-right: var(--s3); }
-#btnRecSave { flex-shrink: 0; }
+/* Название и сохранение — одна группа; управление телефоном — ниже. */
+.recbar-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
+.recbar-heading h2 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-4); overflow-wrap: anywhere; }
+.recbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; max-width: 100%; }
+#btnRecSave { flex-shrink: 0; max-width: 100%; white-space: normal; }
+#btnRecModeOff { flex: none; color: var(--dim); }
+#btnSwitchPhone.rec-phone-picker { min-width: 0; max-width: min(260px, 100%); gap: var(--s2); }
+#btnSwitchPhone .crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#btnSwitchPhone > .ic { flex: none; }
+@container build (max-width: 520px) {
+    .recbar-heading h2 { flex-basis: 100%; }
+}
+
 
 /* Идёт запись. Единственная в интерфейсе бесконечная анимация — и
    единственная, которой это положено: она не украшение, а индикатор
@@ -780,12 +791,8 @@
    и у состояния записи — без них человек не понимает, что жать и пишется ли
    запись; значками становятся только второстепенные кнопки. */
 @container build (max-width: 900px) {
-    #btnRecPause,
     #btnRecAnchor,
-    #btnRecBranch,
-    #btnRecDiff,
-    #btnMirror,
-    .recbar-row button[onclick="devToolsOpen()"] {
+    #btnMirror {
         font-size: 0;
         gap: 0;
         width: 30px;
@@ -793,7 +800,6 @@
         justify-content: center;
     }
 
-    #btnRecPause span,
     #btnMirror span {
         font-size: 0;
     }
@@ -1125,9 +1131,19 @@
     border-radius: var(--r2);
     box-shadow: 0 10px 30px rgba(0, 0, 0, .55);
 }
-.recmore-pop > button { justify-content: flex-start; color: var(--text); }
+.recmore-pop > button { justify-content: flex-start; color: var(--text); white-space: normal; text-align: left; }
 .recmore-pop > hr { width: 100%; border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
 .recmore-pop > label { padding: 6px 10px; }
+/* Привязка к ряду, а не к кнопке у правого края узкой колонки. */
+@container build (max-width: 600px) {
+    #recMore { position: static; }
+    #recMore > .recmore-pop { left: 0; right: 0; min-width: 0; max-height: 50dvh; overflow-y: auto; }
+}
+@media (pointer: coarse) {
+    .recbar button, .recbar summary, .recmore-pop > label { min-height: 44px; }
+    .rs-head .rs-sel, .rs-head .rs-acts { opacity: 1; }
+}
+
 
 /* Подвал «Всплывающие окна» теперь под списком шагов, а не на холсте. */
 .rec-side { max-height: 30vh; }
@@ -1371,11 +1387,15 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
 
 /* ---------------- выбор на снимке (vpick.js): снимок слева, выбор справа */
 .vp { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--s5, 24px); align-items: start; }
-.vp-shot { display: grid; gap: var(--s2); justify-items: center; }
+.vp-shot { display: grid; gap: var(--s2); justify-items: center; min-width: 0; }
 .vp-shot .rp-stage { max-height: 64vh; }
 .vp-shot .rp-shot { max-height: 64vh; width: auto; max-width: 100%; }
 .vp-again { color: var(--dim); }
-.vp-side { display: grid; gap: var(--s3); align-content: start; min-height: 280px; }
+.vp-list { width: 100%; font-size: var(--fs-2); }
+.vp-list summary { cursor: pointer; color: var(--text2); }
+.vp-list label { display: block; margin: var(--s3) 0 var(--s1); }
+.vp-list select { width: 100%; min-width: 0; }
+.vp-side { display: grid; gap: var(--s3); align-content: start; min-height: 280px; min-width: 0; }
 .vp-empty { display: grid; justify-items: center; gap: var(--s2); padding: var(--s6, 40px) var(--s4); text-align: center;
     border: 1.5px dashed var(--line); border-radius: var(--r3); color: var(--dim); }
 .vp-empty .ic { width: 28px; height: 28px; color: var(--accent); }
@@ -1408,7 +1428,12 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
 .vp-box.hov { outline: 2px solid var(--accent-line); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .vp-box.pick { outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
-@media (max-width: 760px) { .vp { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+    .vp { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+    .vp-shot .rp-stage, .vp-shot .rp-shot { max-height: 42vh; }
+    .vp-side { min-height: 0; }
+    .vp-empty { padding: var(--s3); }
+}
 
 /* ---------------- «Окна-помехи»: правило — строка с миниатюрой окна */
 .pop { padding: var(--s3) var(--s4) var(--s4); gap: var(--s3); }
@@ -1438,9 +1463,9 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
 .pop-edit-acts { display: flex; gap: var(--s2); justify-content: flex-end; }
 .pop-field { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .pop-lbl { min-width: 90px; color: var(--dim); font-size: var(--fs-2); }
-.pop-seg { display: inline-flex; padding: 2px; border-radius: var(--pill); background: var(--bg); }
+.pop-seg { display: inline-flex; max-width: 100%; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--r2); background: var(--bg); }
 .pop-seg button { min-height: 28px; padding: 0 var(--s3); border: 0; border-radius: var(--pill); background: transparent;
-    color: var(--text2); font-size: var(--fs-2); white-space: nowrap; }
+    color: var(--text2); font-size: var(--fs-2); white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .pop-seg button::before { content: none; }
 .pop-seg button[aria-checked="true"] { background: var(--accent-dim); color: var(--text); font-weight: 600; }
 .pop-run { max-width: 240px; }
@@ -1521,8 +1546,34 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 }
 .addpick-g .addpick-hint { font-size: var(--fs-1); white-space: normal; overflow-wrap: anywhere; }
 
-.rec-save-options { margin-block: var(--s3); }
-.rec-save-options > summary { cursor: pointer; color: var(--text2); margin-bottom: var(--s2); }
+/* Saving asks for identity first; execution choices stay available on demand. */
+.sheet:has(.rec-save-form) { width: 480px; max-width: calc(100vw - 32px); }
+.sheet:has(.rec-save-form) :is(.mhead, .mbody, .macts) { padding: var(--s4) var(--s5); }
+.rec-save-form { display: grid; gap: var(--s3); min-width: 0; }
+.rec-save-field { display: grid; gap: var(--s2); }
+.rec-save-field > label { color: var(--text2); font-size: var(--fs-2); }
+.rec-save-name { padding-bottom: var(--s1); }
+.rec-save-name > label { color: var(--text); font-size: var(--fs-3); font-weight: 600; }
+.rec-save-name > input { min-height: 42px; font-size: var(--fs-4); }
+.rec-save-form > details > summary { min-height: var(--ctl); cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
+.rec-save-form > details > summary:hover { color: var(--text); }
+.rec-save-description > input { margin-top: var(--s2); }
+.rec-save-options { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
+.rec-save-advanced { display: grid; gap: var(--s3); padding-top: var(--s3); }
+.rec-save-file { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; color: var(--text2); font-size: var(--fs-2); }
+.rec-save-file > span { color: var(--text); overflow-wrap: anywhere; }
+.rec-save-execution { display: grid; gap: var(--s1); margin: 0; padding: var(--s3) 0 0; border: 0; border-top: 1px solid var(--line-soft); min-width: 0; }
+.rec-save-execution > legend { padding: 0 var(--s2) 0 0; color: var(--text2); font-size: var(--fs-2); }
+.rec-save-check { display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl); font-size: var(--fs-2); }
+.rec-save-check > span { min-width: 0; }
+.rec-save-check small { margin-left: var(--s1); color: var(--dim); font-size: var(--fs-1); }
+.rec-save-form :is(.rec-save-hint, .rec-save-notice) { margin: 0; color: var(--text2); font-size: var(--fs-1); line-height: var(--lh); }
+.rec-save-form .rec-save-hint { color: var(--accent-hi); }
+.rec-save-form #recSaveError { color: var(--bad); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.rec-save-stay { flex: 1 0 100%; display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl); color: var(--text2); font-size: var(--fs-2); }
+@media (max-width: 480px) {
+    .sheet:has(.rec-save-form) :is(.mhead, .mbody, .macts) { padding: var(--s4); }
+}
 
 /* Названия не обрезаем многоточием: «Лайк двойным…» и «Сменить IP (перезап…»
    нельзя было отличить друг от друга. Колонки — по ширине самого окна, а не
@@ -1596,3 +1647,75 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
     .addpick-g .addpick-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .addpick-chip { padding: 0 var(--s2); }
+/* Existing call picker: any saved scenario, current-version evidence, inputs. */
+.rec-block-catalog { display: grid; gap: var(--s3); min-width: 0; }
+.rec-block-catalog p, .rec-block-catalog h3 { margin: 0; }
+.rec-block-catalog > button { justify-self: start; }
+.rec-block-catalog .rb-hint, .rec-block-catalog .rb-description { color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.rb-search { display: grid; gap: var(--s2); font-size: var(--fs-2); }
+.rb-search input { min-width: 0; width: 100%; }
+.rb-list { display: grid; gap: var(--s2); }
+.rb-list .rb-item { display: grid; gap: var(--s2); width: 100%; min-width: 0; text-align: left;
+    white-space: normal; padding: var(--s3) var(--s4); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r2); }
+.rb-list .rb-item:hover { background: var(--panel3); border-color: var(--line-hover); }
+.rb-item-title, .rb-detail-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); }
+.rb-item-title b { font-weight: 600; overflow-wrap: anywhere; }
+.rb-item small, .rb-proof { color: var(--text3); font-size: var(--fs-1); font-weight: 400; }
+.rb-proof.rb-proof-ok { color: var(--accent); }
+.rb-detail-title h3 { font-size: var(--fs-4); overflow-wrap: anywhere; }
+.rb-params { display: grid; gap: var(--s3); }
+.rb-params .bulk-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin: 0; }
+.rb-params :is(input, select, textarea) { width: 100%; min-width: 0; }
+.rec-block-catalog .rb-error { color: var(--bad); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.rb-dependencies { color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.rb-dependencies summary { cursor: pointer; }
+.rb-dependencies[open] > :not(summary) { margin-top: var(--s2); }
+.rec-call-settings { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.rec-call-settings small { color: var(--text2); overflow-wrap: anywhere; }
+.rec-block-catalog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#modal:has(#recBlockCatalog) .macts { gap: var(--s3); }
+#modal:has(#recBlockCatalog) .macts button { min-height: 44px; }
+
+/* Keep the record icon at the same inset as other pult actions. */
+.pult-foot #btnRecBegin { justify-content: flex-start; padding-inline: var(--s3); gap: var(--s2); }
+
+/* Recorder settings retain secondary features behind named groups. */
+.recmore-pop > .recmore-heading { margin: var(--s2) 10px var(--s1); color: var(--text2); font-size: var(--fs-1); font-weight: 600; }
+#recSide > summary { min-height: 44px; align-content: center; }
+/* Rule creation keeps the actual screen as reference, with a clear next action. */
+.vp-popup-rule { grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: var(--s4); }
+.vp-popup-rule .rp-stage, .vp-popup-rule .rp-shot { max-height: 44vh; }
+.vp-popup-rule .vp-side { min-height: 0; }
+.pop-pick-guide { display: grid; align-content: start; justify-items: start; gap: var(--s3); padding-block: var(--s2); }
+.pop-pick-guide h3 { margin: 0; font-size: var(--fs-3); line-height: 1.4; }
+.pop-pick-guide p { margin: 0; max-width: 46ch; color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
+.pop-pick-guide button { max-width: 100%; white-space: normal; }
+@media (max-width: 600px) {
+    .vp-popup-rule { grid-template-columns: minmax(0, 1fr); }
+    .vp-popup-rule .vp-side { grid-row: 1; }
+    .vp-popup-rule .rp-stage, .vp-popup-rule .rp-shot { max-height: 32vh; }
+}
+
+/* Demonstration capture: actions retain their labels in the recorder column. */
+#drRecording { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s3); }
+#drRecording .dr-recording-copy { flex: 1 1 240px; min-width: 0; }
+#drRecording .dr-recording-copy > strong { display: block; line-height: 1.4; }
+#drRecording details { margin-top: var(--s1); color: var(--text2); font-size: var(--fs-2); }
+#drRecording summary { cursor: pointer; }
+#drRecording details p { margin: var(--s2) 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+#drRecording .dr-recording-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--s2); max-width: 100%; }
+#drRecording .dr-recording-actions button { flex: 0 0 auto; min-height: 40px; max-width: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
+#drRecording :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) {
+    #drRecording .dr-recording-copy, #drRecording .dr-recording-actions { flex-basis: 100%; }
+    #drRecording .dr-recording-actions { flex-direction: column; align-items: stretch; }
+}
+
+.blk-ed.account-check-editor { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--s3) var(--s4); }
+.account-check-editor > p, .account-check-editor > details { grid-column: 1 / -1; margin: 0; }
+.account-check-editor .account-check-field { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
+.account-check-editor .account-check-field > label { margin: 0; }
+.account-check-editor .account-check-field > input, .account-check-editor .account-check-field > select { width: 100%; max-width: 100%; }
+.account-check-editor > button { justify-self: start; width: auto; max-width: 100%; }
+.account-check-editor details p { margin: var(--s2) 0 0; overflow-wrap: anywhere; color: var(--text2); }
+@media (max-width: 560px) { .blk-ed.account-check-editor { grid-template-columns: minmax(0, 1fr); } }

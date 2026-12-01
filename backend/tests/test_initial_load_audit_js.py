@@ -47,7 +47,7 @@ const ctx = {console, S:{scenarios:[],jobs:[],scenario:null,job:null},
 ctx.window=ctx;
 vm.createContext(ctx);
 const core = fs.readFileSync(dir+'/core.js','utf8');
-for (const fn of ['emptyBig','setHTML']) {
+for (const fn of ['emptyBig','startPanel','setHTML']) {
   vm.runInContext(core.match(new RegExp('function '+fn+'\\([^]*?^}', 'm'))[0],ctx);
 }
 vm.runInContext(fs.readFileSync(dir+'/'+name+'.js','utf8'),ctx);

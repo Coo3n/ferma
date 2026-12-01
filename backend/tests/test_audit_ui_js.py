@@ -7,6 +7,46 @@ from _node import require_node
 JS = Path(__file__).resolve().parents[2] / "frontend/js"
 
 
+def test_run_autobind_keeps_selection_and_dialog_ownership():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const nodes={rdScen:{value:'one'},rdGo:{disabled:false},modal:{classList:{contains:()=>true}}};
+const requests=[],notices=[];
+const ctx={window:{},S:{scenarios:[{key:'one',needs_accounts:['vk']}],
+ devices:[{serial:'a',online:false}],hidden:new Set()},$:id=>nodes[id],
+ t:k=>k,PLATFORM_NAMES:{vk:'VK'},toast:(...args)=>notices.push(args),
+ post:(url,payload)=>new Promise((resolve,reject)=>requests.push({url,payload,resolve,reject}))};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+vm.runInContext('RD.picked=new Set(["a"]);this.refreshes=0;rdRefresh=()=>refreshes++;rdRenderCheck=()=>{}',ctx);
+(async()=>{
+ const empty=ctx.rdAutobind('vk');
+ assert.equal(requests.length,0,'empty choice must not invoke a farm-wide autobind');
+ await empty;
+ ctx.S.devices[0].online=true;
+ const first=ctx.rdAutobind('vk');ctx.rdAutobind('vk');
+ assert.equal(requests.length,1,'double click sent duplicate bindings');
+ assert.deepEqual(Array.from(requests[0].payload.serials),['a']);
+ nodes.rdScen={value:'one'};const noticesBefore=notices.length;
+ requests[0].resolve({count:1});await first;
+ assert.equal(ctx.refreshes,1,'reopened choice needs a fresh preflight after binding');
+ assert.equal(notices.length,noticesBefore,'late binding reported into replacement dialog');
+ const failing=ctx.rdAutobind('vk');requests[1].reject(Error('offline'));await failing;
+ assert.equal(notices.at(-1)[0],'offline');
+ const retry=ctx.rdAutobind('vk');assert.equal(requests.length,3,'failed binding blocked retry');
+ requests[2].resolve({count:0});await retry;
+ assert.ok(ctx.refreshes>0,'current binding did not refresh readiness');
+ const changed=ctx.rdAutobind('vk');ctx.S.devices[0].online=false;
+ const before=ctx.refreshes;requests[3].resolve({count:1});await changed;
+ assert.equal(ctx.refreshes,before,'late binding applied to changed selection');
+ console.log('autobind cases complete');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    result = subprocess.run([require_node(), "-e", script, str(JS / "rundialog.js")],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "autobind cases complete" in result.stdout
+
+
 def test_run_dialog_invalidates_old_preflight_and_ignores_late_errors():
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
@@ -22,6 +62,8 @@ const ctx={window:{},S:{scenarios:[{key:'one',params:{}},{key:'two',params:{}}],
  return new Promise((resolve,reject)=>requests.push({resolve,reject,payload}));}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 vm.runInContext('rdRenderTrial=()=>{}',ctx);
+// Isolate account preflight races after the Android gate (covered separately).
+ctx.rdReadinessFor=()=>({loading:false,hasErrors:false});
 (async()=>{
  vm.runInContext("RD.picked=new Set(['a'])",ctx);
  const first=ctx.rdPreflight();requests[0].resolve({counts:{ready:1},devices:{a:{status:'ready'}}});await first;
@@ -49,6 +91,13 @@ vm.runInContext('rdRenderTrial=()=>{}',ctx);
  nodes.rdScen.value='one';const launch=ctx.rdGo();ctx.rdRenderCheck();
  assert.equal(nodes.rdGo.disabled,true);await ctx.rdGo();assert.equal(runs.length,1);
  runResponses[0]({batch:'batch'});await launch;
+ // Polling can change readiness without firing a dialog input event. Clicking
+ // the still-visible action must recheck rather than silently doing nothing.
+ ctx.S.devices[0].online=false;
+ await ctx.rdGo();
+ assert.equal(nodes.rdGo.disabled,true,'stale launch button did not refresh readiness');
+ assert.equal(runs.length,1,'changed readiness launched without a new check');
+ vm.runInContext('clearTimeout(RD.timer)',ctx);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
     result = subprocess.run([require_node(), "-e", script, str(JS / "rundialog.js")],
@@ -61,17 +110,20 @@ def test_stale_popup_responses_do_not_restore_or_hide_other_scenario():
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={scSteps:{hidden:false},scPopups:{hidden:false,innerHTML:''}};
 const requests=[];
-const ctx={window:{},$:id=>nodes[id],esc:String,t:k=>k,setHTML:(el,s)=>el.innerHTML=s,
+const ctx={window:{},S:{scenario:'old'},$:id=>nodes[id],esc:String,t:k=>k,setHTML:(el,s)=>el.innerHTML=s,
  api:url=>new Promise((resolve,reject)=>requests.push({resolve,reject,url}))};
 vm.createContext(ctx);
 for(const path of process.argv.slice(1))vm.runInContext(fs.readFileSync(path,'utf8'),ctx);
+ctx.popRuleRow=()=>'<li>current rule</li>';
 (async()=>{
  const old=ctx.popScenarioLoad('old');
+ ctx.S.scenario='code';
  await ctx.renderScenarioSteps({key:'code',editable:false});
  requests[0].resolve({rules:[],packages:[],off:false});await old;
  assert.equal(nodes.scPopups.hidden,true,'late success must not reopen hidden old rules');
- const failed=ctx.popScenarioLoad('old'),current=ctx.popScenarioLoad('current');
- requests[2].resolve({rules:[],packages:[],off:false});await current;
+ ctx.S.scenario='old';const failed=ctx.popScenarioLoad('old');
+ ctx.S.scenario='current';const current=ctx.popScenarioLoad('current');
+ requests[2].resolve({rules:[{id:'current'}],packages:[],off:false});await current;
  assert.equal(nodes.scPopups.hidden,false);
  requests[1].reject(new Error('old failure'));await failed;
  assert.equal(nodes.scPopups.hidden,false,'late failure must not hide current rules');

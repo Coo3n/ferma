@@ -7,6 +7,7 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from dataclasses import replace
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse
 
-from .. import config, versions
+from .. import ai_blocks, ai_trial_commands, config, versions
 from ..devices import registry
 from ..devices.runner import runner
 from ..recorder import save as saver, steps as schema
@@ -71,12 +72,29 @@ def models(payload: dict = Body(...)):
 
 @router.post("/probe")
 def probe_route(payload: dict = Body(default={})):
-    cfg, same = _cfg(payload.get("url"), (payload.get("model") or "").strip() or None)
-    saved = settings.get()
+    with settings._lock:
+        cfg, _ = _cfg(payload.get("url"), (payload.get("model") or "").strip() or None)
     res = probe.run(cfg)
-    if cfg.url == saved.url and cfg.model == saved.model and cfg.url:
-        settings.save({"vision": res["vision"]})
+    # The network probe may outlive a settings change, including a key rotation.
+    # Compare and save together so its result cannot mark another connection.
+    with settings._lock:
+        current = settings.get()
+        same_connection = all(getattr(current, name) == getattr(cfg, name)
+                              for name in ("url", "model", "key"))
+        if (cfg.url and same_connection and "vision" not in settings.locked()
+                and res.get("vision") in ("yes", "no", "unknown")):
+            settings.save({"vision": res["vision"]})
     return res
+
+
+def _block_jobs():
+    with runner._lock:
+        return [job.to_dict(with_log=True) for job in runner.jobs.values() if job.status == 'passed']
+
+
+@router.get("/blocks")
+def composition_blocks():
+    return {"blocks": ai_blocks.catalog(_block_jobs()), "limit": ai_blocks.MAX_BLOCKS}
 
 
 @router.post("/draft")
@@ -84,23 +102,34 @@ def draft(payload: dict = Body(...)):
     task = str(payload.get("task") or "").strip()
     if not task:
         raise HTTPException(400, "опишите задачу словами")
+    answers = [str(a) for a in payload.get("clarify_answers") or []]
+    if review.safety.secret_goal(task, *answers):
+        raise HTTPException(400, "в описании пароль или платёжные данные — такое нейросети не отправляем")
     cfg = settings.get()
     if not cfg.url:
         raise HTTPException(400, "сначала укажите адрес нейросети в настройках")
-    answers = [str(a) for a in payload.get("clarify_answers") or []]
+    if payload.get("use_blocks") is True:
+        try:
+            out = ai_blocks.draft(task, answers, payload.get("blocks"), _block_jobs())
+        except ai_blocks.BlockError as error:
+            status = 409 if error.code in {"stale_bundle", "missing_block", "changed_params", "unverified_block"} else 400
+            raise HTTPException(status, error.detail())
+        except review.ModelReplyError as error:
+            raise _model_error(error)
+        if out["status"] == "steps":
+            out["version"] = versions.version_of(out["steps"])
+        return out
     serial = payload.get("serial")
     if serial and cfg.vision == "yes" and cfg.enabled:
-        full = task + (". " + "; ".join(answers) if answers else "")
+        full = "\n".join([task, *answers])
         try:
             steps = vlm_plan.plan(serial, full)
         except vlm_plan.PlanError as e:
-            plan_failed = str(e)
+            raise HTTPException(400, str(e))
         else:
             steps = _steps(steps)
             return {"status": "steps", "steps": steps, "notes": [], "needs_screen": False,
                     "version": versions.version_of(steps)}
-    else:
-        plan_failed = None
     try:
         out = review.draft_text(task, answers)
     except review.ModelReplyError as e:
@@ -109,8 +138,6 @@ def draft(payload: dict = Body(...)):
         out["version"] = versions.version_of(out["steps"])
         if serial and cfg.vision != "yes":
             out["notes"].append("Модель не подтверждена как видящая картинки — черновик составлен только по тексту.")
-        if plan_failed:
-            out["notes"].append("По экрану не вышло — черновик по тексту. Для сложных задач нужна модель покрупнее.")
     return out
 
 
@@ -176,17 +203,53 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
             current = versions.version_of(_saved_steps(rec["scenario_key"]))
         except HTTPException:
             current = None
+    actions = [dict(a) for a in getattr(job, "operator_actions", [])]
+    flags = list(getattr(job, "review_flags", []))
+    start_step = getattr(job, "start_step", 0) if job else None
+    stop_step = getattr(job, "stop_step", None)
+    # This describes the requested range, not proof of reaching a business goal:
+    # PASSED also covers an explicit early Finished and assisted execution.
+    partial = bool(start_step or stop_step is not None) if job else None
+    review_required = bool(not job or partial or actions or flags or any(
+        t.get("degraded") or t.get("status") in ("skipped", "blind")
+        for t in getattr(job, "timeline", [])))
     d = {"run_id": rec["run_id"], "job_id": rec["job_id"], "version": rec["version"],
          "serial": rec["serial"], "started_at": rec["started_at"],
          "status": job.status if job else "unknown",
+         "execution_revision": getattr(getattr(job, "_scenario", None), "execution_revision", ""),
+         "execution_bundle_revision": getattr(getattr(job, "_scenario", None), "execution_bundle_revision", ""),
          "step_index": job.step_index if job else -1, "step_total": job.step_total if job else 0,
+         "operator_actions": actions, "review_flags": flags,
+         "start_step": start_step, "stop_step": stop_step, "partial_run": partial,
+         "review_required": review_required,
          "is_current": rec["version"] == current}
+    if rec.get('command_id'):
+        d.update(command_id=rec['command_id'], command_state=rec['state'])
     if detail:
         dev = registry.get(rec["serial"])
         d["timeline"] = list(job.timeline) if job else []
-        d["error"] = job.error if job else "задача больше не в журнале фермы"
+        d["error"] = job.error if job else ('Исход команды неизвестен. Проверьте телефон и журнал запусков; автоматического повтора не будет.'
+            if rec.get('state') == 'unknown' else "задача больше не в журнале фермы")
         d["phone_state"] = "online" if dev is not None and dev.online else "offline"
     return d
+
+
+def _recover_trial(rec):
+    if rec['state'] == 'accepted':
+        return rec
+    # Registration in runner.jobs precedes enqueue and is NOT proof of acceptance.
+    # Only a successful submit return can repair a failed accepted-receipt write.
+    accepted = ai_trial_commands.accepted_in_process(rec)
+    if accepted:
+        try:
+            return ai_trial_commands.accept(rec, accepted['job_id'])
+        except (OSError, ai_trial_commands.sqlite3.Error):
+            return accepted
+    return rec
+
+
+def _trial_reply(rec):
+    return {k: rec[k] for k in ('command_id', 'run_id', 'job_id', 'state')}
 
 
 @router.post("/run")
@@ -195,16 +258,48 @@ def run_route(payload: dict = Body(...)):
     serial = str(payload.get("serial") or "")
     if not (key and version and serial):
         raise HTTPException(400, "нужны scenario_key, version и serial")
+    command_id = payload.get('command_id')
+    bound = dict(scenario_key=key, version=version, serial=serial, confirm_risky=payload.get('confirm_risky') is True)
+    if command_id is not None:
+        if (not isinstance(command_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', command_id)
+                or len(key) > 64 or len(version) > 64 or len(serial) > 256):
+            raise HTTPException(400, 'Недопустимая команда AI-проверки.')
+        try:
+            previous = ai_trial_commands.lookup(command_id, bound)
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        if previous:
+            return _trial_reply(_recover_trial(previous))
     steps = _saved_steps(key)
     if versions.version_of(steps) != version:
         raise HTTPException(409, "сюжет изменён")
     risky = review.risky_steps(steps)
-    if risky and not payload.get("confirm_risky"):
+    if risky and not bound['confirm_risky']:
         return JSONResponse({"detail": "в сюжете есть рискованные шаги — нужно подтверждение", "risky": risky},
                             status_code=409)
     versions.snapshot(key, steps, "запуск")
+    if command_id is not None:
+        try:
+            rec, created = ai_trial_commands.claim(command_id, bound)
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        if not created:
+            return _trial_reply(_recover_trial(rec))
+        try:
+            jobs = runner.submit(key, [serial], step_shots=True, expected_version=version,
+                                 batch='ai-' + rec['run_id'])
+        except Exception:
+            # There is no transactional enqueue acknowledgement; even exceptions
+            # may occur after enqueue. Never delete the claim or blindly resubmit.
+            return _trial_reply(_recover_trial(rec))
+        rec = ai_trial_commands.remember_accepted(rec, jobs[0].id)
+        try:
+            rec = ai_trial_commands.accept(rec, jobs[0].id)
+        except (OSError, ai_trial_commands.sqlite3.Error):
+            pass  # Positive in-process receipt remains available for recovery.
+        return _trial_reply(rec)
     try:
-        jobs = runner.submit(key, [serial], step_shots=True)
+        jobs = runner.submit(key, [serial], step_shots=True, expected_version=version)
     except ValueError as e:
         raise HTTPException(400, str(e))
     rec = versions.add_run(key, version, serial, jobs[0].id)
@@ -213,7 +308,9 @@ def run_route(payload: dict = Body(...)):
 
 @router.get("/runs")
 def runs(scenario_key: str = ""):
-    rows = [r for r in versions.all_runs() if not scenario_key or r["scenario_key"] == scenario_key]
+    rows = [r for r in versions.all_runs() + [_recover_trial(r) for r in ai_trial_commands.all_runs()]
+            if not scenario_key or r["scenario_key"] == scenario_key]
+    rows.sort(key=lambda r: r['started_at'])
     cur: dict = {}
     out = []
     for r in reversed(rows):
@@ -228,7 +325,8 @@ def runs(scenario_key: str = ""):
 
 
 def _rec(run_id: str) -> dict:
-    rec = versions.get_run(run_id)
+    rec = ai_trial_commands.get_run(run_id)
+    rec = _recover_trial(rec) if rec else versions.get_run(run_id)
     if rec is None:
         raise HTTPException(404, "запуск не найден")
     return rec
@@ -242,6 +340,8 @@ def run_detail(run_id: str):
 @router.post("/runs/{run_id}/stop")
 def run_stop(run_id: str):
     rec = _rec(run_id)
+    if not rec.get('job_id'):
+        raise HTTPException(409, 'Исход команды неизвестен: найдите задачу в журнале фермы перед остановкой.')
     return {"ok": runner.cancel(rec["job_id"]), "run_id": run_id}
 
 

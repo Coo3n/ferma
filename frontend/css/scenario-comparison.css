@@ -1,0 +1,20 @@
+.scmp-dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: var(--s5); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); overflow: auto; }
+.scmp-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.scmp-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.scmp-header h2 { margin: 0; }
+.scmp-dialog p { margin-block: var(--s3); }
+.scmp-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.scmp-pair > *, .scmp-controls label { min-width: 0; }
+.scmp-controls { margin-block: var(--s4); }
+.scmp-controls label { display: grid; gap: var(--s2); }
+.scmp-controls select { width: 100%; min-height: 44px; }
+.scmp-dialog button { min-height: 44px; }
+.scmp-change { border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s4); margin-top: var(--s4); }
+.scmp-change h3 { margin: 0; overflow-wrap: anywhere; }
+.scmp-field { padding-block: var(--s3); border-bottom: 1px solid var(--line); }
+.scmp-field dt { font-weight: 600; margin-bottom: var(--s2); }
+.scmp-field dd { margin: 0; }
+.scmp-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: var(--s2); padding: var(--s2); border-radius: var(--r1); background: var(--panel2); font-size: var(--fs-2); }
+.scmp-dialog summary { cursor: pointer; padding-block: var(--s3); }
+.scmp-dialog h4 { margin-block: var(--s2); }
+@media (max-width: 640px) { .scmp-dialog { padding: var(--s3); } .scmp-pair { grid-template-columns: minmax(0, 1fr); } }

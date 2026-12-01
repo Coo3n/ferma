@@ -839,6 +839,7 @@ button.held-shot:hover {
 /* Цвет типа — одна переменная: точка, слово и полоса непрочитанного. */
 .dvn--fail, .dk-fail { --dk: var(--bad); }
 .dvn--hold, .dk-hold { --dk: var(--warn); }
+.dvn--hold_history { --dk: var(--text2); }
 .dvn--escape, .dk-escape { --dk: var(--busy); }
 .dvn--branch, .dk-branch { --dk: var(--accent); }
 .dvn--layer, .dk-layer { --dk: var(--warn); }
@@ -965,44 +966,63 @@ button.held-shot:hover {
 .sc-tpl-info {
     display: grid;
     gap: var(--s3);
-    max-width: 560px;
-    margin-top: var(--s4);
-    padding-top: var(--s4);
-    border-top: 1px solid var(--line-soft);
+    margin-top: var(--s2);
     font-size: var(--fs-3);
 }
 
-.sc-tpl-info p {
-    margin: 0;
-    color: var(--text2);
-    line-height: 1.55;
+.sc-tpl-info p { margin: 0; color: var(--text2); line-height: var(--lh); font-size: var(--fs-2); }
+.sc-tpl-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--s2); }
+.sc-tpl-facts .sc-tpl-field { display: grid; align-content: start; gap: var(--s1); min-width: 0; padding: var(--s3); border-radius: var(--r2); background: var(--panel2); }
+.sc-tpl-facts dt { color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.sc-tpl-facts dd { margin: 0; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sc-tpl-facts .sc-tpl-help { margin-top: var(--s1); color: var(--dim); font-size: var(--fs-2); font-weight: 400; line-height: var(--lh); }
+.sc-acts > button { min-height: 36px; }
+.sc-acts .sc-delete { color: var(--dim); }
+.sc-acts .sc-delete:hover { color: var(--bad); }
+
+/* A selected scenario keeps its identity while the work area changes. */
+.sc-detail[data-tab="checks"] > #scSteps,
+.sc-detail[data-tab="checks"] > #scPopups,
+.sc-detail[data-tab="params"] > #scSteps,
+.sc-detail[data-tab="params"] > #scPopups { display: none; }
+.sc-detail > #scParams { padding-bottom: 0; border-bottom: 0; }
+.sc-detail > #scSteps { margin-top: 0; padding-top: var(--s4); }
+.sc-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
+.sc-detail-head > div:first-child { flex: 1; min-width: 0; }
+.sc-detail-head .sc-meta { margin: 0; }
+.sc-detail-head .sc-acts { display: flex; align-items: center; gap: var(--s2); margin: 0; flex: none; }
+.sc-menu { position: relative; }
+.sc-menu > summary { list-style: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r1); color: var(--text2); cursor: pointer; }
+.sc-menu > summary::-webkit-details-marker { display: none; }
+.sc-menu > summary::after { display: none; }
+.sc-menu > summary:hover, .sc-menu[open] > summary { background: var(--panel2); }
+.sc-menu > div { position: absolute; z-index: 3; right: 0; top: calc(100% + var(--s1)); min-width: 180px; padding: var(--s1); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel2); box-shadow: var(--shadow-md); }
+.sc-menu > div button { width: 100%; justify-content: flex-start; }
+.sc-detail-nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s5); border-bottom: 1px solid var(--line); }
+.sc-detail-nav button { position: relative; gap: var(--s2); min-height: 44px; padding: var(--s2) 0; border: 0; border-radius: 0; background: transparent; color: var(--text2); }
+.sc-detail-nav button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+.sc-detail-nav button > span { color: var(--dim); font-size: var(--fs-2); }
+.sc-detail-nav button:hover { color: var(--accent-hi); }
+.sc-content:empty { display: none; }
+.sc-settings { padding-top: var(--s5); }
+.sc-settings-head h3 { margin: 0 0 var(--s1); font-size: var(--fs-3); }
+.sc-settings-head p { margin: 0 0 var(--s4); color: var(--dim); font-size: var(--fs-2); }
+.sc-settings .sc-tpl-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.sc-settings .sc-tpl-facts .sc-tpl-field { padding: 0; background: transparent; gap: var(--s2); }
+.sc-settings .sc-tpl-facts dd:not(.sc-tpl-help) { min-height: 38px; padding: var(--s2) var(--s3); background: var(--well); border: 1px solid var(--line); border-radius: var(--r1); }
+.sc-param-field { min-width: 0; }
+.sc-param-field input, .sc-param-field select, .sc-param-field textarea { width: 100%; min-width: 0; }
+.sc-param-field small { color: var(--dim); font-size: var(--fs-2); line-height: var(--lh); font-weight: 400; }
+.sc-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 1100px) {
+    .sc-detail-head { flex-wrap: wrap; }
+    .sc-detail-head > div:first-child { flex-basis: 100%; }
 }
-
-.sc-tpl-info h4 {
-    margin: 0;
-    font-size: var(--fs-2);
-    color: var(--dim);
-    font-weight: 600;
+@media (max-width: 640px) {
+    .sc-detail-nav { gap: var(--s3); }
+    .sc-detail-nav button { font-size: var(--fs-2); }
+    .sc-settings .sc-tpl-facts { grid-template-columns: 1fr; }
 }
-
-.sc-tpl-facts {
-    margin: 0;
-    display: grid;
-    gap: 6px;
-}
-
-.sc-tpl-facts div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--s4);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--line-soft);
-}
-
-.sc-tpl-facts dt { color: var(--text2); }
-.sc-tpl-facts dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-
-.sc-tpl-info > button { justify-self: start; }
 
 /* Идёт / ждёт: мигает только точка, текст остаётся читаемым (весь значок
    мигал до прозрачности .3 — контраст падал до 2:1). */
@@ -1182,3 +1202,26 @@ button.held-shot:hover {
 #dvnList { scrollbar-gutter: stable; }
 .held-more > summary .ic { width: 18px; height: 18px; }
 .held-pop { position: fixed; }
+
+/* Сводка получателей скрывает настройку охвата, пока она не нужна. */
+.rd-parameters { margin-block: var(--s4); }
+.rd-parameters-heading, .rd-recipient-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2) var(--s4); }
+.rd-parameters-heading { align-items: center; flex-wrap: wrap; margin-bottom: var(--s2); }
+.rd-parameters-heading h3, .rd-recipient-copy h3 { margin: 0; font-size: var(--fs-3); font-weight: 600; }
+.rd-parameters-heading .rd-table-link { padding-inline: 0; color: var(--accent-hi); white-space: normal; text-align: left; }
+.rd-table-confirm { margin-block: var(--s2) var(--s3); padding: var(--s3); border-left: 2px solid var(--warn); background: var(--warn-dim); }
+.rd-table-confirm[hidden], .rd-recipient-editor[hidden] { display: none; }
+.rd-table-confirm p { margin: 0 0 var(--s2); color: var(--text2); line-height: var(--lh); }
+.rd-table-confirm > div { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.rd-recipients { margin-block: var(--s4); padding-block: var(--s4); border-block: 1px solid var(--line-soft); }
+.rd-recipient-summary { width: 100%; min-width: 0; }
+.rd-recipient-copy { min-width: 0; overflow-wrap: anywhere; }
+.rd-recipient-copy p, .rd-recipient-copy small { display: block; margin: var(--s1) 0 0; color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); }
+.rd-recipient-summary > button { flex-shrink: 0; border: 1px solid var(--line); background: var(--panel2); }
+.rd-recipient-editor { display: grid; width: 100%; min-width: 0; gap: var(--s3); margin-top: var(--s2); }
+.rd-recipient-editor > .seg { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.rd-recipient-editor > select { max-width: 100%; justify-self: start; }
+@media (max-width: 540px) {
+    .rd-recipient-summary { flex-wrap: wrap; }
+    .rd-parameters-heading .rd-table-link { justify-content: flex-start; }
+}

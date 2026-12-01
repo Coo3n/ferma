@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 
 from .. import adb, config
 from ..devices import pool as u2pool
@@ -150,9 +151,18 @@ def dump_hierarchy(serial: str) -> str:
             _dead_until[serial] = time.time() + config.DUMP_DEAD_TTL
             _log.debug("дамп через u2 не вышел на %s, откат на adb: %s", serial, e)
             u2pool.drop(serial)
-    adb.shell(serial, ["uiautomator", "dump", DUMP_PATH], timeout=DUMP_TIMEOUT)
-    return adb.exec_out(serial, ["cat", DUMP_PATH],
-                        timeout=READ_TIMEOUT).decode("utf-8", "replace")
+    # A failed Android dump can exit successfully without replacing its file.
+    # Isolate each request so neither an old nor a concurrent tree can leak in.
+    path = f"{DUMP_PATH}.{uuid.uuid4().hex}"
+    try:
+        adb.shell(serial, ["uiautomator", "dump", path], timeout=DUMP_TIMEOUT)
+        return adb.exec_out(serial, ["cat", path],
+                            timeout=READ_TIMEOUT).decode("utf-8", "replace")
+    finally:
+        try:
+            adb.shell(serial, ["rm", "-f", path], timeout=5)
+        except adb.AdbError:
+            pass
 
 
 def logcat_tail(serial: str, lines: int = 400) -> str:

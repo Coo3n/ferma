@@ -20,6 +20,7 @@ from . import (accounts, adb, apklib, budget as budget_store, config, control,
 from .adb import AdbError
 from .control import facts as phone_facts
 from .devices import pool as u2pool
+from .operations import OperationsMixin
 from . import fingerprint as fprint
 from .ui import scope, tree
 from .vision import diff as vdiff
@@ -111,6 +112,12 @@ class StepFailed(AssertionError):
     цель прошлого клика не припишется чужому падению.
     """
     miss: str = ""
+
+
+class AccountScreenCheckFailed(StepFailed):
+    """Terminal gate: never retry/skip or collect account-screen artifacts."""
+    failure_kind = "account_screen_check"
+    private_screen = True
 
 
 def _takes_miss(fn) -> bool:
@@ -273,7 +280,7 @@ def normalize_target(raw) -> dict:
         out["text"] = v
     if "img" in raw:
         v = raw["img"]
-        if (not isinstance(v, str) or not v or v == ".." or "/" in v
+        if v is not None and (not isinstance(v, str) or not v or v == ".." or "/" in v
                 or "\\" in v or ".." in v or "\x00" in v or ":" in v
                 or len(v) > 255):
             raise ValueError("img — имя файла без пути (до 255 символов, без «:»)")
@@ -315,7 +322,7 @@ def normalize_target(raw) -> dict:
     return out
 
 
-class DeviceContext:
+class DeviceContext(OperationsMixin):
     # Сколько необязательных шагов сейчас выполняется (см. attempt). Атрибут
     # класса, чтобы не трогать __init__: ноль — обычный шаг.
     _optional_depth = 0
@@ -334,8 +341,15 @@ class DeviceContext:
             scenario_name: str = "",
             hold: Callable[[str], str] | None = None,
             take_target_patch: Callable[[], dict | None] | None = None,
+            account_bindings: list[dict] | None = None,
+            account_platforms: list[str] | None = None,
     ) -> None:
         self.serial = serial
+        # None preserves ad-hoc contexts; runner always supplies an accepted snapshot.
+        self._account_bindings = ([dict(a) for a in account_bindings]
+                                  if account_bindings is not None else None)
+        self._account_generation = None
+        self._account_platforms = list(account_platforms) if account_platforms is not None else None
         self.device_name = device_name or serial
         # Чем подписывать отклонения: без задачи и сценария запись сообщает
         # о беде, но не говорит, где её искать.
@@ -391,6 +405,13 @@ class DeviceContext:
     def check_cancel(self) -> None:
         if self._cancel_check():
             raise Cancelled("отменено пользователем")
+        if (self._account_bindings is not None
+                and self._account_generation != accounts.binding_generation()):
+            try:
+                self._account_generation = accounts.validate_binding(self.serial, self._account_bindings,
+                                                                      self._account_platforms)
+            except accounts.BindingChanged as e:
+                raise StepFailed(str(e)) from None
 
     def sleep(self, seconds: float) -> None:
         """Пауза с проверкой отмены каждые 0.2 с."""
@@ -428,9 +449,10 @@ class DeviceContext:
             if self._spend_stack:
                 self._spend_stack[-1][1] += total
 
-    def fail(self, message: str, miss: str = "") -> None:
+    def fail(self, message: str, miss: str = "", *, failure_kind: str = "") -> None:
         e = StepFailed(message)
         e.miss = miss
+        e.failure_kind = failure_kind
         raise e
 
     def _stuck(self, что: str, miss: str = "", kind: str = "", obstacle: str = "",
@@ -665,6 +687,7 @@ class DeviceContext:
         self.key("home")
 
     def unlock(self, pin: str | None = None) -> None:
+        self.check_cancel()
         control.unlock(self.serial, pin)
 
     # ------------------------------------------------------------------ поиск элементов
@@ -944,16 +967,21 @@ class DeviceContext:
                 x, y = control.humanize.point_in(
                     b["left"] / w, b["top"] / h, b["right"] / w, b["bottom"] / h)
                 self.last_tap = (x, y)
+                self.check_cancel()
                 control.humanize.tap(self.serial, x, y)
                 return
+            except (Cancelled, StepFailed):
+                raise
             except Exception:  # noqa: BLE001 — info недоступен, жмём как обычно
                 pass
+        self.check_cancel()
         el.click()
 
     def click_if_exists(self, timeout: float = 2, **selector) -> bool:
         el = self.find(timeout=timeout, **selector)
         if el is None:
             return False
+        self.check_cancel()
         el.click()
         return True
 
@@ -980,8 +1008,10 @@ class DeviceContext:
             if решение == HOLD_SKIP:
                 return
             self.fail(беда)
+        self.check_cancel()
         el.click()
         self.sleep(0.3)
+        self.check_cancel()
         el.set_text(value)
 
     def text_on_screen(self, needle: str) -> bool:
@@ -1191,7 +1221,8 @@ class DeviceContext:
         """Повтор тапа безопасен только для обычной кнопки по селектору: повтор
         «Отправить»/«Купить»/лайка продублировал бы необратимое. Слои vlm и point
         и переключатели не повторяем."""
-        if getattr(hit, "layer", "") != "selector" or hit.checkable:
+        if (getattr(hit, "layer", "") != "selector" or hit.checkable
+                or getattr(hit, 'repair', None) is not None):
             return False
         from .vlm import safety
         names = [str(t) for t in (text or ())]
@@ -1207,28 +1238,36 @@ class DeviceContext:
         Переключатель/галочка (checkable) не повторяем: второй тап вернул бы
         его в исходное состояние, поэтому для них только отклонение.
         """
-        before = self._probe() if config.TAPCHECK else None
-        self.tap(hit.x, hit.y)
-        if before is None:
-            return
+        from .vlm import learn
+        repair = getattr(hit, 'repair', None)
+        changed = None
         try:
-            changed = self._tap_changed(before)
-            if changed is None or changed:
+            before = self._probe() if config.TAPCHECK else None
+            if repair is not None and not learn.valid(self, repair):
+                raise StepFailed('экран изменился после поиска нейросетью: цель нужно найти заново')
+            self.tap(hit.x, hit.y)
+            if before is None:
                 return
-            if self._tap_repeatable(hit, sel, text):
-                self.log("нажатие без последствий — экран не изменился, повторяю тап")
-                before = self._probe()
-                self.tap(hit.x, hit.y)
-                if before is None:
-                    return
+            try:
                 changed = self._tap_changed(before)
                 if changed is None or changed:
                     return
-            self._report_noeffect(hit, sel, text)
-        except (StepFailed, Cancelled):
-            raise
-        except Exception as e:  # noqa: BLE001 — проверка вторична, шаг уже сделан
-            self.log(f"проверка нажатия не удалась: {e}")
+                if self._tap_repeatable(hit, sel, text):
+                    self.log("нажатие без последствий — экран не изменился, повторяю тап")
+                    before = self._probe()
+                    self.tap(hit.x, hit.y)
+                    if before is None:
+                        return
+                    changed = self._tap_changed(before)
+                    if changed is None or changed:
+                        return
+                self._report_noeffect(hit, sel, text)
+            except (StepFailed, Cancelled):
+                raise
+            except Exception as e:  # noqa: BLE001 — проверка вторична, шаг уже сделан
+                self.log(f"проверка нажатия не удалась: {e}")
+        finally:
+            learn.finish(repair, changed)
 
     def _report_noeffect(self, hit, sel, text) -> None:
         what = (text[0] if text else sel_name((sel or [{}])[0])) if (text or sel) else "цель"
@@ -1478,6 +1517,9 @@ class DeviceContext:
         первый же click с внятным сообщением, а не сам запуск.
         """
         self.check_cancel()
+        observer = getattr(self, "_compatibility_package", None)
+        if observer is not None:
+            observer(package)
         self.log(f"запуск {package}")
         control.launch_app(self.serial, package, activity, stop_first=stop_first)
         if wait:
@@ -1485,6 +1527,7 @@ class DeviceContext:
             self.sleep(1.0)  # приложение на экране, дать дорисоваться
 
     def stop_app(self, package: str) -> None:
+        self.check_cancel()
         control.stop_app(self.serial, package)
 
     def current_app(self) -> str:
@@ -1500,16 +1543,20 @@ class DeviceContext:
         return False
 
     def open_url(self, url: str) -> None:
+        self.check_cancel()
         control.open_url(self.serial, url)
 
     def install(self, apk_path: str) -> str:
+        self.check_cancel()
         self.log(f"установка {apk_path}")
         return control.install(self.serial, apk_path)
 
     def uninstall(self, package: str) -> str:
+        self.check_cancel()
         return control.uninstall(self.serial, package)
 
     def grant(self, package: str, permission: str) -> None:
+        self.check_cancel()
         control.grant(self.serial, package, permission)
 
     def packages(self, third_party_only: bool = True) -> list[str]:
@@ -1521,12 +1568,91 @@ class DeviceContext:
 
         ``ctx.account("vk")["login"]`` вместо логина, зашитого в сценарий.
         """
-        from . import accounts
-        acc = accounts.for_device(self.serial, platform)
+        acc = self._bound_account(platform)
         if acc is None:
             where = f" для «{platform}»" if platform else ""
             raise StepFailed(f"к телефону не привязан аккаунт{where} — привяжите в разделе «Аккаунты»")
         return acc
+
+    def check_account_screen(self, platform: str, *, package: str, resource_id: str,
+                             timeout: float = 10, step_id: str = "") -> dict:
+        """Literal UI observation of the accepted account; not server-session proof."""
+        from . import account_screen
+        started = time.monotonic()
+        accepted = next((a for a in (self._account_bindings or [])
+                         if a.get("platform") == platform), {})
+        def finish(result, reason):
+            record = {"result": result, "reason": reason, "platform": platform,
+                      "account_id": accepted.get("id", ""),
+                      "identity_revision": accepted.get("identity_revision", ""),
+                      "package": package, "at": time.time(),
+                      "elapsed": round(time.monotonic() - started, 3),
+                      "step_id": str(step_id), "scenario": self._stack[-1] if self._stack else self.scenario_key}
+            if callable(getattr(self, "account_check_note", None)):
+                self.account_check_note(record)
+            self.log(account_screen.REASONS[reason])
+            self.log("ACCOUNT_CHECK " + json.dumps(record, ensure_ascii=False))
+            if result != "match":
+                raise AccountScreenCheckFailed(account_screen.REASONS[reason])
+            return record
+        try:
+            account_screen.validate_target(platform, package, resource_id, timeout)
+        except ValueError:
+            return finish("unknown", "invalid_target")
+        if self._account_bindings is None or sum(a.get("platform") == platform for a in self._account_bindings) != 1:
+            return finish("unknown", "no_binding")
+        deadline = started + timeout
+        while True:
+            try:
+                self.check_cancel()
+                acc = self.account(platform)
+            except StepFailed:
+                return finish("unknown", "binding_changed")
+            expected = acc.get("login")
+            if not isinstance(expected, str) or not expected.strip():
+                return finish("unknown", "no_login")
+            try:
+                if self.current_app() != package:
+                    reason, actual = "wrong_package", None
+                else:
+                    reason, actual = account_screen.observe(self.dump_hierarchy(), package, resource_id)
+                    if self.current_app() != package:
+                        reason, actual = "wrong_package", None
+            except Cancelled:
+                raise
+            except Exception:
+                reason, actual = "unreadable", None
+            # Re-read accepted ID/revision after every potentially blocking read.
+            try:
+                after = self.account(platform)
+                self.check_cancel()
+            except StepFailed:
+                return finish("unknown", "binding_changed")
+            if after.get("login") != expected:
+                return finish("unknown", "binding_changed")
+            if not reason:
+                return finish("match" if actual == expected else "mismatch",
+                              "match" if actual == expected else "mismatch")
+            if reason != "absent" or time.monotonic() >= deadline:
+                return finish("unknown", reason)
+            try:
+                self.sleep(min(0.2, max(0, deadline - time.monotonic())))
+            except StepFailed:
+                return finish("unknown", "binding_changed")
+
+    def _bound_account(self, platform: str | None = None) -> dict | None:
+        if self._account_bindings is None:
+            return accounts.for_device(self.serial, platform)
+        try:
+            account = accounts.bound_account(self.serial, self._account_bindings, platform)
+            if (account is not None and self._account_platforms is not None
+                    and account['platform'] not in self._account_platforms):
+                # Dynamic reads extend the status guard for subsequent actions.
+                self._account_platforms.append(account['platform'])
+                self._account_generation = None
+            return account
+        except accounts.BindingChanged as e:
+            raise StepFailed(str(e)) from None
 
     def budget(self, name: str, limit: int, platform: str | None = None) -> None:
         """Потолок действий за сутки. Исчерпан — сценарий заканчивается.
@@ -1549,7 +1675,7 @@ class DeviceContext:
 
     def _budget_key(self, platform: str | None):
         """Чей это счётчик: (ключ для файла, как назвать человеку)."""
-        acc = accounts.for_device(self.serial, platform)
+        acc = self._bound_account(platform)
         if acc and acc.get("id"):
             кто = acc.get("login") or acc.get("id")
             return f"account:{acc['id']}", f"аккаунта {кто}"
@@ -1805,7 +1931,7 @@ class DeviceContext:
             free = self._phone_fact("свободное место", lambda: phone_facts.free_gb(self.serial))
             seen, result = f"свободно {free:.1f} ГБ", free < float(gb)
         elif check == "no_account":
-            acc = accounts.for_device(self.serial, platform)
+            acc = self._bound_account(platform)
             seen = f"аккаунт {platform} {'привязан' if acc else 'не привязан'}"
             result = acc is None
         else:
@@ -2091,7 +2217,8 @@ class DeviceContext:
             self.fail(f"вложенность блоков глубже {MAX_BLOCK_DEPTH}: "
                       f"{' → '.join(self._stack + [key])}")
 
-        sc = scenarios.get(key)
+        bundle = getattr(self, "_execution_scenarios", None)
+        sc = bundle.get(key) if bundle is not None else scenarios.get(key)
         if sc is None:
             self.fail(f"блок «{key}» не найден в папке сценариев")
         if sc.error or sc.module is None:
@@ -2100,6 +2227,8 @@ class DeviceContext:
 
         self.log(f"→ блок «{key}»")
         снаружи = self.params
+        outer_assets = self.scenario_assets
+        self.scenario_assets = Path(sc.path).with_name(Path(sc.path).stem + "_assets")
         self._stack.append(key)
         глубина = self._optional_depth
         self._optional_depth = 0      # обязательные шаги блока не «необязательные» по наследству
@@ -2110,7 +2239,7 @@ class DeviceContext:
             raise                     # потолок останавливает весь прогон, не блок
         except Finished as e:
             self.log(f"блок «{key}» закончен: {e}")   # конец блока, не всего прогона
-        except Cancelled:
+        except (Cancelled, AccountScreenCheckFailed):
             raise
         except StepFailed as e:
             # имя блока в сообщении: иначе «не найден элемент» непонятно чей
@@ -2118,6 +2247,7 @@ class DeviceContext:
         finally:
             self._stack.pop()
             self.params = снаружи
+            self.scenario_assets = outer_assets
             self._optional_depth = глубина
         self.log(f"← блок «{key}» готов")
 
@@ -2128,7 +2258,7 @@ class DeviceContext:
             return False   # человек выключил правила окон для этого сценария
         try:
             return bool(self._guards.try_all(self))
-        except Cancelled:
+        except (Cancelled, AccountScreenCheckFailed):
             raise  # отмена пользователем — не сбой стражей, как в retry
         except Exception as e:  # noqa: BLE001 — стражи не должны ронять сценарий
             self.log(f"стражи упали: {e}")
@@ -2152,7 +2282,7 @@ class DeviceContext:
             self._optional_depth = saved_depth + 1 if optional else 0
             try:
                 return fn()
-            except Cancelled:
+            except (Cancelled, AccountScreenCheckFailed):
                 raise
             except Exception as e:  # noqa: BLE001
                 last = e
@@ -2216,7 +2346,7 @@ class DeviceContext:
             self.check_cancel()
             try:
                 return fn()
-            except Cancelled:
+            except (Cancelled, AccountScreenCheckFailed):
                 raise
             except Exception as e:  # noqa: BLE001
                 last = e

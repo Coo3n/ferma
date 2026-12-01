@@ -243,7 +243,7 @@ function agentArrow(a, w, h) {
 
 const AGENT = {
     st: agentInit(), run: 0, root: null, serial: '', task: '', vlm: null,
-    plan: null, planBusy: false, saving: false, ar: 0,
+    mode: 'live', plan: null, planBusy: false, saving: false, ar: 0,
 };
 
 const agentExamples = () => [t('agent.primer_1'), t('agent.primer_2'), t('agent.primer_3'), t('agent.primer_4')];
@@ -267,7 +267,10 @@ function agentIcon(name) {
 async function agentOpen() {
     const run = ++AGENT.run;
     AGENT.st = agentInit(false, store.get('farm.agent.limit', AGENT_DEFAULT_LIMIT));
+    AGENT.mode = 'live';
     AGENT.plan = null;
+    AGENT.planBusy = false;
+    AGENT.saving = false;
     AGENT.root = null;
     $('mTitle').textContent = t('agent.zagolovok');
     $('mBody').innerHTML = `<div class="ag-load" role="status"><span class="ag-dots"><i></i><i></i><i></i></span>
@@ -311,22 +314,30 @@ function agentBuild() {
     $('mBody').innerHTML = `
       <div class="ag" id="agRoot" data-phase="idle">
         <section class="ag-setup" id="agSetup">
+          <fieldset class="ag-modes" aria-describedby="agModeHint">
+            <legend>Режим работы</legend>
+            <label><input id="agModeLive" type="radio" name="agMode" value="live" checked onchange="agentSetMode('live')"><span>Выполнить на телефоне</span></label>
+            <label><input id="agModeDraft" type="radio" name="agMode" value="draft" onchange="agentSetMode('draft')"><span>Составить черновик</span></label>
+          </fieldset>
+          <p class="ag-mode-hint" id="agModeHint"></p>
           <div class="ag-fields">
             <label class="ag-field ag-phone"><span>${esc(t('agent.telefon'))}</span>
-              <select id="agPhone" onchange="agentFrame()" ${phones.length ? '' : 'disabled'}>${phones.length
+              <select id="agPhone" onchange="agentSetupChanged(true)" ${phones.length ? '' : 'disabled'}>${phones.length
                 ? phones.map(d => `<option value="${esc(d.serial)}" ${d.serial === pick ? 'selected' : ''}>${esc(
                     d.busy_job ? t('agent.zanyat', {name: d.name}) : d.name)}</option>`).join('')
                 : `<option>${esc(t('agent.net_telefonov'))}</option>`}</select></label>
             <label class="ag-field ag-task"><span>${esc(t('agent.zadacha'))}</span>
-              <input id="agTask" maxlength="300" autocomplete="off" value="${esc(task)}"
+              <input id="agTask" maxlength="300" autocomplete="off" value="${esc(task)}" oninput="agentSetupChanged()"
                      placeholder="${esc(t('agent.zadacha_ph'))}"></label>
-            <button class="primary ag-start" id="agStart" onclick="agentStart()">${agentIcon('play')}${esc(t('agent.nachat'))}</button>
+            <div class="ag-submit">
+              <button class="primary ag-start" id="agStart" onclick="agentStart()">${agentIcon('play')}${esc(t('agent.nachat'))}</button>
+              <button class="primary ag-start" id="agPlanBtn" onclick="agentPlan()" hidden>${agentIcon('list-checks')}Составить шаги</button>
+              <button class="primary ag-start" id="agPlanSave" onclick="agentPlanSave()" hidden>${agentIcon('save')}Сохранить черновик</button>
+            </div>
           </div>
           <div class="ag-chips" id="agChips">${agentExamples().map(text =>
             `<button type="button" class="sm ag-chip" onclick="agentChip(this)">${esc(text)}</button>`).join('')}</div>
           <div class="ag-sub">
-            <button class="sm" id="agPlanBtn" onclick="agentPlan()" title="${esc(t('agent.sostavit_podskazka'))}">
-              ${agentIcon('list-checks')}${esc(t('agent.sostavit'))}</button>
             <small>${esc(t('agent.privatnost'))}</small>
           </div>
         </section>
@@ -356,7 +367,7 @@ function agentBuild() {
           </section>
         </div>
         <footer class="ag-bar" id="agBar">
-          <div class="ag-auto">
+          <div class="ag-auto" id="agAutoControls">
             <button type="button" class="ag-sw" id="agAuto" role="switch" aria-checked="false" onclick="agentToggleAuto(this)"
                     title="${esc(t('agent.sam_title'))}"><i class="ag-track" aria-hidden="true"></i><span>${esc(t('agent.sam'))}</span></button>
             <label class="ag-lim">${esc(t('agent.ne_bolshe'))}
@@ -382,17 +393,49 @@ function agentBuild() {
 
 /* ---- ввод и клавиши */
 
+function agentSetMode(mode) {
+    if (!['live', 'draft'].includes(mode) || AGENT.st.phase !== 'idle' || AGENT.planBusy || AGENT.saving) return;
+    if (AGENT.mode !== mode) {
+        /* Выбор цели не подтверждает разрешение, ожидающее второго нажатия. */
+        const sw = $('agAuto');
+        if (sw && sw.dataset.armed) {
+            delete sw.dataset.armed;
+            sw.classList.remove('armed');
+            (sw.querySelector('span') || sw).textContent = sw.dataset.label;
+        }
+        AGENT.mode = mode;
+    }
+    agentPaint(AGENT.st);
+}
+
+function agentSetupChanged(refreshFrame) {
+    if (AGENT.st.phase !== 'idle' || AGENT.planBusy || AGENT.saving) return;
+    agentPaint(AGENT.st);
+    if (refreshFrame) agentFrame();
+}
+
+function agentPlanCurrent() {
+    const p = AGENT.plan;
+    return !!p && !p.error && !!p.recipe && p.steps.length > 0
+        && p.serial === ($('agPhone') || {}).value && p.task === ($('agTask') || {}).value?.trim();
+}
+
 function agentFieldKey(ev) {
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'agTask') {
         ev.preventDefault();
         ev.stopPropagation();
-        agentStart();
+        if (AGENT.mode === 'draft') {
+            if (agentPlanCurrent()) agentPlanSave();
+            else agentPlan();
+        } else agentStart();
     }
 }
 
 function agentChip(btn) {
+    if (AGENT.planBusy || AGENT.saving) return;
     const input = $('agTask');
     input.value = btn.textContent;
+    agentSetupChanged();
     input.focus();
 }
 
@@ -449,6 +492,7 @@ function agentLeave(btn, then) {
 }
 
 function agentToggleAuto(btn) {
+    if (AGENT.mode !== 'live') return;
     const on = btn.getAttribute('aria-checked') === 'true';
     if (on) {
         agentSetAuto(false);
@@ -463,12 +507,14 @@ function agentToggleAuto(btn) {
 }
 
 function agentSetAuto(on) {
+    if (AGENT.mode !== 'live') return;
     const limit = agentClampLimit($('agLimit').value);
     store.set('farm.agent.limit', limit);
     agentSend({type: 'auto', on, limit});
 }
 
 function agentLimitChanged() {
+    if (AGENT.mode !== 'live') return;
     const input = $('agLimit');
     const limit = agentClampLimit(input.value);
     input.value = limit;
@@ -479,7 +525,7 @@ function agentLimitChanged() {
 /* ---- запуск и ход */
 
 function agentStart() {
-    if (AGENT_LIVE.includes(AGENT.st.phase)) return;
+    if (AGENT.mode !== 'live' || AGENT.st.phase !== 'idle' || AGENT.planBusy || AGENT.saving) return;
     const serial = ($('agPhone') || {}).value;
     const task = $('agTask').value.trim();
     if (!agentPhones().some(d => d.serial === serial)) return toast(t('agent.net_telefonov'), 'bad');
@@ -489,7 +535,6 @@ function agentStart() {
     }
     AGENT.serial = serial;
     AGENT.task = task;
-    AGENT.plan = null;
     AGENT.run++;
     store.set('farm.agent.task', task);
     store.set('farm.agent.serial', serial);
@@ -498,8 +543,8 @@ function agentStart() {
 }
 
 function agentReset() {
+    if (AGENT_LIVE.includes(AGENT.st.phase) || AGENT.st.inflight || AGENT.planBusy || AGENT.saving) return;
     AGENT.run++;
-    AGENT.plan = null;
     agentSend({type: 'reset'});
     const input = $('agTask');
     if (input) input.focus();
@@ -680,16 +725,39 @@ function agentPaint(prev) {
     root.dataset.phase = s.phase;
     root.dataset.tone = agentBanner(s).tone;
     const idle = s.phase === 'idle';
-    const planShown = !!AGENT.plan;
+    const draft = AGENT.mode === 'draft';
+    const busy = AGENT.planBusy || AGENT.saving;
+    const planReady = agentPlanCurrent();
+    root.dataset.mode = AGENT.mode;
     $('agSetup').hidden = !idle;
     $('agSummary').hidden = idle;
     if (!idle) {
         const dev = (S.devices || []).find(d => d.serial === AGENT.serial);
         setText($('agSumPhone'), dev ? dev.name : '');
         setText($('agSumTask'), AGENT.task);
-        $('agNew').hidden = AGENT_LIVE.includes(s.phase);
+        $('agNew').hidden = AGENT_LIVE.includes(s.phase) || s.inflight;
     }
-    $('agStart').classList.toggle('primary', !planShown);
+    $('agModeLive').checked = !draft;
+    $('agModeDraft').checked = draft;
+    $('agModeLive').disabled = $('agModeDraft').disabled = !idle || busy;
+    setText($('agModeHint'), draft
+        ? 'Составит шаги по текущему экрану. Нажатий на телефоне не будет.'
+        : s.auto ? `Выполнит шаги без подтверждения, не больше ${s.limit}.`
+        : 'Предложит по одному действию и дождётся вашего подтверждения.');
+    $('agPhone').disabled = busy || !agentPhones().length;
+    $('agTask').disabled = busy;
+    $('agChips').hidden = !idle || busy || !!AGENT.plan || !!$('agTask').value.trim();
+    $('agStart').hidden = draft;
+    $('agStart').disabled = busy;
+    $('agPlanBtn').hidden = !draft || planReady;
+    $('agPlanBtn').disabled = busy;
+    setHTML($('agPlanBtn'), agentIcon('list-checks') + (AGENT.planBusy ? 'Составляем…' : 'Составить шаги'));
+    $('agPlanSave').hidden = !draft || !planReady;
+    $('agPlanSave').disabled = busy || !!(AGENT.plan && AGENT.plan.saved);
+    setHTML($('agPlanSave'), agentIcon('save') + (AGENT.saving ? 'Сохраняем…'
+        : AGENT.plan && AGENT.plan.saved ? 'Черновик сохранён' : 'Сохранить черновик'));
+    $('agAutoControls').hidden = draft;
+    $('agBar').hidden = idle && draft;
     /* Полоса состояния и прогресс */
     const banner = $('agBanner');
     banner.hidden = idle;
@@ -703,9 +771,10 @@ function agentPaint(prev) {
     const tl = $('agTl');
     const html = idle ? '' : agentTimelineHtml(s);
     setHTML(tl, html);
-    const empty = idle && !AGENT.plan && !AGENT.planBusy;
-    setHTML($('agPlanOut'), empty ? emptyBig({art: 'steps', title: esc(t('agent.pusto')), text: esc(t('agent.pusto_d'))})
-        : (idle ? agentPlanHtml() : ''));
+    const empty = idle && (!draft || !AGENT.plan && !AGENT.planBusy);
+    setHTML($('agPlanOut'), empty ? emptyBig({art: 'steps', title: esc(t('agent.pusto')),
+        text: draft ? 'Опишите задачу — агент составит черновик шагов по экрану телефона.' : esc(t('agent.pusto_d'))})
+        : (idle && draft ? agentPlanHtml() : ''));
     const box = $('agScroll');
     if (!prev || prev.history.length !== s.history.length || prev.phase !== s.phase) {
         box.scrollTo({top: box.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
@@ -733,16 +802,22 @@ function agentPlanHtml() {
     const p = AGENT.plan;
     if (!p) return '';
     if (p.error) {
-        return `<div class="ag-plan"><p class="ag-plan-err">${esc(p.error)}</p>
-            <button class="sm" onclick="agentPlan()">${agentIcon('refresh')}${esc(t('agent.povtorit'))}</button></div>`;
+        return `<div class="ag-plan"><p class="ag-plan-err" role="alert">${esc(p.error)}</p>
+            <small class="dim">Попробуйте составить шаги ещё раз.</small></div>`;
     }
-    return `<div class="ag-plan"><h3>${esc(t('agent.plan_zagolovok', {n: p.steps.length}))}</h3>
+    const current = agentPlanCurrent();
+    const dev = (S.devices || []).find(d => d.serial === p.serial);
+    return `<div class="ag-plan"><div class="ag-plan-heading"><h3>${esc(t('agent.plan_zagolovok', {n: p.steps.length}))}</h3>
+        ${current ? `<button class="sm" onclick="agentPlan()" ${AGENT.saving ? 'disabled' : ''}>${agentIcon('refresh')}Составить заново</button>` : ''}</div>
+        <p class="ag-plan-context">${esc(dev ? dev.name : p.serial)}: ${esc(p.task)}</p>
+        ${!current ? '<p class="ag-plan-note">Задача или телефон изменились. Составьте новый черновик по текущим данным.</p>' : ''}
         <ol class="ag-tl">${p.steps.map((st, i) => agentCardHtml('plan', i + 1, agentStepWords(st), '', '')).join('')}</ol>
-        <div class="ag-plan-act"><button class="accent" onclick="agentPlanSave()">${agentIcon('save')}${esc(t('agent.sohranit'))}</button></div>
+        ${p.saved ? `<div class="ag-plan-act"><button class="sm" onclick="agentPlanEdit()">${esc(t('agent.otkryt_konstruktor'))}</button></div>` : ''}
         <small class="dim">${esc(t('agent.plan_podskazka'))}</small></div>`;
 }
 
 async function agentPlan() {
+    if (AGENT.mode !== 'draft' || AGENT.st.phase !== 'idle' || AGENT.planBusy || AGENT.saving) return;
     const serial = ($('agPhone') || {}).value;
     const task = $('agTask').value.trim();
     if (!agentPhones().some(d => d.serial === serial)) return toast(t('agent.net_telefonov'), 'bad');
@@ -757,27 +832,43 @@ async function agentPlan() {
     AGENT.planBusy = true;
     agentFrame();
     agentPaint(AGENT.st);
-    $('agPlanBtn').disabled = true;
     const run = AGENT.run;
     try {
         const res = await api('/api/vlm/plan', agentJson({serial, task}));
         if (run !== AGENT.run) return;
-        AGENT.plan = {steps: res.steps || [], recipe: res.recipe};
+        const steps = Array.isArray(res.steps) ? res.steps : [];
+        AGENT.plan = steps.length && res.recipe ? {steps, recipe: res.recipe, serial, task}
+            : {error: 'Модель не вернула шаги черновика. Попробуйте уточнить задачу.'};
     } catch (e) {
         if (run !== AGENT.run) return;
         AGENT.plan = {error: e.message};
     }
     AGENT.planBusy = false;
     if (agentAlive()) {
-        $('agPlanBtn').disabled = false;
         agentPaint(AGENT.st);
     }
     agentUsageRefresh();
 }
 
 async function agentPlanSave() {
-    if (!AGENT.plan || !AGENT.plan.recipe) return;
-    await agentSaveRecipe(AGENT.plan.recipe);
+    if (AGENT.mode !== 'draft' || AGENT.st.phase !== 'idle' || AGENT.planBusy || AGENT.saving
+        || !agentPlanCurrent() || AGENT.plan.saved) return;
+    const plan = AGENT.plan, run = AGENT.run;
+    AGENT.saving = true;
+    agentPaint(AGENT.st);
+    const saved = await agentSaveRecipe(plan.recipe);
+    if (run !== AGENT.run) return;
+    if (saved) plan.saved = true;
+    AGENT.saving = false;
+    agentPaint(AGENT.st);
+}
+
+function agentPlanEdit() {
+    if (AGENT.mode !== 'draft' || AGENT.st.phase !== 'idle' || !AGENT.plan || !AGENT.plan.saved
+        || AGENT.saving || AGENT.planBusy) return;
+    const key = AGENT.plan.recipe.key;
+    closeModal();
+    editScenario(key);
 }
 
 /* ---- сохранить как сценарий */
@@ -802,7 +893,7 @@ async function agentSaveRecipe(recipe) {
         await api('/api/recorder/save', agentJson(recipe));
     } catch (e) {
         toast(e.message, 'bad');
-        return;
+        return false;
     }
     const key = recipe.key;
     toast(t('agent.sohraneno', {name: recipe.meta.name}), 'ok', {
@@ -812,6 +903,7 @@ async function agentSaveRecipe(recipe) {
             editScenario(key);
         }});
     if (window.loadScenarios) loadScenarios(true);
+    return true;
 }
 
 toolsRegister({id: 'agent', icon: 'target', title: t('agent.zagolovok'),

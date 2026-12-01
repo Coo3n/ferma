@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from .. import config
 from ..vlm import agent as vlm_agent, client, plan as vlm_plan, settings, usage
+from ..vlm import usage_ledger
 
 router = APIRouter(prefix="/api/vlm", tags=["vlm"])
 
@@ -30,7 +31,8 @@ def get_settings():
 @router.get("/usage")
 def get_usage():
     cfg = settings.get()
-    return {"day": usage.today(), "used": usage.used_today(), "limit": cfg.max_per_day}
+    return {"day": usage.today(), "used": usage.used_today(), "limit": cfg.max_per_day,
+            "actual": usage_ledger.snapshot()}
 
 
 def _clean(payload: dict) -> dict:
@@ -96,7 +98,8 @@ def test_connection(payload: dict = Body(default={})):
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), (240, 240, 240)).save(buf, "JPEG")
     try:
-        reply = client.ask(buf.getvalue(), "Reply with the single word OK.", cfg)
+        with usage_ledger.purpose("connection_test"):
+            reply = client.ask(buf.getvalue(), "Reply with the single word OK.", cfg)
     except client.VlmError as e:
         return {"ok": False, "error": str(e)}
     except Exception as e:  # noqa: BLE001

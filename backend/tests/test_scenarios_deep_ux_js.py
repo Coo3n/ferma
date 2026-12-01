@@ -19,6 +19,8 @@ const ctx={console,Set,Map,window:{},S:{scenarios:[],scenariosLoaded:true},
   setHTML:(el,html)=>{if(el._html!==html){el.innerHTML=html;el._html=html;}},
   document:{querySelectorAll:()=>[],activeElement:null},CSS:{escape:x=>x}};
 vm.createContext(ctx);
+const core=fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'core.js'),'utf8');
+vm.runInContext(core.match(/^function startPanel\([^]*?^}/m)[0],ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 (async()=>{
 """ + body + "\n})().catch(e=>{console.error(e);process.exit(1)});"
@@ -42,6 +44,9 @@ assert(nodes.scList.innerHTML.includes('scenarioCreateOpen()'),'last removal ret
 
 def test_gallery_add_survives_refresh_failure_without_duplicate_action():
     run_js("gallery.js", r"""
+const pending=new Map();
+ctx.crypto=require('crypto');
+ctx.sessionStorage={getItem:k=>pending.get(k)||null,setItem:(k,v)=>pending.set(k,v),removeItem:k=>pending.delete(k)};
 ctx.api=async path=>{if(path.endsWith('/add'))return {key:'copy'};throw Error('offline');};
 ctx.loadScenarios=async()=>{};
 vm.runInContext("GALLERY.list=[{key:'story',name:'Story'}];galleryRender=()=>{};",ctx);
@@ -53,7 +58,7 @@ assert.equal(vm.runInContext('GALLERY.list[0].added_key',ctx),'copy');
 
 def test_apk_failure_keeps_file_and_inline_retry():
     run_js("apklib.js", r"""
-nodes.apkList={innerHTML:'',setAttribute:()=>{}};nodes.btnApkAdd={};
+nodes.apkList={innerHTML:'',classList:{toggle(){}},setAttribute:()=>{}};nodes.btnApkAdd={};
 ctx.api=async()=>{throw Error('connection lost');};
 vm.runInContext('APK_LIB.list=[]',ctx);
 ctx.file={name:'demo.apk'};
@@ -87,7 +92,7 @@ assert(nodes.scSteps.innerHTML.includes('scRetrySteps()'),'failed steps can be r
 
 def test_successful_apk_upload_does_not_retry_post_after_refresh_failure():
     run_js("apklib.js", r"""
-nodes.apkList={innerHTML:''};nodes.btnApkAdd={};let posts=0;
+nodes.apkList={innerHTML:'',classList:{toggle(){}}};nodes.btnApkAdd={};let posts=0;
 ctx.api=async(path,options)=>{if(options?.method==='POST'){posts++;return {name:'VK',version_name:'9'};}throw Error('offline');};
 vm.runInContext('APK_LIB.list=[]',ctx);ctx.file={name:'demo.apk'};
 await vm.runInContext('apkUpload(file)',ctx);
@@ -100,7 +105,7 @@ assert(!nodes.apkList.innerHTML.includes('apkRetryUpload()'));
 def test_apk_keyboard_focus_moves_to_recovery_without_stealing_other_focus():
     run_js("apklib.js", r"""
 let focused=false;const retry={focus:()=>{focused=true;}};
-nodes.apkList={innerHTML:'',querySelector:()=>retry};nodes.btnApkAdd={};
+nodes.apkList={innerHTML:'',classList:{toggle(){}},querySelector:()=>retry};nodes.btnApkAdd={};
 nodes['view-apps']={classList:{contains:()=>true}};
 ctx.document.body={};ctx.document.activeElement={closest:()=>nodes['view-apps']};
 ctx.api=async()=>{ctx.document.activeElement=ctx.document.body;throw Error('offline');};

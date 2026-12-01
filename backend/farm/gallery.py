@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import logging
 import re
 import shutil
 
-from . import config, steps_text
-from .recorder import save as saver, steps as schema
+from . import config, steps_text, gallery_add_store
+from .recorder import save as saver, steps as schema, codegen
 
 log = logging.getLogger("farm.gallery")
 
@@ -166,7 +167,7 @@ def items() -> list:
     return out
 
 
-def _add_recipe(key: str, path) -> str:
+def _add_recipe(key: str, path, reserved) -> str:
     loaded = _load_recipe(path)
     if loaded is None:
         raise KeyError(key)
@@ -174,6 +175,10 @@ def _add_recipe(key: str, path) -> str:
     target = key
     n = 1
     while True:
+        if target in reserved:
+            n += 1
+            target = f"{key}_{n}"
+            continue
         try:
             saver.save(target, meta, params, steps, overwrite=False)
             return target
@@ -182,13 +187,41 @@ def _add_recipe(key: str, path) -> str:
             target = f"{key}_{n}"
 
 
-def add(key: str) -> str:
+def _copy_payload(key):
+    recipe = config.GALLERY_DIR / f"{key}{RECIPE_SUFFIX}"
+    if recipe.is_file():
+        loaded = _load_recipe(recipe)
+        if loaded is None:
+            raise KeyError(key)
+        meta, params, steps, _ = loaded
+        code, line_map = codegen.render_mapped(meta, params, steps)
+        compile(code, f"{key}.py", "exec", dont_inherit=True)
+        data = code.encode("utf-8")
+        return {"code": data, "recipe": saver._recipe_bytes(
+            meta, params, steps, None, line_map, hashlib.sha256(data).hexdigest())}
+    source = config.GALLERY_DIR / f"{key}.py"
+    if not source.is_file():
+        raise KeyError(key)
+    return {"code": source.read_bytes()}
+
+
+def add(key: str, command_id: str | None = None) -> str:
+    if not isinstance(key, str) or not KEY_RE.fullmatch(key):
+        raise KeyError(key)
+    with gallery_add_store.lock:
+        if command_id is not None:
+            return gallery_add_store.add(key, command_id, lambda: _copy_payload(key))
+        return _add_new(key)
+
+
+def _add_new(key: str) -> str:
     """Скопировать сюжет в «Мои». Возвращает ключ копии (key, key_2, …)."""
     if not KEY_RE.match(key or ""):
         raise KeyError(key)
+    reserved = gallery_add_store.reserved_targets()
     recipe = config.GALLERY_DIR / f"{key}{RECIPE_SUFFIX}"
     if recipe.is_file():
-        return _add_recipe(key, recipe)
+        return _add_recipe(key, recipe, reserved)
     src = config.GALLERY_DIR / f"{key}.py"
     if not src.is_file():
         raise KeyError(key)
@@ -196,6 +229,10 @@ def add(key: str) -> str:
     n = 1
     with src.open("rb") as source:
         while True:
+            if target in reserved:
+                n += 1
+                target = f"{key}_{n}"
+                continue
             dest = config.SCENARIOS_DIR / f"{target}.py"
             try:
                 output = dest.open("xb")  # резервируем имя атомарно, без перезаписи

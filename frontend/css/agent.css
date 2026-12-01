@@ -35,8 +35,80 @@
 /* ---- постановка задачи */
 .ag-setup {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    max-width: 100%;
     gap: var(--s3);
     padding: var(--s4) var(--s4) 0;
+}
+
+.ag-setup > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.ag-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.ag-modes legend {
+    margin-bottom: var(--s1);
+    color: var(--dim);
+    font-size: var(--fs-1);
+}
+
+.ag-modes label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--line);
+    border-radius: var(--r2);
+    background: var(--panel);
+    cursor: pointer;
+    color: var(--text2);
+    font-size: var(--fs-2);
+}
+
+.ag-modes input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--accent);
+}
+
+.ag-modes label:has(input:checked) {
+    border-color: var(--accent-line);
+    background: var(--accent-dim);
+    color: var(--text);
+}
+
+.ag-modes label:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.ag-modes label:has(input:disabled) {
+    cursor: default;
+    opacity: .65;
+}
+
+.ag-mode-hint {
+    margin: 0;
+    color: var(--text2);
+    font-size: var(--fs-2);
+    line-height: var(--lh);
 }
 
 .ag-fields {
@@ -66,6 +138,12 @@
 .ag-start {
     height: calc(var(--ctl) + var(--s1));
     padding-inline: var(--s5);
+}
+
+.ag-submit {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .ag-chips {
@@ -580,6 +658,27 @@
     display: flex;
 }
 
+.ag-plan-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+}
+
+.ag-plan-context,
+.ag-plan-note {
+    margin: 0;
+    font-size: var(--fs-2);
+    line-height: var(--lh);
+    color: var(--text2);
+    overflow-wrap: anywhere;
+}
+
+.ag-plan-note {
+    color: var(--warn);
+}
+
 .ag-plan-err {
     margin: 0;
     color: var(--bad);
@@ -680,9 +779,22 @@
 }
 
 @media (max-width: 900px) {
-    .ag-fields { grid-template-columns: 1fr; }
+    .ag-fields { grid-template-columns: minmax(0, 1fr) auto; }
+    .ag-phone { grid-column: 1 / -1; }
     .ag-main { grid-template-columns: 1fr; overflow-y: auto; }
     .ag-screen { height: 50vh; }
+}
+
+@media (max-width: 560px) {
+    .sheet.agent .mbody { overflow-y: auto; }
+    .ag { min-height: min-content; }
+    .ag-fields { grid-template-columns: minmax(0, 1fr); }
+    .ag-submit, .ag-start { width: 100%; }
+    .ag-modes label { flex: 1 1 100%; }
+    .ag-main { flex: none; overflow: visible; }
+    .ag-scroll { overflow: visible; }
+    .ag-screen { height: 40vh; min-height: 200px; }
+    .ag-bar { position: sticky; bottom: 0; z-index: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

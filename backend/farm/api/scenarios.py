@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
-from .. import guards, obstacle, scenarios, steps_text
+from .. import block_catalog, execution, guards, obstacle, scenarios, steps_text
 from ..devices.runner import runner
 from ..recorder import save as saver
 from .detours import scan_obstacles
@@ -92,6 +92,15 @@ def list_scenarios(reload: bool = Query(False)):
     return out
 
 
+@router.get("/api/scenarios/blocks")
+def scenario_blocks():
+    # Only retained evidence with explicit version/intervention/partial fields.
+    # Old disk reports lack some of these fields and cannot certify this badge.
+    with runner._lock:
+        jobs = [job.to_dict(with_log=True) for job in runner.jobs.values() if job.status == 'passed']
+    return {'blocks': block_catalog.catalog(jobs)}
+
+
 @router.get("/api/scenarios/{key}/source", response_class=PlainTextResponse)
 def scenario_source(key: str):
     scenario = scenarios.get(key)
@@ -173,7 +182,15 @@ def run_preflight(scenario: str = Body(...), serials: list[str] = Body(...)):
     sc = scenarios.get(scenario)
     if sc is None:
         raise HTTPException(404, "сценарий не найден")
-    return scenarios.preflight(sc, serials)
+    try:
+        # Reuse the submission source plan and static dependency traversal.
+        # No assets hashing, snapshot writes or execution of child modules here.
+        with saver._lock:
+            _, sources = execution._bundle_plan(sc)
+            platforms, _ = block_catalog._accounts(sc.key, sources)
+    except (OSError, ValueError, SyntaxError, RecursionError) as e:
+        raise HTTPException(400, "Не удалось проверить сценарий и его блоки: " + str(e)) from None
+    return scenarios.preflight(sc, serials, platforms=platforms)
 
 
 @router.delete("/api/scenarios/{key}")

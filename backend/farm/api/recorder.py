@@ -23,7 +23,12 @@ def recipe_schema():
 
 
 @router.get("/recipe/{key}")
-def recipe(key: str):
+def recipe(key: str, job_id: str | None = None):
+    with saver._lock:
+        return _recipe(key, job_id)
+
+
+def _recipe(key: str, job_id: str | None):
     """Шаги записанного сценария — чтобы открыть его в конструкторе на правку.
 
     Отдаём то, что конструктор когда-то прислал, плюс кропы в base64: правка
@@ -43,6 +48,19 @@ def recipe(key: str):
     if data is None:
         raise HTTPException(404, "сценарий нельзя открыть на правку: "
                                  "он не записан конструктором")
+    revision = saver.execution_revision(py)
+    if job_id:
+        from ..devices.runner import runner
+        from .jobs import load_report, JOB_ID_RE
+        if not JOB_ID_RE.fullmatch(job_id):
+            raise HTTPException(400, "недопустимый идентификатор запуска")
+        job = runner.get(job_id)
+        accepted = (getattr(job._scenario, "execution_revision", "") if job else
+                    load_report(job_id).get("execution_revision", ""))
+        if not accepted or accepted != revision or (job and job.scenario_key != key):
+            raise HTTPException(409, "Сценарий изменился после запуска или его версия неизвестна. "
+                                     "Откройте текущий сценарий и проверьте шаг перед исправлением.")
+    data["revision"] = revision
     data["key"] = key
     data["assets"] = saver.load_assets(key)
     return data
@@ -101,7 +119,8 @@ def save_scenario(payload: dict = Body(...)):
         path = saver.save(payload.get("key"), meta, params, items,
                           bool(payload.get("overwrite")),
                           assets=payload.get("assets"),
-                          screen_width=payload.get("screen_width"))
+                          screen_width=payload.get("screen_width"),
+                          expected_revision=payload.get("expected_revision"))
     except saver.Conflict as e:
         raise HTTPException(409, str(e))
     except saver.SaveIOError as e:

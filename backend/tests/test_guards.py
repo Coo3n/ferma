@@ -13,12 +13,14 @@ class ФейкCtx:
         self.screen = list(screen)
         self.app = app
         self.actions = []
+        self.attempts = []
         self.lines = []
 
     def exists(self, timeout=0, **sel):
         return sel in self.screen
 
     def click_if_exists(self, timeout=0, **sel):
+        self.attempts.append(sel)
         if sel in self.screen:
             self.screen.remove(sel)
             self.actions.append(("click", sel))
@@ -86,7 +88,7 @@ def test_max_fires_считает_попытки_а_не_успехи(guards_dir
     ctx = ФейкCtx(screen=[{"text": "РАЗРЕШИТЬ"}])
     for _ in range(5):
         assert engine.try_all(ctx) == []
-    assert engine._fired["битый"] == 2
+    assert ctx.attempts == [{"text": "Разрешить"}, {"text": "Разрешить"}]
 
 
 def test_страж_пакета_молчит_в_чужом_приложении(guards_dir):
@@ -150,3 +152,27 @@ def test_стражи_закрывают_всё_что_распознают():
         pattern = by_name[name]["action"]["click"]["textMatches"]
         for text in тексты:
             assert re.fullmatch(pattern, text), f"{name}: {pattern!r} не матчит {text!r}"
+
+
+def test_одноимённые_правила_разных_пакетов_имеют_свои_лимиты(guards_dir):
+    rule = dict(ПОПАП, max_fires=1)
+    записать(guards_dir, 'com.first.json', [rule])
+    записать(guards_dir, 'com.second.json', [rule])
+    engine = guards.GuardEngine()
+    for package in ('com.first', 'com.second'):
+        ctx = ФейкCtx([{'text': 'Разрешить'}], app=package)
+        assert engine.try_all(ctx) == ['permission-ru']
+        assert ctx.actions == [('click', {'text': 'Разрешить'})]
+        assert engine.try_all(ФейкCtx([{'text': 'Разрешить'}], app=package)) == []
+
+
+def test_одноимённые_общий_и_локальный_стражи_не_делят_лимит(guards_dir):
+    записать(guards_dir, 'global.json', [dict(ПОПАП, max_fires=1)])
+    local = dict(ПОПАП, when={'any': [{'text': 'Закрыть'}]},
+                 action={'click': {'text': 'Закрыть'}}, max_fires=1)
+    записать(guards_dir, 'com.example.json', [local])
+    engine = guards.GuardEngine()
+    ctx = ФейкCtx([{'text': 'Разрешить'}, {'text': 'Закрыть'}], app='com.example')
+    assert engine.try_all(ctx) == ['permission-ru', 'permission-ru']
+    assert ctx.actions == [('click', {'text': 'Разрешить'}), ('click', {'text': 'Закрыть'})]
+    assert engine.try_all(ФейкCtx([{'text': 'Разрешить'}, {'text': 'Закрыть'}], app='com.example')) == []

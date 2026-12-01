@@ -92,6 +92,7 @@ function syncInteractive() {
         toggle.classList.toggle('on', !!S.liveControl);
         toggle.setAttribute('aria-checked', String(!!S.liveControl));
     }
+    syncTextControls(live);
     syncDeviceHeldBar();
 }
 
@@ -308,11 +309,46 @@ function doUnlock() {
     return act({type: 'unlock'});
 }
 
-function sendText(clear) {
+/* Текстовые действия зависят и от содержимого, и от доступности телефона.
+   Вызывается после общего data-live sync и программной очистки поля. */
+let textSendPending = false;
+function syncTextControls(live = canInteract()) {
     const field = $('textInput');
-    if (!field.value) return;
-    act({type: 'text', value: field.value, clear: !!clear});
-    field.value = '';
+    if (!field) return;
+    const empty = !field.value;
+    const send = $('btnTextSend'), replace = $('btnTextReplace');
+    const device = (S.devices || []).find(item => item.serial === S.active);
+    const online = !!device?.online;
+    const reason = textSendPending ? 'Ожидаем ответ фермы'
+        : !online ? 'Подключите телефон для ввода текста'
+        : !live ? 'Включите «Управлять телефоном» над экраном' : 'Введите текст в поле выше';
+    disableWithReason(send, textSendPending || !online || !live || empty, reason);
+    disableWithReason(replace, textSendPending || !online || !live || empty, reason);
+    if (replace) {
+        if (empty && document.activeElement === replace) field.focus();
+        replace.hidden = empty;
+    }
+}
+
+async function sendText(clear) {
+    const field = $('textInput');
+    const serial = S.active;
+    if (!field?.value || textSendPending || !canInteract()
+        || !(S.devices || []).some(device => device.serial === serial && device.online)) return;
+    const value = field.value;
+    textSendPending = true;
+    syncTextControls();
+    try {
+        const result = await act({type: 'text', value, clear: !!clear});
+        // Ответ относится к исходному полю и телефону, не к новому черновику.
+        if (result?.ok === true && S.active === serial && $('textInput') === field && field.value === value)
+            field.value = '';
+    } catch (_) {
+        // act уже показал ошибку. Текст остаётся; автоматического повтора нет.
+    } finally {
+        textSendPending = false;
+        syncTextControls();
+    }
 }
 
 /* Пока мышь зажата, MJPEG не показывает жест — кадр придёт раз в

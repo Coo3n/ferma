@@ -10,22 +10,26 @@
 const BATTERY_LOW = 20;
 const BATTERY_MID = 45;
 
-async function pollDevices() {
+async function pollDevices(report = false) {
     let list;
     try {
         list = await api('/api/devices');
     } catch (e) {
-        // Ферма не отвечает: лучше показать пустой раздел, чем держать его скрытым.
-        if (!S.devicesLoaded) {
+        // Ответ не получен: это ошибка загрузки, а не подтверждённо пустая ферма.
+        if (!S.devicesLoaded || S.devicesError) {
+            S.devicesError = true;
             S.devicesLoaded = true;
             $('view-fleet').classList.remove('loading');
             renderFleet();
         }
+        if (report === true) toast(e.message, 'bad');
         return;
     }
+    const recovered = S.devicesError;
+    S.devicesError = false;
     S.devices = list;
     if (window.notifyPower) notifyPower(list);
-    if (!S.devicesLoaded) {
+    if (!S.devicesLoaded || recovered) {
         // Первый ответ: до него заглушка «ферма пуста» мелькала на каждом обновлении.
         S.devicesLoaded = true;
         S.devSig = '';
@@ -49,6 +53,7 @@ async function pollDevices() {
     if (S.active && window.activeOffline && activeOffline() !== !!S.streamOffline) {
         startStream();
     }
+    if (report === true) toast(list.length ? t('fleet.list_updated') : t('fleet.none_found'));
 }
 
 function matchesQuery(device) {
@@ -252,6 +257,7 @@ function switchPhone() {
             REC.dump = null;
         }
         setActive(serial);
+        showView('device');
     }, true);
 }
 

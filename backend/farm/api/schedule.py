@@ -1,6 +1,8 @@
 """Смены (расписание): CRUD, вкл/выкл, план дня по телефонам."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Body, HTTPException
 
 from .. import scenarios
@@ -17,8 +19,10 @@ def _check_scenario(data: dict) -> None:
 
 def _public(sched: dict) -> dict:
     sc = scenarios.get(sched["scenario"])
+    next_at = scheduler.next_run(sched)
     return {**sched, "scenario_name": sc.name if sc else sched["scenario"],
-            "scenario_missing": sc is None, "next_at": scheduler.next_run(sched)}
+            "scenario_missing": sc is None, "next_at": next_at,
+            "next_label": datetime.fromtimestamp(next_at).astimezone().strftime("%d.%m в %H:%M %Z") if next_at else ""}
 
 
 @router.get("")
@@ -77,3 +81,14 @@ def schedule_plan(sid: str):
         return scheduler.plan(sid)
     except KeyError:
         raise HTTPException(404, "смена не найдена") from None
+
+
+@router.post("/{sid}/unknown/review")
+def review_unknown(sid: str, data: dict = Body(...)):
+    try:
+        scheduler.acknowledge(sid, data.get("date"), data.get("serial"), data.get("at"))
+        return scheduler.plan(sid)
+    except KeyError:
+        raise HTTPException(404, "смена или неизвестный запуск не найдены") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None

@@ -1,0 +1,206 @@
+'use strict';
+
+/* Explicit diagnostics and saved network targets; no restart, pairing or polling. */
+const DC = {session: 0, req: 0, mode: 'usb', address: '', label: '', port: 5555,
+    scan: null, devices: [], registrySnapshot: null, targets: [], target: null, error: '', busy: false};
+
+function dcCurrent() {
+    const panel = $('deviceConnect'), session = DC.session, mode = DC.mode, request = ++DC.req;
+    return () => panel && panel === $('deviceConnect') && $('modal').classList.contains('on')
+        && session === DC.session && mode === DC.mode && request === DC.req;
+}
+
+function dcAddress() {
+    const address = DC.address.trim().replace(/^tcp:\/\//, '').replace(/\/$/, '');
+    return address && !/\]:\d+$|^[^:]+:\d+$/.test(address) ? `${address}:${DC.port}` : address;
+}
+
+function dcMatchTarget() {
+    DC.target = DC.targets.find(target => target.address === dcAddress()) || null;
+}
+
+function dcReady(serial) {
+    return !DC.error && !!DC.scan?.scan_ok
+        && DC.scan.devices.some(d => d.serial === serial && d.state === 'device')
+        && DC.devices.some(d => d.serial === serial && d.online === true);
+}
+
+function deviceConnectOpen(mode = 'usb') {
+    DC.session++; DC.req++;
+    Object.assign(DC, {mode: mode === 'network' ? 'network' : 'usb', scan: null,
+        devices: [], target: null, error: '', busy: false});
+    $('mTitle').textContent = t('connect.title');
+    $('mBody').innerHTML = '<div id="deviceConnect" class="device-connect"></div>';
+    $('mActs').innerHTML = ''; // The modal header already has a close control.
+    dcRender();
+    modalSheet('device-connect-sheet');
+    openModal();
+    if (DC.mode === 'network') return dcLoadNetwork();
+}
+
+function deviceConnectMode(mode) {
+    if (!['usb', 'network'].includes(mode) || mode === DC.mode) return;
+    DC.req++;
+    Object.assign(DC, {mode, scan: null, devices: [], target: null, error: '', busy: false});
+    dcRender();
+    if (mode === 'network') return dcLoadNetwork();
+}
+
+function dcInput(field, value) {
+    if (DC.busy || !['address', 'label'].includes(field)) return;
+    DC[field] = value;
+    if (field === 'address') {
+        DC.req++; DC.scan = null; DC.devices = []; DC.error = '';
+        dcMatchTarget();
+    }
+    dcRender();
+}
+
+async function dcReadTargets(current) {
+    const result = await api('/api/network');
+    if (!current()) return;
+    if (!Array.isArray(result.targets)) throw new Error(t('connect.invalid_reply'));
+    DC.targets = result.targets;
+    DC.port = Number(result.port) || 5555;
+    dcMatchTarget();
+    if (DC.target?.label && !DC.label) DC.label = DC.target.label;
+}
+
+async function dcLoadNetwork() {
+    const current = dcCurrent();
+    DC.busy = true; DC.error = ''; dcRender();
+    try { await dcReadTargets(current); }
+    catch (e) { if (current()) DC.error = e.message; }
+    finally { if (current()) { DC.busy = false; dcRender(); } }
+}
+
+async function dcObserve(current) {
+    const result = await api('/api/connection/status');
+    if (!current()) return;
+    if (typeof result.scan_ok !== 'boolean' || !Array.isArray(result.devices)) throw new Error(t('connect.invalid_reply'));
+    DC.scan = result;
+    DC.devices = [];
+    if (!result.scan_ok) return;
+    const registrySnapshot = S.devices;
+    const devices = await api('/api/devices');
+    if (!current()) return;
+    if (!Array.isArray(devices)) throw new Error(t('connect.invalid_reply'));
+    DC.devices = devices;
+    DC.registrySnapshot = registrySnapshot;
+}
+
+async function dcScan() {
+    if (DC.busy) return;
+    const current = dcCurrent();
+    DC.busy = true; DC.error = ''; DC.scan = null; DC.devices = []; dcRender();
+    try {
+        if (DC.mode === 'network') await dcReadTargets(current);
+        if (current()) await dcObserve(current);
+    } catch (e) { if (current()) DC.error = e.message; }
+    finally { if (current()) { DC.busy = false; dcRender(); } }
+}
+
+function dcIsRetry() {
+    return DC.target && DC.target.address === dcAddress() && (DC.target.label || '') === DC.label.trim();
+}
+
+async function dcSubmit() {
+    if (DC.busy || DC.mode !== 'network') return;
+    if (!DC.address.trim()) { DC.error = t('connect.address_required'); dcRender(); $('dcAddress')?.focus(); return; }
+    const current = dcCurrent(), address = DC.address.trim(), label = DC.label.trim();
+    const retry = dcIsRetry(), path = retry ? '/api/network/' + encodeURIComponent(DC.target.address) + '/connect' : '/api/network';
+    DC.busy = true; DC.error = ''; DC.scan = null; DC.devices = []; dcRender();
+    try {
+        const result = await api(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(retry ? {} : {address, label})});
+        if (!current()) return;
+        if (!result.target?.address) throw new Error(t('connect.invalid_reply'));
+        DC.target = result.target;
+        DC.targets = DC.targets.filter(target => target.address !== result.target.address).concat(result.target);
+        // ok/connected acknowledge the request; only observed device + registry permits Open.
+        await dcObserve(current);
+    } catch (e) { if (current()) DC.error = e.message; }
+    finally { if (current()) { DC.busy = false; dcRender(); } }
+}
+
+function dcOpenDevice(serial) {
+    if (DC.busy || !dcReady(serial) || !$('modal').classList.contains('on') || !$('deviceConnect')) return;
+    // Carry the observed record into the pult, including a reconnected phone.
+    // Preserve a background poll that replaced the list during/after this scan.
+    const observed = DC.devices.find(device => device.serial === serial);
+    if (!S.devices.some(device => device.serial === serial)) {
+        S.devices = S.devices.concat(observed);
+    } else if (S.devices === DC.registrySnapshot) {
+        S.devices = S.devices.map(device => device.serial === serial ? observed : device);
+    }
+    closeModal();
+    openDevice(serial);
+    if (typeof pollDevices === 'function') pollDevices();
+}
+
+function dcDeviceHtml(device) {
+    const ready = dcReady(device.serial), known = DC.devices.find(d => d.serial === device.serial);
+    let title, hint;
+    if (ready) { title = t('connect.ready'); hint = ''; }
+    else if (device.state === 'unauthorized') { title = t('connect.unauthorized'); hint = t('connect.unauthorized_hint'); }
+    else if (device.state === 'offline') { title = t('connect.offline'); hint = t('connect.offline_hint'); }
+    else if (device.state === 'device') { title = t('connect.registry_wait'); hint = t('connect.registry_wait_hint'); }
+    else { title = t('connect.unavailable'); hint = device.state || ''; }
+    return `<li class="dc-device"><div><b>${esc(known?.name || device.model || device.serial)}</b>
+      <small>${esc(device.serial)}</small><p class="dc-state${ready ? ' ready' : ''}">${esc(title)}</p>
+      ${hint ? `<p class="dc-note">${esc(hint)}</p>` : ''}</div>
+      ${ready ? `<button type="button" class="sm primary" onclick="dcOpenDevice(${esc(JSON.stringify(device.serial))})">${esc(t('connect.open'))}</button>` : ''}</li>`;
+}
+
+function dcResultHtml() {
+    let html = DC.error ? `<p class="dc-error" role="alert">${esc(DC.error)}</p>` : '';
+    const target = DC.mode === 'network' && DC.target;
+    if (target) {
+        const status = target.state === 'failed' ? t('connect.failed')
+            : target.enabled === false ? t('connect.disabled') : t('connect.pending');
+        html += `<div class="dc-saved"><b>${esc(t('connect.saved'))}</b><span>${esc(target.address)}</span>
+          ${dcReady(target.address) ? '' : `<p>${esc(status)}</p>${target.error ? `<p class="dc-note">${esc(target.error)}</p>` : ''}`}</div>`;
+    }
+    if (DC.busy) return html + `<p class="dc-note" role="status">${esc(t('connect.checking'))}</p>`;
+    const scan = DC.scan;
+    if (!scan) return html;
+    if (!scan.scan_ok) return html + `<p class="dc-error" role="alert">${esc(scan.message || t('connect.scan_failed'))}</p>`;
+    const devices = DC.mode === 'network' ? scan.devices.filter(d => d.serial === (target?.address || dcAddress())) : scan.devices;
+    if (devices.length) html += `<ul class="dc-devices">${devices.map(dcDeviceHtml).join('')}</ul>`;
+    else if (DC.mode === 'usb') html += `<div class="dc-empty" role="status"><b>${esc(t('connect.scan_empty'))}</b><p>${esc(t('connect.scan_empty_hint'))}</p></div>`;
+    else if (!target) html += `<p class="dc-note">${esc(t('connect.unconfirmed'))}</p>`;
+    return html;
+}
+
+function dcRender() {
+    const panel = $('deviceConnect');
+    if (!panel) return;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    const focusId = focused?.id, selection = focused && typeof focused.selectionStart === 'number'
+        ? [focused.selectionStart, focused.selectionEnd] : null;
+    const network = DC.mode === 'network';
+    panel.innerHTML = `<div class="dc-modes" role="group" aria-label="${esc(t('connect.method'))}">
+        <button type="button" id="dcModeUsb" aria-pressed="${!network}" onclick="deviceConnectMode('usb')">${esc(t('connect.usb'))}</button>
+        <button type="button" id="dcModeNetwork" aria-pressed="${network}" onclick="deviceConnectMode('network')">${esc(t('connect.network'))}</button>
+      </div>
+      ${network ? `<form class="dc-form" onsubmit="event.preventDefault();dcSubmit()">
+        <p class="dc-note">${esc(t('connect.network_hint'))}</p>
+        <label for="dcAddress">${esc(t('connect.address'))}</label>
+        <input id="dcAddress" value="${esc(DC.address)}" placeholder="192.168.1.50:5555" maxlength="255" autocomplete="off" spellcheck="false" oninput="dcInput('address',this.value)" ${DC.busy ? 'disabled' : ''}>
+        <label for="dcLabel">${esc(t('connect.label'))}</label>
+        <input id="dcLabel" value="${esc(DC.label)}" maxlength="80" autocomplete="off" oninput="dcInput('label',this.value)" ${DC.busy ? 'disabled' : ''}>
+        <div class="dc-actions"><button type="submit" class="primary" ${DC.busy ? 'disabled' : ''}>${esc(dcIsRetry() ? t('connect.retry') : t('connect.submit'))}</button>
+          ${DC.address.trim() ? `<button type="button" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.check_state'))}</button>` : ''}</div>
+      </form>` : `<div class="dc-usb-guide"><img class="dc-usb-illustration" src="assets/illustrations/farm-connect.png" alt="" width="104" height="104">
+        <ol class="dc-instructions" role="list">
+          <li><span class="dc-step-number" aria-hidden="true">1</span><div><b>${esc(t('connect.usb_cable_title'))}</b><p>${esc(t('connect.usb_cable'))}</p></div></li>
+          <li><span class="dc-step-number" aria-hidden="true">2</span><div><b>${esc(t('connect.usb_debug_title'))}</b><p>${esc(t('connect.usb_debug'))}</p></div></li>
+          <li><span class="dc-step-number" aria-hidden="true">3</span><div><b>${esc(t('connect.usb_allow_title'))}</b><p>${esc(t('connect.usb_allow'))}</p></div></li>
+        </ol></div>
+        <div class="dc-actions dc-usb-actions"><button type="button" id="dcScanButton" class="primary" onclick="dcScan()" title="${esc(t('connect.all_devices'))}" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.scan'))}</button></div>`}
+      <div class="dc-results" aria-busy="${DC.busy}">${dcResultHtml()}</div>`;
+    if (focusId) {
+        const el = $(focusId);
+        if (el && !el.disabled) { el.focus({preventScroll: true}); if (selection) el.setSelectionRange(...selection); }
+    }
+}

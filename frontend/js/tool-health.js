@@ -21,6 +21,11 @@ function healthRows(devices) {
 
 function healthOpen() {
     const rows = healthRows(S.devices || []);
+    const columns = [
+        ['battery', t('health.battery'), '%'], ['temp', t('health.temperature'), '°C'],
+        ['rom', t('health.storage'), '%'], ['ram', t('health.memory'), '%'],
+        ['cpu', t('health.cpu'), '%'],
+    ].filter(([key]) => rows.some(row => row[key] != null));
     const warnings = {battery: t('health.low_battery'), temp: t('health.hot'),
         rom: t('health.low_storage'), ram: t('health.low_memory')};
     const advice = {battery: t('health.advice_battery'), temp: t('health.advice_temp'),
@@ -32,10 +37,9 @@ function healthOpen() {
     $('mBody').innerHTML = rows.length ? `
       <div class="tool-table-scroll" role="region" tabindex="0" aria-label="${t('health.title')}">
       <table class="tool-table">
-        <thead><tr><th>${t('health.phone')}</th><th>${t('health.battery')}</th><th>${t('health.temperature')}</th><th>${t('health.storage')}</th><th>${t('health.memory')}</th><th>${t('health.cpu')}</th></tr></thead>
+        <thead><tr><th scope="col">${t('health.phone')}</th>${columns.map(([, title]) => `<th scope="col">${esc(title)}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(r => `<tr><td><button class="sm" data-serial="${esc(r.serial)}" onclick="closeModal();openDevice(this.dataset.serial)">${esc(r.name)}</button>${r.bad.map(k => `<span class="health-warning">${esc(advice[k])}</span>`).join('')}</td>
-          ${cell(r, 'battery', r.battery, '%')}${cell(r, 'temp', r.temp, '°C')}
-          ${cell(r, 'rom', r.rom, '%')}${cell(r, 'ram', r.ram, '%')}${cell(r, 'cpu', r.cpu, '%')}</tr>`).join('')}</tbody>
+          ${columns.map(([key, , suffix]) => cell(r, key, r[key], suffix)).join('')}</tr>`).join('')}</tbody>
       </table></div>`
         : `<p class="tool-note">${t('health.empty')}</p>`;
     $('mActs').innerHTML = `${toolsBackButton()}<span class="sp"></span><button onclick="closeModal()">${t('health.close')}</button>`;

@@ -17,7 +17,8 @@ vm.runInContext(fs.readFileSync(root+'/frontend/js/ai-wizard.js','utf8'),ctx);
 async function run(code){return vm.runInContext('(async()=>{'+code+'})()',ctx);}
 (async()=>{
  await run(`
- aiRender=()=>{};aiLive=()=>{};aiRefreshHead=()=>{};aiSnapshot=async()=>{};aiRefreshRuns=async()=>{};
+ W.open=true;
+ aiRender=()=>{};aiLive=()=>{};aiRefreshHead=()=>{};aiSnapshot=async()=>({version:'test'});aiRefreshRuns=async()=>{};
  W.steps=[{kind:'type',args:{text:'old'}}];W.name='old';W.saved=true;W.dirty=false;W.key='test';
  aiInput({target:{dataset:{in:'name'},value:'new'}});
  if(!W.dirty || W.name!=='new')throw Error('rename must be unsaved');
@@ -55,7 +56,24 @@ async function run(code){return vm.runInContext('(async()=>{'+code+'})()',ctx);}
  if(aiPhoneMatches({name:'Телефон 4'},'40'))throw Error('phone search false match');
  W.run=null;W.runs=[];W.stage=3;
  if(!aiStage3()[0].includes('ai.check_phone'))throw Error('first test mislabeled as repeat');
- if(!aiStage1()[0].includes('ai.check_logic')||!aiStage1()[0].includes('ai.save_draft'))throw Error('logic review or draft save label ambiguous');
+ W.questions=['Какой экран?'];W.answers=[''];
+ const questionMarkup=aiStage0()[0];
+ if(!questionMarkup.includes('class="primary" data-act="answer"') || questionMarkup.includes('class="primary" data-act="draft"'))throw Error('answer must be the only primary when clarification is needed');
+ if(!questionMarkup.includes('Составить заново'))throw Error('restarting a draft needs an explicit label');
+ W.questions=null;
+ const stepStage=aiStage1(),stepMarkup=stepStage.join('');
+ if(!stepMarkup.includes('ai.check_logic')||!stepMarkup.includes('ai.save_draft'))throw Error('logic review or draft save label ambiguous');
+ if((stepMarkup.match(/data-act="review"/g)||[]).length!==1 || !stepStage[1].includes('data-act="review"'))throw Error('logic review must live once next to findings');
+ if((stepMarkup.match(/data-act="savecopy"/g)||[]).length!==1)throw Error('save copy must remain available once');
+ if(!/class="primary" data-act="stage" data-i="2"/.test(stepStage[0]))throw Error('phone check must be the primary next step');
+ if(!stepStage[0].includes('>Действия со сценарием</summary>'))throw Error('secondary scenario actions need a named disclosure');
+ const improvementMarkup=aiStage3().join('');
+ if((improvementMarkup.match(/data-act="savecopy"/g)||[]).length!==1 || (improvementMarkup.match(/data-act="compareversions"/g)||[]).length!==1)throw Error('improvement actions must not be duplicated in history');
+ W.busy.save=true;
+ if(!/data-act="savecopy"[^>]*disabled/.test(aiScenarioActions()))throw Error('copy must be disabled while saving');
+ W.busy.save=false;W.expectedForm={text:'Expected result',package:''};
+ if(!/data-act="savecopy"[^>]*disabled/.test(aiScenarioActions()))throw Error('copy must respect invalid expected result');
+ W.expectedForm=null;
  `);
  // Load recorder declarations without its application startup wiring.
  const source=fs.readFileSync(root+'/frontend/js/recorder.js','utf8');

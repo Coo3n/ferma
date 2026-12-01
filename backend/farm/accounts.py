@@ -29,16 +29,21 @@ FIELDS = ("platform", "login", "password", "phone", "proxy", "note", "serial", "
 
 _lock = threading.RLock()
 _items: list[dict] | None = None
+_generation = 0
 
 
 class SaveError(OSError):
     """Сохранение не состоялось; текст безопасен для ответа API."""
 
 
+class BindingChanged(ValueError):
+    """Accepted farm binding is no longer usable; contains no credentials."""
+
+
 @contextmanager
 def _edit():
     """Изменяем копию под замком; при ошибке возвращаем прежний снимок."""
-    global _items
+    global _items, _generation
     with _lock:
         before = _load()
         _items = [dict(a) for a in before]
@@ -47,6 +52,8 @@ def _edit():
         except BaseException:
             _items = before
             raise
+        else:
+            _generation += 1
 
 
 # Пароли: файл читает только владелец. Права выставляются и при чтении —
@@ -154,7 +161,13 @@ def update(account_id: str, data: dict) -> dict | None:
     with _edit() as items:
         for a in items:
             if a["id"] == account_id:
-                a.update(_clean(data))
+                cleaned = _clean(data)
+                if 'login' in cleaned and cleaned['login'] != a.get('login', ''):
+                    # Same record ID must not silently become another user for
+                    # already accepted jobs. Random token contains no credentials;
+                    # changing the login back must not revive old acceptance.
+                    a['identity_revision'] = uuid.uuid4().hex
+                a.update(cleaned)
                 a["updated"] = time.time()
                 _save()
                 return dict(a)
@@ -302,4 +315,70 @@ def for_device(serial: str, platform: str | None = None) -> dict | None:
         for a in _load():
             if a["serial"] == serial and (platform is None or a["platform"] == platform.lower()):
                 return dict(a)
+    return None
+
+
+def _identity(account):
+    identity = {key: account.get(key, '') for key in ('id', 'platform', 'serial')}
+    # Untouched legacy records retain their existing snapshots. The first login
+    # edit persists a revision atomically with the edit, invalidating old jobs.
+    if account.get('identity_revision'):
+        identity['identity_revision'] = account['identity_revision']
+    return identity
+
+
+def snapshot_bindings(serials: list[str]) -> dict[str, list[dict]]:
+    """One accepted batch snapshot; never copy login/password/proxy into jobs."""
+    with _lock:
+        items = _load()
+        return {serial: [_identity(a) for a in items if a.get('serial') == serial]
+                for serial in serials}
+
+
+def binding_generation() -> int:
+    with _lock:
+        return _generation
+
+
+def _validate_status(current: list[dict]) -> None:
+    if any(a.get('status') not in (None, '', 'new', 'active', 'login')
+           or a.get('disabled') or a.get('enabled') is False for a in current):
+        raise BindingChanged('Привязанный аккаунт заблокирован или отключён. '
+                             'Проверьте раздел «Аккаунты» перед новым запуском.')
+
+
+def _validate_binding(serial: str, expected: list[dict], platforms: list[str] | None = None) -> list[dict]:
+    current = [a for a in _load() if a.get('serial') == serial]
+    identities = [_identity(a) for a in current]
+    if (len(identities) != len(expected) or any(e not in identities for e in expected)
+            or any(not e.get('id') or e.get('serial') != serial for e in expected)):
+        raise BindingChanged('Привязка аккаунтов изменилась после постановки запуска. '
+                             'Проверьте раздел «Аккаунты» и запустите сценарий заново.')
+    selected = current
+    if platforms is not None:
+        # Same first accepted ID per platform that bound_account will resolve.
+        ids = {next((e['id'] for e in expected if e['platform'] == p), None) for p in platforms}
+        selected = [a for a in current if a['id'] in ids]
+    _validate_status(selected)
+    return current
+
+
+def validate_binding(serial: str, expected: list[dict], platforms: list[str] | None = None) -> int:
+    with _lock:
+        _validate_binding(serial, expected, platforms)
+        return _generation
+
+
+def bound_account(serial: str, expected: list[dict], platform: str | None = None) -> dict | None:
+    """Resolve the accepted ID under the same lock as validation.
+
+    Credentials remain live (rotation is allowed); this is not app-session proof.
+    """
+    with _lock:
+        current = _validate_binding(serial, expected, [])
+        for identity in expected:
+            if platform is None or identity['platform'] == platform.lower():
+                account = next(dict(a) for a in current if a['id'] == identity['id'])
+                _validate_status([account])
+                return account
     return None

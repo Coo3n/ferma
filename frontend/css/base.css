@@ -266,7 +266,7 @@ button.key:hover:not(:disabled) {
 
 /* Иконка без подписи обязана нести имя в aria-label — правило проверяется
    глазами при ревью, но хотя бы делаем такую кнопку квадратной. */
-button:not(:has(:not(svg))) {
+button.icon {
     padding: 6px
 }
 

@@ -123,10 +123,60 @@ def test_cancel_closes_stream():
 
 
 def test_connect_saves_and_probe_null(monkeypatch):
-    saved = {}
-    monkeypatch.setattr(settings, "save", lambda p: saved.update(p))
-    monkeypatch.setattr(ai_local, "_probe", lambda: None)
+    monkeypatch.setattr(ai_local, "_probe", lambda cfg: None)
     j = client.post("/api/ai/local/connect", json={"model": "qwen2.5vl:3b"}).json()
-    assert saved["url"] == "http://127.0.0.1:11434/v1" and saved["model"] == "qwen2.5vl:3b"
+    saved = settings.get()
+    assert saved.url == "http://127.0.0.1:11434/v1" and saved.model == "qwen2.5vl:3b"
+    assert saved.enabled is False, "connecting a model must not enable the assistant"
     assert j["probe"] is None
     assert client.post("/api/ai/local/connect", json={}).status_code == 400
+
+
+def test_local_connect_clears_cloud_key_and_keeps_probe_on_its_connection(monkeypatch):
+    from farm.vlm import probe
+
+    settings.save({"enabled": True, "url": "https://cloud.test/v1", "model": "cloud-model", "key": "example-cloud-key",
+                   "max_per_job": 2, "max_per_day": 17})
+
+    def local_probe(cfg):
+        assert cfg.url == ollama.V1_URL and cfg.model == "local-model"
+        assert cfg.key == "", "cloud key reached the local provider"
+        assert settings.get().key == "", "cloud key remained in the saved local connection"
+        return {"reachable": True, "text_ok": True, "vision": "yes", "detail": ""}
+
+    monkeypatch.setattr(probe, "run", local_probe)
+    reply = client.post("/api/ai/local/connect", json={"model": "local-model"}).json()
+    assert reply == {"url": ollama.V1_URL, "model": "local-model",
+                     "probe": {"reachable": True, "text_ok": True, "vision": "yes", "detail": ""}}
+    assert settings.get().vision == "yes"
+    assert settings.get().enabled is True
+    assert (settings.get().max_per_job, settings.get().max_per_day) == (2, 17)
+    # Older local-connect code could have left the cloud key at the Ollama URL.
+    settings.save({"key": "leftover-example-key"})
+
+    def delayed_probe(cfg):
+        assert cfg.url == ollama.V1_URL and cfg.key == ""
+        settings.save({"url": "https://new.test/v1", "model": "new-model", "key": "new-example-key"})
+        return {"reachable": True, "text_ok": True, "vision": "yes", "detail": ""}
+
+    monkeypatch.setattr(probe, "run", delayed_probe)
+    stale = client.post("/api/ai/local/connect", json={"model": "local-model"}).json()
+    assert stale["probe"] is None, "obsolete probe must not describe the current connection in the UI"
+    assert settings.get().url == "https://new.test/v1"
+    assert settings.get().vision == "unknown", "obsolete local probe changed the new connection"
+
+
+def test_local_connect_refuses_conflicting_environment_before_save_or_probe(monkeypatch):
+    from farm.vlm import probe
+
+    settings.save({"url": "https://cloud.test/v1", "model": "cloud-model", "key": "example-cloud-key"})
+    monkeypatch.setattr(probe, "run", lambda cfg: pytest.fail("blocked local connection reached probe"))
+    before = settings._file()
+    for env, value in [("FARM_VLM_KEY", "locked-example-key"),
+                       ("FARM_VLM_URL", "https://locked.test/v1"),
+                       ("FARM_VLM_MODEL", "locked-model")]:
+        with monkeypatch.context() as env_patch:
+            env_patch.setenv(env, value)
+            response = client.post("/api/ai/local/connect", json={"model": "local-model"})
+            assert response.status_code == 409, env
+            assert settings._file() == before, "blocked connection changed saved settings"

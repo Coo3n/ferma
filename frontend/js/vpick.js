@@ -89,6 +89,7 @@ async function vpOpen(opts) {
     const token = VP.token;
     $('mTitle').textContent = opts.title;
     $('mBody').innerHTML = '<div class="rp-skel" aria-busy="true"><div class="rp-skel-line"></div><div class="rp-skel-shot"></div></div>';
+    const pending = $('mBody').firstElementChild;
     $('mActs').innerHTML = `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>`;
     modalSheet('wide');
     if (!$('modal').classList.contains('on')) openModal();
@@ -96,20 +97,26 @@ async function vpOpen(opts) {
     try {
         dump = await api(`/api/devices/${encodeURIComponent(serial)}/inspect`);
     } catch (e) {
+        if (token !== VP.token || !$('modal').classList.contains('on') || $('mBody').firstElementChild !== pending) return;
         $('mBody').innerHTML = `<p class="vp-err">${esc(t('how.ekran_ne_prishel', {error: e.message}))}</p>`;
         $('mActs').innerHTML = `<span class="sp"></span><button class="sm" onclick="vpOpen(VP.opts)">${esc(t('pop.snyat_zanovo'))}</button>`;
         return;
     }
-    if (token !== VP.token || !$('modal').classList.contains('on')) return;
+    if (token !== VP.token || !$('modal').classList.contains('on') || $('mBody').firstElementChild !== pending) return;
     VP.dump = dump;
-    VP.list = repairNodes(dump);
-    $('mBody').innerHTML = `<div class="vp">
+    VP.list = opts.rawNodes ? (dump.nodes || []).filter(node => node.resourceId && node.text)
+        : repairNodes(dump).filter(node => vpOptions(node, dump.nodes).length);
+    $('mBody').innerHTML = `<div class="vp${opts.context === 'popup-rule' ? ' vp-popup-rule' : ''}">
         <div class="vp-shot">
           <div class="rp-stage" id="vpStage">
             <img class="rp-shot" id="vpImg" alt="" draggable="false" src="${esc(dump.screenshot)}">
             <div class="rp-layer" id="vpLayer"><i class="how-dot" id="vpDot" hidden></i></div>
           </div>
-          <button type="button" class="sm ghost vp-again" onclick="vpOpen(VP.opts)">${recIcon('refresh')}${esc(t('pop.snyat_zanovo'))}</button>
+          ${opts.context !== 'popup-rule' || VP.list.length ? `<button type="button" class="sm ghost vp-again" onclick="vpOpen({...VP.opts, serial: VP.serial})">${recIcon('refresh')}${esc(t('pop.snyat_zanovo'))}</button>` : ''}
+          ${opts.mode === 'element' && VP.list.length ? `<details class="vp-list"><summary>${esc(t('vp.from_list'))}</summary>
+            <label for="vpNode">${esc(t('vp.element'))}</label><select id="vpNode" onchange="vpPick(VP.list[this.value] || null)">
+              <option value="">${esc(t('vp.choose'))}</option>${VP.list.map((node, i) =>
+                `<option value="${i}">${esc(recNodeLabel(node) || t('how.element'))}</option>`).join('')}</select></details>` : ''}
         </div>
         <div class="vp-side" id="vpSide"></div>
       </div>`;
@@ -158,14 +165,29 @@ function vpPointer(ev, hover) {
         return;
     }
     const hit = recHit(x, y, VP.dump);
-    const node = hit ? VP.dump.nodes[hit.target] : null;
+    const node = hit ? (VP.opts.rawNodes ? hit : VP.dump.nodes[hit.target]) : null;
     if (hover) return vpMark('hov', node ? [node] : []);
-    VP.node = node;
     VP.at = [x, y];
+    vpPick(node);
+}
+
+function vpPick(node) {
+    VP.node = node;
+    VP.crop = '';
+    const select = $('vpNode');
+    if (select) {
+        const index = VP.list.indexOf(node);
+        select.value = index < 0 ? '' : String(index);
+    }
     const opts = vpOptions(node, VP.dump.nodes);
     VP.options = opts;
     VP.choice = opts.length ? opts[0].args : null;
-    vpCrop(node).then(src => { VP.crop = src; vpRender(); });
+    const token = VP.token, side = $('vpSide');
+    if (!VP.opts?.noCrop) vpCrop(node).then(src => {
+        if (token !== VP.token || node !== VP.node || !side?.isConnected || $('vpSide') !== side) return;
+        VP.crop = src;
+        vpRender();
+    });
     vpRender();
 }
 
@@ -195,7 +217,7 @@ function vpCrop(node, pad) {
 
 /* Карточка «вот что выбрано» + способы узнать (радио). label — заголовок. */
 function vpChoiceHtml(label) {
-    if (!VP.node) return `<div class="vp-empty">${recIcon('pointer')}<p>${esc(t('vp.tknite'))}</p></div>`;
+    if (!VP.node) return `<div class="vp-empty" role="status">${recIcon('pointer')}<p>${esc(VP.list?.length ? t('vp.tknite') : t('vp.no_elements'))}</p></div>`;
     const opts = VP.options || [];
     const picked = `<div class="vp-picked">
         ${VP.crop ? `<img src="${esc(VP.crop)}" alt="">` : '<span class="vp-noimg"></span>'}

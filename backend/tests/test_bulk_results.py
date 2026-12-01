@@ -61,7 +61,9 @@ def test_с_разбросом_ждём_итог(monkeypatch):
     res = bulk.bulk_action(["a", "b"], {"type": "probe"}, [0, 0.05], None)
     assert "queued" not in res
     assert (res["done"], res["failed"]) == (1, 1)
-    assert res["results"]["b"]["reason"] == "offline"
+    # Handler already started: an offline error cannot prove zero effects.
+    assert res["results"]["b"]["reason"] == "outcome_unknown"
+    assert res["results"]["b"]["retryable"] is False
 
 
 def test_аварийная_остановка_отменяет_ожидание(monkeypatch):

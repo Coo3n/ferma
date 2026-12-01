@@ -6,6 +6,7 @@ import time
 from dataclasses import replace
 
 from . import client
+from .usage_ledger import purpose
 
 # (цвет RGB, допустимые слова в ответе)
 _CASES = [((220, 30, 30), ("red", "красн")), ((30, 60, 220), ("blue", "син", "голуб"))]
@@ -20,6 +21,7 @@ def _image(rgb) -> bytes:
     return buf.getvalue()
 
 
+@purpose("probe")
 def run(cfg) -> dict:
     out = {"reachable": False, "text_ok": False, "vision": "unknown", "detail": "",
            "checked_at": time.time()}

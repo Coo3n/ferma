@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import math
 import re
 
@@ -16,6 +17,7 @@ PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 # kind -> (обязательные аргументы, необязательные)
 ARGS = {
+    "account_check": (("platform", "package", "resource_id"), ("timeout",)),
     "click": ((), ()),
     "tap": (("x", "y"), ()),
     # Двойной тап (лайк по двойному касанию): точка в долях экрана, как у tap.
@@ -63,7 +65,7 @@ ARGS = {
     # Закончить сценарий: result ok — как успех, fail — как ошибку с reason.
     "finish": ((), ("result", "reason")),
     # Выполнить другой сохранённый сценарий как шаг (ctx.run).
-    "call": (("scenario",), ()),
+    "call": (("scenario",), ("params",)),
     # «Если на телефоне»: следующие span шагов выполняются, только если факт
     # о телефоне верен (или, с negate, неверен). Поля — по виду check,
     # см. PHONE_CHECKS.
@@ -135,6 +137,7 @@ FLEXIBLE = {"click", "tap", "double_tap", "long_tap", "swipe", "type", "key", "l
 RETRIES_MAX = 5
 
 _LABELS = {
+    "account_check": "Проверить аккаунт на экране",
     "click": "Нажать", "tap": "Нажать в точку", "double_tap": "Двойной тап",
     "wait": "Ждать, пока появится", "wait_gone": "Ждать, пока исчезнет",
     "proxy": "Прокси аккаунта", "long_tap": "Долгое нажатие",
@@ -156,6 +159,8 @@ def label_of(step: dict) -> str:
     kind, args = step.get("kind"), step.get("args") or {}
     base = _LABELS.get(kind, str(kind))
     tail = ""
+    if kind == "account_check":
+        return f"{base}: {args.get('platform', '')}"
     if kind in ("expect", "branch"):
         tail = args.get("name", "")
     elif kind in ("launch_app", "stop_app"):
@@ -576,7 +581,17 @@ def _args(kind: str, raw) -> dict:
                 raise StepError(f"шагу {kind} не хватает аргумента «{name}»")
             continue
         value = raw[name]
-        if name in NUMERIC:
+        if kind == 'call' and name == 'params':
+            if not isinstance(value, dict) or len(value) > 64 or not all(isinstance(k, str) and PARAM_NAME_RE.fullmatch(k) for k in value):
+                raise StepError('параметры блока — объект с именами параметров (до 64)')
+            try:
+                encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+                if len(encoded) > 65536:
+                    raise ValueError('too large')
+                value = json.loads(encoded)
+            except (TypeError, ValueError, RecursionError):
+                raise StepError('параметры блока — JSON-значения до 64 КБ без NaN и бесконечности')
+        elif name in NUMERIC:
             try:
                 value = float(value)
             except (TypeError, ValueError, OverflowError):
@@ -662,7 +677,18 @@ def normalize_step(raw) -> dict:
     if scroll:
         step["scroll"] = scroll
     _check_account(kind, step["args"])
-    if kind == "loop":
+    if kind == "account_check":
+        from ..account_screen import validate_target
+        if set(raw.get("args") or {}) - {"platform", "package", "resource_id", "timeout"}:
+            raise StepError("Проверка аккаунта не допускает ожидаемый логин или пропуск")
+        step["args"].setdefault("timeout", 10)
+        try:
+            validate_target(**step["args"])
+        except ValueError as e:
+            raise StepError(str(e)) from None
+        # No captured text, screenshots, notes or fallback targets for this gate.
+        step["note"] = ""
+    elif kind == "loop":
         _check_loop(step["args"])
     elif kind == "chance":
         _check_chance(step["args"])
@@ -879,6 +905,8 @@ def _check_finish(args: dict) -> None:
 def _check_call(args: dict) -> None:
     if not RUN_RE.match(args["scenario"]):
         raise StepError("сценарий: латиница в нижнем регистре, цифры и _, начиная с буквы")
+    if 'key' in args.get('params', {}):
+        raise StepError('параметр key занят именем блока в ctx.run; используйте другое имя параметра')
 
 
 def check_blocks(steps: list) -> None:

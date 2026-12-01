@@ -20,8 +20,8 @@ ctx.window=ctx;vm.createContext(ctx);
 for(const name of ['recorder.js','blocks.js','ai-wizard.js'])
   vm.runInContext(fs.readFileSync(process.argv[1]+'/'+name,'utf8'),ctx);
 ctx.assert=assert;
-vm.runInContext(`aiRender=()=>{};aiRefreshHead=()=>{};aiLive=()=>{};
-  aiSnapshot=async()=>{};aiRefreshRuns=async()=>{};aiPollStart=()=>{};aiPollStop=()=>{};`,ctx);
+vm.runInContext(`W.open=true;aiRender=()=>{};aiRefreshHead=()=>{};aiLive=()=>{};
+  aiSnapshot=async()=>{W.version='fixture-version';return {version:W.version}};aiRefreshRuns=async()=>{};aiPollStart=()=>{};aiPollStop=()=>{};`,ctx);
 """
     script = setup + "vm.runInContext(" + json.dumps(
         "(async()=>{" + body + "})().catch(e=>{console.error(e);throw e})"

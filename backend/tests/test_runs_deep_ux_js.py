@@ -44,9 +44,10 @@ const full=ctx.jobFailureInfo({status:'failed',error_info:{kind:'not_found'},sce
 assert(full.hint.startsWith('job.target_missing_hint'));
 const held=ctx.heldChoiceHtml({id:'h',held_kind:'lost',serial:'a'},{open:'openPhone()'});
 assert(held.includes('primary held-main" onclick="openPhone()"'));
-assert(!held.slice(held.indexOf('held-pop')).includes('openPhone()'));
+const heldMenu=held.indexOf('data-runs-menu');assert(heldMenu>0);
+assert(!held.slice(heldMenu).includes('openPhone()'));
 assert(held.includes('held.skip_step'));assert(held.includes('held.skip_lost_consequence'));
-assert(held.indexOf('held.skip_step')>held.indexOf('held-more'),'skip is secondary to direct recovery');
+assert(held.indexOf('held.skip_step')>heldMenu,'skip is secondary to direct recovery');
 assert(ctx.heldChoiceHtml({id:'h',held_kind:'miss'},{}).includes('held.skip_consequence'));
 nodes.jobArts={hidden:true,style:{}};
 ctx.renderArtifacts({id:'finished',status:'passed',artifacts:[]});

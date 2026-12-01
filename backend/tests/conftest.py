@@ -39,3 +39,16 @@ def _vlm_files_isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "VLM_FILE", tmp_path / "vlm.json")
     monkeypatch.setattr(config, "VLM_USAGE_FILE", tmp_path / "vlm_usage.json")
     monkeypatch.setattr(config, "VLM_LEARNED_FILE", tmp_path / "vlm_learned.json")
+
+
+@pytest.fixture(autouse=True)
+def _block_verification_isolated(tmp_path, monkeypatch):
+    # Terminal runner hooks must never write verification into the user's data.
+    from farm import block_verification
+    monkeypatch.setattr(block_verification, "_path", lambda: tmp_path / "block_verification.json")
+
+
+@pytest.fixture(autouse=True)
+def _device_run_evidence_isolated(tmp_path, monkeypatch):
+    from farm import device_run_evidence
+    monkeypatch.setattr(device_run_evidence, "_path", lambda: tmp_path / "device_run_evidence.json")

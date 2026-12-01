@@ -133,7 +133,8 @@ def test_выбор_везде_и_обратно():
     recPickScope(5, 0);
     console.log(JSON.stringify([off, s.near, s.warn]));""", dump)
     off, near, warn = got
-    assert off[0] is None and "похожих" in off[1] or "подходит" in off[1]
+    assert off[0] is None
+    assert "4" in off[1] and "другой" in off[1]  # число совпадений и риск неверного выбора
     assert near == 'text="Иван Петров"' and warn == ""
 
 

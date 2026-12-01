@@ -40,7 +40,7 @@ const ctx={
 };
 ctx.window=ctx;
 vm.createContext(ctx);
-for(const file of ['tool-agent.js','tool-notify.js','vlm.js','tool-backup.js'])
+for(const file of ['tool-agent.js','tool-notify.js','tool-backup.js'])
   vm.runInContext(fs.readFileSync(process.argv[1]+'/'+file,'utf8'),ctx);
 function snapshot(){return [nodes.mTitle.textContent,nodes.mBody.innerHTML,
   nodes.mActs.innerHTML,nodes.modal.classList.contains('on')];}
@@ -61,7 +61,7 @@ def run_js(script):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("opener", ["agentOpen", "notifOpen", "vlmOpen"])
+@pytest.mark.parametrize("opener", ["agentOpen", "notifOpen"])
 @pytest.mark.parametrize("leave", ["backupOpen", "closeModal"])
 @pytest.mark.parametrize("fail", [False, True])
 def test_late_open_reply_does_not_change_or_reopen_abandoned_dialog(opener, leave, fail):
@@ -76,7 +76,7 @@ assert.equal(toasts.length,0,'stale failure must not notify over another dialog'
 """)
 
 
-@pytest.mark.parametrize("opener", ["agentOpen", "notifOpen", "vlmOpen"])
+@pytest.mark.parametrize("opener", ["agentOpen", "notifOpen"])
 @pytest.mark.parametrize("fail", [False, True])
 def test_reopening_same_tool_keeps_newer_response(opener, fail):
     run_js(f"""
@@ -94,7 +94,6 @@ assert.equal(toasts.length,0);
 @pytest.mark.parametrize("opener,expected", [
     ("agentOpen", "agent.vykl_title"),
     ("notifOpen", "notifPkgs"),
-    ("vlmOpen", "vlmModel"),
 ])
 def test_current_reply_renders_and_loading_can_be_closed(opener, expected):
     run_js(f"""
@@ -110,7 +109,6 @@ assert.equal(nodes.modal.classList.contains('on'),true);
 @pytest.mark.parametrize("opener,expected", [
     ("agentOpen", "agent.ne_zagruzilos"),
     ("notifOpen", "notify.watch_error"),
-    ("vlmOpen", "vlm.ne_zagruzilos"),
 ])
 def test_current_failure_leaves_usable_dialog(opener, expected):
     run_js(f"""

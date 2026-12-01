@@ -11,6 +11,7 @@
 
 const RD_LAST_KEY = 'farm.run.last';
 const RD_PREFLIGHT_DEBOUNCE_MS = 150;
+const RD_PARAMETER_SETS_KEY = 'farm.run.parameter-sets.v1:';
 
 const RD_STATUS = {
     ready: ['готовы', 'ok'],
@@ -19,12 +20,17 @@ const RD_STATUS = {
     no_account: ['без аккаунта', 'bad'],
     banned: ['аккаунт в бане', 'bad'],
     offline: ['не в сети', 'off'],
+    resting: [t('run.device_resting'), 'warn'],
+    disabled: [t('run.device_disabled'), 'off'],
 };
 /* Кого запускаем: занятые встают в очередь, «нужен вход» — пробуем. */
 const RD_RUNNABLE = new Set(['ready', 'busy', 'login']);
 
 const RD = window.RD = {mode: 'devices', who: 'phones', picked: new Set(), query: '',
-    group: '', tag: '', check: null, checkKey: null, submitting: false, timer: null, seq: 0};
+    group: '', tag: '', check: null, checkKey: null, submitting: false, timer: null, seq: 0,
+    recipientEditor: true,
+    autobindRequests: new Set(), parameterSet: '', parameterSetReview: false,
+    parameterSetSchema: '', parameterSetEditor: false, parameterSetName: ''};
 
 function rdGroups() {
     return [...new Set(S.devices.map(d => d.group).filter(Boolean))].sort();
@@ -35,7 +41,7 @@ function rdTags() {
 }
 
 function rdOnline(list) {
-    return list.filter(d => d.online && !d.rest && !S.hidden.has(d.serial)).map(d => d.serial);
+    return list.filter(d => d.online && !S.hidden.has(d.serial)).map(d => d.serial);
 }
 
 function rdTargets() {
@@ -47,6 +53,192 @@ function rdTargets() {
 
 function rdScenario() {
     return S.scenarios.find(s => s.key === ($('rdScen') || {}).value);
+}
+
+/* Browser presets intentionally exclude unrestricted text and account data.
+   This is schema compatibility, not a claim that scenario code is verified. */
+function rdPresetHash(value) {
+    const text = JSON.stringify(value);
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16);
+}
+
+function rdPresetSecretText(value) {
+    return /(?:sk-(?:proj-)?[\w-]{12,}|bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+|-----BEGIN[\s\S]*PRIVATE KEY|\{\{?\s*(?:account|accounts)\b|(?:password|token|secret|api[_-]?key)\s*[:=])/i.test(String(value));
+}
+
+function rdPresetFields(sc) {
+    return Object.entries(sc?.params || {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, raw]) => {
+        const spec = raw && typeof raw === 'object' ? raw : {default: raw};
+        const privateField = spec.secret || spec.sensitive || spec.private || spec.persist === false
+            || /password|passwd|passphrase|secret|token|credential|api.?key|private.?key|cookie|session|auth|login|account|otp|парол|секрет|токен|ключ|аккаунт|логин|авторизац|(?:^|[\s_-])(?:pin|code|key|pass)(?:$|[\s_-])/i
+                .test([name, spec.type, spec.label, spec.help].filter(Boolean).join(' '));
+        const kind = privateField ? '' : Array.isArray(spec.options) ? 'option'
+            : spec.type === 'bool' || typeof spec.default === 'boolean' ? 'bool'
+            : spec.type === 'number' || typeof spec.default === 'number' ? 'number' : '';
+        // No default value or unrestricted text is persisted, even as part of
+        // the schema. Private fields contribute only their name and exclusion.
+        const shape = kind ? {kind, label: spec.label || name, min: spec.min ?? null, max: spec.max ?? null,
+            required: !!spec.required, options: kind === 'option' ? spec.options.filter(v =>
+                ['number', 'boolean', 'string'].includes(typeof v) && !rdPresetSecretText(v)) : null} : {kind: 'excluded'};
+        return {name, spec, kind, signature: rdPresetHash(shape)};
+    });
+}
+
+function rdPresetSchema(sc) {
+    return rdPresetHash(rdPresetFields(sc).map(field => [field.name, field.signature]));
+}
+
+function rdPresetValue(field, value) {
+    if (!field.kind || value == null || rdPresetSecretText(value)) return undefined;
+    if (field.kind === 'number') {
+        if (value === '' || !['number', 'string'].includes(typeof value)) return undefined;
+        const number = Number(value);
+        if (!Number.isFinite(number) || (field.spec.min != null && number < field.spec.min)
+            || (field.spec.max != null && number > field.spec.max)) return undefined;
+        return number;
+    }
+    if (field.kind === 'bool') return typeof value === 'boolean' ? value : undefined;
+    if (!['number', 'boolean', 'string'].includes(typeof value) || String(value).length > 120) return undefined;
+    return field.spec.options.some(option => option === value) ? value : undefined;
+}
+
+function rdPresetCapture(sc, values) {
+    const fields = Object.create(null);
+    for (const field of rdPresetFields(sc)) {
+        const value = rdPresetValue(field, values[field.name]);
+        if (value !== undefined) fields[field.name] = {value, signature: field.signature};
+    }
+    return {schema: rdPresetSchema(sc), fields};
+}
+
+function rdPresetCompatibility(sc, preset) {
+    const values = Object.create(null);
+    for (const field of rdPresetFields(sc)) {
+        const saved = preset.fields?.[field.name];
+        if (!saved || saved.signature !== field.signature) continue;
+        const value = rdPresetValue(field, saved.value);
+        if (value !== undefined) values[field.name] = value;
+    }
+    return {stale: preset.schema !== rdPresetSchema(sc), values,
+        ignored: Object.keys(preset.fields || {}).length - Object.keys(values).length};
+}
+
+function rdPresetKey(sc) {
+    return RD_PARAMETER_SETS_KEY + encodeURIComponent(sc.key);
+}
+
+function rdPresetList(sc) {
+    const list = store.get(rdPresetKey(sc), []);
+    return Array.isArray(list) ? list.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string'
+        && p.name.length <= 48 && p.fields && typeof p.fields === 'object' && !Array.isArray(p.fields)).slice(0, 24) : [];
+}
+
+function rdPresetWrite(sc, list) {
+    store.set(rdPresetKey(sc), list);
+    return JSON.stringify(store.get(rdPresetKey(sc), null)) === JSON.stringify(list);
+}
+
+function rdPresetsRender(message = '', error = false) {
+    const box = $('rdPresets'), sc = rdScenario();
+    if (!box || !sc) return;
+    const list = rdPresetList(sc), canSave = rdPresetFields(sc).some(field => field.kind);
+    box.hidden = !list.length && !canSave;
+    if (box.hidden) { box.innerHTML = ''; return; }
+    const selected = list.find(p => p.id === RD.parameterSet), check = selected && rdPresetCompatibility(sc, selected);
+    box.innerHTML = `<div class="rd-presets-bar">
+        ${list.length ? `<label for="rdPresetChoice">Набор параметров</label><select id="rdPresetChoice" onchange="rdPresetChoose(this.value)"><option value="">Текущие значения</option>${list.map(p =>
+            `<option value="${esc(p.id)}" ${p.id === RD.parameterSet ? 'selected' : ''}>${esc(p.name)}${rdPresetCompatibility(sc, p).stale ? ' · проверить' : ''}</option>`).join('')}</select>` : '<span>Наборы параметров</span>'}
+        ${canSave ? '<button type="button" class="sm ghost" onclick="rdPresetEditor()">Сохранить набор</button>' : ''}
+        ${selected ? '<button type="button" class="sm ghost danger" onclick="rdPresetDelete()" aria-label="Удалить выбранный набор" title="Удалить набор"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>' : ''}
+      </div>
+      ${selected && RD.parameterSetReview ? `<div class="rd-preset-review" role="status"><p>Поля сценария изменились. Совпадает: ${Object.keys(check.values).length}. Изменённые значения не подставлены.</p>
+        ${Object.keys(check.values).length ? '<button type="button" class="sm" onclick="rdPresetApply()">Применить совпавшие поля</button>' : ''}
+        <button type="button" class="sm ghost" onclick="rdPresetChoose('')">Оставить текущие значения</button></div>` : ''}
+      ${RD.parameterSetEditor ? `<div class="rd-preset-save"><label for="rdPresetName">Название набора</label><div><input id="rdPresetName" maxlength="48" value="${esc(RD.parameterSetName || '')}" placeholder="Например, короткая проверка" oninput="RD.parameterSetName=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();rdPresetSave()}">
+        <button type="button" class="sm" onclick="rdPresetSave()">Сохранить</button><button type="button" class="sm ghost" onclick="rdPresetEditor(false)">Отмена</button></div>
+        <p>В этом браузере сохранятся числа, переключатели и варианты из списков. Текст и данные аккаунтов не сохраняются.</p></div>` : ''}
+      ${message ? `<p class="rd-preset-message${error ? ' bad' : ''}" role="${error ? 'alert' : 'status'}">${esc(message)}</p>` : ''}`;
+}
+
+function rdPresetEditor(open = true) {
+    if (RD.submitting) return;
+    RD.parameterSetEditor = open;
+    RD.parameterSetName = '';
+    rdPresetsRender();
+    if (open) $('rdPresetName')?.focus();
+}
+
+function rdPresetChoose(id) {
+    if (RD.submitting) return;
+    const sc = rdScenario(), preset = rdPresetList(sc).find(p => p.id === id);
+    RD.parameterSet = preset ? id : '';
+    RD.parameterSetReview = !!preset && rdPresetCompatibility(sc, preset).stale;
+    RD.parameterSetSchema = rdPresetSchema(sc);
+    RD.parameterSetEditor = false;
+    if (preset && !RD.parameterSetReview) return rdPresetApply();
+    rdPresetsRender();
+    rdRenderCheck();
+}
+
+function rdPresetApply() {
+    if (RD.submitting) return;
+    const sc = rdScenario(), preset = rdPresetList(sc).find(p => p.id === RD.parameterSet);
+    if (!preset) return;
+    const check = rdPresetCompatibility(sc, preset);
+    const current = paramsRead(sc, 'rd_');
+    // paramsRead historically converts the literal strings "true" / "false"
+    // everywhere. Selecting a numeric preset must not rewrite a text field.
+    for (const [name, raw] of Object.entries(sc.params || {})) {
+        const spec = raw && typeof raw === 'object' ? raw : {default: raw}, el = $('rd_' + name);
+        if (el && !spec.options && !['bool', 'number'].includes(spec.type)
+            && !['boolean', 'number'].includes(typeof spec.default)) current[name] = el.value;
+    }
+    $('rdParams').innerHTML = paramsFormHtml(sc, {...current, ...check.values}, 'rd_');
+    RD.parameterSetReview = false;
+    RD.parameterSetSchema = rdPresetSchema(sc);
+    rdPresetsRender(`Применено полей: ${Object.keys(check.values).length}.${check.ignored ? ` Пропущено: ${check.ignored}.` : ''} Текстовые поля проверьте отдельно.`);
+    rdReadinessChanged();
+}
+
+function rdPresetSave() {
+    if (RD.submitting) return;
+    const sc = rdScenario(), name = ($('rdPresetName')?.value || '').trim(), list = rdPresetList(sc);
+    RD.parameterSetName = name;
+    if (!name || name.length > 48 || rdPresetSecretText(name)) return rdPresetsRender('Введите короткое название без секретов.', true);
+    if (list.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return rdPresetsRender('Такое название уже есть. Выберите другое.', true);
+    if (list.length >= 24) return rdPresetsRender('Сохранено 24 набора. Удалите ненужный перед добавлением.', true);
+    const data = rdPresetCapture(sc, paramsRead(sc, 'rd_'));
+    if (!Object.keys(data.fields).length) return rdPresetsRender('В форме нет значений, которые можно сохранить в набор.', true);
+    const preset = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, ...data};
+    if (!rdPresetWrite(sc, [...list, preset])) return rdPresetsRender('Браузер не сохранил набор. Проверьте доступ к локальному хранилищу.', true);
+    RD.parameterSet = preset.id; RD.parameterSetSchema = data.schema;
+    RD.parameterSetReview = false; RD.parameterSetEditor = false;
+    rdPresetsRender('Набор сохранён в этом браузере. Текст и данные аккаунтов не сохранялись.');
+    rdRenderCheck();
+}
+
+function rdPresetDelete() {
+    if (RD.submitting) return;
+    const sc = rdScenario(), list = rdPresetList(sc).filter(p => p.id !== RD.parameterSet);
+    if (!rdPresetWrite(sc, list)) return rdPresetsRender('Не удалось удалить набор из хранилища.', true);
+    RD.parameterSet = ''; RD.parameterSetReview = false;
+    rdPresetsRender('Набор удалён. Значения в форме остались.');
+    rdRenderCheck();
+}
+
+function rdPresetReady() {
+    if (!RD.parameterSet) return true;
+    const sc = rdScenario();
+    if (RD.parameterSetSchema !== rdPresetSchema(sc)) {
+        RD.parameterSetReview = true;
+        RD.parameterSetSchema = rdPresetSchema(sc);
+        $('rdParams').innerHTML = paramsFormHtml(sc, null, 'rd_');
+        rdPresetsRender('Схема изменилась. Поля сброшены к текущим значениям по умолчанию; проверьте набор снова.', true);
+    }
+    if (RD.parameterSetReview) { rdRenderCheck(); return false; }
+    return true;
 }
 
 /* ------------------------------------------------------------- открыть */
@@ -70,6 +262,7 @@ function openRunDialog(opts) {
     /* opts.serials/opts.params — «Перезапустить упавшие» (jobs.js): те же
        телефоны и параметры, но через это же окно — со сводкой готовности. */
     RD.picked = new Set(opts.serials || (S.selected.size ? S.selected : active ? [active.serial] : []));
+    RD.recipientEditor = !rdTargets().length;
     RD.preset = opts.params ? {key: opts.scenario, params: opts.params} : null;
     RD.group = rdGroups()[0] || '';
     RD.tag = FLEET.tag || rdTags()[0] || '';
@@ -82,21 +275,35 @@ function openRunDialog(opts) {
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
             `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
-      <div id="rdParams"></div>
-      <div class="bulk-row">Кто запускает
-        <div class="rd-who" id="rdWho"></div></div>
+      <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
+        <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
+          <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
+            aria-expanded="false" aria-controls="rdTableConfirm">Разные данные для каждого телефона</button></div>
+        <div id="rdTableConfirm" class="rd-table-confirm" hidden>
+          <p>Откроется пакет заданий из таблицы. Заполненные параметры и выбор телефонов из этого окна не перенесутся — задайте их в таблице.</p>
+          <div><button type="button" class="sm" onclick="rdCancelTable()">Остаться здесь</button>
+            <button type="button" id="rdTableContinue" class="sm" onclick="rdOpenTable(true)">Перейти к таблице</button></div></div>
+        <div id="rdPresets" class="rd-presets" hidden></div>
+        <div id="rdParams" oninput="rdReadinessChanged()" onchange="rdReadinessChanged()"></div>
+      </section>
+      <section class="rd-recipients" aria-label="Телефоны для запуска">
+        <div class="rd-who" id="rdWho"></div></section>
       <label class="bulk-row rd-repeat">Повторов на каждом
-        <input type="number" id="rdRepeat" value="1" min="1" max="200"></label>
+        <input type="number" id="rdRepeat" value="1" min="1" max="200" oninput="rdReadinessChanged()"></label>
       <label class="rd-trial" id="rdTrialRow" hidden>
-        <input type="checkbox" id="rdTrial" checked onchange="rdRenderCheck()">
+        <input type="checkbox" id="rdTrial" checked onchange="rdReadinessChanged()">
         <span><b>${esc(t('run.proba'))}</b><small id="rdTrialHint"></small></span></label>
       <div class="rd-check" id="rdCheck" role="status" aria-live="polite"></div>
+      <div id="rdReadiness" class="rd-readiness" hidden></div>
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
       <button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>`;
     modalSheet('wide');
     const sel = $('rdScen');
+    // The callback belongs to this DOM owner, never the next opened dialog.
+    sel._rdOnAccepted = typeof opts.onAccepted === 'function' ? opts.onAccepted : null;
+    sel._rdAccepted = false;
     sel.value = S.scenarios.some(s => s.key === key) ? key : S.scenarios[0].key;
     openModal();
     rdScenarioChanged();
@@ -106,37 +313,77 @@ function rdScenarioChanged() {
     const sc = rdScenario();
     if (!sc) return;
     store.set(RD_LAST_KEY, sc.key);
+    if ($('rdParameters')) $('rdParameters').hidden = !Object.keys(sc.params || {}).length;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
     $('rdParams').innerHTML = paramsFormHtml(sc, preset, 'rd_');
+    RD.parameterSet = ''; RD.parameterSetReview = false; RD.parameterSetEditor = false;
+    rdPresetsRender();
     rdRenderWho();
     rdRefresh();
+}
+
+function rdOpenTable(confirmed = false) {
+    if (RD.submitting) return;
+    if (!confirmed) {
+        $('rdTableConfirm').hidden = false;
+        $('rdTableLink').setAttribute('aria-expanded', 'true');
+        $('rdTableContinue').focus();
+        return;
+    }
+    clearTimeout(RD.timer);
+    ++RD.seq;
+    tpOpen(rdScenario()?.key);
+}
+
+function rdCancelTable() {
+    $('rdTableConfirm').hidden = true;
+    $('rdTableLink').setAttribute('aria-expanded', 'false');
+    $('rdTableLink').focus();
+}
+
+function rdToggleRecipients() {
+    if (RD.submitting) return;
+    RD.recipientEditor = !RD.recipientEditor || !rdTargets().length;
+    rdRenderWho();
 }
 
 function rdRenderWho() {
     const root = $('rdWho');
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     const focusAction = focused && focused.getAttribute('onclick');
+    const focusId = focused?.id;
     const groups = rdGroups();
     const tags = rdTags();
-    const btn = (who, label, disabled) => `<button class="sm${RD.who === who ? ' on' : ''}"
-        ${disabled ? 'disabled' : ''} aria-pressed="${RD.who === who}"
+    const targets = rdTargets();
+    if (!targets.length) RD.recipientEditor = true;
+    const scope = RD.who === 'group' ? `Группа «${RD.group}»` : RD.who === 'tag' ? `Тег «${RD.tag}»`
+        : RD.who === 'all' ? 'Все в сети' : 'Выбрано телефонов';
+    const names = targets.slice(0, 3).map(serial => rdName(serial) || serial).join(', ');
+    const unavailable = RD.who === 'phones' ? RD.picked.size - targets.length : 0;
+    const btn = (who, label) => `<button type="button" class="sm${RD.who === who ? ' on' : ''}"
+        aria-pressed="${RD.who === who}"
         onclick="rdSetWho('${who}')">${label}</button>`;
-    $('rdWho').innerHTML = `<div class="seg">
+    root.innerHTML = `<div class="rd-recipient-summary">
+        <div class="rd-recipient-copy"><h3>${targets.length ? `${esc(scope)} · ${targets.length}` : 'Выберите телефоны'}</h3>
+          ${targets.length ? `<p>${esc(names)}${targets.length > 3 ? ` и ещё ${targets.length - 3}` : ''}</p>` : ''}
+          ${unavailable ? `<small>Недоступны: ${unavailable}. Они не запустятся.</small>` : ''}</div>
+        ${targets.length ? `<button type="button" id="rdRecipientsToggle" class="sm" onclick="rdToggleRecipients()"
+          aria-expanded="${RD.recipientEditor}" aria-controls="rdRecipientEditor">${RD.recipientEditor ? 'Скрыть выбор' : 'Изменить телефоны'}</button>` : ''}
+      </div>
+      <div id="rdRecipientEditor" class="rd-recipient-editor"${RD.recipientEditor ? '' : ' hidden'}>${RD.recipientEditor ? `<div class="seg">
         ${btn('phones', esc(t('run.telefony', {n: rdOnline(S.devices.filter(d => RD.picked.has(d.serial))).length})))}
-        ${btn('group', 'Группа', !groups.length)}
-        ${btn('tag', 'По тегу', !tags.length)}
+        ${groups.length ? btn('group', 'Группа') : ''}
+        ${tags.length ? btn('tag', 'По тегу') : ''}
         ${btn('all', `Все в сети · ${rdOnline(S.devices).length}`)}
       </div>
       ${RD.who === 'phones' ? rdPickerHtml() : ''}
-      ${RD.who === 'group' ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="RD.group=this.value;rdRefresh()">${groups.map(g =>
+      ${RD.who === 'group' && groups.length ? `<select id="rdGroup" aria-label="${esc(t('fleet.gruppa'))}" onchange="RD.group=this.value;rdRenderWho();rdRefresh()">${groups.map(g =>
         `<option value="${esc(g)}" ${g === RD.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
-      ${RD.who === 'tag' ? `<select id="rdTag" aria-label="Тег" onchange="RD.tag=this.value;rdRefresh()">${tags.map(tg =>
-        `<option value="${esc(tg)}" ${tg === RD.tag ? 'selected' : ''}>${esc(tg)}</option>`).join('')}</select>` : ''}`;
-    const tagBtn = $('rdWho').querySelector(`[onclick="rdSetWho('tag')"]`);
-    disableWithReason(tagBtn, !tags.length, t('run.tegov_net'));
-    const groupBtn = $('rdWho').querySelector(`[onclick="rdSetWho('group')"]`);
-    disableWithReason(groupBtn, !groups.length, t('run.no_groups'));
-    if (focusAction) [...root.querySelectorAll('button[onclick]')]
+      ${RD.who === 'tag' && tags.length ? `<select id="rdTag" aria-label="Тег" onchange="RD.tag=this.value;rdRenderWho();rdRefresh()">${tags.map(tg =>
+        `<option value="${esc(tg)}" ${tg === RD.tag ? 'selected' : ''}>${esc(tg)}</option>`).join('')}</select>` : ''}
+      ${groups.length > 1 ? `<button type="button" class="sm ghost rd-group-mode" onclick="openRunDialog({mode:'groups'})" title="Открыть все группы фермы и назначить каждой свой сценарий">Разные сценарии по группам</button>` : ''}` : ''}</div>`;
+    if (focusId && $(focusId)) $(focusId).focus();
+    else if (focusAction) [...root.querySelectorAll('button[onclick]')]
         .find(b => b.getAttribute('onclick') === focusAction)?.focus();
 }
 
@@ -156,9 +403,9 @@ function rdPickerHtml() {
         <button class="sm ghost" onclick="rdPickShown(false)">${esc(t('run.snyat'))}</button>
       </div>
       <div class="rd-pick-list" role="group" aria-label="${esc(t('run.telefony_dlya_zapuska'))}">${shown.length
-        ? shown.map(d => `<button class="rd-ph${RD.picked.has(d.serial) ? ' on' : ''}" aria-pressed="${RD.picked.has(d.serial)}"
-            onclick="rdPick('${esc(d.serial)}')"><b>${esc(d.name)}</b>${d.rest ? `<i title="${esc(d.rest)}">${esc(t('power.propusk'))}</i>` : d.busy_job ? `<i>${esc(t('run.zanyat'))}</i>` : ''}${
-            [d.group, ...(d.tags || [])].filter(Boolean).map(v => `<small>${esc(v)}</small>`).join('')}</button>`).join('')
+        ? shown.map(d => `<button type="button" class="rd-ph${RD.picked.has(d.serial) ? ' on' : ''}" aria-pressed="${RD.picked.has(d.serial)}"
+            onclick="rdPick('${esc(d.serial)}')"><span class="rd-ph-check" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span><span class="rd-ph-copy"><b>${esc(d.name || d.serial)}</b><span class="rd-ph-meta">${d.rest ? `<i title="${esc(d.rest)}">${esc(t('power.propusk'))}</i>` : d.busy_job ? `<i>${esc(t('run.zanyat'))}</i>` : ''}${
+            [d.group, ...(d.tags || [])].filter(Boolean).map(v => `<small>${esc(v)}</small>`).join('')}</span></span></button>`).join('')
         : `<span class="dim">${esc(t('run.nikogo_ne_naydeno'))}</span>`}</div>
     </div>`;
 }
@@ -191,6 +438,8 @@ function rdPickShown(on) {
 }
 
 function rdSetWho(who) {
+    if (RD.submitting || !['phones', 'group', 'tag', 'all'].includes(who)
+        || (who === 'group' && !rdGroups().length) || (who === 'tag' && !rdTags().length)) return;
     RD.who = who;
     rdRenderWho();
     rdRefresh();
@@ -203,6 +452,7 @@ function rdRefresh() {
     ++RD.seq;  // invalidate in-flight requests now, not after the debounce
     RD.check = null;
     RD.checkKey = null;
+    rdReadinessInvalidate();
     if ($('rdGo')) rdRenderCheck();
     RD.timer = setTimeout(rdPreflight, RD_PREFLIGHT_DEBOUNCE_MS);
 }
@@ -241,6 +491,7 @@ async function rdPreflight() {
         return disableWithReason($('rdGo'), true, e.message);
     }
     rdRenderCheck();
+    rdReadinessQueue();
 }
 
 function rdRunnable() {
@@ -250,7 +501,12 @@ function rdRunnable() {
 }
 
 function rdRenderCheck() {
+    if ($('rdScen')?._rdAccepted) {
+        if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Запуск принят'; }
+        return;
+    }
     if (!RD.check && rdTargets().length) {
+        rdReadinessRender();
         setHTML($('rdCheck'), `<div class="rd-empty">${esc(t('run.checking'))}</div>`);
         const go = $('rdGo');
         go.textContent = t('run.checking_short');
@@ -273,19 +529,164 @@ function rdRenderCheck() {
         : `<div class="rd-counts">${parts.join('<span class="rd-sep">·</span>')}</div>
       ${sc && sc.needs_accounts && sc.needs_accounts.length
             ? `<div class="rd-need">нужен аккаунт: ${sc.needs_accounts.map(p => PLATFORM_NAMES[p] || p).join(', ')}</div>` : ''}
-      ${missing.map(p => `<button class="sm" onclick="rdAutobind('${p}')">
+      ${missing.map(p => `<button class="sm" ${RD.autobindRequests.has(rdAutobindKey(p)) ? 'disabled aria-busy="true"' : ''} onclick="rdAutobind('${p}')">
           <svg class="ic"><use href="#i-phone"/></svg>Раздать аккаунты ${PLATFORM_NAMES[p] || p}</button>`).join(' ')}
       ${problems.length ? `<details class="rd-list"${problems.length <= 5 ? ' open' : ''}>
           <summary>${problems.length} требуют внимания</summary>
           <ul>${problems.map(([s, d]) => `<li><span class="rd-c rd-c--${RD_STATUS[d.status][1]}">●</span>
-            ${esc(name(s))} — ${RD_STATUS[d.status][0]}${d.platform ? ' ' + (PLATFORM_NAMES[d.platform] || d.platform) : ''}
+            ${esc(name(s))} — ${d.reason ? esc(d.reason) : RD_STATUS[d.status][0]}${d.platform ? ' ' + (PLATFORM_NAMES[d.platform] || d.platform) : ''}
             ${RD_RUNNABLE.has(d.status) ? '' : '<small>(пропустим)</small>'}</li>`).join('')}</ul></details>` : ''}`);
 
     const k = rdRunnable().length;
     const go = $('rdGo');
     go.textContent = k ? `Запустить на ${k}` : 'Запустить';
-    disableWithReason(go, !k || RD.submitting, 'Нет готовых телефонов');
+    const binding = (sc?.needs_accounts || []).some(p => RD.autobindRequests.has(rdAutobindKey(p)));
+    disableWithReason(go, !k || RD.submitting || binding || RD.parameterSetReview,
+        RD.parameterSetReview ? 'Проверьте изменившийся набор параметров' : binding ? t('accounts.saving') : 'Нет готовых телефонов');
     rdRenderTrial(name);
+    rdReadinessRender();
+}
+
+/* Android observations share the existing bounded collector and evidence
+   renderer. This is advisory evidence, never external-service admission. */
+const RD_READINESS_TTL_MS = 30000;
+
+function rdReadinessScope() {
+    const repeat = $('rdRepeat')?.value;
+    if (RD.mode === 'groups') {
+        const groups = [...document.querySelectorAll('.grun select')].filter(sel => sel.value)
+            .map(sel => ({group: sel.dataset.group, scenario: sel.value,
+                serials: rdOnline(S.devices.filter(d => d.group === sel.dataset.group)).sort()}));
+        const serials = [...new Set(groups.flatMap(g => g.serials))].sort();
+        return serials.length ? {serials, groups, key: JSON.stringify(['groups', groups, repeat])} : null;
+    }
+    const sc = rdScenario(), serials = rdTargets().slice().sort();
+    return sc && serials.length ? {serials,
+        key: JSON.stringify(['devices', sc.key, serials, rdParams(), repeat, rdTrialOn()])} : null;
+}
+
+function rdReadinessFor() {
+    if (!$('modal')?.classList.contains('on')) return null;
+    const result = $('rdReadiness')?._readiness;
+    if (!result || result.key !== rdReadinessScope()?.key) return null;
+    const elapsed = Date.now() - result.receivedAt, age = elapsed + (result.observationAgeMs || 0);
+    return result.loading || (Number.isFinite(age) && elapsed >= 0 && age >= 0 && age < RD_READINESS_TTL_MS)
+        ? result : null;
+}
+
+function rdReadinessInvalidate() {
+    const box = $('rdReadiness');
+    if (!box) return;
+    clearTimeout(box._timer);
+    box._readiness = null;
+}
+
+function rdReadinessUpdate() {
+    if (RD.mode === 'groups') rdReadinessRender();
+    else if ($('rdGo')) rdRenderCheck();
+}
+
+function rdReadinessChanged() {
+    rdReadinessInvalidate();
+    rdReadinessUpdate();
+    rdReadinessQueue();
+}
+
+function rdReadinessQueue() {
+    const box = $('rdReadiness');
+    if (!box || !$('modal').classList.contains('on')) return;
+    clearTimeout(box._timer);
+    // Account checks keep their own generation/owner protection. Read only
+    // once the current selection has settled; never submit from this timer.
+    box._timer = setTimeout(() => {
+        if ($('rdReadiness') !== box || !$('modal').classList.contains('on')) return;
+        if (RD.mode === 'groups') {
+            if ([...document.querySelectorAll('.grun select')].some(sel => sel.value && sel._checking)) return;
+        } else if (RD.checkKey !== rdSelectionKey()) return;
+        if (!rdReadinessFor()) return rdCheckReadiness();
+    }, RD_PREFLIGHT_DEBOUNCE_MS);
+}
+
+async function rdCheckReadiness(force = false) {
+    const box = $('rdReadiness'), scope = rdReadinessScope();
+    if (!box || !$('modal').classList.contains('on') || !scope || scope.serials.length > 200
+        || RD.submitting || $('rdRepeat')?._groupSubmitting || rdReadinessFor()?.loading) return;
+    clearTimeout(box._timer);
+    const result = {...scope, loading: true, devices: [], error: '', hasErrors: false, acknowledged: false};
+    box._readiness = result;
+    const current = () => $('rdReadiness') === box && box._readiness === result
+        && $('modal').classList.contains('on') && scope.key === rdReadinessScope()?.key;
+    rdReadinessUpdate();
+    try {
+        const data = await post('/api/devices/readiness', {serials: scope.serials, force: force === true});
+        if (!current()) return;
+        result.devices = scope.serials.map(serial => {
+            const item = data?.devices?.[serial];
+            const valid = item && ['measured', 'partial', 'offline', 'error'].includes(item.status)
+                && (!['measured', 'partial'].includes(item.status) || (item.report && typeof item.report === 'object'));
+            if (valid && ['measured', 'partial'].includes(item.status) && tpObservationAge(item) === null)
+                return {serial, status: 'error', error: {message: 'Время измерения неизвестно. Проверьте телефон заново.'}};
+            return {...(valid ? item : {status: 'error', error: {message: 'Нет результата проверки. Повторите проверку.'}}), serial};
+        });
+        result.observationAgeMs = Math.max(0, ...result.devices.map(d =>
+            ['measured', 'partial'].includes(d.status) ? tpObservationAge(d) || 0 : 0));
+        result.hasErrors = result.devices.some(d => ['offline', 'error'].includes(d.status));
+    } catch (error) {
+        if (current()) { result.error = error.message || 'Проверка недоступна. Повторите запрос.'; result.hasErrors = true; }
+    } finally {
+        if (current()) { result.receivedAt = Date.now(); result.loading = false; rdReadinessUpdate(); }
+    }
+}
+
+function rdReadinessAcknowledge(value) {
+    if (RD.submitting || $('rdRepeat')?._groupSubmitting || !$('modal')?.classList.contains('on')) return;
+    const result = rdReadinessFor();
+    if (!result) {
+        // A native checkbox can toggle after its evidence has expired. Replace
+        // that stale view and read again; never carry this consent forward.
+        rdReadinessUpdate();
+        rdReadinessQueue();
+        return;
+    }
+    if (result.loading) return;
+    result.acknowledged = value === true;
+    rdReadinessUpdate();
+    $('rdReadinessConsent')?.focus();
+}
+
+function rdReadinessRender() {
+    const box = $('rdReadiness');
+    if (!box) return;
+    const scope = rdReadinessScope(), result = rdReadinessFor();
+    const expired = !result && box._readiness && !box._readiness.loading && box._readiness.key === scope?.key;
+    const busy = RD.mode === 'groups' ? !!$('rdRepeat')?._groupSubmitting : RD.submitting;
+    const oversized = scope && scope.serials.length > 200;
+    const names = {measured: 'Измерено', partial: 'Часть данных', offline: 'Не подключён', error: 'Ошибка проверки'};
+    const devices = [...(result?.devices || [])].sort((a, b) => tpReadinessEvidencePriority(a) - tpReadinessEvidencePriority(b));
+    const counts = devices.reduce((all, d) => { all[d.status] = (all[d.status] || 0) + 1; return all; }, {});
+    const button = RD.mode === 'groups' ? $('rdGroupStart') : $('rdGo');
+    if (RD.mode === 'groups' && button) button.disabled = busy || !scope
+        || [...document.querySelectorAll('.grun select')].some(sel => sel.value && sel._checking);
+    if (button && scope && (oversized || !result || result.loading || (result.hasErrors && !result.acknowledged))) {
+        button.disabled = true;
+        if (!busy) button.textContent = result?.loading || !result && !oversized ? 'Проверяю телефоны…'
+            : RD.mode === 'groups' ? 'Запустить выбранные группы' : `Запустить на ${rdRunnable().length}`;
+    } else if (button && RD.mode === 'groups' && !busy) button.textContent = 'Запустить выбранные группы';
+    box.hidden = !scope;
+    if (!scope) { setHTML(box, ''); return; }
+    const retry = `<button type="button" class="sm ghost" onclick="rdCheckReadiness(true)"${busy ? ' disabled' : ''}>Проверить заново</button>`;
+    if (oversized) return setHTML(box, '<p class="tp-error" role="alert">За один запуск можно проверить до 200 телефонов. Выберите меньше телефонов или групп и запустите их отдельными партиями.</p>');
+    if (expired) return setHTML(box, `<div class="rd-readiness-line" role="status">Android: измерение устарело. ${retry}</div>`);
+    if (!result || result.loading) return setHTML(box, '<p class="tp-readiness-meta" role="status">Проверяю Android… до 20 секунд. Задания не запускаются.</p>');
+    const summary = Object.keys(names).filter(status => counts[status]).map(status => `${names[status].toLowerCase()}: ${counts[status]}`).join(' · ');
+    setHTML(box, `<details class="rd-readiness-details"><summary>Android: ${esc(summary || 'проверка недоступна')}</summary>
+      <div class="tp-readiness">
+        <div class="rd-readiness-line"><p class="tp-readiness-meta">Допуск приложения не проверен. Неизвестные значения и частичные измерения не означают отказ.</p>${retry}</div>
+        ${scope.groups ? `<p class="tp-readiness-meta">${scope.groups.map(g => `${esc(g.group)}: ${g.serials.length}`).join(' · ')}</p>` : ''}
+        ${devices.length ? `<div class="tp-readiness-details"><ul>${devices.map(d => tpReadinessEvidenceDevice(d, names, false, rdName(d.serial) || d.serial)).join('')}</ul></div>` : ''}
+      </div></details>
+      ${result.error ? `<p class="tp-error" role="alert">Проверка не завершена: ${esc(result.error)}</p>` : ''}
+      ${result.hasErrors ? `<label class="rd-readiness-consent"><input id="rdReadinessConsent" type="checkbox" onchange="rdReadinessAcknowledge(this.checked)"${result.acknowledged ? ' checked' : ''}${busy ? ' disabled' : ''}><span>Продолжить без полной диагностики. Недоступные телефоны могут не запуститься.</span></label>` : ''}`);
 }
 
 /* ------------------------------------------------------ пробный запуск
@@ -339,10 +740,10 @@ function rdTrialView(trial, job) {
     const n = trial.rest;
     const note = [];
     if (trial.skipped) note.push(t('run.propuscheny_ne_v_seti', {n: trial.skipped}));
-    if (trial.error) note.push(t('run.ostalnye_oshibka', {err: trial.error}));
+    if (trial.error) note.push(trial.review_required ? trial.error : t('run.ostalnye_oshibka', {err: trial.error}));
     if (trial.state === 'failed') {
         const where = job && window.jobWhereStopped ? jobWhereStopped(job) : '';
-        return {tone: 'bad', title: t('run.proba_ne_proshla_bar', {name, n}),
+        return {tone: trial.review_required ? 'warn' : 'bad', title: (trial.review_required ? t('run.proba_review', {name, n}) : t('run.proba_ne_proshla_bar', {name, n})),
             now: where || (trial.job_status === 'cancelled' ? t('run.proba_otmenena') : ''),
             note, acts: ['release', 'drop']};
     }
@@ -424,21 +825,41 @@ function rdTrialNotice(jobs) {
         const show = {label: t('run.pokazat'), onClick: () => showRuns(j.batch)};
         if (tr.state === 'started') toast(t('run.proba_proshla', {n: tr.started}), 'ok', show);
         else if (tr.state === 'failed' && !was.startsWith('failed/'))
-            toast(t('run.proba_ne_proshla', {name, n: tr.rest}), 'bad', show);
+            toast((tr.review_required ? t('run.proba_review', {name, n: tr.rest}) : t('run.proba_ne_proshla', {name, n: tr.rest})), tr.review_required ? 'warn' : 'bad', show);
         else if (tr.state === 'running' && tr.job_status === 'held')
             toast(t('run.proba_zhdyot', {name}), '', show);
     }
 }
 
+function rdAutobindKey(platform, serials = rdTargets()) {
+    return JSON.stringify([platform, serials.slice().sort()]);
+}
+
 async function rdAutobind(platform) {
+    const select = $('rdScen');
+    if (!select || !$('modal').classList.contains('on') || RD.submitting) return;
+    const serials = rdTargets();
+    if (!serials.length) return toast(t('accounts.net_telefonov'), 'bad');
+    const key = rdAutobindKey(platform, serials), selection = rdSelectionKey();
+    if (RD.autobindRequests.has(key)) return;
+    const current = () => $('rdScen') === select && $('modal').classList.contains('on')
+        && rdSelectionKey() === selection;
+    RD.autobindRequests.add(key);
+    rdRenderCheck();
     try {
-        const res = await post('/api/accounts/autobind', {platform, serials: rdTargets()});
+        const res = await post('/api/accounts/autobind', {platform, serials});
+        if (!current()) return;
         toast(res.count ? `${PLATFORM_NAMES[platform]}: привязано ${res.count}`
             : `${PLATFORM_NAMES[platform]}: свободных аккаунтов нет — добавьте в «Аккаунтах»`,
             res.count ? 'ok' : 'bad');
-        rdRefresh();
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
+    } finally {
+        RD.autobindRequests.delete(key);
+        // A reopened dialog for these phones also needs a fresh check after the
+        // shared account mutation. Never copy the old response into its state.
+        if ($('rdScen') && $('modal').classList.contains('on')
+            && rdAutobindKey(platform) === key) rdRefresh();
     }
 }
 
@@ -450,8 +871,14 @@ function rdParams() {
 
 async function rdGo() {
     const sc = rdScenario();
+    if (!sc || RD.submitting || $('rdScen')?._rdAccepted) return;
+    if (!rdPresetReady()) return;
+    if (RD.checkKey !== rdSelectionKey()) {
+        rdRefresh();
+        return;
+    }
     const serials = rdRunnable();
-    if (!sc || !serials.length) return;
+    if (!serials.length) return;
     const go = $('rdGo');
     if (go.disabled || RD.submitting) return;
     const select = $('rdScen');
@@ -468,34 +895,57 @@ async function rdGo() {
     repeatInput.removeAttribute('aria-invalid');
     repeatInput.removeAttribute('aria-describedby');
     if (error) { error.hidden = true; error.textContent = ''; }
+    const readiness = rdReadinessFor();
+    if (!readiness) return rdCheckReadiness();
+    if (readiness.loading || (readiness.hasErrors && !readiness.acknowledged)) return;
     RD.submitting = true;
     go.disabled = true;   // двойной клик давал два пакета по 40 задач
     go.textContent = 'Запускаю…';
     const params = rdParams();
     const trial = rdTrialOn() ? rdTrialPlan(serials, S.devices) : null;
+    const onAccepted = select._rdOnAccepted;
+    const view = S.view;
+    const isCurrent = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view;
+    const submitted = JSON.parse(JSON.stringify({scenario:sc.key, serials, params, repeat,
+        ...(trial ? {trial_serial:trial.first} : {})}));
+    let res;
     try {
-        /* С пробой сервер сам запустит остальных, когда она пройдёт. */
-        const res = await post('/api/run', {
-            scenario: sc.key, serials, params, repeat,
-            ...(trial ? {trial_serial: trial.first} : {}),
-        });
-        if ($('rdScen') !== select || !$('modal').classList.contains('on')) return;
-        closeModal();
-        if (trial) {
-            toast(t('run.proba_poshla', {name: rdName(trial.first), n: trial.rest.length}), 'ok');
-        } else {
-            toast(`${sc.name}: запущено на ${serials.length} тел.`, 'ok');
+        try {
+            /* С пробой сервер сам запустит остальных, когда она пройдёт. */
+            res = await post('/api/run', submitted);
+            if (res?.ok === true) select._rdAccepted = true;
+        } catch (e) {
+            if ($('rdScen') === select && error) {
+                error.hidden = false;
+                error.textContent = e.message;
+            } else toast(e.message, 'bad');
+            return;
         }
+        if (isCurrent()) {
+            if (trial) toast(t('run.proba_poshla', {name: rdName(trial.first), n: trial.rest.length}), 'ok');
+            else toast(`${sc.name}: запущено на ${serials.length} тел.`, 'ok');
+        }
+        // Receipt consumers cannot turn a successful submission into a retryable
+        // form error. Keep ordinary navigation when they decline or cannot track it.
+        if (onAccepted && res?.ok === true && typeof res.batch === 'string' && res.batch
+            && Array.isArray(res.jobs) && res.jobs.length
+            && res.jobs.every(job => typeof job?.id === 'string' && job.id && job.batch === res.batch)) {
+            try {
+                // A closed caller can persist its receipt, but must not take
+                // over the new UI. Use the captured callback, never RD state.
+                if (await onAccepted(res, submitted, {isCurrent}) === true) return;
+            } catch (error) {
+                if (isCurrent()) toast('Запуск принят. Не удалось открыть его проверку; результат доступен в запусках.', 'warn');
+            }
+        }
+        if (!isCurrent()) return;
+        closeModal();
         showRuns(res.batch);
-    } catch (e) {
-        if ($('rdScen') === select && error) {
-            error.hidden = false;
-            error.textContent = e.message;
-        } else toast(e.message, 'bad');
     } finally {
         if ($('rdScen') === select) {
             RD.submitting = false;
-            if ($('modal').classList.contains('on')) rdRenderCheck();
+            if (select._rdAccepted) { go.disabled = true; go.textContent = 'Запуск принят'; }
+            else if ($('modal').classList.contains('on')) rdRenderCheck();
         }
     }
 }
@@ -507,21 +957,25 @@ async function rdGo() {
    окне, но коротко: сколько в группе запустится. */
 
 function rdGroupsOpen() {
+    RD.mode = 'groups';
+    RD.submitting = false;
     const groups = rdGroups();
     if (!groups.length) return toast('сначала назначьте группы: выберите телефоны → Действия → Группа', 'bad');
     const opts = '<option value="">— не запускать —</option>'
         + S.scenarios.map(s => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('');
     $('mTitle').textContent = 'Сценарии по группам';
-    $('mBody').innerHTML = `<table class="grun">${groups.map((g, i) => `<tr>
-        <td><label for="rdGroupScenario${i}"><b>${esc(g)}</b></label> <small>${rdOnline(S.devices.filter(d => d.group === g)).length} в сети</small></td>
-        <td><select id="rdGroupScenario${i}" data-group="${esc(g)}" onchange="rdGroupCheck(this)">${opts}</select></td>
-        <td class="rd-gc" data-gc="${esc(g)}"></td></tr>`).join('')}</table>
-      <label class="bulk-row rd-repeat">Повторов на каждом
-        <input type="number" id="rdRepeat" value="1" min="1" max="200"></label>
-      <p class="rd-need">Параметры — по умолчанию.</p>
+    $('mBody').innerHTML = `<div class="rd-groups-intro">Выберите сценарий для нужных групп. Остальные телефоны останутся свободны.</div>
+      <div class="grun">${groups.map((g, i) => `<div class="rd-group-row">
+        <div class="rd-group-name"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg><div><strong>${esc(g)}</strong><span>В сети: ${rdOnline(S.devices.filter(d => d.group === g)).length}</span></div></div>
+        <label for="rdGroupScenario${i}">Сценарий<select id="rdGroupScenario${i}" data-group="${esc(g)}" onchange="rdReadinessInvalidate();rdGroupCheck(this)">${opts}</select></label>
+        <div class="rd-gc" data-gc="${esc(g)}" role="status"></div></div>`).join('')}</div>
+      <div class="rd-group-options"><label class="bulk-row rd-repeat">Повторов на телефон
+        <input type="number" id="rdRepeat" value="1" min="1" max="200" oninput="rdReadinessChanged()"></label>
+      <p class="rd-need">Используются сохранённые параметры сценариев.</p></div>
+      <div id="rdReadiness" class="rd-readiness" hidden></div>
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
-      <button class="primary" onclick="rdGroupsGo(event)">Запустить</button>`;
+      <button id="rdGroupStart" class="primary" onclick="rdGroupsGo(event)" disabled>Запустить выбранные группы</button>`;
     modalSheet('wide');
     openModal();
 }
@@ -531,17 +985,23 @@ function rdGroupSelectionKey(sel) {
 }
 
 async function rdGroupCheck(sel) {
+    const start = $('rdGroupStart');
+    if (start) start.disabled = Boolean($('rdRepeat')?._groupSubmitting)
+        || ![...document.querySelectorAll('.grun select')].some(item => item.value);
     const cell = document.querySelector(`[data-gc="${CSS.escape(sel.dataset.group)}"]`);
     const seq = sel._seq = (sel._seq || 0) + 1;
     const key = rdGroupSelectionKey(sel);
     sel._check = null;
     sel._checkKey = null;
-    if (!sel.value) return setText(cell, '');
+    sel._checking = !!sel.value;
+    rdReadinessRender();
+    if (!sel.value) { setText(cell, ''); rdReadinessQueue(); return; }
     setText(cell, '');
     const scenario = sel.value;
     const serials = rdOnline(S.devices.filter(d => d.group === sel.dataset.group));
-    const current = () => seq === sel._seq && key === rdGroupSelectionKey(sel)
-        && $('modal').classList.contains('on') && [...document.querySelectorAll('.grun select')].includes(sel);
+    const owned = () => seq === sel._seq && $('modal').classList.contains('on')
+        && [...document.querySelectorAll('.grun select')].includes(sel);
+    const current = () => owned() && key === rdGroupSelectionKey(sel);
     try {
         const check = await post('/api/run/preflight', {scenario, serials});
         if (!current()) return;
@@ -556,6 +1016,16 @@ async function rdGroupCheck(sel) {
         sel._check = null;
         sel._checkKey = null;
         setText(cell, e.message);
+    } finally {
+        if (owned()) {
+            sel._checking = false;
+            // Live device polling can change the scope without a select event.
+            // Reject old facts, but do not strand this owner's pending flag.
+            if (key !== rdGroupSelectionKey(sel)) {
+                rdReadinessInvalidate();
+                rdGroupCheck(sel);
+            } else { rdReadinessRender(); rdReadinessQueue(); }
+        }
     }
 }
 
@@ -563,6 +1033,7 @@ async function rdGroupsGo(ev) {
     const btn = ev && ev.currentTarget;
     if (btn && btn.disabled) return;
     const repeatInput = $('rdRepeat');
+    if (!repeatInput || repeatInput._groupSubmitting) return;
     const repeat = Number(repeatInput.value);
     const error = $('rdFormError');
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 200) {
@@ -575,46 +1046,62 @@ async function rdGroupsGo(ev) {
     repeatInput.removeAttribute('aria-invalid');
     repeatInput.removeAttribute('aria-describedby');
     if (error) { error.hidden = true; error.textContent = ''; }
-    const plan = [...document.querySelectorAll('.grun select')].filter(sel => sel.value);
+    const plan = [...document.querySelectorAll('.grun select')].filter(sel => sel.value)
+        .map(sel => ({sel, scenario: sel.value, key: rdGroupSelectionKey(sel)}));
     /* До блокировки кнопки: иначе она оставалась «Запускаю…» навсегда. */
     if (!plan.length) return toast('выберите сценарий хотя бы для одной группы', 'bad');
     /* Владение всем обработчиком, не только preflight: другой диалог нельзя
        закрывать или покидать после ответа старого запроса. */
-    const current = () => $('modal').classList.contains('on')
-        && plan.every(sel => [...document.querySelectorAll('.grun select')].includes(sel));
+    const current = () => $('rdRepeat') === repeatInput && $('modal').classList.contains('on')
+        && plan.every(({sel}) => [...document.querySelectorAll('.grun select')].includes(sel));
     if (!current()) return;
+    const readiness = rdReadinessFor();
+    if (!readiness) return rdCheckReadiness();
+    if (readiness.loading || (readiness.hasErrors && !readiness.acknowledged)) return;
+    // A reopened dialog owns a new input; stale completion cannot unlock it.
+    repeatInput._groupSubmitting = true;
     if (btn) {
         btn.disabled = true;
         btn.textContent = 'Запускаю…';
     }
-    let total = 0, phones = 0;
-    for (const sel of plan) {
-        if (!current()) return;
-        const key = rdGroupSelectionKey(sel);
-        const scenario = sel.value;
-        if (!sel._check || sel._checkKey !== key) await rdGroupCheck(sel);
-        if (!current()) return;
-        if (!sel._check || sel._checkKey !== key || key !== rdGroupSelectionKey(sel)) continue;
-        const devs = (sel._check && sel._check.devices) || {};
-        const serials = Object.keys(devs).filter(s => RD_RUNNABLE.has(devs[s].status));
-        if (!serials.length) continue;
-        try {
-            const res = await post('/api/run', {scenario, serials, repeat});
+    try {
+        let total = 0, phones = 0;
+        for (const {sel, scenario, key} of plan) {
             if (!current()) return;
-            total += res.jobs.length;
-            phones += serials.length;
-        } catch (e) {
+            // Earlier requests may take time. A later group must never adopt a new
+            // scenario or extra phones that were not in the submitted selection.
+            if (key !== rdGroupSelectionKey(sel)) continue;
+            if (!sel._check || sel._checkKey !== key) await rdGroupCheck(sel);
             if (!current()) return;
-            toast(`${sel.dataset.group}: ${e.message}`, 'bad');
+            if (!sel._check || sel._checkKey !== key || key !== rdGroupSelectionKey(sel)) continue;
+            const devs = (sel._check && sel._check.devices) || {};
+            const serials = Object.keys(devs).filter(s => RD_RUNNABLE.has(devs[s].status));
+            if (!serials.length) continue;
+            try {
+                const res = await post('/api/run', {scenario, serials, repeat});
+                if (!current()) return;
+                total += res.jobs.length;
+                phones += serials.length;
+            } catch (e) {
+                if (!current()) return;
+                toast(`${sel.dataset.group}: ${e.message}`, 'bad');
+            }
         }
-    }
-    if (!current()) return;
-    closeModal();
-    if (total) {
-        toast(`запущено на ${phones} тел.`, 'ok');
-        showRuns();
-    } else {
-        toast('в группах нет готовых телефонов', 'bad');
+        if (!current()) return;
+        closeModal();
+        if (total) {
+            toast(`запущено на ${phones} тел.`, 'ok');
+            showRuns();
+        } else {
+            toast('в группах нет готовых телефонов', 'bad');
+        }
+    } finally {
+        repeatInput._groupSubmitting = false;
+        if (current() && btn) {
+            btn.disabled = ![...document.querySelectorAll('.grun select')].some(sel => sel.value);
+            btn.textContent = 'Запустить выбранные группы';
+            rdReadinessRender();
+        }
     }
 }
 

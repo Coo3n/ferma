@@ -82,7 +82,7 @@ h.deviationRepairFail('ab12');
 assert.strictEqual(typeof got.onDone, 'function');
 const {onDone, ...rest} = got;
 assert.deepStrictEqual(JSON.parse(JSON.stringify(rest)), {
-    mode: 'fail', scenarioKey: 'k', stepIndex: 0,
+    mode: 'fail', jobId: 'j1', scenarioKey: 'k', stepIndex: 0,
     dumpUrl: '/api/deviations/ab12/dump', miss: {at: [0.5, 0.5]}, title: 'a"b<i>'});
 let seen = null;
 ctx.deviationSeen = id => { seen = id; };
@@ -100,13 +100,13 @@ assert.strictEqual(got.mode, 'hold'); assert.strictEqual(got.jobId, 'j1');
 assert.strictEqual(got.dumpUrl, '/api/devices/a%2Fb%20c/inspect');
 assert.strictEqual(got.stepIndex, 0); assert.strictEqual(got.scenarioKey, 'k');
 const hh = h.holdActions(hold);
-// главное — указать на скрине; рядом пара простых ответов, остальное в «⋯»,
-// «завершить со сбоем» — последним пунктом меню
-assert(hh.includes('Указать на снимке, куда нажать'));
+// Repair stays primary; retry/skip and destructive actions live in the shared menu.
 assert(/class="sm primary held-main" onclick="deviationRepairHold\('cd34'\)"/.test(hh));
-assert(hh.indexOf('Указать') < hh.indexOf('повторить шаг'));
-assert(hh.indexOf('повторить шаг') < hh.indexOf('held-more'));
-assert(hh.indexOf('Открыть телефон') < hh.indexOf('Завершить со сбоем'));
+assert(hh.indexOf("deviationRepairHold('cd34')") < hh.indexOf('data-runs-menu'));
+assert(hh.indexOf("decideJob('j1','retry')") > hh.indexOf('data-runs-menu'));
+assert(hh.indexOf("decideJob('j1','skip')") > hh.indexOf('data-runs-menu'));
+assert(hh.includes("decideJob('j1','drop')"));
+assert(hh.indexOf("deviationToDevice('cd34')") < hh.indexOf("decideJob('j1','drop')"));
 assert(!hh.includes('продолжить как есть'));
 // fail-кнопка только у fail: hold со скриншотом её не получает
 assert.strictEqual(h.deviationRepairButton({...hold, shot: 's.png'}), '');
@@ -115,10 +115,10 @@ assert.strictEqual((hh.match(/held-main/g) || []).length, 1);
 assert.strictEqual((h.holdActions({...hold, scenario_key: ''}).match(/held-main/g) || []).length, 1);
 // сервер сказал «кликом не чинится» — кнопки нет, хоть данные и есть
 ctx.S.jobs[0].repairable = false;
-assert(!h.holdActions(hold).includes('Указать на снимке'));
+assert(!h.holdActions(hold).includes('onclick="deviationRepairHold'));
 ctx.S.jobs[0].repairable = true;
 const plain = h.holdActions({...hold, scenario_key: ''});
-assert(!plain.includes('Указать на снимке'));
+assert(!plain.includes('onclick="deviationRepairHold'));
 // чинить кликом нечего — главным становится «открыть устройство»
 assert(/held-main" onclick="deviationToDevice\('cd34'\)"/.test(plain));
 ctx.S.jobs = []; toasts.length = 0; got = null;

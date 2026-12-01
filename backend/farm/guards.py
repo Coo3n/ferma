@@ -132,7 +132,7 @@ class GuardEngine:
     """Счётчики срабатываний. Живёт один прогон задачи — внутри ctx."""
 
     def __init__(self) -> None:
-        self._fired: dict[str, int] = {}
+        self._fired: dict[tuple[str, str], int] = {}
 
     def try_all(self, ctx) -> list[str]:
         try:
@@ -141,14 +141,16 @@ class GuardEngine:
             package = ""
         fired = []
         for guard in load(package):
-            if self._fired.get(guard.name, 0) >= guard.max_fires:
+            # Одинаковые подписи в разных приложениях — разные правила.
+            identity = (guard.source, guard.name)
+            if self._fired.get(identity, 0) >= guard.max_fires:
                 continue
             if not any(ctx.exists(timeout=PROBE_TIMEOUT, **sel) for sel in guard.when):
                 continue
             # Счётчик — это попытка (when совпал), а не успех: страж с битым
             # action иначе не исчерпает max_fires никогда и будет проверяться
             # на каждом _rescue() — 2 с впустую на каждом промахе шага.
-            self._fired[guard.name] = self._fired.get(guard.name, 0) + 1
+            self._fired[identity] = self._fired.get(identity, 0) + 1
             if self._apply(ctx, guard):
                 fired.append(guard.name)
                 ctx.log(f"страж «{guard.name}» сработал")
@@ -167,8 +169,8 @@ class GuardEngine:
                 ctx.run(guard.action["run"])
                 return True
             except Exception as e:  # noqa: BLE001
-                from .context import Cancelled  # поздний импорт: context знает про guards
-                if isinstance(e, Cancelled):
+                from .context import Cancelled, AccountScreenCheckFailed  # поздний импорт: context знает про guards
+                if isinstance(e, (Cancelled, AccountScreenCheckFailed)):
                     raise      # отмена пользователем — не «отвод не сработал»
                 ctx.log(f"отвод «{guard.action['run']}» не сработал: {e}")
                 return False

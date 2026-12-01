@@ -19,7 +19,8 @@ import time
 from .. import control
 from ..recorder import steps as schema
 from ..ui import tree
-from . import client, locate as loc, settings, usage
+from . import client, locate as loc, outcome, settings, usage
+from .usage_ledger import purpose
 
 MODEL_SCALE = 1000.0     # шкала координат в ответе модели; в сценарии — доли 0..1
 MAX_STEPS = 30
@@ -66,15 +67,17 @@ class UnreadableReply(PlanError):
 
 def build_prompt(task: str) -> str:
     kinds = "; ".join(f'{k}({", ".join(args)})' for k, args in ALLOWED.items())
-    return PROMPT.format(task=task.strip(), kinds=kinds, limit=MAX_STEPS)
+    return PROMPT.format(task=task.strip(), kinds=kinds, limit=MAX_STEPS) + outcome.prompt(task)
 
 
 def _number(value, lo, hi):
+    if isinstance(value, bool):
+        return None
     try:
         n = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return max(lo, min(hi, n))
+    return n if lo <= n <= hi else None
 
 
 def _from_model(value):
@@ -83,13 +86,17 @@ def _from_model(value):
         return None
     try:
         n = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return n / MODEL_SCALE if 0 <= n <= MODEL_SCALE else None
 
 
 def _clean(step):
-    if not isinstance(step, dict) or step.get("kind") not in ALLOWED:
+    if isinstance(step, dict) and step.get("kind") == "wait":
+        value = outcome.read_wait(step)
+        return outcome.wait(value) if value else None
+    if (not isinstance(step, dict) or not isinstance(step.get("kind"), str)
+            or step["kind"] not in ALLOWED):
         return None
     args = step.get("args")
     if not isinstance(args, dict):
@@ -104,16 +111,21 @@ def _clean(step):
         elif name == "seconds":
             value = _number(value, 0.0, MAX_SLEEP)
         else:
-            value = str(value).strip()[:500]
-            if not value:
+            if not isinstance(value, str) or not value.strip() or len(value) > 500:
                 return None
+            value = value if name == "value" else value.strip()
+            if kind == "key":
+                from ..control.input import KEYCODES
+                value = value.lower()
+                if value not in KEYCODES:
+                    return None
         if value is None:
             return None
         out[name] = value
     return {"kind": kind, "args": out}
 
 
-def parse_steps(text: str) -> list:
+def parse_steps(text: str, task: str = "") -> list:
     """Шаги из ответа модели: только разрешённые виды, числа в границах."""
     raw = text or ""
     fenced = _FENCE.search(raw)
@@ -129,18 +141,25 @@ def parse_steps(text: str) -> list:
         items = json.loads(body[start:end + 1])
     except ValueError:
         raise UnreadableReply("ответ модели не удалось прочитать")
+    if len(items) > MAX_STEPS:
+        raise PlanError(f"модель вернула больше {MAX_STEPS} шагов; сократите задачу и повторите")
     steps = []
-    for i in items:
-        step = _clean(i)
-        # Три одинаковых шага подряд — зацикливание модели, лишние не берём.
-        if step and not (len(steps) >= 2 and steps[-1] == step and steps[-2] == step):
-            steps.append(step)
-    steps = steps[:MAX_STEPS]
+    for index, item in enumerate(items, 1):
+        step = _clean(item)
+        if step is None:
+            raise PlanError(f"шаг {index} в ответе модели недопустим или неполон; черновик не создан")
+        if len(steps) >= 2 and steps[-1] == step and steps[-2] == step:
+            raise PlanError("модель повторяет один шаг подряд; черновик не создан — уточните задачу")
+        steps.append(step)
     if not steps:
         raise PlanError("в ответе модели нет подходящих шагов")
-    return steps
+    try:
+        return outcome.finish(steps, items, task, limit=MAX_STEPS, vision=True)
+    except outcome.OutcomeError as error:
+        raise PlanError(str(error)) from error
 
 
+@purpose("plan")
 def plan(serial: str, task: str) -> list:
     task = (task or "").strip()
     if not task:
@@ -190,7 +209,7 @@ def plan(serial: str, task: str) -> list:
         usage.refund("")                # ответа не было — квоту не тратим
         raise PlanError(f"нейросеть не ответила: {e}")
     try:
-        return parse_steps(reply)
+        return parse_steps(reply, task)
     except UnreadableReply:
         usage.refund("")                # обрыв или мусор вместо JSON — тоже не в счёт
         raise

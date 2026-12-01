@@ -84,11 +84,12 @@ const BULK_REASONS = {
     no_access: () => t('bulk.prichina_no_access'),
     no_input: () => t('bulk.prichina_no_input'),
     stopped: () => t('bulk.prichina_stopped'),
+    outcome_unknown: () => 'Результат неизвестен. Проверьте телефон перед повтором.',
 };
 
 function bulkReason(r) {
     const word = BULK_REASONS[r.reason];
-    if (word) return word();
+    if (word) return word() + (r.detail ? ` ${r.detail}` : '');
     // Ошибка самой фермы уже по-русски — её и показываем; adb — нет.
     if (r.error && /[а-яё]/i.test(r.error) && !/\badb\b/i.test(r.error)) return r.error;
     return t('bulk.prichina_other');
@@ -102,15 +103,37 @@ function bulkRetryable(res) {
     return bulkFailed(res).filter(([, r]) => r.retryable !== false);
 }
 
+/* Сводка сервера не заменяет подтверждение по каждому адресату. Потеря
+   ответа не доказывает, что команда не выполнилась: слепой повтор опасен
+   для текста, контактов и других действий, которые складываются. */
+function bulkReceipts(serials, res, error = '') {
+    const received = res && res.results;
+    const results = Object.fromEntries(serials.map(serial => {
+        const receipt = received && Object.prototype.hasOwnProperty.call(received, serial) && received[serial];
+        if (receipt && (receipt.ok === true || receipt.ok === false)) {
+            return [serial, receipt.reason === 'outcome_unknown'
+                ? {...receipt, ok: false, retryable: false} : receipt];
+        }
+        return [serial, {ok: false, reason: 'outcome_unknown', retryable: false, error, detail: error}];
+    }));
+    const done = Object.values(results).filter(r => r.ok === true).length;
+    return {...res, results, done, failed: serials.length - done, ok: done === serials.length};
+}
+
 /* Тост — только короткий итог; подробности в панели. Без панели (один
    телефон, синхронный режим) называем первый сбой. */
 function bulkReport(what, res, withPanel) {
     const failed = bulkFailed(res);
+    const unknown = failed.filter(([, r]) => r.reason === 'outcome_unknown').length;
     if (res.queued && !res.done && !failed.length) {
         return toast(t('bulk.zaplanirovano', {what, n: res.queued, jitter: JITTER_MODES[BULK.mode].label}), 'ok');
     }
     if (!failed.length) return toast(t('bulk.toast_ok', {what, n: res.done}), 'ok');
-    let text = t('bulk.toast_fail', {what, done: res.done, failed: failed.length});
+    let text = unknown
+        ? `${what}: готово на ${res.done}`
+            + (failed.length > unknown ? `, с ошибкой ${failed.length - unknown}` : '')
+            + `, результат неизвестен на ${unknown}`
+        : t('bulk.toast_fail', {what, done: res.done, failed: failed.length});
     if (!withPanel) text += ` — ${deviceLabel(failed[0][0])}: ${bulkReason(failed[0][1])}`;
     /* Окно закрыли, пока шло, — итог можно открыть из тоста. */
     const more = withPanel === false && failed.length > 1 && BULK_RUN.last && BULK_RUN.last.res === res;
@@ -125,6 +148,7 @@ async function bulkRun(what, serials, call, progress) {
         toast(t('bulk.uzhe_idet'), 'bad');
         return null;
     }
+    serials = [...new Set(serials)];
     const last = BULK_RUN.last = {
         what, serials, call, res: null, error: '', started: Date.now(),
         progress: progress || (n => t('bulk.vypolnyayu', {what, n, tel: bulkTel(n)})),
@@ -137,9 +161,12 @@ async function bulkRun(what, serials, call, progress) {
     bulkPaint();
     BULK_RUN.timer = setInterval(bulkTick, 1000);
     try {
-        last.res = await call(serials);
+        last.res = bulkReceipts(serials, await call([...serials]));
     } catch (e) {
-        last.error = e.message;
+        // These bulk endpoints reject upload size and request validation
+        // before device execution. Other HTTP/transport errors prove no such thing.
+        if (e.status === 413 || e.status === 422) last.error = e.message;
+        else last.res = bulkReceipts(serials, null, e.message);
     } finally {
         clearInterval(BULK_RUN.timer);
         BULK_RUN.busy = false;
@@ -210,18 +237,26 @@ function bulkPaint() {
     } else {
         const results = last.res.results || {};
         const failed = bulkFailed(last.res)
-            .map(([s, r]) => ({name: deviceLabel(s), why: bulkReason(r), raw: r.code || r.error || ''}))
+            .map(([s, r]) => ({name: deviceLabel(s), why: bulkReason(r), raw: r.code || r.error || '',
+                unknown: r.reason === 'outcome_unknown'}))
             .sort((a, b) => a.why.localeCompare(b.why, 'ru') || a.name.localeCompare(b.name, 'ru', {numeric: true}));
+        const unknown = failed.filter(f => f.unknown);
+        const errors = failed.filter(f => !f.unknown);
         const ok = Object.keys(results).filter(s => results[s].ok).map(deviceLabel)
             .sort((a, b) => a.localeCompare(b, 'ru', {numeric: true}));
         const total = Object.keys(results).length || last.serials.length;
         const retryCount = bulkRetryable(last.res).length;
+        const summary = t('bulk.gotovo_iz', {done: ok.length, total})
+            + (errors.length ? ` · с ошибкой ${errors.length}` : '')
+            + (unknown.length ? ` · результат неизвестен на ${unknown.length}` : '');
+        const list = (items, label) => items.length ? `<ul class="bulk-fails" aria-label="${esc(label)}">${items.map(f => `
+            <li title="${esc(f.raw)}"><b>${esc(f.name)}</b><span>${esc(f.why)}</span></li>`).join('')}</ul>` : '';
         box.dataset.st = failed.length ? 'bad' : 'ok';
         box.innerHTML = `<div class="bulk-res-head"><b>${esc(last.what)}</b>
-            <span role="status">${esc(t('bulk.gotovo_iz', {done: total - failed.length, total}))}</span>
+            <span role="status">${esc(summary)}</span>
             <span class="sp"></span>${retryCount ? retry(retryCount) : ''}</div>
-          ${failed.length ? `<ul class="bulk-fails" aria-label="${esc(t('bulk.ne_vyshlo'))}">${failed.map(f => `
-            <li title="${esc(f.raw)}"><b>${esc(f.name)}</b><span>${esc(f.why)}</span></li>`).join('')}</ul>` : ''}
+          ${list(errors, t('bulk.ne_vyshlo'))}
+          ${list(unknown, 'Телефоны с неизвестным результатом')}
           ${ok.length && failed.length ? `<details class="bulk-oks"><summary>${esc(t('bulk.gde_gotovo', {n: ok.length}))}</summary>
             <p>${ok.map(esc).join(', ')}</p></details>` : ''}`;
         const again = box.querySelector('button');
@@ -295,12 +330,15 @@ function syncRoute(payload) {
     if (!BULK.sync || !SYNC_TYPES.has(payload.type)) return null;
     const followers = syncFollowers();
     if (!followers.length) return null;
+    const lead = S.active;
     return post('/api/bulk/action', {
-        serials: [S.active, ...followers], action: payload, jitter: bulkJitter(), lead: S.active,
+        serials: [lead, ...followers], action: payload, jitter: bulkJitter(), lead,
     })
         .then(res => {
-            if (res.failed) bulkReport('Синхронно', res);
-            return {ok: true};
+            // Ведомые ещё в очереди; подтверждён только ответ ведущего.
+            const receipt = bulkReceipts([lead], res);
+            if (receipt.failed) bulkReport('Синхронно', receipt);
+            return receipt;
         });
 }
 
@@ -495,42 +533,61 @@ function bulkMenu() {
     const n = bulkTargets().length;
     const busy = bulkBusyCount();
     if (!n) return toast(busy ? 'все выбранные заняты сценарием' : 'выберите телефоны в сети', 'bad');
-    $('mTitle').textContent = `Действие на ${n} тел.` + (busy ? ` · ${busy} заняты, пропустим` : '');
+    $('mTitle').textContent = `Действия на ${n} тел.` + (busy ? ` · ${busy} заняты, пропустим` : '');
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     /* Плитки — сами действия. Тем, кому нужно уточнение (какое приложение,
        какой текст), плитка открывает маленькую панель под сеткой — одну за
        раз. Раньше все поля висели разом, хотя обычно нужно одно. */
-    const tile = (onclick, icon, title, sub, more) => `<button onclick="${onclick}"${more ? ' aria-expanded="false" aria-controls="bulkPanel"' : ''}
-        data-tile="${more || ''}"><svg class="ic"><use href="#i-${icon}"/></svg>
-        <b>${title}</b><span>${sub}</span></button>`;
+    const tile = (onclick, icon, title, sub, more, words = '') => `<button onclick="${onclick}"${more ? ' aria-expanded="false" aria-controls="bulkPanel"' : ''}
+        data-tile="${more || ''}" data-bulk-search="${esc(words)}"><svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg>
+        <b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
+    const saved = S.scenarios || [];
     $('mBody').innerHTML = `
     <div class="bulk-result" id="bulkResult" hidden></div>
     <div id="bulkChoices">
-    <div class="bulk-sect">Управление</div>
-    <div class="bulk-grid">
-      ${tile('startSync();closeModal()', 'crosshair', 'Управлять синхронно', 'клик на одном — повтор на всех')}
-      ${tile("bulkAction({type:'key',name:'HOME'},'Домой')", 'home', 'Домой', 'свернуть всё')}
-      ${tile("bulkAction({type:'unlock'},'Разбудить')", 'unlock', 'Разбудить', 'включить и разблокировать')}
-      ${tile('bulkReboot(event)', 'power', 'Перезагрузить', 'телефоны выпадут на минуту')}
-      ${tile("bulkAction({type:'screen_off'},'Погасить экран')", 'moon', 'Погасить экран', 'телефон останется в сети')}
-      ${tile('bulkShots()', 'image', 'Скриншоты', 'что сейчас на экранах')}
-      ${tile('prepareSelected()', 'sliders', 'Подготовить', 'без анимаций, экран не гаснет')}
-      ${tile("bulkPanel('res')", 'grid', 'Разрешение', 'одинаковое на всех, чтобы клики попадали', 'res')}
-    </div>
-    <div class="bulk-sect">Приложения и файлы</div>
-    <div class="bulk-grid">
-      ${tile("bulkPanel('app')", 'grid', 'Приложение', 'открыть, закрыть, очистить данные', 'app')}
-      ${tile("bulkFilePick('install')", 'plus', 'Установить приложение', 'файл .apk с компьютера')}
-      ${tile("bulkFilePick('push')", 'external', 'Отправить файл', 'фото или видео в «Загрузки»')}
-      ${tile("bulkPanel('url')", 'external', 'Открыть ссылку', 'в браузере телефона', 'url')}
-    </div>
-    <div class="bulk-sect">Текст, группа и теги</div>
+    <label class="bulk-search" for="bulkSearch"><span>Найти действие или сценарий</span>
+      <input type="search" id="bulkSearch" autocomplete="off" placeholder="Например, ввести текст"
+        oninput="bulkFind(this.value)" onkeydown="bulkSearchKey(event)"></label>
+    <p class="bulk-search-status" id="bulkSearchStatus" role="status" aria-live="polite" hidden></p>
+    <p class="bulk-search-empty" id="bulkSearchEmpty" hidden>Ничего не найдено. Попробуйте другое название или откройте библиотеку сценариев.</p>
+    <section class="bulk-action-section">
+    <h3 class="bulk-sect">На экране телефона</h3>
     <div class="bulk-grid">
       ${tile("bulkPanel('text')", 'keyboard', 'Ввести текст', 'в поле, где стоит курсор', 'text')}
-      ${tile("bulkPanel('lines')", 'keyboard', 'Каждому своё', 'строка файла — на свой телефон', 'lines')}
-      ${tile("bulkPanel('contacts')", 'layers', 'Контакты', 'добавить пачкой или очистить', 'contacts')}
+      ${tile("bulkPanel('url')", 'external', 'Открыть ссылку', 'в браузере телефона', 'url')}
+      ${tile("bulkAction({type:'key',name:'HOME'},'Домой')", 'home', 'Домой', 'свернуть всё')}
+      ${tile("bulkAction({type:'unlock'},'Разбудить')", 'unlock', 'Разбудить', 'включить и разблокировать')}
+      ${tile("bulkAction({type:'screen_off'},'Погасить экран')", 'moon', 'Погасить экран', 'телефон останется в сети')}
+      ${tile('bulkShots()', 'image', 'Скриншоты', 'что сейчас на экранах')}
+    </div>
+    </section><section class="bulk-action-section">
+    <h3 class="bulk-sect">Приложения и данные</h3>
+    <div class="bulk-grid">
+      ${tile("bulkPanel('app')", 'grid', 'Приложение', 'открыть, закрыть, очистить данные', 'app', 'запустить остановить сбросить удалить данные')}
+      ${tile("bulkFilePick('install')", 'plus', 'Установить приложение', 'файл .apk с компьютера')}
+      ${tile("bulkFilePick('push')", 'external', 'Отправить файл', 'фото или видео в «Загрузки»')}
+      ${tile("bulkPanel('lines')", 'keyboard', 'Каждому свой текст', 'строка файла — на свой телефон', 'lines', 'разный текст импорт csv txt каждому своё')}
+    </div>
+    </section><details class="bulk-action-section bulk-advanced-actions">
+    <summary class="bulk-sect">Настройки, группы и контакты<svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+    <div class="bulk-grid">
       ${tile("bulkPanel('group')", 'layers', 'Группа', groups.length ? 'назначить или убрать' : 'например, «VK-10»', 'group')}
       ${tile("bulkPanel('tags')", 'layers', 'Теги', 'добавить или снять, например «прогрет»', 'tags')}
+      ${tile("bulkPanel('contacts')", 'layers', 'Контакты', 'добавить пачкой или очистить', 'contacts')}
+      ${tile("bulkPanel('res')", 'grid', 'Разрешение', 'одинаковое на всех, чтобы клики попадали', 'res')}
+      ${tile('prepareSelected()', 'sliders', 'Подготовить', 'без анимаций, экран не гаснет')}
+      ${tile('bulkReboot(event)', 'power', 'Перезагрузить', 'телефоны выпадут на минуту')}
+    </div>
+    </details>
+    <section class="bulk-action-section bulk-saved-actions" hidden>
+      <h3 class="bulk-sect">Сценарии и команды</h3>
+      <div class="bulk-grid">${saved.map(sc => tile(
+        esc(`openRunDialog({scenario:${JSON.stringify(sc.key)}})`), 'play', sc.name || sc.key,
+        sc.command ? 'команда · проверить и запустить' : 'сценарий · проверить и запустить', '', sc.description || '')).join('')}</div>
+    </section>
+    <div class="bulk-catalog-links">
+      ${saved.length ? '<button class="sm" onclick="openRunDialog()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Сценарии и команды</button>' : ''}
+      <button class="sm" onclick="closeModal();showView('gallery')"><svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg>Библиотека сценариев</button>
     </div>
     </div>
     <div class="bulk-current" id="bulkCurrent" hidden>
@@ -542,9 +599,47 @@ function bulkMenu() {
     $('mActs').innerHTML = `<label class="bulk-jitter" title="${esc(t('bulk.jitter_hint'))}">
         Разброс ${jitterSelectHtml()}</label>
       <span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
-    modalSheet('wide');
+    modalSheet('wide', 'bulk-actions-sheet');
     openModal();
     if (BULK_RUN.busy) bulkPaint();   // окно открыли заново, пока действие идёт
+}
+
+/* Same word matching as the action catalogue, including е/ё and short words.
+   Saved commands open the normal preflight; searching never runs a phone action. */
+function bulkFind(value) {
+    const choices = $('bulkChoices');
+    if (!choices) return;
+    const query = String(value || '').trim();
+    const cards = [...choices.querySelectorAll('.bulk-grid button')].map(node => ({
+        node, title: node.querySelector('b')?.textContent || '',
+        desc: node.querySelector('span')?.textContent || '', words: node.dataset.bulkSearch,
+    }));
+    const found = new Set(query ? addStepSearch(query, cards).map(card => card.node) : []);
+    cards.forEach(card => { card.node.hidden = !!query && !found.has(card.node); });
+    choices.querySelectorAll('.bulk-action-section').forEach(section => {
+        section.hidden = query ? ![...section.querySelectorAll('.bulk-grid button')].some(node => !node.hidden)
+            : section.classList.contains('bulk-saved-actions');
+        if (section.classList.contains('bulk-advanced-actions')) {
+            if (query && section.dataset.searchOpen === undefined) section.dataset.searchOpen = String(section.open);
+            if (query) section.open = !section.hidden;
+            else if (section.dataset.searchOpen !== undefined) {
+                section.open = section.dataset.searchOpen === 'true';
+                delete section.dataset.searchOpen;
+            }
+        }
+    });
+    const status = $('bulkSearchStatus');
+    status.hidden = !query;
+    status.textContent = query ? `Найдено: ${found.size}` : '';
+    $('bulkSearchEmpty').hidden = !query || !!found.size;
+}
+
+function bulkSearchKey(ev) {
+    if (ev.key !== 'Escape' || !ev.target.value) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.target.value = '';
+    bulkFind('');
 }
 
 /* Галерея текущих экранов выбранных телефонов. Снимок не трогает телефон,
@@ -600,6 +695,10 @@ function bulkPanel(kind) {
         box.querySelector('input, select, textarea, button')?.focus();
         return;
     }
+    if (kind === 'text') {
+        PH.editing = false;
+        PH.renaming = null;
+    }
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     box.innerHTML = {
         app: `<div class="bp-row">
@@ -612,9 +711,10 @@ function bulkPanel(kind) {
               onkeydown="if(event.key==='Enter')bulkOpen()">
             <button class="sm primary" onclick="bulkOpen()">Открыть</button></div>`,
         text: `<div class="bp-row"><input id="bulkText" placeholder="${esc(t('frazy.chto_pechatat'))}" aria-label="${esc(t('frazy.text_aria'))}"
-              onkeydown="if(event.key==='Enter')bulkSendText()">
-            <button class="sm primary" onclick="bulkSendText()">${esc(t('frazy.vvesti'))}</button>
-            <button class="sm" onclick="phraseSave()" title="${esc(t('frazy.zapomnit_title'))}">${esc(t('frazy.zapomnit'))}</button></div>
+              oninput="bulkTextChanged()" onkeydown="if(event.key==='Enter')bulkSendText()">
+            <button class="sm primary" onclick="bulkSendText()">${esc(t('frazy.vvesti'))}</button></div>
+          <button class="sm bulk-text-remember" id="bulkRemember" hidden onclick="phraseSave()"
+              title="${esc(t('frazy.zapomnit_title'))}">Запомнить текущий текст</button>
           <div class="ph" id="bulkPhrases">${phrasesHtml()}</div>`,
         tags: bulkTagsHtml(),
         group: `<div class="bp-row"><input id="bulkGroup" list="bulkGroups" aria-label="Группа"
@@ -680,6 +780,13 @@ function bulkPanel(kind) {
 function bulkSendText() {
     const v = $('bulkText').value;
     if (v) bulkAction({type: 'text', value: v}, 'Текст');
+}
+
+function bulkTextChanged() {
+    const remember = $('bulkRemember');
+    if (!remember) return;
+    remember.hidden = !$('bulkText')?.value.trim();
+    disableWithReason(remember, !PH.state, 'Дождитесь загрузки сохранённых фраз');
 }
 
 function bulkOpen() {
@@ -973,6 +1080,7 @@ const PH = {
     saved: null,         // последнее подтверждённое фермой
     error: '',
     loading: false,
+    editing: false,
     renaming: null,
     ver: 0,              // растёт при каждой правке; ответ старого сохранения новее не затирает
     timer: null,
@@ -1056,9 +1164,13 @@ async function phrasesFlush() {
 /* ---- вид ---- */
 
 function phrasesHtml() {
-    return `<div class="ph-tabs" id="phTabs" role="tablist" aria-label="${esc(t('frazy.gruppy_aria'))}"></div>
+    return `<div class="ph-head"><span>Сохранённые фразы</span>
+        <button class="sm" id="phEdit" hidden aria-expanded="false" aria-controls="phEditor"
+            onclick="phrasesToggleEditing()">Редактировать фразы</button></div>
+      <div class="ph-tabs" id="phTabs" role="tablist" aria-label="${esc(t('frazy.gruppy_aria'))}"></div>
       <div class="ph-hint" id="phHint"></div>
       <div class="ph-list" id="phList"></div>
+      <div class="ph-editor" id="phEditor" hidden>
       <div class="ph-add">
         <input id="phAdd" maxlength="${PHR_MAX_PHRASE}" placeholder="${esc(t('frazy.dobavit_placeholder'))}"
                aria-label="${esc(t('frazy.dobavit_placeholder'))}" oninput="phrasesAddHint()"
@@ -1074,13 +1186,20 @@ function phrasesHtml() {
         <button class="sm danger" id="phDel" onclick="phrasesDeleteGroup(event)"><span>${esc(t('frazy.udalit_gruppu'))}</span></button>
         <input type="file" id="phFile" accept=".txt,.csv" hidden aria-label="${esc(t('frazy.zagruzit'))}"
                onchange="phrasesImport(this.files[0]); this.value=''">
-      </div>`;
+      </div></div>`;
 }
 
 function phrasesRender() {
     const box = document.getElementById('bulkPhrases');
     if (!box) return;
     const tabs = $('phTabs'), list = $('phList'), hint = $('phHint'), foot = $('phFoot');
+    const editing = PH.editing && !!PH.state, edit = $('phEdit');
+    $('phEditor').hidden = !editing;
+    edit.hidden = !PH.state;
+    edit.textContent = editing ? 'Готово' : 'Редактировать фразы';
+    edit.setAttribute('aria-expanded', String(editing));
+    hint.hidden = false;
+    bulkTextChanged();
     if (!PH.state) {
         tabs.innerHTML = '';
         foot.hidden = true;
@@ -1096,21 +1215,23 @@ function phrasesRender() {
     foot.hidden = false;
     $('phAdd').disabled = $('phAddBtn').disabled = false;
     tabs.innerHTML = st.groups.map(g => {
-        if (g.id === PH.renaming) {
+        if (editing && g.id === PH.renaming) {
             return `<input class="ph-rename" id="phRenameInput" value="${esc(g.name)}" maxlength="${PHR_MAX_NAME}"
                       aria-label="${esc(t('frazy.nazvanie_aria'))}" data-id="${esc(g.id)}">`;
         }
         const on = g.id === active.id;
         return `<button class="ph-tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"
-                  data-id="${esc(g.id)}" title="${esc(t('frazy.pereimenovat_title'))}">${esc(g.name)}<small>${g.items.length}</small></button>`;
-    }).join('') + `<button class="ph-plus" id="phPlus" title="${esc(t('frazy.novaya_gruppa'))}"
-                     aria-label="${esc(t('frazy.novaya_gruppa'))}" ${st.groups.length >= PHR_MAX_GROUPS ? 'disabled' : ''}>+</button>`;
-    hint.textContent = t('frazy.podskazka', {name: active.name});
+                  data-id="${esc(g.id)}"${editing ? ` title="${esc(t('frazy.pereimenovat_title'))}"` : ''}>${esc(g.name)}<small>${g.items.length}</small></button>`;
+    }).join('') + (editing ? `<button class="ph-plus" id="phPlus" title="${esc(t('frazy.novaya_gruppa'))}"
+                     aria-label="${esc(t('frazy.novaya_gruppa'))}" ${st.groups.length >= PHR_MAX_GROUPS ? 'disabled' : ''}>+</button>` : '');
+    hint.textContent = editing ? `Редактирование группы «${active.name}»` : t('frazy.podskazka', {name: active.name});
+    hint.hidden = !editing && !active.items.length;
     list.innerHTML = active.items.length
         ? active.items.map((p, i) => `<span class="ph-chip">
-            <button class="ph-say" data-i="${i}" title="${esc(i < 9 ? t('frazy.vvesti_klavisha', {key: 'F' + (i + 1)}) : t('frazy.vvesti_title'))}">${i < 9 ? `<kbd>F${i + 1}</kbd>` : ''}<span>${esc(p)}</span></button>
-            <button class="ph-x" data-i="${i}" aria-label="${esc(t('frazy.udalit_frazu'))}" title="${esc(t('frazy.udalit_frazu'))}">×</button></span>`).join('')
-        : `<span class="ph-empty">${esc(t('frazy.pusto'))}</span>`;
+            ${editing ? `<span class="ph-label"><span>${esc(p)}</span></span>
+                <button class="ph-x" data-i="${i}" aria-label="${esc(t('frazy.udalit_frazu'))}" title="${esc(t('frazy.udalit_frazu'))}">×</button>`
+                : `<button class="ph-say" data-i="${i}" title="${esc(i < 9 ? t('frazy.vvesti_klavisha', {key: 'F' + (i + 1)}) : t('frazy.vvesti_title'))}">${i < 9 ? `<kbd>F${i + 1}</kbd>` : ''}<span>${esc(p)}</span></button>`}</span>`).join('')
+        : `<span class="ph-empty">${esc(editing ? t('frazy.pusto') : 'В этой группе пока нет фраз. Сохраните текст из поля выше или откройте «Редактировать фразы».')}</span>`;
     disableWithReason($('phDel'), st.groups.length < 2, t('frazy.poslednyaya'));
     disableWithReason($('phSave'), !active.items.length, t('frazy.v_gruppe_pusto'));
     disableWithReason($('phAddBtn'), active.items.length >= PHR_MAX_ITEMS, t('frazy.limit_fraz'));
@@ -1121,6 +1242,13 @@ function phrasesRender() {
     }
 }
 
+function phrasesToggleEditing() {
+    PH.editing = !PH.editing;
+    PH.renaming = null;
+    phrasesRender();
+    $('phEdit')?.focus();
+}
+
 function phrasesAddHint() {
     const el = $('phCount'), inp = $('phAdd');
     if (!el || !inp) return;
@@ -1129,6 +1257,7 @@ function phrasesAddHint() {
 }
 
 function phrasesFocusAdd() {
+    if (!PH.editing) return;
     const inp = $('phAdd');
     if (inp) inp.focus();
 }
@@ -1168,7 +1297,7 @@ function phrasesSwitch(id, focusTab) {
 }
 
 function phrasesNewGroup() {
-    if (!PH.state) return;
+    if (!PH.state || !PH.editing) return;
     const id = 'g' + Math.random().toString(16).slice(2, 10);
     const res = phrAddGroup(PH.state, id, phrFreeName(PH.state, t('frazy.imya_gruppy', {n: '{n}'})));
     if (!res.ok) return toast(t('frazy.limit_grupp'), 'bad');
@@ -1177,7 +1306,7 @@ function phrasesNewGroup() {
 }
 
 function phrasesRenameStart() {
-    if (!PH.state) return;
+    if (!PH.state || !PH.editing) return;
     PH.renaming = PH.state.active;
     phrasesRender();
 }
@@ -1248,7 +1377,7 @@ document.addEventListener('click', ev => {
     if (tab) return phrasesSwitch(tab.dataset.id);
     if (ev.target.closest('#phPlus')) return phrasesNewGroup();
     const x = ev.target.closest('.ph-x');
-    if (x) {
+    if (x && PH.editing) {
         const i = Number(x.dataset.i), text = phrasesActiveItems()[i];
         phrasesChange(phrRemoveItem(PH.state, i));
         toast(t('frazy.fraza_udalena'), '', {label: t('frazy.vernut'),
@@ -1256,12 +1385,12 @@ document.addEventListener('click', ev => {
         return;
     }
     const say = ev.target.closest('.ph-say');
-    if (say) bulkAction({type: 'text', value: phrasesActiveItems()[Number(say.dataset.i)]}, t('frazy.fraza'));
+    if (say && !PH.editing) bulkAction({type: 'text', value: phrasesActiveItems()[Number(say.dataset.i)]}, t('frazy.fraza'));
 });
 
 document.addEventListener('dblclick', ev => {
     const tab = ev.target.closest && ev.target.closest('#phTabs .ph-tab');
-    if (!tab || !PH.state) return;
+    if (!tab || !PH.state || !PH.editing) return;
     phrasesSwitch(tab.dataset.id, true);
     phrasesRenameStart();
 });
@@ -1278,7 +1407,7 @@ document.addEventListener('keydown', ev => {
     if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
         ev.preventDefault();
         phrasesSwitch(phrNeighbor(PH.state, ev.key === 'ArrowRight' ? 1 : -1), true);
-    } else if (ev.key === 'F2') {
+    } else if (ev.key === 'F2' && PH.editing) {
         ev.preventDefault();
         phrasesRenameStart();
     }
@@ -1291,6 +1420,7 @@ document.addEventListener('focusout', ev => {
 
 document.addEventListener('keydown', ev => {
     const box = document.getElementById('bulkPhrases');
+    if (PH.editing) return;                                      // в редакторе клавиши не отправляют текст
     if (ev.repeat) return;                                         // зажатая клавиша не шлёт фразу снова и снова
     if (!box || box.offsetParent === null) return;                 // панели с фразами не видно
     if (ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -1308,8 +1438,6 @@ function renderGroupFilter() {
     if (!sel) return;
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))].sort();
     sel.hidden = !groups.length;
-    const run = $('groupRunBtn');
-    if (run) run.hidden = !groups.length;
     const key = groups.join('|');
     if (sel.dataset.key === key) return;
     sel.dataset.key = key;

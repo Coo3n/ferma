@@ -1,9 +1,8 @@
 'use strict';
 
 /* Подсказки по экрану: экран темнеет, нужная часть подсвечена, рядом —
-   карточка «что это и зачем». Сами появляются при первом открытии каждого
-   экрана за сессию (ферма, пульт, конструктор, запуски, окно запуска…).
-   «?» в шапке показывает тур текущего экрана заново.
+   карточка «что это и зачем». Открываются только по кнопке помощи,
+   никогда не прерывают работу автоматически.
 
    Шаг, чьего элемента сейчас нет на экране (нет выбранных телефонов, пустой
    список), молча пропускается — подсвечивать пустоту хуже, чем промолчать.
@@ -53,12 +52,11 @@ const COACH_TOURS = {
         {sel: '#dvnList', title: t('coach.dvn_list_t'), text: t('coach.dvn_list')},
     ],
     accounts: () => [
-        {sel: 'button[onclick="accAdd()"]', title: t('coach.acc_add_t'), text: t('coach.acc_add')},
-        {sel: 'button[onclick="accImport()"]', title: t('coach.acc_import_t'), text: t('coach.acc_import')},
+        {sel: '#btnAccAdd', title: t('coach.acc_add_t'), text: t('coach.acc_add')},
         {sel: '#btnAccAutobind', title: t('coach.acc_bind_t'), text: t('coach.acc_bind')},
         {sel: '#accList', part: true, title: t('coach.acc_list_t'), text: t('coach.acc_list')},
     ],
-    /* Малые туры по новым местам — сами при первом появлении (coachOnce). */
+    /* Подсказки для отдельных инструментов. */
     popups: () => [
         {sel: '#recSide .pop-head', title: t('coach.pop_head_t'), text: t('coach.pop_head')},
         {sel: '#recSide .pop-rule', title: t('coach.pop_rule_t'), text: t('coach.pop_rule')},
@@ -120,7 +118,9 @@ function coachScreen(force) {
 }
 
 function coachVisible(el) {
-    if (!el) return false;
+    if (!el || el.closest('[hidden], [inert]')) return false;
+    const details = el.closest('details:not([open])');
+    if (details && !el.closest('summary')) return false;
     const r = el.getBoundingClientRect();
     if (r.width < 24 || r.height < 16) return false;   // точка-пустышка не в счёт
     const st = getComputedStyle(el);
@@ -135,16 +135,17 @@ function coachVisible(el) {
 function coachFind(step) {
     const sels = Array.isArray(step.sel) ? step.sel : [step.sel];
     for (const sel of sels) {
-        let el = document.querySelector(sel);
-        if (el && step.up) el = el.closest(step.up) || el;
-        if (coachVisible(el)) return el;
+        for (let el of document.querySelectorAll(sel)) {
+            if (step.up) el = el.closest(step.up) || el;
+            if (coachVisible(el)) return el;
+        }
     }
     return null;
 }
 
 function coachStart(key, manual, auto) {
     const make = COACH_TOURS[key];
-    if (!make || COACH.key) return false;
+    if (!make || COACH.key || $('onb')) return false;
     const steps = make().filter(step => coachFind(step));
     if (!steps.length) return false;
     const seen = coachSession();
@@ -187,8 +188,7 @@ function coachShow() {
         return coachClose();
     }
     COACH.el = el;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth'});
+    el.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
     const last = COACH.i === COACH.steps.length - 1;
     setText($('coachN'), t('coach.schet', {n: COACH.i + 1, total: COACH.steps.length}));
     setText($('coachTitle'), step.title);
@@ -196,8 +196,7 @@ function coachShow() {
     $('coachBack').hidden = COACH.i === 0;
     setText($('coachNext'), last ? t('coach.ponyatno') : t('coach.dalee'));
     coachPlace();
-    setTimeout(coachPlace, reduce ? 0 : 320);   // после плавной прокрутки
-    $('coachNext').focus({preventScroll: true});
+    if ($('coachNext')) $('coachNext').focus({preventScroll: true});
 }
 
 const COACH_PAD = 6, COACH_GAP = 14, COACH_EDGE = 12;
@@ -216,9 +215,12 @@ function coachPlace() {
     const r = COACH.el.getBoundingClientRect();
     const vw = innerWidth, vh = innerHeight;
     const hole = root.querySelector('.coach-hole');
-    const x = Math.max(COACH_EDGE / 2, r.left - COACH_PAD), y = Math.max(COACH_EDGE / 2, r.top - COACH_PAD);
-    const w = Math.min(vw - x - COACH_EDGE / 2, r.right + COACH_PAD - x);
-    let h = Math.min(vh - y - COACH_EDGE / 2, r.bottom + COACH_PAD - y);
+    const x = Math.max(COACH_EDGE / 2, Math.min(vw - COACH_EDGE / 2, r.left - COACH_PAD));
+    const y = Math.max(COACH_EDGE / 2, Math.min(vh - COACH_EDGE / 2, r.top - COACH_PAD));
+    const w = Math.max(0, Math.min(vw - x - COACH_EDGE / 2, r.right + COACH_PAD - x));
+    let h = Math.max(0, Math.min(vh - y - COACH_EDGE / 2, r.bottom + COACH_PAD - y));
+    hole.hidden = !w || !h;
+    root.style.background = hole.hidden ? 'var(--coach-scrim)' : '';
     /* Список на весь экран: рамка — только на верх (первые строки), иначе
        карточка ляжет поверх подсвеченного и читать нечего. */
     if (COACH.steps[COACH.i].part && r.height > vh * .5) h = Math.min(h, Math.round(vh * .4));
@@ -264,6 +266,7 @@ function coachGo(dir) {
 }
 
 function coachClose() {
+    cancelAnimationFrame(COACH.raf);
     const root = $('coach');
     if (root) root.remove();
     COACH.key = '';
@@ -300,10 +303,11 @@ document.addEventListener('keydown', ev => {
     if (!COACH.key) return;
     const card = document.querySelector('.coach-card');
     if (ev.key === 'Tab') {
-        const items = [...card.querySelectorAll('button:not([hidden])')];
+        const items = [...card.querySelectorAll('button:not([hidden]):not(:disabled)')];
         const i = items.indexOf(document.activeElement);
         ev.preventDefault();
-        items[(i + (ev.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+        if (items.length) items[i < 0 ? (ev.shiftKey ? items.length - 1 : 0)
+            : (i + (ev.shiftKey ? -1 : 1) + items.length) % items.length].focus();
     } else if (ev.key === 'Escape') {
         coachClose();
     } else if (ev.key === 'ArrowRight') {
@@ -311,38 +315,15 @@ document.addEventListener('keydown', ev => {
     } else if (ev.key === 'ArrowLeft') {
         coachGo(-1);
     } else if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.tagName === 'BUTTON') {
+        ev.stopImmediatePropagation();
         return;   // нативное нажатие кнопки карточки
     }
     ev.stopImmediatePropagation();
     if (ev.key !== 'Tab') ev.preventDefault();
 }, true);
 
-/* Показ сам собой: четыре раза в секунду смотрим, какой экран перед человеком.
-   Сменился и тура тут ещё не было — ждём, пока экран дорисуется, и
-   показываем. Дёшево: ни одного запроса, только чтение DOM. */
+/* Guidance is opened explicitly with Help; it must not interrupt work.
+   Keep the active spotlight aligned when live content updates. */
 setInterval(() => {
-    if (COACH.key) return coachReflow();   // рамка следует за элементом, если экран двигается сам
-    if (document.hidden || coachOff() || coachAutoUsed()) return;
-    if ($('onb')) return;   // идёт общий тур
-    const key = coachScreen();
-    if (key !== COACH.lastScreen) {
-        COACH.lastScreen = key;
-        COACH.since = Date.now();
-        return;
-    }
-    if (!key || Date.now() - COACH.since < 350) return;
-    if (coachSession().includes(key)) return;
-    coachStart(key, false, true);
+    if (COACH.key) coachReflow();
 }, 250);
-
-/* Новое место на экране показалось впервые — короткий тур по нему, один
-   раз навсегда (как и туры экранов), если подсказки не выключены. */
-function coachOnce(key, view) {
-    /* Проверки — после паузы: зовут из отрисовки, когда раздел ещё
-       переключается, а окна и чужие туры могли успеть открыться. */
-    setTimeout(() => {
-        if (coachOff() || COACH.key || coachSession().includes(key)) return;
-        if (document.querySelector('#modal.on') || (view && S.view !== view)) return;
-        coachStart(key, false, false);
-    }, 600);
-}

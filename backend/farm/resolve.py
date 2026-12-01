@@ -75,6 +75,8 @@ class Hit:
     # Узел — переключатель/галочка: проверка «нажатие подействовало» для него
     # повторять тап не должна (второй тап вернул бы переключатель назад).
     checkable: bool = False
+    # Internal ownership/evidence for learned repair, never a business assertion.
+    repair: object | None = None
 
     def __post_init__(self) -> None:
         # geometry.to_pixels() считает долями только строго 0..1: OCR
@@ -109,11 +111,10 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
     if not (sel or text or img or at):
         raise ValueError("пустая цель: нужен хотя бы один слой")
 
-    # Память нейросети: селекторы, которые она уже подобрала для ЭТОЙ цели на
-    # другом телефоне. Добавляются в конец: свои селекторы сценария главнее.
-    vlm_key, learned = _vlm_learned(ctx, sel, text, img, at)
+    # Own selectors take priority; learned repair is resolved against a fresh,
+    # compatible tree and must have exactly one enabled local target.
+    vlm_key = _vlm_key(ctx, sel, text, img, at)
     orig_sel = list(sel)
-    sel = sel + [s for s in learned if s not in sel]
 
     deadline = time.time() + timeout
     while sel or text:   # без этих слоёв круг только жёг бы процессор
@@ -123,15 +124,15 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
             if el is not None:
                 center = _center(el, ctx.size)
                 if center:
-                    if s not in orig_sel:
-                        _say(ctx, "цель найдена селектором из памяти нейросети — без вызова")
-                    if s not in orig_sel and _learned_denied(ctx, el):
-                        continue   # выученный селектор не обходит запрет необратимого
                     node, nodes = _node_of_el(ctx, el) if config.TAPCOVER else (None, [])
                     if node is not None:
                         center = free_point(nodes, node)
                     return Hit(center[0], center[1], "selector", str(s),
                                checkable=_el_checkable(el))
+        learned = _learned_hit(ctx, vlm_key)
+        if learned:
+            _say(ctx, 'цель найдена локально проверенным селектором из памяти нейросети')
+            return learned
         if text:
             hit = _by_tree_text(ctx, text)
             if hit:
@@ -173,13 +174,17 @@ def _say(ctx, msg):
         pass
 
 
-def _vlm_learned(ctx, sel, text, img, at):
+def _vlm_key(ctx, sel, text, img, at):
     try:
         from .vlm import learn
-        k = learn.key(ctx, sel, text, img, at)
-        return k, learn.lookup(k)
+        return learn.key(ctx, sel, text, img, at)
     except Exception:  # noqa: BLE001 — память нейросети не должна ломать поиск
-        return "", []
+        return ""
+
+
+def _learned_hit(ctx, key):
+    from .vlm import learn
+    return learn.replay(ctx, key)
 
 
 def _learned_denied(ctx, el) -> bool:
@@ -199,11 +204,14 @@ def _learned_denied(ctx, el) -> bool:
 
 
 def _by_vlm(ctx, sel, text, key):
+    from .context import Cancelled
     try:
         from .vlm import locate as vlm_locate
         what = {"text": text, "sel": sel, "key": key,
                 "label": getattr(ctx, "step_label", "")}
         return vlm_locate.locate(ctx, what)
+    except Cancelled:
+        raise
     except Exception:  # noqa: BLE001
         return None
 

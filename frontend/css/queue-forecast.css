@@ -1,0 +1,48 @@
+/* A compact queue disclosure belongs to history; reuse the farm's tokens. */
+#view-jobs .queue-forecast { flex: none; min-width: 0; margin: 0 var(--s3) var(--s2); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel2); }
+#view-jobs .queue-forecast:not([open]) { align-self: flex-start; background: transparent; border: 0; }
+#view-jobs .queue-forecast > summary { display: flex; align-items: center; gap: var(--s2); width: fit-content; padding: var(--s2) var(--s3); background: var(--panel2); border-radius: var(--r2); font-size: var(--fs-2); cursor: pointer; font-weight: 600; }
+#view-jobs .queue-forecast summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-jobs .queue-forecast-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 0 var(--s3) var(--s2); }
+#view-jobs .queue-forecast-tools p { margin: 0; color: var(--text2); font-size: var(--fs-1); }
+#queueForecastBody { max-height: 42vh; overflow: auto; overscroll-behavior: contain; padding: 0 var(--s3) var(--s3); overflow-wrap: anywhere; }
+#view-jobs .queue-forecast p { margin: var(--s1) 0; line-height: 1.5; }
+#view-jobs .queue-forecast-overview { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); padding: var(--s2) 0; margin-bottom: var(--s1); }
+#view-jobs .queue-forecast-overview > span { display: inline-flex; align-items: center; gap: var(--s1); color: var(--text2); font-size: var(--fs-1); }
+#view-jobs .queue-forecast-overview strong { color: var(--text); font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+#view-jobs .queue-forecast-overview .ic { width: 15px; height: 15px; margin-right: var(--s1); }
+#view-jobs .queue-forecast-total { color: var(--text2); font-size: var(--fs-1); padding-bottom: var(--s2); }
+#view-jobs .queue-phone-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); list-style: none; padding: 0; margin: 0; }
+#view-jobs .queue-phone { min-width: 0; padding: var(--s3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); }
+#view-jobs .queue-phone-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2); }
+#view-jobs .queue-phone-heading > strong { min-width: 0; }
+#view-jobs .queue-phone-state { display: inline-flex; align-items: center; flex-shrink: 0; gap: var(--s1); color: var(--text2); font-size: var(--fs-1); }
+#view-jobs .queue-phone-state .ic { width: 14px; height: 14px; }
+#view-jobs .queue-phone-reason { color: var(--text2); font-size: var(--fs-1); }
+#view-jobs .queue-phone-estimate { display: flex; align-items: flex-start; gap: var(--s1); color: var(--text2); font-size: var(--fs-1); padding-top: var(--s2); }
+#view-jobs .queue-phone-estimate .ic { width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px; }
+#view-jobs .queue-run-evidence { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+#view-jobs .queue-run-evidence > li + li { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); }
+#view-jobs .queue-run-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s1) var(--s2); }
+#view-jobs .queue-run-heading > span { min-width: 0; }
+#view-jobs .queue-run-evidence small { display: block; color: var(--text2); line-height: 1.5; }
+#view-jobs .queue-run-evidence details { color: var(--text2); font-size: var(--fs-1); margin-top: var(--s1); }
+#view-jobs .queue-run-evidence summary { width: fit-content; cursor: pointer; }
+#view-jobs .queue-run-evidence details[open] small { padding: var(--s1) 0; }
+#view-jobs ul.queue-forecast-note { max-width: 72ch; color: var(--text2); font-size: var(--fs-1); padding: var(--s2) 0 var(--s2) var(--s4); }
+#view-jobs :is(.queue-free, .queue-forecast-method) { margin-top: var(--s2); border-top: 1px solid var(--line); }
+#view-jobs :is(.queue-free, .queue-forecast-method) > summary { padding: var(--s2) 0; cursor: pointer; color: var(--text2); }
+.queue-free-phones { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; padding: var(--s2) 0; margin: 0; }
+.queue-free-phones > li { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--panel); }
+#jobFilters { position: relative; overflow: visible; }
+#view-jobs #jobFilters .queue-forecast { position: relative; margin: 0 0 0 auto; border: 0; background: transparent; }
+#jobFilters .queue-forecast-content { position: absolute; z-index: 40; right: 0; top: calc(100% + var(--s2)); width: min(620px, calc(100vw - 32px)); max-height: 65vh; overflow: auto; padding-top: var(--s3); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--e2); }
+#jobFilters .queue-phone-list { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 700px) {
+    #view-jobs .queue-phone-list { grid-template-columns: minmax(0, 1fr); }
+    #view-jobs .queue-phone-heading { flex-wrap: wrap; }
+    #view-jobs .queue-phone-state { flex-shrink: 1; }
+    #view-jobs .queue-forecast-tools { align-items: flex-start; flex-wrap: wrap; }
+    #view-jobs #jobFilters .queue-forecast { margin-left: 0; }
+    #jobFilters .queue-forecast-content { left: 0; right: auto; }
+}

@@ -48,21 +48,30 @@ function accSyncPane() {
     if (view && view.classList) view.classList.toggle('acc-detail-on', !!ACC.opened && !!ACC.active);
 }
 
+function accLoadFeedback(error = '') {
+    const box = $('accLoadError');
+    if (!box) return;
+    box.hidden = !error;
+    setHTML(box, error ? `<div><strong>Не удалось обновить аккаунты</strong><p>Показаны последние полученные данные. ${esc(error)}</p></div><button class="sm" onclick="loadAccounts()">${t('accounts.retry')}</button>` : '');
+}
+
 async function loadAccounts() {
     const seq = ++ACC.loadSeq, revision = ACC.revision;
     let items;
     try {
         items = await api('/api/accounts');
     } catch (e) {
+        if (seq !== ACC.loadSeq || revision !== ACC.revision) return;
         if (!ACC.loaded) {
             setHTML($('accList'), `<div class="acc-list-empty acc-list-error" role="alert"><h2>${t('accounts.error_title')}</h2><p>${esc(e.message)}</p><button class="sm primary" onclick="loadAccounts()">${t('accounts.retry')}</button></div>`);
             renderAccDetail();
-        }
+        } else accLoadFeedback(e.message);
         return toast(e.message, 'bad');
     }
     if (seq !== ACC.loadSeq || revision !== ACC.revision) return;
     ACC.items = items;
     ACC.loaded = true;
+    accLoadFeedback();
     /* Выбор переживает перезагрузку списка, но не удалённые строки. */
     const ids = new Set(ACC.items.map(a => a.id));
     ACC.sel = new Set([...ACC.sel].filter(id => ids.has(id)));
@@ -110,8 +119,6 @@ function renderAccFilters(base) {
 }
 
 function renderAccounts() {
-    const tools = $('accToolsMenu');
-    if (tools && !tools.contains($('btnAccExport'))) tools.append($('btnAccExport'), $('accBindingAction'));
     const focusedId = document.activeElement?.closest?.('#accList [data-open], #accList [data-sel]')?.closest('.acc-item')?.dataset.id;
     const focusedCheckbox = document.activeElement?.hasAttribute?.('data-sel');
     $('view-accounts').classList.toggle('acc-empty', !!ACC.loaded && !ACC.items.length);
@@ -126,14 +133,18 @@ function renderAccounts() {
     const rows = accShownRows();
     $('accBindingAction').hidden = !ACC.platform || !ACC.items.length;
     $('btnAccExport').hidden = !rows.length;
-    if ($('accTools')) $('accTools').hidden = !rows.length && (!ACC.platform || !ACC.items.length);
     renderAccFilters(base);
     setText($('accSummary'), t('accounts.pokazano', {n: rows.length, all: ACC.items.length}));
 
     const box = $('accList');
     if (!ACC.loaded) return;   // заготовки из разметки — до первого ответа
     if (!ACC.items.length) {
-        setHTML(box, `<div class="acc-list-empty"><h2>${t('accounts.pusto_title')}</h2><p>${t('accounts.pusto_text')}</p></div>`);
+        setHTML(box, startPanel({
+            image: 'assets/illustrations/farm-accounts.png', eyebrow: 'Аккаунты фермы',
+            title: t('accounts.pusto_title'), text: t('accounts.pusto_text'),
+            actions: [{label: 'Добавить аккаунт', onClick: 'accAdd()'}, {label: 'Импортировать список', onClick: 'accImport()'}],
+            options: [{title: 'Перейти к телефонам', text: 'Подключите устройства, на которых будут работать аккаунты.', onClick: "showView('fleet')"}],
+        }));
         renderAccSelBar();
         ACC.active = '';
         renderAccDetail();
@@ -237,6 +248,7 @@ function accEditorFeedback() {
     $('accSave').title = busy ? t('accounts.saving') : !dirty ? t('accounts.no_changes') : '';
     $('accReset').hidden = !dirty;
     $('accReset').disabled = busy;
+    if ($('accDelete')) $('accDelete').disabled = busy;
     $('accEditFields').disabled = busy;
     $('accDetail').setAttribute('aria-busy', String(busy));
 }
@@ -256,6 +268,7 @@ function renderAccDetail(force = false) {
     const signature = JSON.stringify(item);
     if (!force && box.dataset.account === item.id && box.dataset.signature === signature) {
         setText($('accBoundName'), accDeviceName(item.serial) || t('accounts.ne_privyazan'));
+        $('accOpenPhone').hidden = !item.serial || !accDevice(item.serial);
         return;
     }
     const focused = box.dataset.account === item.id
@@ -269,7 +282,7 @@ function renderAccDetail(force = false) {
     box.dataset.signature = signature;
     const a = {...item, ...ACC.drafts.get(item.id)};
     const secretProxy = accProxySecret(a.proxy);
-    const extraOpen = ACC.expanded.has(item.id) || ['platform', 'status', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
+    const extraOpen = ACC.expanded.has(item.id) || ['platform', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
     const input = (key, type = 'text') => `<input id="accEdit-${key}" name="${key}" data-edit="${key}" type="${type}"
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
         ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : ''}>`;
@@ -277,37 +290,39 @@ function renderAccDetail(force = false) {
       <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
       <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
       <fieldset id="accEditFields">
-        <div class="acc-binding"><div><div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.binding_section')}</h3><small>${t('accounts.binding_saved')}</small></div>
+        <section class="acc-binding"><div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.binding_section')}</h3><small>${t('accounts.binding_saved')}</small></div>
+          <div class="acc-phone-controls">
           <button type="button" class="acc-binding-button" onclick="accPickPhone('${item.id}')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
           <span id="accBoundName">${esc(accDeviceName(item.serial) || t('accounts.ne_privyazan'))}</span><span class="acc-binding-change">${t('accounts.change')}</span></button>
-          </div></div>
-        <div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.data_section')}</h3><small>${t('accounts.data_save_hint')}</small></div>
+          <button id="accOpenPhone" type="button" class="sm acc-open-phone" ${item.serial && accDevice(item.serial) ? '' : 'hidden'} onclick="openDevice('${esc(item.serial || '')}')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.open_phone')}</button>
+          </div><p class="acc-session-hint">Перед запуском проверьте, какой аккаунт открыт в приложении на телефоне.</p>
+        </section>
+        <section class="acc-data"><div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.data_section')}</h3></div>
         <div class="acc-form-grid">
           <label>${t('accounts.login')}${input('login')}</label>
           <div class="acc-password-field"><label for="accEdit-password">${t('accounts.parol')}</label><div class="acc-password-input">
             ${input('password', 'password')}<button type="button" class="ghost" aria-label="${t('accounts.pokazat_parol')}" onclick="accShowPw('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
             <small id="accPasswordHint">${item.has_password ? t('accounts.password_keep') : t('accounts.ne_zadan')}</small></div>
         </div>
+        <label class="acc-state-field">${t('accounts.status')}<select name="status" data-edit="status">${Object.entries(ACC_STATUS).map(([k,v]) => `<option value="${k}"${k === a.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <details class="acc-extra" ${extraOpen ? 'open' : ''} ontoggle="if(this.isConnected) accExtraToggle('${item.id}', this.open)">
           <summary>${t('accounts.extra')}</summary>
           <div class="acc-form-grid">
           <label>${t('accounts.platforma')}<select name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
-          <label>${t('accounts.status')}<select name="status" data-edit="status">${Object.entries(ACC_STATUS).map(([k,v]) => `<option value="${k}"${k === a.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
           <label>${t('accounts.phone_number')}${input('phone')}</label>
-          <div class="acc-password-field"><label for="accEdit-proxy">${t('accounts.proksi')}</label><div class="acc-password-input">
+          <div class="acc-password-field acc-full"><label for="accEdit-proxy">${t('accounts.proksi')}</label><div class="acc-password-input">
             ${secretProxy ? input('proxy', 'password') : input('proxy')}${secretProxy ? `<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button>` : ''}</div></div>
           <label class="acc-full">${t('accounts.zametka')}<textarea name="note" data-edit="note" rows="2">${esc(a.note || '')}</textarea></label>
           </div>
-          <div class="acc-extra-actions">
-            ${item.serial && accDevice(item.serial) ? `<button type="button" class="sm ghost" onclick="openDevice('${esc(item.serial)}')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.open_phone')}</button>` : ''}
-            <button type="button" class="sm ghost danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
-          </div>
         </details>
+        </section>
       </fieldset>
       <p id="accEditError" class="acc-edit-error" role="alert" hidden></p>
-      <footer class="acc-editor-footer"><div class="acc-save-actions"><button class="primary" id="accSave" type="submit" aria-describedby="accSaveState">${t('accounts.save')}</button>
+      <footer class="acc-editor-footer"><button id="accDelete" type="button" class="sm danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
+        <div class="acc-save-actions"><span id="accSaveState" role="status"></span>
         <button id="accReset" type="button" onclick="accResetDetail(this)">${t('accounts.discard')}</button>
-        <span id="accSaveState" role="status"></span></div></footer>
+        <button class="primary" id="accSave" type="submit" aria-describedby="accSaveState">${t('accounts.save')}</button></div>
+      </footer>
     </form>`;
     $('accEdit-password').placeholder = item.has_password ? '••••••••' : '';
     accEditorFeedback();
@@ -397,12 +412,6 @@ document.addEventListener('input', ev => {
 });
 
 document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape' && $('accTools')?.open) {
-        $('accTools').open = false;
-        $('accTools').querySelector('summary').focus();
-        ev.preventDefault();
-        return;
-    }
     if (ev.key === 'Escape' && !$('accAddMenu').hidden) {
         accAddMenuToggle(false);
         $('btnAccAdd').focus();
@@ -443,7 +452,6 @@ document.addEventListener('keydown', ev => {
 });
 
 function accAddMenuToggle(open = $('accAddMenu').hidden) {
-    if (open && $('accTools')) $('accTools').open = false;
     $('accAddMenu').hidden = !open;
     $('btnAccAdd').setAttribute('aria-expanded', String(open));
     if (open) $('accAddMenu').querySelector('button').focus();
@@ -451,7 +459,6 @@ function accAddMenuToggle(open = $('accAddMenu').hidden) {
 
 document.addEventListener('click', ev => {
     if (!ev.target.closest('.acc-add-control')) accAddMenuToggle(false);
-    if (!ev.target.closest('.acc-tools') && $('accTools')) $('accTools').open = false;
 });
 
 /* Drafts stay in memory only, including passwords; never localStorage. */
@@ -535,6 +542,12 @@ async function accDeleteSel(btn) {
     try {
         const res = await post('/api/accounts/delete', {ids});
         ACC.revision++;
+        const deleted = new Set(ids);
+        ACC.items = ACC.items.filter(a => !deleted.has(a.id));
+        for (const id of ids) {
+            ACC.drafts.delete(id);
+            ACC.errors.delete(id);
+        }
         ACC.sel.clear();
         ACC.bulkResult = {message: t('accounts.udaleno_n', {n: res.deleted})};
         toast(t('accounts.udaleno_n', {n: res.deleted}), 'ok');
@@ -552,14 +565,17 @@ async function accDeleteSel(btn) {
 
 async function accUnbindSel(btn) {
     if (ACC.bulkBusy || ACC.saving.size || ACC.binding.size) return;
+    const ids = [...ACC.sel];
     btn.disabled = true;
     ACC.bulkBusy = true;
     ACC.bulkResult = null;
     ACC.revision++;
     if (ACC.active) accEditorFeedback();
     try {
-        const res = await post('/api/accounts/unbind', {ids: [...ACC.sel]});
+        const res = await post('/api/accounts/unbind', {ids});
         ACC.revision++;
+        const unbound = new Set(ids);
+        ACC.items.forEach(a => {if (unbound.has(a.id)) a.serial = '';});
         ACC.bulkResult = {message: t('accounts.otvyazano_n', {n: res.unbound})};
         toast(t('accounts.otvyazano_n', {n: res.unbound}), 'ok');
         await loadAccounts();
@@ -642,13 +658,14 @@ function accPickPhone(id) {
         return;
     }
     const pname = PLATFORM_NAMES[item.platform] || item.platform;
+    const devices = S.devices.filter(d => !S.hidden.has(d.serial));
     const taken = new Set(ACC.items
         .filter(a => a.id !== id && a.platform === item.platform && a.serial).map(a => a.serial));
     $('mTitle').textContent = t('accounts.telefon_dlya', {login: item.login});
-    $('mBody').innerHTML = `<label class="bulk-row">${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
-      <p id="accPhoneEmpty" role="status" hidden>${t('accounts.phone_not_found')}</p><div class="phone-pick acc-phone-pick">
-      <button onclick="closeModal();accBind('${id}', '')"><span class="dot"></span><b>${t('accounts.ne_privyazan')}</b><span>${t('accounts.otvyazat')}</span></button>
-      ${S.devices.filter(d => !S.hidden.has(d.serial)).map(d => {
+    $('mBody').innerHTML = `<label class="bulk-row" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
+      <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p><div class="phone-pick acc-phone-pick">
+      ${item.serial ? `<button onclick="closeModal();accBind('${id}', '')"><span class="dot"></span><b>${t('accounts.otvyazat')}</b></button>` : ''}
+      ${devices.map(d => {
         const dup = taken.has(d.serial);
         const hint = [d.group, dup ? t('accounts.uzhe_est', {p: pname}) : ''].filter(Boolean).join(' · ');
         return `<button data-phone-search="${esc([d.name, d.group].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${d.serial === item.serial}" class="${d.serial === item.serial ? 'on' : ''}${dup ? ' acc-dup' : ''}"
@@ -656,7 +673,7 @@ function accPickPhone(id) {
         <span class="dot ${d.online ? 'on' : ''}"></span><b>${esc(d.name)}</b>
         <span class="acc-hint">${esc(hint)}</span></button>`;
     }).join('')}</div>`;
-    $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>`;
+    $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>${devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`}`;
     openModal();
 }
 
@@ -682,6 +699,7 @@ function accPickGo(btn, id, serial, dup) {
 
 async function accBind(id, serial) {
     if (ACC.binding.has(id) || ACC.saving.has(id) || ACC.bulkBusy) return;
+    const restoreFocus = !!document.activeElement?.closest?.('#accDetail .acc-binding-button');
     ACC.binding.add(id);
     ACC.revision++;
     if (ACC.active === id) accEditorFeedback();
@@ -702,6 +720,10 @@ async function accBind(id, serial) {
         ACC.revision++;
         renderAccounts();
         if (ACC.active === id) accEditorFeedback();
+        if (restoreFocus && S.view === 'accounts' && ACC.active === id
+            && document.activeElement === document.body && !$('modal').classList.contains('on')) {
+            document.querySelector('#accDetail .acc-binding-button')?.focus();
+        }
     }
 }
 
@@ -740,7 +762,7 @@ async function accDelete(id, btn) {
     try {
         await api(`/api/accounts/${id}`, {method: 'DELETE'});
         ACC.items = ACC.items.filter(a => a.id !== id);
-        ACC.opened = false;
+        if (ACC.active === id) ACC.opened = false;
         ACC.sel.delete(id);
         ACC.drafts.delete(id);
         ACC.errors.delete(id);
@@ -867,6 +889,7 @@ async function accImportGo(btn) {
         const res = await post('/api/accounts/import', {
             text, platform: platform.value,
         });
+        ACC.revision++;
         ACC.importRequests.set(key, 'done');
         const bad = res.bad_lines || [];
         const parts = [t('accounts.imp_dobavleno', {n: res.count})];
@@ -974,6 +997,13 @@ async function accAddGo(btn) {
     fields.forEach(field => {field.disabled = true;});
     try {
         const created = await post('/api/accounts', payload);
+        ACC.revision++;
+        if (created?.id) {
+            const current = ACC.items.find(a => a.id === created.id);
+            if (current) Object.assign(current, created);
+            else ACC.items.push(created);
+            ACC.loaded = true;
+        }
         ACC.newRequests.set(key, 'done');
         if (ACC.newDraft === submittedDraft || (ACC.newDraft && JSON.stringify(accNewPayload(ACC.newDraft)) === key)) ACC.newDraft = null;
         if ($('accNewForm') === form && $('modal').classList.contains('on')) closeModal();
@@ -984,6 +1014,7 @@ async function accAddGo(btn) {
             ACC.active = created.id;
             ACC.opened = true;
         }
+        renderAccounts();
         await loadAccounts();
     } catch (e) {
         ACC.newRequests.delete(key);

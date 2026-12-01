@@ -19,6 +19,7 @@ from .. import config, control
 from ..recorder import steps as schema
 from ..ui import tree
 from . import client, locate as loc, settings, usage
+from .usage_ledger import purpose
 
 MAX_TEXT = 500
 MAX_WAIT = 10.0
@@ -377,6 +378,7 @@ def _check_nodes(serial: str) -> None:
         raise AgentError("на экране поле пароля или кода — агент здесь останавливается")
 
 
+@purpose("agent")
 def step(serial: str, task: str, history) -> dict:
     task = (task or "").strip()
     if not serial:

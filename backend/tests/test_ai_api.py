@@ -135,6 +135,31 @@ def test_run_checks_version_then_runs_and_is_current_resets(api, monkeypatch):
     assert api.get("/api/ai/runs/zzz").status_code == 404
 
 
+@pytest.mark.parametrize("patch,review_required,partial", [
+    ({}, False, False),
+    ({"operator_actions": [{"decision": "retry", "step_index": 1}]}, True, False),
+    ({"review_flags": ["fallback"]}, True, False),
+    ({"timeline": [{"i": 1, "status": "skipped"}]}, True, False),
+    ({"timeline": [{"i": 1, "degraded": True}]}, True, False),
+    ({"start_step": 1}, True, True),
+    ({"stop_step": 2}, True, True),
+])
+def test_run_history_exposes_evidence_instead_of_treating_passed_as_verified(
+        monkeypatch, patch, review_required, partial):
+    job = SimpleNamespace(status="passed", step_index=2, step_total=3, start_step=0,
+                          stop_step=None, operator_actions=[], review_flags=[], timeline=[])
+    for key, value in patch.items():
+        setattr(job, key, value)
+    monkeypatch.setattr(ai.runner, "get", lambda key: job)
+    rec = {"run_id": "r", "job_id": "j", "version": "v", "serial": "fake", "started_at": "now"}
+    result = ai._run_view(rec, current="v")
+    assert result["status"] == "passed" and result["is_current"]
+    assert result["operator_actions"] == job.operator_actions
+    assert result["review_flags"] == job.review_flags
+    assert (result["start_step"], result["stop_step"]) == (job.start_step, job.stop_step)
+    assert result["review_required"] is review_required and result["partial_run"] is partial
+
+
 def test_run_risky_requires_confirm(api, monkeypatch):
     risky = STEPS + [{"kind": "type", "args": {"value": "мой пароль 1234"}}]
     _saved(monkeypatch, risky)
@@ -148,7 +173,8 @@ def test_run_risky_requires_confirm(api, monkeypatch):
 
 def test_analyze_uses_screenshots_only_with_vision(api, monkeypatch):
     _saved(monkeypatch, STEPS)
-    _fake_runner(monkeypatch)
+    job, _ = _fake_runner(monkeypatch)
+    job.timeline = [{"i": 0, "label": "Открыть приложение", "status": "ok"}]
     ver = versions.version_of(ai._steps(STEPS))
     run = api.post("/api/ai/run", json={"scenario_key": "sc", "version": ver, "serial": "S"}).json()
     import farm.api.jobs as jobs
@@ -162,24 +188,51 @@ def test_analyze_uses_screenshots_only_with_vision(api, monkeypatch):
     monkeypatch.setattr(client, "chat", lambda m, cfg=None, images=None, **k: seen.append(images) or reply)
     r = api.post("/api/ai/analyze", json={"run_id": run["run_id"], "request_id": "a"}).json()
     assert r["vision_used"] is False and r["note"] and seen[-1] is None
-    assert [o["basis"] for o in r["observations"]] == ["confirmed", "unverified"]
+    # Only the runtime fact is confirmed; a model's own confidence is not proof.
+    assert [o["basis"] for o in r["observations"]] == ["confirmed", "probable", "unverified"]
     settings.save({"url": "http://x/v1", "vision": "yes"})
     r = api.post("/api/ai/analyze", json={"run_id": run["run_id"], "request_id": "b"}).json()
     assert r["vision_used"] is True and seen[-1] == [b"img"] and r["version"] == ver
+    assert [o["basis"] for o in r["observations"]] == ["confirmed", "probable", "unverified"]
 
 
-def test_draft_text_only_drops_coordinates(api, monkeypatch):
+def test_draft_text_only_rejects_partial_coordinates(api, monkeypatch):
     settings.save({"url": "http://x/v1"})
     reply = json.dumps({"steps": [{"kind": "launch_app", "args": {"package": "com.a.b"}},
                                   {"kind": "tap", "args": {"x": 0.5, "y": 0.5}},
                                   {"kind": "click", "args": {"text": "Войти"}}], "notes": []})
     monkeypatch.setattr(client, "chat", lambda *a, **k: reply)
-    r = api.post("/api/ai/draft", json={"task": "открой приложение", "serial": "S"}).json()
-    assert r["status"] == "steps" and r["needs_screen"] is True
-    assert [s["kind"] for s in r["steps"]] == ["launch_app", "click"] and r["version"]
+    r = api.post("/api/ai/draft", json={"task": "открой приложение", "serial": "S"})
+    assert r.status_code == 502 and "шаг 2" in r.json()["detail"]
     monkeypatch.setattr(client, "chat", lambda *a, **k: '{"questions": ["Какое приложение?"]}')
     assert api.post("/api/ai/draft", json={"task": "сделай"}).json() == {
         "status": "questions", "questions": ["Какое приложение?"]}
+
+
+@pytest.mark.parametrize("vision,clarification", [("yes", False), ("no", False), ("yes", True), ("no", True)])
+def test_draft_secret_goal_never_reaches_any_model(api, monkeypatch, vision, clarification):
+    settings.save({"url": "http://fake/v1", "vision": vision, "enabled": True})
+    called = []
+    monkeypatch.setattr(ai.vlm_plan, "plan", lambda *a: called.append("vision") or STEPS)
+    monkeypatch.setattr(client, "chat", lambda *a, **k: called.append("text") or '{"steps":[]}')
+    body = {"task": "открой приложение" if clarification else "введи пароль test-password", "serial": "fake"}
+    if clarification:
+        body["clarify_answers"] = ["пароль test-password"]
+    r = api.post("/api/ai/draft", json=body)
+    assert r.status_code == 400 and "пароль" in r.json()["detail"] and not called
+    assert "test-password" not in json.dumps(r.json())
+
+
+def test_failed_vision_draft_is_not_silently_retried_as_text(api, monkeypatch):
+    settings.save({"url": "http://fake/v1", "vision": "yes", "enabled": True})
+
+    def invalid(*args):
+        raise ai.vlm_plan.PlanError("шаг 2 в ответе модели недопустим")
+
+    monkeypatch.setattr(ai.vlm_plan, "plan", invalid)
+    monkeypatch.setattr(client, "chat", lambda *a, **k: pytest.fail("unexpected text fallback"))
+    result = api.post("/api/ai/draft", json={"task": "открой приложение", "serial": "fake"})
+    assert result.status_code == 400 and "шаг 2" in result.json()["detail"]
 
 
 def test_probe_vision_states_and_reset(api, monkeypatch):
@@ -210,6 +263,32 @@ def test_probe_vision_states_and_reset(api, monkeypatch):
     monkeypatch.setattr(client, "chat", down)
     r = api.post("/api/ai/probe", json={}).json()
     assert r["reachable"] is False and r["vision"] == "unknown"
+
+
+@pytest.mark.parametrize("change", ["url", "model", "key", "vision_lock", None])
+def test_probe_updates_vision_only_for_current_unlocked_connection(api, monkeypatch, change):
+    for var, _ in settings.FIELDS.values():
+        monkeypatch.delenv(var, raising=False)
+    original = {"url": "http://saved/v1", "model": "m", "key": "fake-old-key"}
+    settings.save({**original, "vision": "unknown"})
+    result = {"reachable": True, "text_ok": True, "vision": "yes", "detail": ""}
+
+    def delayed_probe(cfg):
+        assert all(getattr(cfg, name) == value for name, value in original.items())
+        # Emulate another settings save while the network probe is pending.
+        if change in original:
+            settings.save({change: "http://new/v1" if change == "url" else "new"})
+        elif change == "vision_lock":
+            monkeypatch.setenv("FARM_VLM_VISION", "no")
+        return result
+
+    monkeypatch.setattr(probe, "run", delayed_probe)
+    assert api.post("/api/ai/probe", json={}).json() == result
+    # A server lock must also prevent a hidden write that appears when unlocked.
+    persisted = json.loads(config.VLM_FILE.read_text())
+    assert persisted["vision"] == ("yes" if change is None else "unknown")
+    if change == "vision_lock":
+        assert settings.get().vision == "no"
 
 
 def test_models_does_not_send_saved_key_to_other_url(api, monkeypatch):

@@ -12,6 +12,7 @@ import threading
 
 from .. import control
 from . import client, locate as loc, settings, usage
+from .usage_ledger import purpose
 
 log = logging.getLogger("farm.vlm")
 
@@ -24,6 +25,7 @@ PROMPT = (
 MAX_LEN = 400
 
 
+@purpose("advise")
 def advise(serial: str, what: str, job_key: str = "") -> str:
     """Текст подсказки или '' (выключено, лимит, защищённый экран, ошибка)."""
     try:

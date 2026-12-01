@@ -76,6 +76,14 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + `
  assert.equal(bindCalls,1,'duplicate bindings sent while pending');
  releaseBind({...ctx.A.items[0],serial:'phone-1'}); await binding;
  assert.equal(ctx.A.items[0].serial,'phone-1');
+ // Deleting A must not close B, which the operator opened meanwhile.
+ ctx.A.active='a';ctx.A.opened=true;ctx.armConfirm=()=>true;
+ let releaseDelete;ctx.api=()=>new Promise(resolve=>{releaseDelete=resolve;});
+ const deleting=ctx.accDelete('a',{disabled:false});
+ ctx.A.active='b';ctx.A.opened=true;ctx.A.drafts.set('b',{note:'keep draft'});
+ releaseDelete({ok:true});await deleting;
+ assert.equal(ctx.A.active,'b');assert.equal(ctx.A.opened,true,'late deletion closed another account');
+ assert.equal(ctx.A.drafts.get('b').note,'keep draft');
 })().catch(e=>{console.error(e);process.exit(1)});
 """
     subprocess.run([require_node(), "-e", script, str(JS)], check=True,

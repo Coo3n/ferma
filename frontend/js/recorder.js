@@ -12,6 +12,7 @@
 const REC_REFRESH_MS = 400;
 const REC_PAUSE_MIN_S = 1.0;
 const REC_DRAFT_KEY = 'farm.recorder.draft';
+const REC_DRAFT_SNOOZED = new Set();
 
 /* Тултип объясняет «Якорь»/«Развилку» до клика, но тултип читает не
    каждый — наводить курсор специально, чтобы прочитать подсказку, никто не
@@ -77,6 +78,7 @@ window.REC = {
     screenWidth: null,  // ширина устройства записи — нужна для масштаба шаблона
     teach: null,        // слепок преграды, когда учим её обходить
     edit: null,         // {key, meta} — правим уже сохранённый сценарий
+    editRequest: 0,     // поздний рецепт не открывает прошлую правку
     builder: false,     // конструктор открыт; false — пульт телефона (pult.js)
     lastSig: null,      // отпечаток экрана на момент последнего шага
     screenN: 0,         // счётчик имён экранов для якорей
@@ -99,6 +101,7 @@ const REC = window.REC;
    а экран есть только там. Кнопка «Создать записью» на «Сценариях» поэтому
    не открывает форму на месте, а уводит к устройству. */
 function recOpen(keepSteps) {
+    REC.editRequest++;
     if (!S.active) {
         toast('сначала откройте телефон', 'bad');
         showView('fleet');
@@ -118,11 +121,32 @@ function recOpen(keepSteps) {
 /* Запись закончена — показать результат. Имя важно: функция не «закрывает
    конструктор», а уводит к списку сценариев, где только что появился новый. */
 function recDone() {
+    REC.editRequest++;
     if (REC.on) recPause();
     showView('scen');
 }
 
+function recStepControlsSync() {
+    const empty = !REC.steps.length;
+    disableWithReason($('btnRecCode'), empty, 'Сначала запишите хотя бы один шаг');
+    disableWithReason($('btnRecSave'), empty, 'Сначала запишите хотя бы один шаг');
+    const save = $('btnRecSave'), localCheck = $('btnRecRun'), transferCheck = $('btnShowOnce');
+    // Start/stop and adding steps are the useful actions before a recording exists.
+    if (save) save.hidden = empty || REC.on;
+    if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach;
+    if (transferCheck) transferCheck.hidden = empty || REC.on || !!REC.teach
+        || typeof showOnceSource !== 'function' || !showOnceSource(REC.steps);
+    const start = $('btnRecStart');
+    if (start) start.classList[empty ? 'add' : 'remove']('primary');
+    if (save) save.classList[REC.on ? 'remove' : 'add']('primary');
+    setText($('recStartLbl'), empty ? t('device.zapis') : t('device.prodolzhit_zapis'));
+}
+
 function recSync() {
+    const title = $('recTitle');
+    if (title) setText(title, REC.teach ? 'Обучение автозакрытию'
+        : REC.edit ? REC.edit.meta.name || REC.edit.key
+        : REC.command ? 'Новая команда' : 'Новый сценарий');
     /* Плашка молчит, пока нечего сказать: идёт запись или стоит — видно по
        кнопке (красная «Остановить запись» / обычная «Начать запись»). Говорит
        она только когда экран ещё обновляется. */
@@ -139,7 +163,6 @@ function recSync() {
     const start = $('btnRecStart');
     if (start) {
         start.hidden = REC.on;
-        setText($('recStartLbl'), REC.steps.length ? t('device.prodolzhit_zapis') : t('device.zapis'));
     }
     const stop = $('btnRecPause');
     if (stop) {
@@ -148,11 +171,9 @@ function recSync() {
     }
 
     /* Кнопка, которая ничего не сделает, должна об этом говорить заранее. */
-    const нечего = !REC.steps.length;
-    disableWithReason($('btnRecCode'), нечего, 'Сначала запишите хотя бы один шаг');
+    recStepControlsSync();
     disableWithReason($('btnRecBranch'), !S.active,
         'Сначала откройте телефон');
-    disableWithReason($('btnRecSave'), нечего, 'Сначала запишите хотя бы один шаг');
 
     /* В режиме обучения сохраняется отвод, в режиме правки — уже существующий
        файл. Кнопка обязана называться тем, что произойдёт. */
@@ -167,10 +188,10 @@ function recSync() {
     const выход = $('btnRecModeOff');
     if (выход) {
         выход.hidden = !REC.teach && !REC.edit;
-        setText(выход.querySelector('span'), t('device.vyyti_bez_sohraneniya'));
         выход.title = REC.teach
             ? 'Выйти из обучения, не сохраняя автозакрытие'
             : 'Выйти из правки, не сохраняя изменения';
+        выход.ariaLabel = выход.title;
     }
     /* Клики по экрану разрешены только на время записи — см. canInteract(). */
     if (window.syncInteractive) syncInteractive();
@@ -394,6 +415,8 @@ function recHumanNote(note) {
 function recLabel(step) {
     const a = step.args;
     switch (step.kind) {
+        case 'account_check':
+            return `Проверить аккаунт на экране: ${PLATFORM_NAMES[a.platform] || a.platform}`;
         case 'expect':
             return `Проверка экрана: ${recScreenName(a.name)}`;
         case 'branch': {
@@ -493,6 +516,8 @@ function recInsertDepth() {
 }
 
 function recPush(step) {
+    // Keep actual recording provenance through draft restore; never use the target phone.
+    if (REC.on && !REC.teach && S.active) step.recordedSerial = S.active;
     step.id = REC.nextId++;
     step.param = step.param || null;
     step.note = step.note || '';
@@ -2136,28 +2161,34 @@ function recSideOpen() {
 async function recSchemeSideLoad() {
     const side = document.querySelector('#recSide .sch-side-wrap');
     if (!side) return;
+    const request = REC.sideRequest = (REC.sideRequest || 0) + 1;
+    const serial = S.active, edit = REC.edit;
+    const current = () => request === REC.sideRequest && S.active === serial && REC.edit === edit
+        && side === document.querySelector('#recSide .sch-side-wrap');
+    const focusedAction = side.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
     /* Раскрыли впервые — сразу заготовка, а не пустой подвал на время запроса. */
     if (!side.firstElementChild) {
         side.innerHTML = '<div class="pop"><span class="sk sk-line" style="--w:40%"></span>'
             + '<span class="sk sk-line" style="--w:90%;height:52px"></span><span class="sk sk-line" style="--w:90%;height:52px"></span></div>';
     }
+    const контекст = typeof POP === 'undefined' ? null : POP.context;
+    const пакет = (REC.teach && REC.teach.package) || recGuessPackage()
+        || (контекст && контекст.serial === S.active && контекст.scenario === (REC.edit?.key || '') ? контекст.package : '');
     let карта = {rules: [], obstacles: []};
     try {
-        const пакет = (REC.teach && REC.teach.package) || recGuessPackage();
         карта = await api('/api/detours' + (пакет ? `?package=${encodeURIComponent(пакет)}` : ''));
     } catch (e) {
-        /* Фоновый автообновление, не явное действие: со времён, когда схема
-           открывалась отдельной командой, это был toast('bad'), но теперь
-           recSchemeSideLoad зовётся после каждого шага записи — упавший
-           /api/detours стал бы стопкой одинаковых красных тостов. Тихо
-           молчим: панель просто не обновится, человек занят записью, а не
-           ждёт эти данные. */
-        console.warn('список автозакрытий недоступен:', e.message);
+        if (!current()) return;
+        setHTML(side, `<div class="pop"><p role="status">Не удалось загрузить правила автозакрытия.</p>
+          <button class="sm" onclick="recSchemeSideLoad()">Повторить</button></div>`);
         return;
     }
+    if (!current()) return;
     /* Зовётся после каждого шага записи — тот же список не пересобираем. */
-    setHTML(side, popSideHtml(карта, (REC.teach && REC.teach.package) || recGuessPackage()));
-    if (window.coachOnce) coachOnce('popups');
+    setHTML(side, popSideHtml(карта, пакет));
+    if (focusedAction && document.activeElement === document.body && !$('modal').classList.contains('on')) {
+        [...side.querySelectorAll('button')].find(button => button.getAttribute('onclick') === focusedAction)?.focus();
+    }
 }
 
 /* Пакет берём из шага запуска приложения: отводы хранятся по пакетам, и
@@ -2173,7 +2204,12 @@ function recGuessPackage() {
    ферма сняла в момент падения — устройство к этому времени уже могла
    забрать следующая задача. Человек показывает только действие: как выйти.
    Поэтому здесь мы берём слепок из задачи, а шаги пишем заново, вживую. */
-async function teachDetour(jobId, file) {
+async function teachDetour(jobId, file, heldAt) {
+    // Capture the waiting episode before loading the snapshot or teaching.
+    const held = (S.jobs || []).find(j => j.id === jobId && j.status === 'held'
+        && Number.isFinite(heldAt) && j.held_at === heldAt
+        && (!file || j.held_obstacle === file));
+    const resumeAt = held && held.held_at;
     let слепок;
     try {
         /* Слепков у задачи несколько: один от падения и по одному на каждый
@@ -2185,8 +2221,7 @@ async function teachDetour(jobId, file) {
         return;
     }
     /* Запуск ещё ждёт на этом экране — после «Сохранить» он продолжится сам. */
-    const held = (S.jobs || []).find(j => j.id === jobId && j.status === 'held');
-    if (held) слепок.resume = jobId;
+    if (held) { слепок.resume = jobId; слепок.resumeAt = resumeAt; }
     if (!(слепок.candidates || []).length) {
         if (held) {
             openDevice(held.serial);
@@ -2371,7 +2406,8 @@ function recNoteType(payload) {
     const platform = field && REC_PLATFORM_PKG[field.package];
     if (kind && platform) {
         const prev = REC.steps[REC.steps.length - 1];
-        if (prev && prev.kind === 'type' && prev.args.account === platform && prev.args.field === kind) return;
+        if (prev && prev.kind === 'type' && prev.args.account === platform && prev.args.field === kind
+            && prev.recordedSerial === S.active) return;
         recPush({kind: 'type', args: {value: '', clear: true, account: platform, field: kind}});
         toast(recFirstHint('acc-' + kind, t('rec.iz_akkaunta_zapisano', {
             pole: REC_ACC_FIELDS[kind], set: PLATFORM_NAMES[platform]}), t('rec.iz_akkaunta_korotko', {
@@ -2382,7 +2418,8 @@ function recNoteType(payload) {
         toast(t('rec.parol_tekstom'), 'bad');
     }
     const last = REC.steps[REC.steps.length - 1];
-    if (last && last.kind === 'type' && !payload.clear && !last.args.clear) {
+    if (last && last.kind === 'type' && !payload.clear && !last.args.clear
+        && last.recordedSerial === S.active) {
         last.args.value += payload.value;
         recRender();
         recSave();
@@ -2501,7 +2538,79 @@ const PHONE_CARD_ARGS = {
     phone_account: {check: 'no_account', negate: false, platform: 'vk'},
 };
 
+/* Account observation uses the selected raw text node, never its clickable parent.
+   Only package/resourceId are persisted; the observed login remains transient. */
+function recAccountTarget(node, dump) {
+    if (!node || node.password || node.idObfuscated || !node.text || !node.text.trim()) return null;
+    const pkg = node.package || '', rid = node.resourceId || '';
+    if (!/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)
+        || !rid.startsWith(pkg + ':id/') || !/^[A-Za-z0-9_.]+$/.test(rid.slice(pkg.length + 4))) return null;
+    if ((dump?.nodes || []).filter(n => n.resourceId === rid).length !== 1) return null;
+    return {package: pkg, resource_id: rid};
+}
+
+function recAccountNew(id = null) {
+    const step = id == null ? null : recFind(id);
+    vpOpen({title: 'Проверить аккаунт на экране', mode: 'element', rawNodes: true, noCrop: true,
+        accountStepId: id, accountPlatform: step?.args.platform || '',
+        side: vp => {
+            const target = recAccountTarget(vp.node, vp.dump);
+            const platform = vp.opts.accountPlatform || REC_PLATFORM_PKG[target?.package] || '';
+            vp.opts.accountPlatform = platform;
+            const options = Object.entries(PLATFORM_NAMES).map(([key, name]) =>
+                `<option value="${esc(key)}" ${key === platform ? 'selected' : ''}>${esc(name)}</option>`).join('');
+            return `<p>На своём профиле выберите точный логин.</p>
+              <p role="status">${target ? 'Уникальный элемент выбран. Его текст не сохраняется.' : 'Выберите один текстовый элемент с устойчивым resourceId.'}</p>
+              <label for="accountCheckPlatform">Платформа аккаунта</label>
+              <select id="accountCheckPlatform" onchange="VP.opts.accountPlatform=this.value;vpRender()"><option value="">Выберите платформу</option>${options}</select>
+              <p>Сверим с полем «Логин» каждого телефона. Несовпадение или ошибка чтения остановит запуск.</p>
+              <details><summary>Что проверяем</summary><p>Нужен полный уникальный логин, не имя профиля или скрытый номер. Его текст не сохраняется. Совпадение на экране не подтверждает серверную сессию.</p></details>`;
+        },
+        acts: vp => `<button type="button" class="primary" onclick="recAccountCommit()" ${recAccountTarget(vp.node, vp.dump) && vp.opts.accountPlatform ? '' : 'disabled'}>${vp.opts.accountStepId == null ? 'Добавить проверку' : 'Сохранить элемент'}</button>`,
+    });
+}
+
+function recAccountCommit() {
+    if (VP.serial !== S.active) return toast('Телефон сменился — откройте выбор элемента заново', 'bad');
+    const target = recAccountTarget(VP.node, VP.dump), platform = VP.opts.accountPlatform;
+    if (!target || !Object.hasOwn(PLATFORM_NAMES, platform)) return;
+    const id = VP.opts.accountStepId;
+    let step = id == null ? null : recFind(id);
+    if (id != null && (!step || step.kind !== 'account_check')) return;
+    const args = {platform, ...target, timeout: step?.args.timeout ?? 10};
+    if (step) step.args = args;
+    else step = recPush({kind: 'account_check', args});
+    REC.open = step.id;
+    closeModal();
+    VP.node = null; VP.dump = null; VP.crop = '';
+    recRender(); recSave();
+}
+
+function recAccountSet(id, field, value) {
+    const step = recFind(id);
+    if (!step || step.kind !== 'account_check') return;
+    if (field === 'platform' && Object.hasOwn(PLATFORM_NAMES, value)) step.args.platform = value;
+    else if (field === 'timeout') step.args.timeout = Math.max(0, Math.min(60, Number(value) || 0));
+    recRender(); recSave();
+}
+
+function recAccountEditor(step) {
+    if (step.kind !== 'account_check') return '';
+    const a = step.args;
+    const options = Object.entries(PLATFORM_NAMES).map(([key, name]) =>
+        `<option value="${esc(key)}" ${key === a.platform ? 'selected' : ''}>${esc(name)}</option>`).join('');
+    return `<div class="blk-ed account-check-editor"><p>Сверяем логин аккаунта телефона. Не совпал или не прочитан — остановка.</p>
+      <div class="account-check-field"><label for="accountPlatform${step.id}">Платформа аккаунта</label>
+      <select id="accountPlatform${step.id}" onchange="recAccountSet(${step.id}, 'platform', this.value)">${options}</select></div>
+      <div class="account-check-field"><label for="accountTimeout${step.id}">Ждать, секунд</label>
+      <input id="accountTimeout${step.id}" type="number" min="0" max="60" value="${recNum(a.timeout ?? 10)}" onchange="recAccountSet(${step.id}, 'timeout', this.value)"></div>
+      <button type="button" class="sm" onclick="recAccountNew(${step.id})">Выбрать другой элемент</button>
+      <details><summary>Что проверяем</summary><p>Точный логин на собственном профиле. Серверную сессию эта проверка не подтверждает.</p>
+      <p>${esc(a.package)} · ${esc(a.resource_id)}</p></details></div>`;
+}
+
 function recAddPick(key) {
+    if (key === 'account_check') { recAccountNew(); return; }
     if (key === 'anchor') {
         closeModal();
         recAnchorHere();
@@ -2597,17 +2706,7 @@ function recLogicPick(key) {
         return;
     }
     if (key === 'call') {
-        const свой = REC.edit ? REC.edit.key : null;
-        const own = (S.scenarios || []).filter(x => /^[a-z][a-z0-9_]{0,47}$/.test(x.key) && x.key !== свой && !x.error);
-        if (!own.length) {
-            toast(t('rec.net_stsenariev'), 'bad');
-            return;
-        }
-        $('mTitle').textContent = t('rec.l_call');
-        $('mBody').innerHTML = `<div class="lib">` + own.map(x => `
-          <div class="li" onclick="recLogicCall('${esc(x.key)}')"><b>${esc(x.name || x.key)}</b>
-            <span>${esc(x.description || x.key)}</span></div>`).join('') + '</div>';
-        $('mActs').innerHTML = `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>`;
+        return recBlockOpen();
     }
 }
 
@@ -2617,9 +2716,157 @@ function recLogicFinish() {
     closeModal();
 }
 
+const REC_BLOCKS = {seq: 0, blocks: [], selected: '', editId: null, values: {}, owner: null, panel: null};
+
+function recBlockAlive() {
+    const owner = REC_BLOCKS.owner;
+    return owner && REC_BLOCKS.panel?.isConnected && $('recBlockCatalog') === REC_BLOCKS.panel
+        && $('modal')?.classList.contains('on') && owner.steps === REC.steps
+        && owner.edit === REC.edit && owner.key === (REC.edit?.key || '');
+}
+
+async function recBlockOpen(editId = null, selectedKey = '') {
+    const step = editId == null ? null : recFind(editId);
+    if (editId != null && step?.kind !== 'call') return;
+    const seq = ++REC_BLOCKS.seq;
+    Object.assign(REC_BLOCKS, {blocks: [], selected: step?.args.scenario || selectedKey, editId, values: {},
+        owner: {steps: REC.steps, edit: REC.edit, key: REC.edit?.key || ''}});
+    if (step) REC_BLOCKS.values[step.args.scenario] = {...(step.args.params || {})};
+    $('mTitle').textContent = 'Переиспользуемые блоки';
+    $('mBody').innerHTML = '<div class="rec-block-catalog" id="recBlockCatalog"><p role="status">Загружаю блоки и проверку версий…</p></div>';
+    $('mActs').innerHTML = '<button onclick="closeModal()">Отмена</button>';
+    modalSheet('wide'); openModal();
+    REC_BLOCKS.panel = $('recBlockCatalog');
+    try {
+        const data = await api('/api/scenarios/blocks');
+        if (seq !== REC_BLOCKS.seq || !recBlockAlive()) return;
+        REC_BLOCKS.blocks = (data.blocks || []).filter(b => /^[a-z][a-z0-9_]{0,47}$/.test(b.key) && b.key !== REC_BLOCKS.owner.key);
+        if (REC_BLOCKS.selected && REC_BLOCKS.blocks.some(b => b.key === REC_BLOCKS.selected)) recLogicCall(REC_BLOCKS.selected);
+        else recBlockList();
+    } catch (error) {
+        if (seq !== REC_BLOCKS.seq || !recBlockAlive()) return;
+        REC_BLOCKS.panel.innerHTML = `<p role="alert">Не удалось загрузить блоки: ${esc(error.message)}</p><button onclick="recBlockOpen(${editId == null ? 'null' : Number(editId)}, '${esc(/^[a-z][a-z0-9_]{0,47}$/.test(selectedKey) ? selectedKey : '')}')">Повторить</button>`;
+    }
+}
+
+function recBlockBadge(block) {
+    const verified = block.verification?.state === 'verified';
+    return `<span class="rb-proof${verified ? ' rb-proof-ok' : ''}">${verified ? 'Версия проверена' : 'Не проверен'}</span>`;
+}
+
+function recBlockList() {
+    if (!recBlockAlive()) return;
+    REC_BLOCKS.selected = '';
+    REC_BLOCKS.panel.innerHTML = `<p class="rb-hint">Любой сохранённый сценарий можно использовать как блок.</p>
+      <label class="rb-search">Найти блок<input id="recBlockSearch" type="search" placeholder="Название или задача" oninput="recBlockFilter(this.value)"></label>
+      <div class="rb-list" id="recBlockList"></div>
+      <p class="rb-hint">Проверьте блок на своём телефоне.</p>`;
+    $('mActs').innerHTML = '<button onclick="closeModal()">Отмена</button>';
+    recBlockFilter('');
+}
+
+function recBlockFilter(query) {
+    if (!recBlockAlive() || !$('recBlockList')) return;
+    const q = String(query || '').trim().toLocaleLowerCase();
+    const blocks = REC_BLOCKS.blocks.filter(b => [b.name, b.key, b.description].join(' ').toLocaleLowerCase().includes(q));
+    $('recBlockList').innerHTML = blocks.length ? blocks.map(b => `<button class="rb-item" onclick="recLogicCall('${esc(b.key)}')">
+      <span class="rb-item-title"><b>${esc(b.name || b.key)}</b>${recBlockBadge(b)}</span>
+      <span class="rb-description">${esc(b.description || b.key)}</span>
+      <small>${b.command ? 'Команда' : 'Сценарий'} · ${Object.keys(b.params || {}).length} параметров${b.needs_accounts?.length ? ' · аккаунты: ' + esc(b.needs_accounts.join(', ')) : ''}</small>
+      ${b.error ? `<small class="rb-error">${esc(b.error)}</small>` : ''}</button>`).join('')
+        : `<p class="rb-hint" role="status">${q ? 'По этому запросу блоков нет.' : 'Других сохранённых сценариев пока нет. Сохраните сценарий, чтобы использовать его здесь.'}</p>`;
+}
+
 function recLogicCall(key) {
-    recPush({kind: 'call', args: {scenario: key}});
+    if (!recBlockAlive()) return;
+    const block = REC_BLOCKS.blocks.find(b => b.key === key);
+    if (!block) return;
+    REC_BLOCKS.selected = key;
+    const values = REC_BLOCKS.values[key] || {};
+    const proof = block.verification || {};
+    const forms = paramSpecs(block).map(([name, spec]) => {
+        const value = name in values ? values[name] : spec.default;
+        return value != null && typeof value === 'object'
+            ? `<label class="bulk-row">${esc(spec.label || name)}<textarea id="rbp_${esc(name)}" rows="3">${esc(JSON.stringify(value, null, 2))}</textarea></label>`
+            : paramsFormHtml({params: {[name]: spec}}, values, 'rbp_');
+    }).join('');
+    REC_BLOCKS.panel.innerHTML = `<button class="sm" onclick="recBlockBack()">Все блоки</button>
+      <div class="rb-detail-title"><h3>${esc(block.name || key)}</h3>${recBlockBadge(block)}</div>
+      <p class="rb-description">${esc(block.description || '')}</p>
+      <p class="rb-error" id="recBlockError" role="alert"${block.error ? '' : ' hidden'}>${esc(block.error || '')}</p>
+      <div class="rb-params">${forms || '<p class="rb-hint">У блока нет объявленных параметров.</p>'}</div>
+      <p class="rb-hint">Проверьте блок на своём телефоне.</p>
+      <details class="rb-dependencies"><summary>Проверка и требования</summary>
+        ${proof.state === 'verified' ? `<p>Чистый запуск этой версии: ${esc(new Date(proof.finished_at * 1000).toLocaleString())}${proof.job_id ? ` · <a href="/api/jobs/${encodeURIComponent(proof.job_id)}/report.html" target="_blank" rel="noopener">Отчёт</a>` : ''}</p>` : '<p>Для текущей версии нет подтверждённого чистого запуска в доступной истории.</p>'}
+        <p>Аккаунты: ${esc(block.needs_accounts?.join(', ') || 'не объявлены')}${block.accounts_complete === false ? ' · в Python-коде могут быть дополнительные требования' : ''}</p>
+        ${block.dependencies?.length ? `<p>Зависимости: ${esc(block.dependencies.join(', '))}</p>` : ''}
+        <p>Отметка относится к коду и зависимостям, а не к новым параметрам или совместимости приложений.</p>
+      </details>`;
+    $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button><button class="primary" onclick="recBlockApply()"${block.error ? ' disabled' : ''}>${REC_BLOCKS.editId == null ? 'Добавить блок' : 'Применить параметры'}</button>`;
+}
+
+function recBlockRead(block) {
+    const previous = REC_BLOCKS.values[block.key] || {};
+    const values = {...previous, ...paramsRead(block, 'rbp_')};
+    for (const [name, spec] of paramSpecs(block)) {
+        if (name === 'key' || !/^[a-z][a-z0-9_]{0,31}$/.test(name)) throw Error(`Параметр «${name}» не поддерживается вызовом блока: нужно другое имя.`);
+        const prior = name in previous ? previous[name] : spec.default;
+        const raw = $('rbp_' + name).value;
+        if (prior != null && typeof prior === 'object') {
+            try { values[name] = JSON.parse(raw); }
+            catch (_) { throw Error(`Параметр «${spec.label || name}»: нужен корректный JSON.`); }
+        } else if (spec.type === 'bool' || typeof prior === 'boolean') values[name] = raw === 'true';
+        else if (spec.type === 'number' || typeof prior === 'number') values[name] = raw === '' ? '' : Number(raw);
+        else values[name] = raw;
+        if (spec.required && (values[name] == null || values[name] === '')) throw Error(`Заполните «${spec.label || name}».`);
+        if (typeof values[name] === 'number' && !Number.isFinite(values[name])) throw Error(`Параметр «${spec.label || name}»: нужно число.`);
+        if (typeof values[name] === 'number' && spec.min != null && values[name] < spec.min) throw Error(`Параметр «${spec.label || name}»: не меньше ${spec.min}.`);
+        if (typeof values[name] === 'number' && spec.max != null && values[name] > spec.max) throw Error(`Параметр «${spec.label || name}»: не больше ${spec.max}.`);
+    }
+    return values;
+}
+
+function recBlockError(error) {
+    const box = $('recBlockError');
+    if (box) { box.textContent = error.message; box.hidden = false; }
+}
+
+function recBlockBack() {
+    if (!recBlockAlive()) return;
+    const block = REC_BLOCKS.blocks.find(b => b.key === REC_BLOCKS.selected);
+    try { if (block) REC_BLOCKS.values[block.key] = recBlockRead(block); }
+    catch (error) { return recBlockError(error); }
+    recBlockList();
+}
+
+function recBlockApply() {
+    if (!recBlockAlive()) return;
+    const block = REC_BLOCKS.blocks.find(b => b.key === REC_BLOCKS.selected);
+    if (!block || block.error) return;
+    let params;
+    try { params = recBlockRead(block); } catch (error) { return recBlockError(error); }
+    const args = {scenario: block.key, params};
+    if (REC_BLOCKS.editId != null) {
+        const step = recFind(REC_BLOCKS.editId);
+        if (!step || step.kind !== 'call') return;
+        step.args = args; recRender(); recSave();
+    } else recPush({kind: 'call', args});
     closeModal();
+}
+
+function recCallEditor(step) {
+    if (step.kind !== 'call') return '';
+    const names = Object.keys(step.args.params || {});
+    return `<div class="rec-call-settings"><button class="sm" onclick="recBlockOpen(${step.id})">Блок и параметры…</button>
+      ${names.length ? `<small>${esc(names.join(', '))}</small>` : ''}</div>`;
+}
+
+function recBlockPyValue(value) {
+    if (value == null) return 'None';
+    if (typeof value === 'boolean') return value ? 'True' : 'False';
+    if (Array.isArray(value)) return '[' + value.map(recBlockPyValue).join(', ') + ']';
+    if (typeof value === 'object') return '{' + Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${recBlockPyValue(v)}`).join(', ') + '}';
+    return JSON.stringify(value);
 }
 
 function recBreakInLoop(step) {
@@ -2768,6 +3015,7 @@ function recLayers(step) {
 
 function recCode(step, index) {
     const a = step.args;
+    if (step.kind === 'account_check') return `ctx.check_account_screen(${JSON.stringify(a.platform)}, package=${JSON.stringify(a.package)}, resource_id=${JSON.stringify(a.resource_id)}, timeout=${a.timeout ?? 10}, step_id=${JSON.stringify(String(index + 1))})`;
     if (blockIsHead(step)) return blockCode(step);
     /* Зеркалит codegen._branch: единственный шаг, который занимает больше
        одной строки, — ветвление и есть несколько строк. */
@@ -2867,7 +3115,7 @@ function recCode(step, index) {
                 ? `ctx.fail(${JSON.stringify(a.reason || 'сценарий остановлен шагом')})`
                 : `ctx.finish(${JSON.stringify(a.reason || '')})`;
         case 'call':
-            return `ctx.run(${JSON.stringify(a.scenario)})`;
+            return `ctx.run(${JSON.stringify(a.scenario)}${Object.keys(a.params || {}).length ? ', **' + recBlockPyValue(a.params) : ''})`;
         case 'tap':
             return `ctx.tap(${recNum(a.x)}, ${recNum(a.y)})`;
         case 'long_tap':
@@ -3338,7 +3586,7 @@ function recRow(step, index) {
    сам, если запасные уже выбраны: спрятать заданное — потерять его из виду. */
 function recStepBody(step, index) {
     const main = recThumb(step) + recHowHtml(step) + recAnchorEditor(step) + recBranchEditor(step)
-        + recValueEditor(step) + recEnsureEditor(step) + recBudgetEditor(step) + recBlockEditor(step) + recScrollEditor(step, index)
+        + recAccountEditor(step) + recValueEditor(step) + recEnsureEditor(step) + recBudgetEditor(step) + recCallEditor(step) + recBlockEditor(step) + recScrollEditor(step, index)
         + recFlexEditor(step) + recNewKindEditor(step);
     /* «Дополнительно» закрыто всегда: запасные способы — для того, кто их
        ищет, остальным в раскрытом шаге нужны только его настройки. Что внутри
@@ -3452,6 +3700,7 @@ function recRowMenuShow(focus) {
 }
 
 function recRender() {
+    recStepControlsSync();
     recBlocksFix();
     recSchemeSpine();
     recSchemeRefresh();
@@ -3761,27 +4010,20 @@ function recSave() {
     }));
     try {
         localStorage.setItem(recDraftKey(), JSON.stringify(
-            {steps: light, params: REC.params, nextId: REC.nextId, savedAt: Date.now()}));
-        sessionStorage.removeItem('farm.recorder.snooze.' + recDraftKey());   // новая работа — новый вопрос
+            {steps: light, params: REC.params, nextId: REC.nextId, command: !!REC.command,
+                edited: !!REC.edit, savedAt: Date.now()}));
+        REC_DRAFT_SNOOZED.delete(recDraftKey());   // новая работа — новый вопрос
     } catch (e) {
         /* переполнение хранилища не должно ронять запись */
     }
 }
 
 /* Черновик предлагаем не больше раза за сеанс: «Не сейчас» молчит до
-   перезагрузки страницы, «Удалить» стирает насовсем, пустой и недельный
-   удаляются сами (draftPlan). Раньше «нет» ничего не запоминало, и диалог
+   перезагрузки страницы, «Удалить» стирает насовсем. Пустой черновик без
+   правок удаляется сам (draftPlan). Раньше «нет» ничего не запоминало, и диалог
    возвращался при каждом входе в конструктор. */
-function recDraftSnoozeKey(storageKey) {
-    return 'farm.recorder.snooze.' + storageKey;
-}
-
 function recDraftSnoozed(storageKey) {
-    try {
-        return !!sessionStorage.getItem(recDraftSnoozeKey(storageKey));
-    } catch (e) {
-        return false;
-    }
+    return REC_DRAFT_SNOOZED.has(storageKey);
 }
 
 function recDraftOffer(storageKey, title, onRestore) {
@@ -3791,6 +4033,8 @@ function recDraftOffer(storageKey, title, onRestore) {
     } catch (e) {
         return;
     }
+    // Старые черновики правки не содержат edited, но их ключ уже привязан к файлу.
+    if (draft && storageKey !== REC_DRAFT_KEY) draft.edited = true;
     const plan = draftPlan(draft, Date.now(), recDraftSnoozed(storageKey));
     if (plan === 'drop') {
         try { localStorage.removeItem(storageKey); } catch (e) { /* хранилище недоступно */ }
@@ -3800,7 +4044,7 @@ function recDraftOffer(storageKey, title, onRestore) {
 
     const first = draft.steps[0] ? recLabel(draft.steps[0]) : '';
     $('mTitle').textContent = title;
-    $('mBody').innerHTML = `<p>${esc(t('draft.opisanie', {
+    $('mBody').innerHTML = `<p>${esc(!draft.steps.length ? t('draft.empty_edit') : t('draft.opisanie', {
         n: draft.steps.length, ago: draftAgo(draft.savedAt, Date.now()) || t('draft.tolko_chto'),
         first}))}</p>
         <p style="color:var(--dim)">${esc(t('draft.podskazka'))}</p>`;
@@ -3809,7 +4053,7 @@ function recDraftOffer(storageKey, title, onRestore) {
         <button class="sm" id="mDraftLater">${esc(t('draft.ne_seychas'))}</button>
         <button class="primary" id="mDraftOk">${esc(t('draft.vosstanovit'))}</button>`;
     $('mDraftLater').onclick = () => {
-        try { sessionStorage.setItem(recDraftSnoozeKey(storageKey), '1'); } catch (e) { /* без снуза */ }
+        REC_DRAFT_SNOOZED.add(storageKey);
         closeModal();
     };
     $('mDraftDel').onclick = () => {
@@ -3822,6 +4066,7 @@ function recDraftOffer(storageKey, title, onRestore) {
         closeModal();
         REC.steps = draft.steps;
         REC.params = draft.params || {};
+        if (typeof draft.command === 'boolean') REC.command = draft.command;
         REC.nextId = draft.nextId || (REC.steps.length + 1);
         onRestore();
         recRender();
@@ -4069,40 +4314,41 @@ function recSaveForm() {
     const popups = meta.watch_popups === undefined ? true : !!meta.watch_popups;
     const human = meta.human === undefined ? true : !!meta.human;
     const command = meta.command === undefined ? !!REC.command : !!meta.command;
+    const canBeCommand = command || REC.steps.length <= 8;
+    const runAfter = !!recRunAfterPending();
 
     $('mTitle').textContent = правка ? 'Сохранить изменения' : 'Сохранить сценарий';
     $('mBody').innerHTML = `
-    <div class="row"><label for="recName">Название</label>
-      <input type="text" id="recName" value="${esc(имя)}"
+    <form id="recSaveDialogForm" class="rec-save-form" onsubmit="event.preventDefault();recSubmit(${правка ? 'true' : 'false'})">
+    <div class="rec-save-field rec-save-name"><label for="recName">Название</label>
+      <input type="text" id="recName" value="${esc(имя)}" autocomplete="off"
              ${правка ? '' : `oninput="$('recKey').value = recSlug(this.value)"`}></div>
-    <div class="row"><label for="recDesc">Описание</label>
-      <input type="text" id="recDesc" value="${esc(meta.description || '')}"
-              placeholder="что делает сценарий"></div>
-    <details class="rec-save-options" ${command ? 'open' : ''}>
-    <summary>${esc(t('rec.save_options'))}</summary>
-    <div class="row"><label for="recKey">Имя файла</label>
-      <input type="text" id="recKey" value="${esc(ключ)}" ${правка ? 'readonly' : ''}></div>
-    <div class="row"><label class="kb" title="${esc(t('cmd.hint'))}">
-      <input type="checkbox" id="recCmd" ${command ? 'checked' : ''} style="accent-color:var(--accent)">
-      ${esc(t('cmd.eto_komanda'))}</label></div>
-    <div class="row"><label class="kb">
-      <input type="checkbox" id="recPopups" ${popups ? 'checked' : ''} style="accent-color:var(--accent)">
-      закрывать всплывающие диалоги</label></div>
-    <div class="row"><label class="kb" title="Паузы, разброс тапов, живые свайпы и печать">
-      <input type="checkbox" id="recHuman" ${human ? 'checked' : ''} style="accent-color:var(--accent)">
-       человечный режим (паузы, промахи, живые движения)</label></div>
+    <details class="rec-save-description"${meta.description ? ' open' : ''}>
+      <summary><span>${meta.description ? 'Описание' : 'Добавить описание'}</span></summary>
+      <input type="text" id="recDesc" aria-label="Описание сценария" value="${esc(meta.description || '')}"
+             placeholder="Что делает сценарий — необязательно">
     </details>
-    <div class="row"><label class="kb" title="Сразу проверить сценарий на телефоне">
-      <input type="checkbox" id="recStay" ${recRunAfterPending() ? 'checked' : ''} style="accent-color:var(--accent)">
-      остаться в конструкторе</label></div>
-    ${recRunAfterPending() && !правка ? `<div class="row dim">${esc(t('rec.sohranit_dlya_proverki'))}</div>` : ''}
-    ${правка ? `<div class="warn"><svg class="ic"><use href="#i-alert"/></svg>
-      <span>«${esc(ключ)}» перезапишется — ручные правки в коде пропадут.</span></div>` : ''}
-      <div id="recSaveError" role="alert" hidden></div>`;
-    $('mActs').innerHTML = '<span class="sp"></span>'
-        + '<button class="sm" onclick="closeModal()">Отмена</button>'
-        + `<button class="primary" onclick="recSubmit(${правка ? 'true' : 'false'})">`
-        + (правка ? 'Перезаписать' : 'Сохранить') + '</button>';
+    <details class="rec-save-options">
+      <summary><span>Дополнительно</span></summary>
+      <div class="rec-save-advanced">
+        ${правка
+            ? `<input type="hidden" id="recKey" value="${esc(ключ)}"><p class="rec-save-file">Файл <span>${esc(ключ)}.py</span></p>`
+            : `<div class="rec-save-field"><label for="recKey">Имя файла</label><input type="text" id="recKey" value="${esc(ключ)}" autocomplete="off" spellcheck="false"></div>`}
+        ${canBeCommand ? `<label class="kb rec-save-check" title="${esc(t('cmd.hint'))}"><input type="checkbox" id="recCmd" ${command ? 'checked' : ''}>
+          <span>Команда <small>до 8 шагов</small></span></label>` : '<input type="checkbox" id="recCmd" hidden>'}
+        <fieldset class="rec-save-execution"><legend>При запуске</legend>
+          <label class="kb rec-save-check"><input type="checkbox" id="recPopups" ${popups ? 'checked' : ''}><span>Закрывать всплывающие окна</span></label>
+          <label class="kb rec-save-check" title="Паузы, разброс тапов, живые свайпы и печать"><input type="checkbox" id="recHuman" ${human ? 'checked' : ''}><span>Естественные паузы и движения</span></label>
+        </fieldset>
+      </div>
+    </details>
+    ${runAfter && !правка ? `<p class="rec-save-hint">${esc(t('rec.sohranit_dlya_proverki'))}</p>` : ''}
+    ${правка ? '<p class="rec-save-notice">Если вы меняли Python-код вручную, эти правки будут заменены.</p>' : ''}
+      <div id="recSaveError" role="alert" hidden></div>
+    </form>`;
+    $('mActs').innerHTML = `<label class="kb rec-save-stay"><input type="checkbox" id="recStay" form="recSaveDialogForm" ${runAfter ? 'checked' : ''}><span>Остаться в редакторе</span></label><span class="sp"></span>`
+        + '<button type="button" class="sm" onclick="closeModal()">Отмена</button>'
+        + '<button type="submit" form="recSaveDialogForm" class="primary">Сохранить</button>';
     openModal();
 }
 
@@ -4125,6 +4371,7 @@ function recTeachForm() {
 
     $('mTitle').textContent = 'Сохранить автозакрытие';
     $('mBody').innerHTML = `
+    <form id="recTeachDialogForm" onsubmit="event.preventDefault();recTeachSubmit()">
     <div class="row"><label>Название</label>
       <input type="text" id="teachName" value="Закрыть всплывающее окно"
              oninput="$('teachKey').value = recSlug(this.value)"></div>
@@ -4134,10 +4381,11 @@ function recTeachForm() {
     <div class="rs-alts">${варианты}</div>
     <div class="row"><label class="kb">
       <input type="checkbox" id="teachGlobal" style="accent-color:var(--accent)">
-      применять во всех приложениях, не только в ${esc(REC.teach.package ? recApp(REC.teach.package) : '—')}</label></div>`;
+      применять во всех приложениях, не только в ${esc(REC.teach.package ? recApp(REC.teach.package) : '—')}</label></div>
+    </form>`;
     $('mActs').innerHTML = '<span class="sp"></span>'
-        + '<button class="sm" onclick="closeModal()">Отмена</button>'
-        + '<button class="primary" onclick="recTeachSubmit()">Сохранить автозакрытие</button>';
+        + '<button type="button" class="sm" onclick="closeModal()">Отмена</button>'
+        + '<button type="submit" form="recTeachDialogForm" class="primary">Сохранить автозакрытие</button>';
     openModal();
 }
 
@@ -4157,6 +4405,7 @@ async function recTeachSubmit() {
     }
     closeModal();
     const resume = REC.teach.resume;
+    const resumeAt = REC.teach.resumeAt;
     REC.teach = null;
     recBanner('');
     /* Вернуть отложенный сценарий; черновик переписываем им же, а не
@@ -4168,8 +4417,9 @@ async function recTeachSubmit() {
     if (resume) {
         /* Человек уже прошёл экран руками, пока показывал, — запуск
            пересверится и пойдёт дальше; в следующий раз отвод сработает сам. */
-        await decideJob(resume, 'retry');
-        toast('запомнил — запуск продолжается', 'ok');
+        const resumed = await decideJob(resume, 'retry', resumeAt);
+        if (resumed) toast('запомнил — запуск продолжается', 'ok');
+        else toast('автозакрытие сохранено; запуск не возобновлён — проверьте его состояние', 'bad');
     } else {
         toast('автозакрытие сохранено', 'ok');
     }
@@ -4214,7 +4464,7 @@ async function recSubmit(overwrite) {
             if (options) options.open = true;
             if (errorBox) {
                 errorBox.hidden = false;
-                errorBox.innerHTML = `<p>${esc(e.message)}</p><button class="danger" onclick="recSubmit(true)">${esc(t('device.zamenit'))}</button>`;
+                errorBox.innerHTML = `<p>${esc(e.message)}</p><button type="button" class="danger" onclick="recSubmit(true)">${esc(t('device.zamenit'))}</button>`;
             }
             return;
         }
@@ -4255,7 +4505,7 @@ async function recSubmit(overwrite) {
    попал в него — и единственный выход перезагрузить страницу. */
 function recModeOff(confirmed) {
     const учили = !!REC.teach;
-    const грязно = REC.steps.length && window.stCurSig && stCurSig() !== REC.savedSig;
+    const грязно = window.stCurSig && stCurSig() !== REC.savedSig;
     if (!confirmed && (грязно || учили && REC.steps.length)) {
         return confirmModal(учили ? 'Прервать обучение?' : 'Выйти без сохранения?',
             '<p>Несохранённые шаги пропадут. Файл сценария не изменится.</p>',
@@ -4274,6 +4524,8 @@ function recModeOff(confirmed) {
         toast(t('rec.obuchenie_prervano_vernuli'));
         return;
     }
+    const editKey = REC.edit && REC.edit.key;
+    if (REC.on) recPause();
     if (REC.edit) {
         localStorage.removeItem(recDraftKey());
         REC.edit = null;
@@ -4286,8 +4538,12 @@ function recModeOff(confirmed) {
     REC.teach = null;
     recBanner('');
     recSync();
-    toast(учили ? 'обучение прервано, автозакрытие не сохранено'
-        : 'правка отменена, файл не тронут');
+    if (editKey) {
+        REC.builder = false;
+        recDone();
+        pickScenario(editKey);
+    }
+    toast('Правка закрыта, файл сценария не изменён');
 }
 
 /* ------------------------------------------------------------------ правка файла */
@@ -4296,15 +4552,21 @@ function recModeOff(confirmed) {
    сборка. Поэтому конструктор сохраняет рядом рецепт (шаги в том виде, в
    каком их прислал браузер), и правка открывает именно его. */
 async function editScenario(key) {
+    const request = ++REC.editRequest;
+    const serial = S.active, view = S.view, editor = REC.edit;
+    const current = () => request === REC.editRequest && S.active === serial
+        && S.view === view && REC.edit === editor;
     let рецепт;
     try {
         рецепт = await api('/api/recorder/recipe/' + encodeURIComponent(key));
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
         return;
     }
+    if (!current()) return;
     if (!S.active) {
         return pickPhone('На каком телефоне править?', serial => {
+            if (!current()) return;
             openDevice(serial);
             editScenario(key);
         });
@@ -4325,8 +4587,7 @@ async function editScenario(key) {
     REC.baseWidth = рецепт.screen_width || null;
 
     recOpen(true);
-    /* recBanner сам экранирует текст — esc() здесь дал бы «&laquo;» в глаза. */
-    recBanner(`Правка «${recRecipeName(рецепт)}»: шаги можно удалять, переставлять и дописывать.`, 'info');
+    recBanner('');
     recSync();
     recEditRestore(key, рецепт.assets || {});
 }

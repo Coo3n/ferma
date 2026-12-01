@@ -14,7 +14,7 @@ const ctx = {
   t: (k, v) => k + (v ? JSON.stringify(v) : ''),
 };
 vm.createContext(ctx);
-vm.runInContext(src + ';this.card=galleryCard;this.filter=galleryFilter;this.plats=galleryPlatforms;this.tone=galleryTone', ctx);
+vm.runInContext(src + ';this.card=galleryCard;this.filter=galleryFilter;this.plats=galleryPlatforms;this.tone=galleryTone;this.preview=galleryPreviewHtml;this.actions=galleryPreviewActions;this.busy=k=>GALLERY.busy.add(k)', ctx);
 const plain = x => JSON.parse(JSON.stringify(x));
 
 const item = {key: 'tiktok_feed', name: 'TikTok <лента>', description: 'Листает', platform: 'TikTok',
@@ -29,31 +29,34 @@ assert.ok(!html.includes('<лента>'));
 assert.ok(html.includes('gallery.ne_proveren'), 'бейдж «не проверено»');
 assert.ok(html.includes('gallery.tolko_parametry'), 'код — только параметры');
 assert.ok(!html.includes('gallery.pravitsya</span>'), 'не «правится»');
-assert.ok(html.includes("galleryAdd('tiktok_feed')"), 'кнопка добавления');
-assert.ok(html.includes('class="sm primary"'), 'добавление — основная');
-assert.ok(!html.includes('gallery.uzhe_otkryt'));
+assert.ok(html.includes('aria-haspopup="dialog"'), 'подробности открываются отдельно');
+assert.ok(!html.includes('gal-steps'), 'шаги не растягивают карточку');
+assert.ok(html.includes('tabindex="-1"'));
+assert.ok(ctx.card(item, {focus: true}).includes('tabindex="0"'));
+
+html = ctx.preview(item);
 assert.ok(html.includes('Открыть &lt;приложение&gt;'), 'шаги экранируются');
 assert.ok(html.includes('--d:2'), 'отступ по depth');
 assert.ok(html.includes('Сколько &lt;раз&gt;'), 'метки полей экранируются');
-assert.ok(html.includes('aria-expanded="false"'));
-assert.ok(html.includes('data-open="0"'));
-assert.ok(html.includes('tabindex="-1"'));
+assert.ok(html.includes('<details class="gal-steps">'), 'шаги изначально свёрнуты');
+assert.ok(html.includes('gallery.ne_proveren_d'), 'предупреждение видно до добавления');
+html = ctx.actions(item);
+assert.ok(html.includes("galleryAdd('tiktok_feed')"), 'добавление доступно в просмотре');
+assert.ok(html.includes('class="primary"'), 'добавление — основное действие');
 
-html = ctx.card(item, {open: true, focus: true});
-assert.ok(html.includes('aria-expanded="true"') && html.includes('data-open="1"'));
-assert.ok(html.includes('tabindex="0"'));
-
-html = ctx.card({...item, verified: true, added: true, editable: true, kind: 'recipe'}, {});
+const added = {...item, verified: true, added: true, editable: true, kind: 'recipe'};
+html = ctx.card(added, {});
 assert.ok(!html.includes('gallery.ne_proveren'));
 assert.ok(html.includes('gallery.pravitsya</span>'));
-assert.ok(html.includes('gallery.uzhe_otkryt'));
+assert.ok(html.includes('В ваших сценариях') && html.includes('Открыть</button>'));
 assert.ok(html.includes("galleryOpenMine('tiktok_feed')"));
-assert.ok(!html.includes("galleryAdd('tiktok_feed')"));
+assert.ok(!ctx.actions(added).includes("galleryAdd('tiktok_feed')"));
+assert.ok(ctx.actions(added).includes("closeModal();galleryOpenMine('tiktok_feed')"));
 
-html = ctx.card({...item, steps_text: [], params: []}, {});
-assert.ok(!html.includes('gal-what') && !html.includes('gal-params'), 'без шагов и полей блоков нет');
-
-html = ctx.card({...item, key: 'a"b'}, {busy: true});
+html = ctx.preview({...item, steps_text: [], params: []});
+assert.ok(!html.includes('gal-steps') && !html.includes('gal-preview-params'), 'пустые блоки скрыты');
+ctx.busy('a"b');
+html = ctx.actions({...item, key: 'a"b'});
 assert.ok(!html.includes('a"b'), 'ключ экранируется');
 assert.ok(html.includes('disabled'), 'во время добавления кнопка выключена');
 
@@ -104,8 +107,8 @@ this.query = q => { GALLERY.query = q; };
 `, ctx);
 function count() {
   const html = ctx.chips();
-  const match = html.match(/gallery\.vse<b>(\d+)<\/b>/);
-  assert.ok(match, 'all chip is rendered');
+  const match = html.match(/gallery\.vse · (\d+)<\/option>/);
+  assert.ok(match, 'all option is rendered');
   return Number(match[1]);
 }
 assert.equal(count(), 8, 'all includes unnamed platforms');
@@ -118,34 +121,57 @@ assert.equal(count(), 0);
     assert out.returncode == 0, out.stderr
 
 
-def test_gallery_disclosure_hides_steps_and_limits_tooltip_to_metadata():
+def test_gallery_preview_opens_without_mutating_catalog():
     script = r"""
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
-const ctx={esc:String,t:k=>k,CSS:{escape:String}};
+const nodes={mTitle:{},mBody:{},mActs:{}};
+const calls=[];
+const ctx={esc:String,t:k=>k,$:id=>nodes[id],modalSheet:kind=>calls.push(kind),openModal:()=>calls.push('open')};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+
-  ';this.card=galleryCard;this.toggle=galleryToggle;',ctx);
+  ';this.card=galleryCard;this.toggle=galleryToggle;this.seed=i=>GALLERY.list=[i];',ctx);
 const story={key:'example',name:'Сюжет',platform:'VK',description:'Описание',
   editable:false,verified:false,steps_text:[{text:'Нажать',depth:0}],params:[]};
-const closed=ctx.card(story,{}),open=ctx.card(story,{open:true});
-assert.ok(!closed.match(/<article[^>]*\stitle=/),'hovering card must not cover its content with a global tooltip');
-assert.ok(closed.includes('gallery.ne_proveren'),'unverified warning remains available');
-assert.ok(closed.includes('gallery.tolko_parametry'),'editability explanation remains available');
-assert.ok(/class="gal-steps"[^>]* hidden/.test(closed),'collapsed steps are explicitly hidden');
-assert.ok(!/class="gal-steps"[^>]* hidden/.test(open),'expanded steps are exposed');
-const steps={hidden:true},attrs={'aria-expanded':'false'};
-const card={dataset:{open:'0'},querySelector:s=>s==='.gal-what'
-  ? {setAttribute:(k,v)=>{attrs[k]=v;}} : steps};
-ctx.document={querySelector:()=>card};
-ctx.$=()=>({_html:'cached'});
+ctx.seed(story);
+const before=ctx.card(story,{});
+assert.ok(!before.match(/<article[^>]*\stitle=/),'карточка без общего перекрывающего tooltip');
 ctx.toggle('example');
-assert.equal(card.dataset.open,'1');
-assert.equal(attrs['aria-expanded'],'true');
-assert.equal(steps.hidden,false,'opening exposes the step list');
-ctx.toggle('example');
-assert.equal(card.dataset.open,'0');
-assert.equal(attrs['aria-expanded'],'false');
-assert.equal(steps.hidden,true,'closing removes the step list from layout and navigation');
+assert.equal(nodes.mTitle.textContent,'Сюжет');
+assert.ok(nodes.mBody.innerHTML.includes('Нажать'));
+assert.ok(nodes.mActs.innerHTML.includes("galleryAdd('example')"));
+assert.deepEqual(calls,['wide','open']);
+assert.equal(ctx.card(story,{}),before,'просмотр не меняет разметку и размеры карточки');
 """
     out = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+def test_gallery_nested_preview_and_guarded_copy_removal():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const file=process.argv[1];
+const calls=[];const ctx={esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),t:k=>k,S:{scenarios:[]},toast:()=>{},loadScenarios:async()=>{},closeModal:()=>calls.push('close'),deleteScenario:(key,cb)=>{calls.push(key);ctx.deleted=cb;},api:()=>{throw Error('No API mutation allowed')}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(file,'utf8')+';this.G=GALLERY;',ctx);
+(async()=>{
+const steps=[{text:'Повторять 5 раз',depth:0},{text:'Если на экране есть <вход>:',depth:1},{text:'Ввести текст',depth:2},{text:'Пауза 3 с',depth:1},{text:'Закончить сценарий',depth:0}];
+const original=JSON.stringify(steps), html=ctx.galleryStepsHtml(steps);
+assert.ok(html.includes('gal-step-group'),'nested steps have a real group');
+assert.ok(html.includes('#i-repeat')&&html.includes('#i-text-input'),'meaningful step icons');
+assert.ok(html.includes('&lt;вход&gt;'),'step labels stay escaped');
+assert.equal(JSON.stringify(steps),original,'preview never mutates execution steps');
+assert.equal((html.match(/data-step="\d+"/g)||[]).length,5,'every original step once');
+const item={key:'story',added:true,added_key:'story_2',kind:'recipe',editable:true,name:'Story',platform:'VK'};
+ctx.G.list=[item];ctx.S.scenarios=[{key:'story_2',template:false}];
+await ctx.galleryRemoveMine('story');
+assert.deepEqual(calls,['close','story_2'],'reuse guarded workflow with the actual added copy');
+assert.ok(ctx.galleryCard(item,{}).includes("galleryRemoveMine('story')"),'removal discoverable on added card');
+assert.ok(!ctx.galleryCard({...item,added:false},{}).includes("galleryEditable"),'capability badge does not add another action');
+ctx.G.mine.story='story_2';ctx.galleryLoad=async()=>calls.push('refresh');await ctx.deleted();assert.equal(ctx.G.mine.story,undefined);assert.equal(calls.at(-1),'refresh','refresh gallery only after confirmed deletion');
+calls.length=0;ctx.S.scenarios=[{key:'story_2',template:true}];await ctx.galleryRemoveMine('story');assert.equal(calls.length,0,'builtins cannot be removed');
+calls.length=0;ctx.G.list=[{...item,added:false}];await ctx.galleryRemoveMine('story');assert.equal(calls.length,0,'template card cannot be removed');
+console.log('PASS grouped preview, escaping, nonmutation, guarded copy deletion, builtin/no-copy guards');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+"""
+    result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

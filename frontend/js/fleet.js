@@ -67,7 +67,7 @@ const FLEET = window.FLEET;
 applyDensity();
 
 /* Native details keeps Tab/Enter/Space; Escape closes only this disclosure. */
-document.querySelectorAll('.fleet-more, .pult-more').forEach(menu => {
+document.querySelectorAll('.fleet-more, .pult-more, .farm-tools').forEach(menu => {
     menu.addEventListener('keydown', ev => {
         if (ev.key !== 'Escape' || !menu.open) return;
         ev.preventDefault();
@@ -196,7 +196,7 @@ function tileAccountFlag(node, accounts) {
     const bad = banned.length ? banned : login;
     node.hidden = !bad.length;
     if (!bad.length) return;
-    const names = bad.map(a => PLATFORM_NAMES[a.platform] || a.platform).join(', ');
+    const names = [...new Set(bad.map(a => PLATFORM_NAMES[a.platform] || a.platform))].join(', ');
     const text = banned.length ? `бан ${names}` : `вход ${names}`;
     node.className = 'accflag ' + (banned.length ? 'bad' : 'warn');
     setText(node, text);
@@ -229,7 +229,8 @@ function tileCreate(serial) {
       <span class="open"><svg class="ic"><use href="#i-expand"/></svg>Открыть</span>
     </div>
     <div class="cap">
-      <div class="top"><span class="dot"></span><span class="nm"></span><span class="accflag" hidden></span><span class="os" hidden></span></div>
+      <div class="top"><span class="dot"></span><span class="nm"></span><span class="os" hidden></span></div>
+      <span class="accflag" hidden></span>
       <div class="metrics tnum"></div>
       <div class="alert" hidden><svg class="ic"><use href="#i-alert"/></svg><span></span></div>
     </div>`;
@@ -269,6 +270,25 @@ function tileEdit(serial) {
     else renameDevice(serial);
 }
 
+/* Номер в конце часто различает телефоны с одинаковым началом имени.
+   Сокращается только начало; исходная строка остаётся в подсказке. */
+function tileName(node, name) {
+    const text = String(name ?? '');
+    if (node._name === text) return;
+    node._name = text;
+    const parts = text.match(/^(.*?)(\s*\d+)$/u);
+    const numbered = !!parts && !!parts[1].trim();
+    node.classList.toggle('numbered', numbered);
+    node.innerHTML = numbered
+        ? `<span class="nm-stem">${esc(parts[1])}</span><span class="nm-tail">${esc(parts[2])}</span>`
+        : esc(text);
+    node.title = text;
+    node.setAttribute('aria-label', text);
+    // У flex-имени переполняется stem, а не внешний .nm.
+    if (numbered) delete node.dataset.tipTrunc;
+    else node.dataset.tipTrunc = '1';
+}
+
 /* Точечное обновление: трогаем только то, что изменилось. Сравнение с
    прошлым состоянием держим на самом узле — так плитка сама помнит, что
    уже нарисовано, и не приходится вести отдельный реестр. */
@@ -295,13 +315,7 @@ function tileUpdate(el, device, ghost) {
 
     el.querySelector('.dot').className = 'dot ' + status;
     el.dataset.st = status;   // рамка и полоса состояния: норма тихая, исключения громкие
-    setText(el.querySelector('.nm'), device.name);
-    /* Подсказка с именем — только когда имя обрезано (мелкие плитки). Серая
-       подсказка «Poco X3 — в сети» над целой плиткой повторяла написанное и
-       закрывала фильтры над сеткой. */
-    const nm = el.querySelector('.nm');
-    nm.title = device.name;
-    nm.dataset.tipTrunc = '1';
+    tileName(el.querySelector('.nm'), device.name);
     el.removeAttribute('title');
     delete el.dataset.tip;
     tileAccountFlag(el.querySelector('.accflag'), device.accounts || []);
@@ -427,7 +441,7 @@ function tileMetrics(box, device) {
     }
 
     const bits = [];
-    if (device.group) bits.push(esc(device.group));
+    if (device.group) bits.push(`<span class="m device-group" title="Группа телефонов"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>${esc(device.group)}</span>`);
     const tags = device.tags || [];
     if (tags.length) {
         bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${
@@ -500,6 +514,8 @@ function renderFleet() {
     const box = $('fleet');
     if (!box) return;
     if (!S.devicesLoaded) return;   // ждём первый ответ фермы — см. pollDevices
+    $('view-fleet')?.classList.toggle('fleet-empty', S.devices.length === 0);
+    $('fleetConnectBtn')?.classList.toggle('primary', S.devices.length === 0);
 
     /* Фокус внутри сетки переживает опрос: перестановка плитки
        (insertBefore) и пропажа телефона роняют фокус на body, и человек
@@ -551,7 +567,7 @@ function renderFleet() {
 
     renderFleetStats();
     const filtered = S.query || FLEET.filter !== 'all' || FLEET.group || FLEET.tag;
-    setText($('fleetShown'), filtered ? `${shown.length}` : '');
+    setText($('fleetShown'), filtered ? `Найдено: ${shown.length}` : '');
     const viewCount = $('fleetViewCount');
     if (viewCount) {
         const count = Number(!!FLEET.group) + Number(!!FLEET.tag);
@@ -631,7 +647,7 @@ function fleetStats() {
         },
         {
             key: 'warn', icon: 'alert', label: 'Требуют внимания', num: warn.length,
-            sub: warn.length ? 'см. ниже' : 'всё спокойно',
+            sub: warn.length ? 'показать телефоны с проблемами' : 'всё спокойно',
         },
     ];
 }
@@ -647,7 +663,7 @@ function renderFleetStats() {
     const cards = fleetStats();
     const trouble = S.devices.filter(d => !S.hidden.has(d.serial) && attentionReason(d));
     const key = cards.map(c => `${c.num}|${c.sub}`).join(';') + '#' + FLEET.filter + '#'
-        + trouble.map(d => d.serial + attentionReason(d)).join(',');
+        + trouble.map(d => d.serial + attentionReason(d) + !!d.power?.acked).join(',');
     if (box.dataset.key === key) return;
     box.dataset.key = key;
 
@@ -656,13 +672,7 @@ function renderFleetStats() {
               aria-pressed="${FLEET.filter === c.key}" onclick="setFleetFilter('${c.key}')"
               title="${esc(c.sub)}"><i aria-hidden="true"></i>${esc(c.label)} <b>${c.num}</b></button>`).join('')}
     </div>
-    ${trouble.length ? `<div class="hs-trouble" role="list" aria-label="Требуют внимания">${trouble.slice(0, 8).map(d => `
-      <button class="hs-t" role="listitem" onclick="fleetJump('${esc(d.serial)}')"
-              title="Показать плитку"><b>${esc(d.name)}</b> ${esc(attentionReason(d))}</button>${
-          d.power && d.power.state === 'critical' && !d.power.acked ? `<button class="hs-t" onclick="powerAck('${esc(d.serial)}')"
-              title="${esc(t('power.vizhu_title'))}">${esc(t('power.vizhu'))}</button>` : ''}`).join('')}
-      ${trouble.length > 8 ? `<button class="hs-t more" onclick="setFleetFilter('warn')">ещё ${trouble.length - 8}</button>` : ''}
-    </div>` : ''}`;
+    ${trouble.some(d => d.power && d.power.state === 'critical' && !d.power.acked) ? `<div class="hs-trouble" aria-label="Критическое состояние питания">${trouble.filter(d => d.power && d.power.state === 'critical' && !d.power.acked).map(d => `<div class="hs-critical"><span><b>${esc(d.name)}</b> — ${esc(attentionReason(d))}</span><button class="sm" title="${esc(t('power.vizhu_title'))}" onclick="powerAck('${esc(d.serial)}')">${esc(t('power.vizhu'))}</button></div>`).join('')}</div>` : ''}`;
 }
 
 /* Клик по имени в списке внимания — к плитке: прокрутить и коротко подсветить. */
@@ -694,7 +704,11 @@ function renderFleetEmpty(box, count) {
 
     // Перерисовываем только при смене текста: блок живёт под курсором, а
     // renderFleet зовут каждые 2.5 с.
-    const html = S.devices.length ? emptyFiltered() : emptyNoDevices();
+    const html = S.devicesError && !S.devices.length ? emptyBig({
+        art: 'device', title: 'Не удалось загрузить телефоны',
+        text: 'Проверьте связь с фермой и попробуйте ещё раз.',
+        action: {label: t('common.retry'), icon: 'refresh', onClick: 'pollDevices(true)'},
+    }) : S.devices.length ? emptyFiltered() : emptyNoDevices();
     if (empty._html === html) return;
     empty._html = html;
     empty.innerHTML = html;
@@ -725,30 +739,42 @@ function emptyArt() {
   </svg>`;
 }
 
-/* Разметка та же, что у emptyBig() в core.js, но рисунок свой — поэтому
-   собирается здесь, а не через общий помощник. */
+/* Первый телефон: иллюстрация и три шага вместо пустой панели фильтров. */
 function emptyNoDevices() {
-    return `<div class="emptywrap"><div class="emptybig">${emptyArt()}
-  <h3>Ферма пуста — ни одного телефона</h3>
-  <p>Карточка появится сама, когда телефон подключится.</p>
-  <ol>
-    <li><b>1</b> Подключите телефон кабелем</li>
-    <li><b>2</b> Включите «Отладка по USB»</li>
-    <li><b>3</b> На телефоне нажмите «Разрешить»</li>
-  </ol>
-  <button class="sm" onclick="restartAdb(event)">
-    <svg class="ic"><use href="#i-refresh"/></svg><span>Переподключить телефоны</span></button></div></div>`;
+    return startPanel({image: 'assets/illustrations/farm-connect.png', eyebrow: 'Первый запуск',
+        title: t('fleet.empty_title'), text: 'Подключите телефон, а затем проверьте на нём первый сценарий.',
+        steps: [t('fleet.connect_usb'), t('fleet.enable_debugging'), t('fleet.allow_debugging')],
+        actions: [{label: t('connect.title'), onClick: 'deviceConnectOpen()'},
+            {label: t('fleet.refresh_devices'), onClick: 'refreshFleetDevices(event)'}],
+        options: [
+            {title: 'Подготовить сценарий', text: 'Выберите готовый шаблон — телефон понадобится при запуске.', onClick: "showView('gallery')"},
+            {title: 'Добавить аккаунты', text: 'Сохраните аккаунты заранее и назначьте их телефонам позже.', onClick: "showView('accounts')"},
+        ],
+    });
+}
+
+async function refreshFleetDevices(event) {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+        await pollDevices(true);
+    } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+    }
 }
 
 function emptyFiltered() {
     const hiddenOnly = !S.query && FLEET.filter === 'all' && !FLEET.group && !FLEET.tag;
-    return `<div class="emptywrap"><div class="emptybig">${emptyArt()}
-  <h3>${hiddenOnly ? 'Все телефоны скрыты' : 'Под фильтр ничего не подошло'}</h3>
+    return `<div class="emptywrap"><div class="emptybig">
+  <h3>${hiddenOnly ? t('fleet.hidden_all') : t('fleet.no_matches')}</h3>
   <p>${hiddenOnly
-        ? 'Вернуть их можно в разделе ниже.'
-        : 'Смените фильтр или очистите поиск.'}</p>
+        ? t('fleet.hidden_hint')
+        : t('fleet.no_matches_hint')}</p>
   ${hiddenOnly ? '' : `<button class="sm" onclick="resetFleetFilters()">
-    <svg class="ic"><use href="#i-x"/></svg>Сбросить фильтры</button>`}</div></div>`;
+    <svg class="ic"><use href="#i-x"/></svg>${t('jobs.reset_filters')}</button>`}</div></div>`;
 }
 
 function resetFleetFilters() {
@@ -792,7 +818,7 @@ function renderRunbar() {
             : FLEET.tag ? `Выбрать с тегом «${FLEET.tag}»` : 'Выбрать все');
     bar.hidden = !count;
     if (!count) return;
-    setText($('runCount'), `Выбрано телефонов: ${count}`);
+    setText($('runCount'), `Выбрано: ${count}`);
     disableWithReason($('runSync'), bulkTargets().length < 2, 'Нужно 2+ свободных телефона в сети');
 }
 

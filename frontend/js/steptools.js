@@ -1229,7 +1229,8 @@ function jobProgressHtml(job) {
 function jobStepsHtml(job) {
     const timeline = job.timeline || [];
     const info = job.status === 'failed' ? jobFailureInfo(job) : job.error_info;
-    if (!timeline.length && !info) return '';
+    const assisted = (job.operator_actions || []).length;
+    if (!timeline.length && !info && !assisted) return '';
     const chips = timeline.map(t => `<span class="jchip ${t.status}" title="${esc(t.label || '')}${t.secs != null ? ' · ' + t.secs + ' с' : ''}">${t.i + 1}</span>`).join('');
     const from = job.start_step ? `<span class="jnote">запуск с шага ${job.start_step + 1}</span>` : '';
     const speed = job.speed && job.speed < 1 ? `<span class="jnote">замедление ×${job.speed}</span>` : '';
@@ -1239,7 +1240,7 @@ function jobStepsHtml(job) {
     const list = jobStepListHtml(job);
     const strip = list ? (from || speed ? `<div class="jchips">${from}${speed}</div>` : '')
         : `<div class="jchips">${chips}${from}${speed}</div>`;
-    return `<div class="jsteps">${strip}${err}${list}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
+    return `<div class="jsteps">${assisted ? `<p class="jnote">${esc(t('jobs.assisted', {n: assisted}))}</p>` : ''}${strip}${err}${list}${job.status === 'failed' ? jobErrorDetails(job) : ''}</div>`;
 }
 
 /* Снимок экрана после каждого шага при проверке — по умолчанию да: на

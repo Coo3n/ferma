@@ -104,15 +104,15 @@ def test_patch_shape_accepted_by_normalize_target():
         repairParseSel('a=1, b="c"'), repairParseSel('a=1 b=2')]));""")
     full, sel_only, junk, parsed, bad = got
     assert full == {"sel": [{"text": 'Вой"ти', "instance": 2}, {"resourceId": "a:id/go"}],
-                    "text": ["Войти"], "at": [0.25, 0.5]}
+                    "text": ["Войти"], "at": [0.25, 0.5], "img": None}
     assert normalize_target(full) == full          # тот же валидатор, что на сервере
     # нет текстов -> text: [] стирает тексты старого шага (click_target
     # заменяет только присланные ключи)
-    assert sel_only == {"sel": [{"text": "x"}], "text": []}
+    assert sel_only == {"sel": [{"text": "x"}], "text": [], "img": None}
     assert normalize_target(sel_only) == sel_only
     # целиком пустая цель: ни одного ключа (сервер такую отверг бы 400)
     assert junk == {}
-    assert "img" not in full
+    assert full["img"] is None
     assert parsed == {"a": 1, "b": "c"} and bad is None
 
 
@@ -155,7 +155,7 @@ def test_recNoteTap_builds_same_step_as_before():
                  {"call": "click", "args": 'resourceId="i"', "matches": 1}],
         "note": "«Ок»", "bounds": [0.1, 0.2, 0.3, 0.4], "shot": "data:shot",
         "texts": ["Ок", "ок-кнопка"], "point": [0.2, 0.3],
-        "warn": "под это описание подходит 2 элемента — шаг может нажать не то; элемент узнаётся ненадёжно — на другом телефоне может не найтись",
+        "warn": "Подходящих элементов: 2. Шаг может выбрать другой.; Ненадёжный способ поиска: элемент может не найтись на другом телефоне",
         "param": None}
 
 
@@ -260,7 +260,7 @@ const RECIPE = () => ({meta: {}, params: {}, screen_width: 1080, assets: {},
 const NODE = {id: 0, target: 0, selectors: [{call: 'click', args: 'text="Ок"', matches: 1}],
     bounds: [0.1, 0.2, 0.3, 0.4], text: 'Ок', description: '', resourceId: '', 'class': 'a.B', clickable: true};
 const DUMP = () => ({screenshot: 'data:x', nodes: [NODE]});
-const RK = '/api/recorder/recipe/k', SAVE = '/api/recorder/save', DECIDE = '/api/jobs/j1/decide';
+const RK = '/api/recorder/recipe/k?job_id=j1', SAVE = '/api/recorder/save', DECIDE = '/api/jobs/j1/decide';
 const open = mode => repairOpen({mode, scenarioKey: 'k', stepIndex: 0, dumpUrl: '/dump', jobId: 'j1', title: 't'});
 async function loaded(mode, recipe) {
     const p = open(mode);
@@ -446,7 +446,7 @@ def test_on_done_not_leaked_to_next_dialog():
     const s = repairSubmit();
     H.settle('api:' + RK, RECIPE()); await tick();
     closeModal();                                   // закрыли посреди сохранения
-    const p = repairOpen({mode: 'fail', scenarioKey: 'k', stepIndex: 0, dumpUrl: '/dump', title: 't',
+    const p = repairOpen({mode: 'fail', scenarioKey: 'k', stepIndex: 0, dumpUrl: '/dump', jobId: 'j1', title: 't',
         onDone: () => fired.push('B')});
     H.settle('api:' + RK, RECIPE()); H.settle('api:/dump', DUMP()); await p; await tick();
     H.http(SAVE, 200, {}); await s; await tick();
@@ -549,9 +549,9 @@ def test_decide_без_цели_при_пустом_патче_и_text_толь�
     for i in (0, 1):
         patch, body = got[i]
         assert patch == {} and body == {"decision": "retry"}     # target не шлётся
-    assert got[2][0] == {"sel": [{"text": "x"}], "text": []}     # стирает старые тексты
-    assert got[3][0] == {"at": [0.1, 0.2], "text": []}
-    assert got[4][0] == {"text": ["Войти"]}
+    assert got[2][0] == {"sel": [{"text": "x"}], "text": [], "img": None}     # стирает старые тексты
+    assert got[3][0] == {"at": [0.1, 0.2], "text": [], "img": None}
+    assert got[4][0] == {"text": ["Войти"], "img": None}
     assert got[5][0]["text"] == ["a"]
     for patch, body in got:
         if patch:

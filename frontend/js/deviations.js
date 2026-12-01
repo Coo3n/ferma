@@ -12,11 +12,12 @@
 
 const DEVIATIONS_LIMIT = 60;
 
-/* Подписи видов. Ключи — те же строки, что в farm/deviations.py: список там
-   закрытый, и незнакомый вид означает, что сервер и интерфейс разъехались. */
+/* Подписи видов из farm/deviations.py. hold_history — только отображение
+   сохранённой остановки, для которой нет подтверждённого ожидания сейчас. */
 const DEVIATION_KIND = {
     fail: {label: 'Сценарий упал', many: 'Падения', hint: 'сценарий остановился'},
     hold: {label: 'Ждёт решения', many: 'Ждут решения', hint: 'запуск ждёт на шаге'},
+    hold_history: {label: 'Остановка в истории', many: 'История остановок', hint: 'этот эпизод ожидания завершён'},
     escape: {label: 'Пройдено вслепую', many: 'Вслепую', hint: 'незнакомый экран обошли наугад'},
     branch: {label: 'Новый экран', many: 'Новые экраны', hint: 'развилка не узнала экран'},
     lost: {label: 'Сбился с пути', many: 'Сбился', hint: 'приложение закрылось или экран застыл'},
@@ -51,11 +52,13 @@ function renderDeviationKinds(list) {
     const box = $('dvnKinds');
     if (!box) return;
     const counts = {};
-    list.forEach(d => { counts[d.kind] = (counts[d.kind] || 0) + 1; });
-    const kinds = Object.keys(DEVIATION_KIND).filter(k => counts[k]);
-    setHTML(box, `<select aria-label="${esc(t('problems.tip_problemy'))}" onchange="setDeviationFilter(this.value)">
-        <option value="">${esc(t('runs.all_problems', {n:list.length}))}</option>${kinds.map(k => `<option value="${k}"${DVN.kind === k ? ' selected' : ''}>${esc(DEVIATION_KIND[k].many)} · ${counts[k]}</option>`).join('')}</select>`
-        + `<button class="hs-f${DVN.unseenOnly ? ' on' : ''}" aria-pressed="${DVN.unseenOnly}" onclick="toggleDeviationUnseen()">${esc(t('problems.unseen_only'))}</button>`);
+    list.forEach(d => { const kind = deviationDisplayKind(d); counts[kind] = (counts[kind] || 0) + 1; });
+    const kinds = Object.keys(DEVIATION_KIND).filter(k => counts[k] || DVN.kind === k);
+    const label = DVN.kind ? `${DEVIATION_KIND[DVN.kind]?.many || 'Проблемы'} · ${counts[DVN.kind] || 0}` : t('runs.all_problems', {n:list.length});
+    setHTML(box, `<details class="runs-more dvn-filter-menu" data-runs-menu><summary class="btn sm"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span>${esc(label)}${DVN.unseenOnly?' · непрочитанные':''}</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="runs-more-body">
+      <label class="dvn-kind-field">Тип проблемы<select aria-label="${esc(t('problems.tip_problemy'))}" onchange="setDeviationFilter(this.value)">
+        <option value="">${esc(t('runs.all_problems', {n:list.length}))}</option>${kinds.map(k => `<option value="${k}"${DVN.kind === k ? ' selected' : ''}>${esc(DEVIATION_KIND[k].many)} · ${counts[k] || 0}</option>`).join('')}</select></label>
+      <label class="dvn-unseen"><input type="checkbox" ${DVN.unseenOnly ? 'checked' : ''} onchange="toggleDeviationUnseen()">${esc(t('problems.unseen_only'))}</label></div></details>`);
 }
 
 function deviationAge(at) {
@@ -86,7 +89,7 @@ function deviationActions(item) {
         secondary.push(`<button class="sm" onclick="deviationSeen('${item.id}')">${esc(t('runs.mark_read'))}</button>`);
     }
     secondary.push(`<button class="sm danger" onclick="deviationDelete('${item.id}')">${esc(t('runs.remove_problem'))}</button>`);
-    return out.join('') + runMoreHtml((item.detail ? `<p>${esc(item.detail)}</p>` : '') + secondary.join(''));
+    return out.join('') + runMoreHtml((item.detail ? `<p>${esc(item.detail)}</p>` : '') + secondary.join(''), undefined, true);
 }
 
 /* Задача ещё стоит и ждёт ответа? Решать можно только пока держится
@@ -94,7 +97,13 @@ function deviationActions(item) {
    про это знает журнал задач, а не строка отклонения — она написана один раз
    в момент остановки. */
 function stillHeld(item) {
-    return (S.jobs || []).some(job => job.id === item.job_id && job.status === 'held');
+    return (S.jobs || []).some(job => job.id === item.job_id && job.status === 'held'
+        && job.held_at === item.held_at);
+}
+
+/* Тип события неизменяем; текущую необходимость решения знает журнал. */
+function deviationDisplayKind(item) {
+    return item.kind === 'hold' && !stillHeld(item) ? 'hold_history' : item.kind;
 }
 
 /* Какая починка шага возможна у отклонения. step_index >= 0 бывает только у
@@ -126,6 +135,7 @@ function deviationRepairFail(id) {
     if (!item || deviationRepairMode(item) !== 'fail') return;
     callRepair({
         mode: 'fail',
+        jobId: item.job_id,
         scenarioKey: item.scenario_key,
         stepIndex: item.step_index,
         dumpUrl: '/api/deviations/' + encodeURIComponent(item.id) + '/dump',
@@ -144,12 +154,17 @@ function deviationRepairHold(id) {
         toast('этого запуска уже нет в журнале', 'bad');
         return;
     }
+    if (!stillHeld(item)) {
+        toast('этот запуск больше не ждёт решения на выбранном шаге', 'bad');
+        return;
+    }
     callRepair({
         mode: 'hold',
         scenarioKey: item.scenario_key,
         stepIndex: item.step_index,
         dumpUrl: '/api/devices/' + encodeURIComponent(job.serial) + '/inspect',
         jobId: item.job_id,
+        heldAt: item.held_at,
         miss: parseMiss(item),
         title: item.title,
         onDone: () => deviationSeen(item.id),
@@ -294,7 +309,7 @@ function openDeviationShot(id) {
    по клику. */
 function deviationGroupKey(item) {
     return (item.kind === 'hold' && !item.seen)
-        ? `${item.title}\u0000${item.scenario_key || ''}`
+        ? `${deviationDisplayKind(item)}\u0000${item.title}\u0000${item.scenario_key || ''}`
         : null;
 }
 
@@ -351,7 +366,10 @@ function deviationGroupCard(group) {
    одна кнопка, остальное мелкими ссылками. Раньше всё шло одним весом:
    бейдж капсом, заголовок, мета через точки — сплошной текст. */
 function deviationCard(item) {
-    const kind = DEVIATION_KIND[item.kind] || {label: item.kind, hint: ''};
+    const displayKind = deviationDisplayKind(item);
+    const kind = DEVIATION_KIND[displayKind] || {label: item.kind, hint: ''};
+    const hint = displayKind === 'hold_history' && !(S.jobs || []).some(job => job.id === item.job_id)
+        ? 'запуск не найден в загруженном журнале; текущий статус неизвестен' : kind.hint;
     const devices = item.devices || [];
     const phones = devices.length
         ? `${devices.length} ${declOfNum(devices.length, ['телефон', 'телефона', 'телефонов'])}` : '';
@@ -361,10 +379,10 @@ function deviationCard(item) {
        решения; длинный технический заголовок и ссылки рядом были бы вторым
        экземпляром того же. */
     const waiting = item.kind === 'hold' && stillHeld(item);
-    return `<article class="dvn dvn--${esc(item.kind)} ${item.seen ? 'seen' : ''} ${thumb ? 'has-shot' : ''}">
+    return `<article class="dvn dvn--${esc(displayKind)} ${item.seen ? 'seen' : ''} ${thumb ? 'has-shot' : ''}">
     ${thumb}
     <div class="dvn-main">
-      <div class="dvn-kind" title="${esc(kind.hint)}"><i aria-hidden="true"></i>${esc(kind.label)}</div>
+      <div class="dvn-kind" title="${esc(hint)}"><i aria-hidden="true"></i>${esc(kind.label)}</div>
       ${waiting ? `<h3 class="dvn-title">${esc(item.scenario_name || '')}</h3>` : `<h3 class="dvn-title">${esc(item.title)}</h3>`}
       ${dvnMeta(item, waiting, phones, step)}
       ${deviationRepairButton(item)}
@@ -396,6 +414,10 @@ function refreshDeviationAges() {
 }
 
 async function pollDeviations() {
+    if (typeof failureClustersMount === 'function') {
+        failureClustersMount();
+        void failureClustersPoll();
+    }
     let data;
     try {
         data = await api(`/api/deviations?limit=${DEVIATIONS_LIMIT}`);
@@ -421,8 +443,9 @@ async function pollDeviations() {
 
 function renderDeviations() {
     const all = S.deviations || [];
+    $('view-deviations')?.classList.toggle('dvn-empty', !!S.deviationsLoaded && all.length === 0);
     renderDeviationKinds(all);
-    const list = all.filter(d => (!DVN.kind || d.kind === DVN.kind) && (!DVN.unseenOnly || !d.seen));
+    const list = all.filter(d => (!DVN.kind || deviationDisplayKind(d) === DVN.kind) && (!DVN.unseenOnly || !d.seen));
     setHTML($('dvnList'), list.length
         ? groupDeviations(list).map(deviationGroupCard).join('')
         /* Пусто здесь значит «всё хорошо» — единственная заглушка без
@@ -430,10 +453,10 @@ function renderDeviations() {
         : (DVN.kind || DVN.unseenOnly) ? emptyBig({
             art:'calm', title:t('problems.no_matches'), text:t('problems.no_matches_hint'),
             action:{label:t('jobs.reset_filters'), icon:'refresh', onClick:'resetDeviationFilters()'},
-        }) : emptyBig({
-            art: 'calm',
-            title: 'Проблем нет',
-            text: 'Сюда попадут падения и незнакомые экраны.',
+        }) : startPanel({
+            image: 'assets/illustrations/farm-ready.png', eyebrow: 'Контроль запусков',
+            title: t('problems.empty_title'), text: t('problems.empty_hint'),
+            actions: [{label: 'Открыть запуски', onClick: "showView('jobs')"}],
         }));
     refreshDeviationAges();
 }
@@ -464,7 +487,8 @@ function teachDeviation(id) {
     const item = findDeviation(id);
     if (!item) return;
     deviationSeen(id);
-    teachDetour(item.job_id, item.obstacle_file);
+    teachDetour(item.job_id, item.obstacle_file,
+        item.kind === 'hold' ? (item.held_at ?? null) : null);
 }
 
 async function deviationToJob(id) {

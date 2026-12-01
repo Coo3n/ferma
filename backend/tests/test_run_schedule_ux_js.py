@@ -10,7 +10,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const which=process.argv[1],root=process.argv[2],nodes={},calls=[];let focused='';
 const el=id=>nodes[id]||=( {id,value:'',textContent:'',innerHTML:'',disabled:false,hidden:false,dataset:{},attrs:{},
  setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},getAttribute(k){return this.attrs[k]},
- focus(){focused=id},insertAdjacentElement(){},appendChild(){},querySelector(){return null},querySelectorAll(){return []}} );
+ focus(){focused=id},closest(){return null},insertAdjacentElement(){},appendChild(){},querySelector(){return null},querySelectorAll(){return []}} );
 for(const id of ['rdScen','rdGo','rdCheck','rdTrialRow','rdRepeat','rdFormError','schForm','schName','schScen','schGroup','schTag','schFrom','schTo','schRuns','schFormError','schPhones','schDays'])el(id);
 nodes.rdScen.value=nodes.schScen.value='demo';nodes.rdRepeat.value='1';
 nodes.schName.value='Смена';nodes.schFrom.value='10:00';nodes.schTo.value='14:00';nodes.schRuns.value='2';
@@ -42,6 +42,15 @@ vm.runInContext("RD.picked=new Set(['a']);",c);
    nodes.rdRepeat.value=which.endsWith('zero')?'0':'1.5';
    await c.rdGo();assert.equal(calls.length,0,'invalid repeat sent to server');
    assert.equal(focused,'rdRepeat');assert.equal(nodes.rdRepeat.attrs['aria-invalid'],'true');
+ }else if(which==='plan-clock'){
+   const plan=c.schPlanHtml({working:true,phones:[{name:'Phone',online:true,slots:[
+     {at:0,time:'10:30',status:'wait',note:'phone busy'}]}]});
+   assert.ok(plan.includes('>10:30</time>'),'server clock must be visible, not reinterpreted in browser timezone');
+   assert.ok(plan.includes('phone busy'),'reason is readable without hover');
+   assert.equal(c.schWhen(Date.now()/1000+3*86400,'03.12 в 10:30 MSK'),'03.12 в 10:30 MSK');
+   const paused=c.schPlanHtml({enabled:false,working:true,phones:[{name:'Phone',online:true,slots:[{at:0,time:'10:30',status:'wait'}]}]});
+   assert.ok(paused.includes('Выключено') && paused.includes('Не запустится'));
+   assert.ok(!paused.includes('Ожидает'),'disabled schedule must not promise a pending launch');
  }else{
    if(which==='name')nodes.schName.value='   ';
    if(which==='days')days=[];
@@ -63,7 +72,7 @@ vm.runInContext("RD.picked=new Set(['a']);",c);
 
 
 @pytest.mark.parametrize('case', ['run-loading', 'run-retry', 'run-repeat-zero', 'run-repeat-fraction',
-                                 'name', 'days', 'time', 'runs', 'fraction', 'group', 'phones', 'valid'])
+                                 'name', 'days', 'time', 'runs', 'fraction', 'group', 'phones', 'valid', 'plan-clock'])
 def test_run_schedule_recovery(case):
     result = subprocess.run([require_node(), '-e', SCRIPT, case, str(ROOT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

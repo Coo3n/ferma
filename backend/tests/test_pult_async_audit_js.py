@@ -28,6 +28,20 @@ const rec=()=>vm.runInContext('PULT.rec',c);
  }else if(scenario==='paste-normal'){
    const p=c.pultPaste();clipResolve('hello');await p;
    assert.deepEqual(actions,[{serial:'a',type:'text',value:'hello'}]);
+ }else if(scenario==='recents-close-switch'){
+   const box={innerHTML:'',querySelector:()=>null},messages=[];let finishClose;
+   c.$=id=>id==='pultRecents'?box:null;c.esc=String;c.appLabel=p=>p;
+   c.toast=message=>messages.push(message);
+   c.actSend=(serial,p)=>{actions.push({serial,...p});return actions.length===1
+     ?new Promise(resolve=>finishClose=resolve):Promise.resolve({ok:true});};
+   c.act=p=>c.actSend(c.S.active,p);
+   const loading=c.pultRecents();requests[0].resolve(['app.first','app.second']);await loading;
+   const closing=box.onclick({target:{closest:()=>({hasAttribute:()=>true})}});
+   c.S.active='b';box.innerHTML='Phone B';finishClose({ok:true});await closing;
+   assert.deepEqual(actions,[{serial:'a',type:'close_recent',package:'app.first'}],
+     'remaining apps must not be closed on the newly selected phone');
+   assert.equal(requests.length,1,'old action must not refresh the new phone');
+   assert.equal(messages.length,0,'interrupted batch must not claim all apps were closed');
  }else if(scenario==='start-switch'){
    const p=c.pultRecord();c.S.active='b';requests[0].resolve({limit:180});await p;
    assert.notEqual(rec(),'b','recording response from a marked b recording');
@@ -59,7 +73,7 @@ const rec=()=>vm.runInContext('PULT.rec',c);
 """
 
 
-@pytest.mark.parametrize('scenario', ['paste-switch', 'paste-normal', 'start-switch', 'start-duplicate',
+@pytest.mark.parametrize('scenario', ['paste-switch', 'paste-normal', 'recents-close-switch', 'start-switch', 'start-duplicate',
                                       'restore-stale', 'stop-switch', 'stop-error', 'start-retry'])
 def test_pult_async(scenario):
     result = subprocess.run([require_node(), '-e', SCRIPT, scenario, str(ROOT)], capture_output=True, text=True)

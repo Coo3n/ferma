@@ -269,13 +269,13 @@ def test_лимит_на_сутки_в_потоках(monkeypatch):
 
 # ------------------------------------------------------------------ обучение
 
-def test_обучение_патч_и_память(monkeypatch):
+def test_ответ_модели_ещё_не_патч_и_не_память(monkeypatch):
     включить()
     модель(monkeypatch, GO)
     ctx = Ctx()
     hit = locate.locate(ctx, WHAT)
-    assert hit and ctx.vlm_patch == {"sel": [{"resourceId": "com.app:id/go"}]}
-    assert learn.lookup("k1") == [{"resourceId": "com.app:id/go"}]
+    assert hit and not getattr(ctx, 'vlm_patch', None)
+    assert learn.lookup("k1") == []
     kinds = [d["kind"] for d in dv.deviations.list()]
     assert dv.VLM_ASSIST in kinds
 
@@ -290,7 +290,7 @@ def test_без_узла_только_факт(monkeypatch):
     assert not hasattr(ctx, "vlm_patch") and learn.lookup("k1") == []
 
 
-def test_следующий_телефон_находит_селектором_без_вызова(monkeypatch):
+def test_без_версии_и_выполненного_тапа_нет_переиспользования(monkeypatch):
     включить()
     calls = модель(monkeypatch, GO)
     first = Ctx()
@@ -303,7 +303,7 @@ def test_следующий_телефон_находит_селектором_�
     second = Ctx()
     second.find = lambda timeout=1.0, **s: El() if s == {"resourceId": "com.app:id/go"} else None
     hit = resolve.resolve(second, text=["Продолжить"], timeout=0.1)
-    assert hit.layer == "selector" and len(calls) == 1
+    assert hit.layer == "vlm" and len(calls) == 2
 
 
 def test_resolve_зовёт_vlm_перед_точкой(monkeypatch):

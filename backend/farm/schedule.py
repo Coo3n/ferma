@@ -37,7 +37,8 @@ CATCHUP_SPREAD_S = 5 * 60
 MAX_RUNS = 10
 TARGET_KINDS = ("all", "group", "tag", "serials")
 
-WAIT, STARTED, SKIPPED = "wait", "started", "skipped"
+WAIT, STARTED, SKIPPED, UNKNOWN = "wait", "started", "skipped", "unknown"
+BLOCKED_NOTE = "Есть запуск с неизвестным исходом. Новые запуски на этом телефоне приостановлены."
 
 
 class SaveError(OSError):
@@ -224,7 +225,23 @@ class Scheduler:
     def _save(self) -> None:
         today = self.clock().date()
         keep = {(today - timedelta(days=1)).isoformat(), today.isoformat()}
-        self._state = {k: v for k, v in self._state.items() if k.rsplit("|", 1)[-1] in keep}
+        retained = {}
+        for key, phones in self._state.items():
+            if key.rsplit("|", 1)[-1] in keep:
+                retained[key] = phones
+                continue
+            # A recent review is also the cutoff for today's pending slots,
+            # even when the uncertain dispatch itself happened long ago.
+            unknown = {
+                serial: {at: st for at, st in slots.items() if st["status"] == UNKNOWN and (
+                    st.get("reviewed_at") is None or
+                    datetime.fromtimestamp(st["reviewed_at"]).date().isoformat() in keep)}
+                for serial, slots in phones.items()}
+
+            unknown = {serial: slots for serial, slots in unknown.items() if slots}
+            if unknown:
+                retained[key] = unknown
+        self._state = retained
         try:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"schedules": self._items, "state": self._state,
@@ -296,6 +313,47 @@ class Scheduler:
                 self._save()
             return n
 
+    def _unknown_slots(self, sid: str):
+        for key, phones in self._state.items():
+            if not key.startswith(sid + "|"):
+                continue
+            day = key.rsplit("|", 1)[-1]
+            for serial, slots in phones.items():
+                for at, st in slots.items():
+                    if st["status"] == UNKNOWN:
+                        yield day, serial, int(at), st
+
+    def _review_limits(self, sid: str) -> tuple[set[str], dict[str, float]]:
+        blocked, since = set(), {}
+        for _, serial, _, st in self._unknown_slots(sid):
+            reviewed = st.get("reviewed_at")
+            if reviewed is None:
+                blocked.add(serial)
+            else:
+                since[serial] = max(since.get(serial, 0), reviewed)
+        return blocked, since
+
+    def acknowledge(self, sid: str, day: str, serial: str, at: int) -> None:
+        """Allow only future slots; the reviewed dispatch remains UNKNOWN."""
+        if not isinstance(day, str) or not isinstance(serial, str) or not serial:
+            raise ValueError("Укажите дату, телефон и момент неизвестного запуска.")
+        try:
+            valid_day = Date.fromisoformat(day).isoformat() == day
+        except ValueError:
+            valid_day = False
+        if not valid_day or type(at) not in (int, float) or (isinstance(at, float) and not at.is_integer()):
+            raise ValueError("Неверная дата или момент неизвестного запуска.")
+        with self._edit():
+            if not any(s["id"] == sid for s in self._items):
+                raise KeyError(sid)
+            slot = self._state.get(f"{sid}|{day}", {}).get(serial, {}).get(str(int(at)))
+            if slot is None:
+                raise KeyError("запуск не найден")
+            if slot["status"] != UNKNOWN:
+                raise ValueError("У этого запуска нет неизвестного исхода.")
+            if slot.get("reviewed_at") is None:
+                slot["reviewed_at"] = self.clock().timestamp()
+
     # ---- план со статусами
     def _slot(self, sid: str, day: Date, serial: str, at: datetime) -> dict:
         key = f"{sid}|{day.isoformat()}"
@@ -316,26 +374,47 @@ class Scheduler:
             by_serial = {d.serial: d for d in devices}
             start, end = _window_dt(sched, day)
             phones = []
+            blocked, _ = self._review_limits(sid)
             for serial in target_serials(sched, devices):
                 dev = by_serial.get(serial)
                 slots = []
                 for at in plan_times(sched, day, serial):
                     st = self._peek(sid, day, serial, at)
-                    slots.append({"at": at.timestamp(), "status": st["status"],
-                                  "note": st.get("note", ""), "job": st.get("job"),
-                                  "retry": st.get("retry")})
+                    note = BLOCKED_NOTE if st["status"] == WAIT and serial in blocked else st.get("note", "")
+                    slots.append({"at": at.timestamp(), "time": at.strftime("%H:%M"), "status": st["status"],
+                                  "note": note, "job": st.get("job"),
+                                  "retry": st.get("retry"), "reviewed_at": st.get("reviewed_at")})
                 phones.append({"serial": serial, "name": dev.name if dev else serial,
                                "online": bool(dev and dev.online), "slots": slots})
-            return {"id": sid, "date": day.isoformat(), "working": day.weekday() in sched["days"],
+            # Editing days/window/targets can remove an uncertain dispatch
+            # from the generated plan, but must not hide its review notice.
+            visible = {(phone["serial"], int(slot["at"]))
+                       for phone in phones for slot in phone["slots"]}
+            unresolved = []
+            for state_day, serial, at, st in self._unknown_slots(sid):
+                if st.get("reviewed_at") is not None or (serial, at) in visible:
+                    continue
+                dev = by_serial.get(serial)
+                unresolved.append({"serial": serial, "name": dev.name if dev else serial,
+                                   "at": at, "date": state_day, "note": st.get("note", ""),
+                                   "reviewed_at": st.get("reviewed_at")})
+            unresolved.sort(key=lambda slot: (slot["at"], slot["serial"]))
+            return {"id": sid, "date": day.isoformat(), "enabled": sched["enabled"],
+                    "working": day.weekday() in sched["days"],
                     "window": {"from": start.timestamp(), "to": end.timestamp()},
-                    "phones": phones}
+                    "phones": phones, "unresolved": unresolved}
 
     def next_run(self, sched: dict, now: datetime | None = None) -> float | None:
         """Ближайший момент, когда смена кого-то запустит."""
+        with self._lock:
+            return self._next_run_locked(sched, now)
+
+    def _next_run_locked(self, sched: dict, now: datetime | None = None) -> float | None:
         now = now or self.clock()
         if not sched["enabled"]:
             return None
-        serials = target_serials(sched, self.registry.all())
+        blocked, review_since = self._review_limits(sched["id"])
+        serials = [serial for serial in target_serials(sched, self.registry.all()) if serial not in blocked]
         if not serials:
             return None
         best = None
@@ -345,7 +424,7 @@ class Scheduler:
         for serial in serials:
             for at in plan_times(sched, today, serial):
                 st = self._peek(sched["id"], today, serial, at)
-                if st["status"] != WAIT or at.timestamp() < since or now >= end:
+                if st["status"] != WAIT or at.timestamp() < max(since, review_since.get(serial, 0)) or now >= end:
                     continue
                 t = max(at.timestamp(), st.get("retry") or 0, now.timestamp())
                 best = t if best is None else min(best, t)
@@ -376,7 +455,10 @@ class Scheduler:
                     continue
                 since = self._since.get(sched["id"], 0)
                 batch = f"sch-{sched['id']}-{day.isoformat()}"
+                blocked, review_since = self._review_limits(sched["id"])
                 for serial in target_serials(sched, devices):
+                    if serial in blocked:
+                        continue
                     submitted = False
                     for at in plan_times(sched, day, serial):
                         if at > now:
@@ -384,8 +466,8 @@ class Scheduler:
                         st = self._slot(sched["id"], day, serial, at)
                         if st["status"] != WAIT:
                             continue
-                        if at.timestamp() < since:
-                            st.update(status=SKIPPED, note="смену создали или изменили позже")
+                        if at.timestamp() < max(since, review_since.get(serial, 0)):
+                            st.update(status=SKIPPED, note="смену создали, изменили или разрешили позже")
                             changed = True
                             continue
                         if now >= end:
@@ -411,14 +493,30 @@ class Scheduler:
                             st.update(note=reason, retry=ts + RETRY_S)
                             changed = True
                             continue
+                        # Persist the no-replay claim before handing work to the
+                        # runner. A crash can happen after enqueue but before the
+                        # returned job ID is saved; that outcome needs review.
+                        before_claim = dict(st)
+                        st.update(status=UNKNOWN, note="Передача задачи прервана: исход неизвестен. "
+                                  "Автоматический повтор отключён.")
+                        st.pop("retry", None)
+                        try:
+                            self._save()
+                        except BaseException:
+                            st.clear()
+                            st.update(before_claim)
+                            raise
                         try:
                             jobs = self.runner.submit(sched["scenario"], [serial],
                                                       params=dict(sched.get("params") or {}),
                                                       batch=batch)
+                            if len(jobs) != 1:
+                                raise RuntimeError("планировщик не получил одну принятую задачу")
                         except Exception as e:  # noqa: BLE001
-                            st.update(status=SKIPPED, note=f"не запустился: {e}")
+                            st.update(status=UNKNOWN, note=f"Исход передачи задачи неизвестен: {e}. "
+                                      "Автоматический повтор отключён.")
                             changed = True
-                            continue
+                            break
                         st.update(status=STARTED, note="", job=jobs[0].id if jobs else None)
                         st.pop("retry", None)
                         submitted = True

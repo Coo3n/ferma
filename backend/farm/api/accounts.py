@@ -76,7 +76,8 @@ def unbind_accounts(ids: list = Body(..., embed=True)):
 @router.post("/autobind")
 def autobind(platform: str = Body(...), serials: list[str] | None = Body(None)):
     """Без serials — раздаём всем телефонам фермы."""
-    serials = serials or [d.serial for d in registry.all()]
+    if serials is None:
+        serials = [d.serial for d in registry.all()]
     return {"ok": True, "count": accounts.auto_bind(platform, serials)}
 
 

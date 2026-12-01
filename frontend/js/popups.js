@@ -11,7 +11,7 @@
    Где видно: подвал конструктора (popSideHtml), страница сценария
    (popScenarioLoad), карточка «ждёт решения» («Это мешающее окно»). */
 
-const POP = {edit: null};
+const POP = {edit: null, scenRequest: 0, scenEpoch: 0};
 
 /* ------------------------------------------------ слова для человека */
 
@@ -137,7 +137,7 @@ function popEditToggle(id) {
 function popRerender() {
     if ($('vpSide') && $('modal').classList.contains('on')) vpRender();
     if (window.recSchemeSideLoad && $('recSide') && $('recSide').open) recSchemeSideLoad();
-    if (POP.scenKey && $('scPopups') && !$('scPopups').hidden) popScenarioLoad(POP.scenKey);
+    if (POP.scenKey && $('scPopups') && S.view === 'scen') popScenarioLoad(POP.scenKey);
 }
 
 async function popEditSave(name, package_) {
@@ -228,19 +228,27 @@ function popSideHtml(карта, package_) {
 
 async function popScenarioLoad(key) {
     const box = $('scPopups');
-    if (!box) return;
+    if (!box || S.scenario !== key) return;
+    if (POP.scenKey !== key) POP.scenEpoch++;
     POP.scenKey = key;
+    const request = ++POP.scenRequest;
+    const current = () => request === POP.scenRequest && POP.scenKey === key
+        && S.scenario === key && $('scPopups') === box;
     let info;
     try {
         info = await api('/api/detours/scenario/' + encodeURIComponent(key));
     } catch (e) {
-        if (POP.scenKey === key) box.hidden = true;
+        if (current()) box.hidden = true;
         return;
     }
-    if (POP.scenKey !== key) return;
+    if (!current()) return;
     POP.rules = info.rules || [];
     POP.lastPkg = (info.packages || [])[0] || '';
-    box.hidden = false;
+    box.hidden = !POP.rules.length;
+    if (box.hidden) {
+        setHTML(box, '');
+        return;
+    }
     setHTML(box, `<div class="pop pop-scen">
       <div class="pop-head">
         <div><b>${esc(t('pop.zagolovok'))}</b>
@@ -250,16 +258,20 @@ async function popScenarioLoad(key) {
       </div>
       ${!info.off && POP.rules.length ? `<ol class="pop-rules">${POP.rules.map(popRuleRow).join('')}</ol>` : ''}
     </div>`);
-    if (window.coachOnce) coachOnce('scenpop', 'scen');
 }
 
 async function popScenarioToggle(key, off) {
+    const box = $('scPopups'), epoch = POP.scenEpoch;
+    const current = () => POP.scenEpoch === epoch && POP.scenKey === key
+        && S.scenario === key && $('scPopups') === box;
+    if (!box || !current()) return;
     try {
         await post('/api/detours/scenario/' + encodeURIComponent(key), {off});
+        if (!current()) return;
         toast(off ? t('pop.vyklyucheny_toast') : t('pop.vklyucheny_toast'), 'ok');
-        popScenarioLoad(key);
+        await popScenarioLoad(key);
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
     }
 }
 
@@ -269,31 +281,64 @@ function popNew(package_, serial) {
     Object.assign(POP, {pkg: package_ || '', act: 'click', run: '', scope: 'app'});
     vpOpen({
         title: t('pop.novoe'),
+        context: 'popup-rule',
         serial,
         mode: 'element',
-        side: v => vpChoiceHtml(t('pop.uznavat_po')) + (v.choice ? `<div class="pop-form">
+        side: v => popChoiceHtml(v) + (v.choice ? `<div class="pop-form">
             ${popActSeg(POP.act, POP.run, 'POP.act', 'POP.run', 'vpRender()')}
             ${popScopeSeg(POP.scope, (v.node && v.node.package) || POP.pkg, 'POP.scope', 'vpRender()')}</div>` : ''),
         acts: v => `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>
-            <button class="primary" onclick="popSave()" ${v.choice ? '' : 'disabled'}>${esc(t('pop.sohranit'))}</button>`,
+            ${v.choice ? `<button class="primary" onclick="popSave()" ${POP.saving?.token === v.token ? 'disabled' : ''}>${esc(POP.saving?.token === v.token ? t('pult.sohranyayu') : t('pop.sohranit'))}</button>` : ''}`,
     });
 }
 
+function popChoiceHtml(v) {
+    if (v.node && v.choice) return vpChoiceHtml(t('pop.uznavat_po'));
+    if (v.node && v.list?.length) return `<div class="pop-pick-guide" role="status"><h3>Этот элемент нельзя использовать для правила</h3><p>Выберите другую кнопку на снимке или из списка под ним.</p></div>`;
+    if (v.list?.length) return `<div class="pop-pick-guide"><h3>Выберите кнопку на снимке</h3>
+      <p>Например, «Закрыть» или «Не сейчас». Затем укажите, что делать при появлении этого окна.</p>
+      <p class="ai-note">Кнопку можно выбрать на снимке или из списка под ним.</p></div>`;
+    return `<div class="pop-pick-guide" role="status"><h3>Кнопки на этом экране не распознаны</h3>
+      <p>Откройте окно, которое мешает сценарию, и обновите снимок. После распознавания можно выбрать кнопку для правила.</p>
+      <button class="primary" onclick="vpOpen({...VP.opts, serial: VP.serial})">${recIcon('refresh')}Обновить снимок</button>
+      <p class="ai-note">Если кнопки снова не найдены, правило по этому снимку создать нельзя.</p></div>`;
+}
+
 async function popSave() {
+    const token = VP.token, side = $('vpSide');
+    const current = () => VP.token === token && side?.isConnected
+        && $('vpSide') === side && $('modal').classList.contains('on');
+    if (!current() || POP.saving?.token === token) return;
     const when = repairParseSel(VP.choice);
     if (!when) return;
+    // Фиксируем выбранное правило до вырезки: за время await picker может смениться.
+    const node = VP.node;
+    const name = (recNodeLabel(node) || t('pop.okno')).replace(/^«(.*)»$/, '$1');
     const run = POP.run || (popRunnable()[0] || {}).key;
     const action = POP.act === 'back' ? {key: 'back'} : POP.act === 'run' ? {run} : {click: when};
-    const pkg = POP.scope === 'all' ? '' : ((VP.node && VP.node.package) || POP.pkg || '');
-    const img = VP.node ? await vpCrop(VP.node, 1.2) : '';
+    const pkg = POP.scope === 'all' ? '' : (node?.package || POP.pkg || '');
+    const context = {serial: VP.serial, scenario: REC.edit?.key || '', package: pkg};
+    const saving = {token};
+    POP.saving = saving;
+    vpRender();
     try {
-        const r = await post('/api/detours/rules', {package: pkg, name: recNodeLabel(VP.node) || t('pop.okno'),
+        const img = node ? await vpCrop(node, 1.2) : '';
+        if (!current()) return;
+        const r = await post('/api/detours/rules', {package: pkg, name,
             when: [when], action, img});
+        if (!current()) return;
+        POP.context = context;
         closeModal();
         toast(t('pop.sohraneno', {name: r.name}), 'ok');
         popRerender();
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) toast(e.message, 'bad');
+    } finally {
+        // Старый ответ не разблокирует и не перерисовывает новое сохранение.
+        if (POP.saving === saving) {
+            POP.saving = null;
+            if (current()) vpRender();
+        }
     }
 }
 

@@ -135,7 +135,8 @@ def test_failure_expected_image_reads_asset_bytes(tmp_path, monkeypatch):
     job.timeline = [{"i": 0, "status": "ok"}]
     art = tmp_path / "art"
     art.mkdir()
-    R._mark_failed_step(job, NS(last_tap=None), art, NS(key="audit", recorded=True))
+    R._mark_failed_step(job, NS(last_tap=None), art,
+                        NS(key="audit", recorded=True, path=str(tmp_path / "audit.py")))
     assert (art / "99_expected.png").read_bytes() == png
 
 

@@ -20,7 +20,33 @@ const GALLERY = {
     mine: {},            // ключ сюжета → ключ копии, добавленной в этой сессии
     busy: new Set(),     // ключи, которые добавляются прямо сейчас
     focus: '',           // карточка с tabindex=0
+    loadSeq: 0,          // поздний ответ не заменяет свежий каталог или результат добавления
 };
+
+/* An unresolved add retains its identity through F5. Do not send if the
+   browser cannot persist it: otherwise a lost response could create a copy. */
+const GALLERY_PENDING_PREFIX = 'farm.gallery.add.v1.';
+function galleryPending(key) {
+    try {
+        const command = sessionStorage.getItem(GALLERY_PENDING_PREFIX + key);
+        return /^[A-Za-z0-9_-]{1,128}$/.test(command || '') ? command : '';
+    } catch (_) { return ''; }
+}
+function galleryCommand(key) {
+    const command = galleryPending(key) || crypto.randomUUID();
+    try {
+        sessionStorage.setItem(GALLERY_PENDING_PREFIX + key, command);
+        if (sessionStorage.getItem(GALLERY_PENDING_PREFIX + key) !== command) throw Error();
+    } catch (_) {
+        throw Error('Браузер не сохранил команду. Добавление не отправлено.');
+    }
+    return command;
+}
+function galleryCommandDone(key, command) {
+    try {
+        if (galleryPending(key) === command) sessionStorage.removeItem(GALLERY_PENDING_PREFIX + key);
+    } catch (_) { /* A retained receipt is safe to replay. */ }
+}
 
 /* ------------------------------------------------------------ чистые функции */
 
@@ -53,7 +79,7 @@ function galleryPlatforms(items) {
 
 /* Цвет плитки — из токенов, по имени платформы: одна и та же платформа всегда
    одного цвета. */
-const GAL_TONES = ['accent', 'busy', 'warn', 'bad', 'text2'];
+const GAL_TONES = ['mint', 'sage', 'forest'];
 
 function galleryTone(platform) {
     let h = 0;
@@ -61,56 +87,92 @@ function galleryTone(platform) {
     return GAL_TONES[h % GAL_TONES.length];
 }
 
-function galleryStepsHtml(steps) {
-    return (steps || []).map(s => {
-        const depth = Math.max(0, Math.min(4, parseInt(s.depth, 10) || 0));
-        return `<li style="--d:${depth}"><span>${esc(s.text)}</span></li>`;
-    }).join('');
+function galleryIcon(platform) {
+    const name = String(platform || '').toLowerCase();
+    const brand = {vk: 'vk', 'вконтакте': 'vk', instagram: 'inst', inst: 'inst', tiktok: 'tiktok', telegram: 'tg', tg: 'tg'}[name];
+    const icon = name.includes('spotify') ? 'volume-high' : name.includes('youtube') ? 'video' : 'layers';
+    return brand ? `<span class="gal-brand" data-brand="${brand}"></span>`
+        : `<svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg>`;
 }
 
-/* state: {open, focus, busy}. Все строки экранируются. */
+/* Icons are presentation only; text and server-provided nesting remain unchanged. */
+function galleryStepIcon(text) {
+    const value = String(text || '').toLowerCase();
+    const icons = [
+        [/^повтор|из повтора/, 'repeat'], [/^если|^развилка/, 'branch'], [/^с шансом/, 'dices'],
+        [/пауза|^ждать|ожида/, 'timer'], [/провести|листает|листан/, 'swipe'],
+        [/ввести|вводит/, 'text-input'], [/нажа|лайк/, 'pointer'],
+        [/открыть приложение|открывает|приложение установлено/, 'app'],
+        [/закрыть приложение/, 'app-close'], [/ссылк/, 'external'],
+        [/скриншот/, 'camera'], [/^закончить/, 'check-circle'], [/^провер|^убедиться/, 'check'],
+    ];
+    return (icons.find(([pattern]) => pattern.test(value)) || [null, 'play'])[1];
+}
+
+function galleryStepsHtml(steps) {
+    const roots = [], stack = [];
+    for (const [index, step] of (steps || []).entries()) {
+        const depth = Math.max(0, parseInt(step.depth, 10) || 0);
+        const node = {text: step.text, depth, number: index + 1, children: []};
+        while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+        (stack.length ? stack[stack.length - 1].children : roots).push(node);
+        stack.push(node);
+    }
+    const render = nodes => nodes.map(node => {
+        const row = `<span class="gal-step-number">${node.number}</span><span class="gal-step-icon" aria-hidden="true"><svg class="ic"><use href="#i-${galleryStepIcon(node.text)}"/></svg></span><span class="gal-step-text">${esc(node.text)}</span>`;
+        return `<li class="gal-step${node.children.length ? ' gal-step-block' : ''}" data-step="${node.number}" style="--d:${node.depth}">${node.children.length
+            ? `<details class="gal-step-group"${node.depth === 0 ? ' open' : ''}><summary>${row}<svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><ol>${render(node.children)}</ol></details>`
+            : `<div class="gal-step-row">${row}</div>`}</li>`;
+    }).join('');
+    return render(roots);
+}
+
+/* state: {focus}. Все строки экранируются. */
 function galleryCard(item, state) {
-    const st = state || {};
-    const key = esc(item.key);
-    const tab = st.focus ? 0 : -1;
-    const steps = item.steps_text || [];
-    const params = item.params || [];
-    /* Подсказка относится к метке, а не ко всей карточке: иначе она
-       заслоняла описание и раскрытые шаги при любом движении мыши. */
+    const st = state || {}, key = esc(item.key), tab = st.focus ? 0 : -1;
+    const pending = galleryPending(item.key);
     const editHint = item.editable ? t('gallery.pravitsya_d') : t('gallery.tolko_parametry_d');
     const editLabel = item.editable ? t('gallery.pravitsya') : t('gallery.tolko_parametry');
-    const tip = [editHint,
-        item.verified ? '' : t('gallery.ne_proveren') + '. ' + t('gallery.ne_proveren_d'),
-        params.length ? t('gallery.polya_d') + ': ' + params.map(p => p.label || p.name).join(', ') : '']
-        .filter(Boolean).join('\n');
-    const badge = `<span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}">${esc(editLabel)}</span>`;
-    const what = `
-        <button type="button" class="${steps.length ? 'gal-what' : 'gal-more'}" tabindex="${tab}" aria-expanded="${st.open ? 'true' : 'false'}"
-                 aria-controls="galSteps_${key}" onclick="galleryToggle('${key}')">
-          <svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg>
-          <span>${esc(t('gallery.details'))}</span>
-        </button>`;
-    const action = item.added
-        ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryOpenMine('${key}')">
-             <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>${esc(t('gallery.uzhe_otkryt'))}</button>`
-        : `<button type="button" class="sm primary" tabindex="${tab}" ${st.busy ? 'disabled' : ''}
-             onclick="galleryAdd('${key}')">${esc(t('gallery.dobavit'))}</button>`;
-    const letter = esc(String(item.platform || item.name || '?').trim().charAt(0).toUpperCase());
-    const list = `<div class="gal-steps" id="galSteps_${key}" role="region" aria-label="${esc(t('gallery.chto_delaet'))}"${st.open ? '' : ' hidden'}>
-        ${item.added ? '' : `<div class="gal-detail-action">${action}</div>`}
-        ${steps.length ? `<ol>${galleryStepsHtml(steps)}</ol>` : ''}</div>`;
-    return `<article class="gal-card" data-key="${key}" data-open="${st.open ? '1' : '0'}" tabindex="${tab}"
-             aria-label="${esc(item.name)}">
-        <header>
-          <span class="gal-tile" data-tone="${galleryTone(item.platform)}" aria-hidden="true">${letter}</span>
-          <div class="gal-head"><b title="${esc(item.name)}">${esc(item.name)}</b>
-            <span class="gal-sub"><span class="gal-plat">${esc(item.platform)}</span>${badge}</span></div>
-        </header>
-        <p>${esc(item.description)}</p>
-        <footer>${item.added ? action : what}</footer>
-        ${list}
-      </article>`;
+    const tip = [editHint, item.verified ? '' : t('gallery.ne_proveren') + '. ' + t('gallery.ne_proveren_d')].filter(Boolean).join('\n');
+    return `<article class="gal-card" data-key="${key}" data-tone="${galleryTone(item.platform)}" tabindex="${tab}" aria-label="${esc(item.name)}">
+      <header><span class="gal-tile" aria-hidden="true">${galleryIcon(item.platform)}</span>
+        <div class="gal-head"><b title="${esc(item.name)}">${esc(item.name)}</b>
+          <span class="gal-sub"><span class="gal-plat">${esc(item.platform)}</span>${item.added ? '<span class="gal-added">В ваших сценариях</span>' : ''}</span></div></header>
+      <p>${esc(item.description)}</p>
+      <footer><span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}">${item.editable ? '<svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>' : ''}<span>${esc(editLabel)}</span></span><span class="gal-card-actions">
+        ${pending ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryAdd('${key}')">Проверить добавление</button>` : item.added ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryOpenMine('${key}')">Открыть</button>` : ''}
+        <button type="button" class="gal-what${item.added || pending ? ' gal-about' : ''}" tabindex="${tab}" aria-haspopup="dialog" onclick="galleryToggle('${key}')">${item.added || pending ? 'О шаблоне' : esc(t('gallery.details'))}</button>${item.added && !pending ? `<button type="button" class="ghost gal-remove" tabindex="${tab}" title="Удалить из моих сценариев" aria-label="Удалить из моих сценариев: ${esc(item.name)}" onclick="galleryRemoveMine('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</span></footer>
+    </article>`;
 }
+
+function galleryPreviewHtml(item) {
+    const steps = item.steps_text || [], params = item.params || [];
+    return `<div id="galPreview" data-key="${esc(item.key)}">
+      <div class="gal-preview-hero">
+        <span class="gal-tile gal-preview-tile" aria-hidden="true">${galleryIcon(item.platform)}</span><div>${item.platform ? `<span class="gal-preview-platform">${esc(item.platform)}</span>` : ''}
+          <p class="gal-preview-description">${esc(item.description)}</p>
+          ${steps.length ? `<span class="gal-preview-count">Шагов: ${steps.length}</span>` : ''}${item.editable ? '<span class="gal-preview-editable">Шаги можно изменить в своей копии</span>' : ''}</div>
+      </div>
+      ${params.length ? `<div class="gal-preview-setup"><h3>Перед запуском</h3><ul class="gal-preview-params">${params.map(p => `<li>${esc(p.label || p.name)}</li>`).join('')}</ul></div>` : ''}
+      ${!item.verified ? `<p class="gal-preview-note"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>${esc(t('gallery.ne_proveren_d'))}</span></p>` : ''}
+      ${steps.length ? `<details class="gal-steps"><summary><span>Шаги сценария</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><ol>${galleryStepsHtml(steps)}</ol></details>` : ''}
+    </div>`;
+}
+
+function galleryPreviewActions(item) {
+    const key = esc(item.key), busy = GALLERY.busy.has(item.key), pending = galleryPending(item.key);
+    return (item.added && !pending ? `<button class="ghost danger gal-preview-remove" onclick="galleryRemoveMine('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить из моих</button>` : '') + `<span class="sp"></span>`
+      + (item.added && !pending ? `<button class="primary" onclick="closeModal();galleryOpenMine('${key}')">Открыть сценарий</button>`
+        : `<button class="primary" ${busy ? 'disabled' : ''} onclick="galleryAdd('${key}')">${esc(busy ? 'Добавляю…' : pending ? 'Проверить добавление' : t('gallery.dobavit'))}</button>`);
+}
+
+function galleryPreviewUpdate(key) {
+    const preview = $('galPreview');
+    const item = (GALLERY.list || []).find(i => i.key === key);
+    if (!preview || preview.dataset.key !== key || !item || !$('modal').classList.contains('on')) return;
+    setHTML($('mActs'), galleryPreviewActions(item));
+}
+
 /* ---------------------------------------------------------------- отрисовка */
 
 async function galleryShow() {
@@ -120,10 +182,14 @@ async function galleryShow() {
 }
 
 async function galleryLoad() {
+    const seq = ++GALLERY.loadSeq;
     try {
-        GALLERY.list = await api('/api/gallery');
+        const list = await api('/api/gallery');
+        if (seq !== GALLERY.loadSeq) return;
+        GALLERY.list = list;
         GALLERY.error = '';
     } catch (e) {
+        if (seq !== GALLERY.loadSeq) return;
         GALLERY.error = e.message || String(e);
         if (GALLERY.list) toast(GALLERY.error, 'bad');
     }
@@ -146,15 +212,11 @@ function gallerySkeleton() {
 }
 
 function galleryChipsHtml() {
-    const list = GALLERY.list || [];
-    const all = galleryPlatforms(list);
-    const matches = galleryFilter(list, GALLERY.query, '');
-    const hits = new Map(galleryPlatforms(matches));
-    const total = matches.length;
-    const chip = (name, label, n) => `<button type="button" class="gal-pill${GALLERY.platform === name ? ' on' : ''}"
-        aria-pressed="${GALLERY.platform === name}" data-n="${n}" onclick="galleryPick('${esc(name)}')">
-        ${esc(label)}<b>${n}</b></button>`;
-    return chip('', t('gallery.vse'), total) + all.map(([name]) => chip(name, name, hits.get(name) || 0)).join('');
+    const list = GALLERY.list || [], platforms = galleryPlatforms(list);
+    const matches = galleryFilter(list, GALLERY.query, ''), hits = new Map(galleryPlatforms(matches));
+    return `<label class="gal-platform-filter"><span>${esc(t('gallery.platforma'))}</span><select id="galPlatform" aria-label="${esc(t('gallery.platforma'))}" onchange="galleryPick(this.value)">
+      <option value="">${esc(t('gallery.vse'))} · ${matches.length}</option>
+      ${platforms.map(([name]) => `<option value="${esc(name)}"${GALLERY.platform === name ? ' selected' : ''}>${esc(name)} · ${hits.get(name) || 0}</option>`).join('')}</select></label>`;
 }
 
 function galleryRender() {
@@ -217,11 +279,9 @@ function gallerySearch(value) {
 }
 
 function galleryPick(platform) {
-    const chips = $('galChips');
-    const index = chips ? [...chips.querySelectorAll('button')].indexOf(document.activeElement) : -1;
-    GALLERY.platform = GALLERY.platform === platform ? '' : platform;
+    GALLERY.platform = platform;
     galleryRender();
-    if (index >= 0) chips.querySelectorAll('button')[index]?.focus();
+    $('galPlatform')?.focus();
 }
 
 function galleryReset() {
@@ -242,31 +302,36 @@ function galleryHtmlSync() {
     if (box) box._html = null;
 }
 
-/* Раскрытие меняет атрибуты на месте, а не перерисовывает карточку: иначе
-   высота не успела бы плавно измениться. */
+/* Подробности не меняют геометрию каталога; закрытие возвращает фокус в карточку. */
 function galleryToggle(key) {
-    const card = document.querySelector(`#galList .gal-card[data-key="${CSS.escape(key)}"]`);
-    if (!card) return;
-    const open = !GALLERY.open.has(key);
-    if (open) {
-        for (const otherKey of GALLERY.open) {
-            if (otherKey === key) continue;
-            const other = document.querySelector(`#galList .gal-card[data-key="${CSS.escape(otherKey)}"]`);
-            if (!other) continue;
-            other.dataset.open = '0';
-            (other.querySelector('.gal-what') || other.querySelector('.gal-more'))?.setAttribute('aria-expanded', 'false');
-            const details = other.querySelector('.gal-steps');
-            if (details) details.hidden = true;
+    const item = (GALLERY.list || []).find(i => i.key === key);
+    if (!item) return;
+    $('mTitle').textContent = item.name;
+    $('mBody').innerHTML = galleryPreviewHtml(item);
+    $('mActs').innerHTML = galleryPreviewActions(item);
+    modalSheet('wide');
+    openModal();
+}
+
+async function galleryRemoveMine(key) {
+    const item = (GALLERY.list || []).find(i => i.key === key);
+    if (!item?.added || galleryPending(key) || GALLERY.busy.has(key)) return;
+    const remembered = GALLERY.mine[key];
+    const target = ((S.scenarios || []).some(s => s.key === remembered) && remembered) || item.added_key;
+    if (!target) return;
+    try {
+        if (!(S.scenarios || []).some(s => s.key === target)) await loadScenarios(true);
+        const copy = (S.scenarios || []).find(s => s.key === target);
+        if (!copy || copy.template) {
+            toast('Копия недоступна для удаления. Обновите список сценариев.', 'bad');
+            return;
         }
-        GALLERY.open.clear();
-    }
-    if (open) GALLERY.open.add(key); else GALLERY.open.delete(key);
-    card.dataset.open = open ? '1' : '0';
-    const button = card.querySelector('.gal-what') || card.querySelector('.gal-more');
-    if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    const steps = card.querySelector('.gal-steps');
-    if (steps) steps.hidden = !open;
-    galleryHtmlSync();
+        closeModal();
+        deleteScenario(target, async () => {
+            delete GALLERY.mine[key];
+            await galleryLoad();
+        });
+    } catch (e) { toast(e.message, 'bad'); }
 }
 
 /* Клик по телу карточки — предпросмотр: то же, что «Что делает». */
@@ -280,16 +345,36 @@ async function galleryAdd(key) {
     if (GALLERY.busy.has(key)) return;
     GALLERY.busy.add(key);
     galleryRender();
-    let res;
+    galleryPreviewUpdate(key);
+    let res, command;
     try {
-        res = await api(`/api/gallery/${encodeURIComponent(key)}/add`, {method: 'POST'});
+        command = galleryCommand(key);
+        res = await api(`/api/gallery/${encodeURIComponent(key)}/add`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({command_id: command}),
+        });
+        if (!res || typeof res.key !== 'string' || !/^[a-z][a-z0-9_]*$/.test(res.key)) {
+            throw Error('Не удалось подтвердить добавление. Повторите проверку.');
+        }
     } catch (e) {
         GALLERY.busy.delete(key);
         galleryRender();
+        galleryPreviewUpdate(key);
         toast(e.message, 'bad');
         return;
     }
+    galleryCommandDone(key, command);
     GALLERY.busy.delete(key);
+    ++GALLERY.loadSeq;
+    if (res.missing) {
+        delete GALLERY.mine[key];
+        const item = (GALLERY.list || []).find(i => i.key === key);
+        if (item) { item.added = false; delete item.added_key; }
+        galleryRender();
+        galleryPreviewUpdate(key);
+        toast('Добавленная ранее копия удалена. При необходимости добавьте сценарий заново.', 'bad');
+        return;
+    }
     GALLERY.mine[key] = (res && res.key) || key;
     const item = (GALLERY.list || []).find(i => i.key === key);
     if (item) {
@@ -297,9 +382,10 @@ async function galleryAdd(key) {
         item.added_key = GALLERY.mine[key];
     }
     galleryRender();
+    galleryPreviewUpdate(key);
     try {
         await loadScenarios(true);
-        GALLERY.list = await api('/api/gallery');
+        await galleryLoad();
     } catch (e) {
         toast(e.message, 'bad');
     }
@@ -310,6 +396,7 @@ async function galleryAdd(key) {
 /* Открыть добавленное: рецепт — в конструктор (то же, что «Править» в списке
    сценариев), код — выбрать в «Сценариях». */
 async function galleryOpenMine(key) {
+    if (galleryPending(key)) { await galleryAdd(key); return; }
     const item = (GALLERY.list || []).find(i => i.key === key);
     const remembered = GALLERY.mine[key];
     const stillExists = remembered && (S.scenarios || []).some(s => s.key === remembered);

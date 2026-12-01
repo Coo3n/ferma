@@ -292,8 +292,22 @@ def _fsync(path: Path) -> None:
         os.fsync(f.fileno())
 
 
+def execution_revision(path: Path) -> str:
+    """Identity of code and all companion assets; caller holds _lock for live files."""
+    digest = hashlib.sha256(path.read_bytes())
+    directory = path.with_name(path.stem + "_assets")
+    for file in sorted(directory.rglob("*")) if directory.exists() else []:
+        if file.is_file():
+            name = file.relative_to(directory).as_posix().encode()
+            data = file.read_bytes()
+            digest.update(len(name).to_bytes(8, "big") + name)
+            digest.update(len(data).to_bytes(8, "big") + data)
+    return digest.hexdigest()
+
+
 def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
-         assets: dict | None = None, screen_width: int | None = None) -> Path:
+         assets: dict | None = None, screen_width: int | None = None,
+         expected_revision: str | None = None) -> Path:
     """Записать сценарий, не оставляя половинчатого состояния.
 
     Порядок: 1) ВСЁ проверяем (шаги, ключ, кропы, компиляция кода) — до
@@ -323,6 +337,9 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
         raise SaveError("текст содержит недопустимые символы (одиночные суррогаты)")
 
     with _lock:
+        if expected_revision is not None:
+            if not path.is_file() or execution_revision(path) != expected_revision:
+                raise Conflict("Сценарий изменился. Откройте его заново перед исправлением.")
         if path.exists():
             if not overwrite:
                 raise Conflict(f"сценарий «{key}» уже существует")

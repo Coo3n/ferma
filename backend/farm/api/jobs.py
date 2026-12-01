@@ -162,11 +162,13 @@ def decide_job(job_id: str, payload: dict = Body(...)):
     истёк HOLD_TIMEOUT или кто-то ответил раньше. Разница важна, потому что
     молчаливое «ок» означало бы, что решение применилось, а оно нет.
 
+    `held_at` из задачи связывает ответ с конкретным ожиданием: старое
+    решение не должно примениться к следующей остановке той же задачи.
     К «повторить» можно приложить `target` — исправленную цель click_target.
     """
     try:
         ok = runner.decide(job_id, payload.get("decision"),
-                          payload.get("target"))
+                          payload.get("target"), expected_held_at=payload.get("held_at"))
     except ValueError as e:
         raise HTTPException(400, str(e))
     if not ok:
@@ -189,6 +191,10 @@ def load_report(job_id: str, job: dict | None = None) -> dict:
     except (OSError, ValueError):
         j = job or {}
         return {"job": job_id, "scenario": j.get("scenario_name") or j.get("scenario_key"),
+                "execution_revision": j.get("execution_revision", ""),
+                "execution_bundle_revision": j.get("execution_bundle_revision", ""),
+                "operator_actions": j.get("operator_actions", []),
+                "review_flags": j.get("review_flags", []),
                 "device": j.get("device_name") or j.get("serial"), "status": j.get("status"),
                 "error": j.get("error"), "error_info": j.get("error_info"), "steps": []}
 
@@ -249,6 +255,19 @@ OBSTACLE_RE = re.compile(r"^obstacle(_(escaped|lost)_\d{2})?\.json$")
 # не находился. Журнал задачу забывает, а слепок на диске остаётся, поэтому
 # поиск перестал быть обязательным — и защиту пути нужно держать явно.
 JOB_ID_RE = re.compile(r"^[0-9a-f]{6,32}$")
+
+
+@router.get('/{job_id}/failure-analysis')
+def failure_analysis(job_id: str):
+    from .. import failure_replay
+    try:
+        failure_replay.validate_id(job_id)
+        job = runner.get(job_id)
+        if job is None:
+            raise HTTPException(404, 'Запуск и принятый снимок сценария недоступны.')
+        return failure_replay.analyze(job, config.ARTIFACTS_DIR)
+    except failure_replay.ReplayError as e:
+        raise HTTPException(e.status, str(e)) from None
 
 
 @router.get("/{job_id}/obstacle")

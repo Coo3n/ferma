@@ -14,6 +14,7 @@ const ctx = {S: {active: null, selected: new Set(), hidden: new Set(), query: ''
     devices: [{serial: 'A', name: 'A', online: true, warnings: [], group: 'real', tags: ['real']}]},
     FLEET: {filter: 'all', group: '', tag: ''}, window: {},
     document: {addEventListener() {}}, store: {get: () => 'm'},
+    t: key => JSON.parse(fs.readFileSync(root + '/../strings/ru.json', 'utf8'))[key],
     $: id => controls[id] || null};
 const controls = {devSearch: {value: 'query'}, groupFilter: {value: 'missing'}, tagFilter: {value: 'missing'}};
 vm.createContext(ctx);

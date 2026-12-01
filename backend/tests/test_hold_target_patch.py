@@ -472,3 +472,12 @@ def test_repairable_в_to_dict_только_у_ждущей_не_вслепую(
     assert job.to_dict()["repairable"] is True
     job.held_kind = "blind"
     assert job.to_dict()["repairable"] is False
+
+
+def test_repair_can_disable_old_image_without_changing_other_calls(monkeypatch):
+    calls = _resolve(monkeypatch, [None, HIT, HIT])
+    patch = normalize_target({"text": ["New"], "img": None})
+    ctx = Ctx(hold=lambda reason: HOLD_RETRY, take_target_patch=lambda: patch)
+    ctx.click_target(text=["Old"], img="old.png", timeout=0)
+    ctx.click_target(text=["Other"], img="other.png", timeout=0)
+    assert [c["img"] for c in calls] == ["old.png", None, "other.png"]

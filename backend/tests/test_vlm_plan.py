@@ -27,13 +27,13 @@ def test_parse_steps_plain_array_without_fences():
     assert plan.parse_steps('[{"kind": "sleep", "args": {"seconds": 1}}]')[0]["kind"] == "sleep"
 
 
-def test_parse_steps_drops_unknown_kinds_and_missing_args():
+def test_parse_steps_rejects_partial_unknown_kinds_and_missing_args():
     text = ('[{"kind": "shell", "args": {"cmd": "rm -rf /"}},'
             ' {"kind": "swipe", "args": {"x1": 500}},'
             ' {"kind": "tap", "args": {"x": 500, "y": 500}},'
             ' "junk", 5, {"kind": "sleep", "args": {"seconds": "abc"}}]')
-    steps = plan.parse_steps(text)
-    assert [s["kind"] for s in steps] == ["tap"]
+    with pytest.raises(plan.PlanError, match="шаг 1"):
+        plan.parse_steps(text)
 
 
 def test_parse_steps_single_object_without_array():
@@ -41,11 +41,11 @@ def test_parse_steps_single_object_without_array():
     assert [s["kind"] for s in steps] == ["swipe"] and steps[0]["args"]["y1"] == 0.583
 
 
-def test_parse_steps_drops_looping_repeats():
+def test_parse_steps_rejects_looping_repeats():
     same = '{"kind": "swipe", "args": {"x1": 500, "y1": 600, "x2": 500, "y2": 300}}'
     other = '{"kind": "key", "args": {"name": "back"}}'
-    steps = plan.parse_steps(f"[{same},{same},{same},{same},{other},{same}]")
-    assert [s["kind"] for s in steps] == ["swipe", "swipe", "key", "swipe"]
+    with pytest.raises(plan.PlanError, match="повторяет"):
+        plan.parse_steps(f"[{same},{same},{same},{same},{other},{same}]")
 
 
 def test_parse_steps_never_lets_shell_through():
@@ -53,15 +53,27 @@ def test_parse_steps_never_lets_shell_through():
         plan.parse_steps('[{"kind": "shell", "args": {"cmd": "reboot"}}]')
 
 
-def test_parse_steps_clamps_numbers_and_caps_count():
+@pytest.mark.parametrize("bad", [
+    {"kind": ["key"], "args": {"name": "home"}},
+    {"kind": "key", "args": {"name": "back|home"}},
+    {"kind": "tap", "args": {"x": 10**400, "y": 500}},
+])
+def test_parse_steps_rejects_malformed_model_values(bad):
+    import json
+    with pytest.raises(plan.PlanError, match="шаг 1"):
+        plan.parse_steps(json.dumps([bad]))
+
+
+def test_parse_steps_rejects_out_of_range_numbers_and_count():
     many = ",".join('{"kind": "sleep", "args": {"seconds": %d}}' % (i + 1) for i in range(80))
-    assert len(plan.parse_steps(f"[{many}]")) == plan.MAX_STEPS
+    with pytest.raises(plan.PlanError, match="больше"):
+        plan.parse_steps(f"[{many}]")
     s = plan.parse_steps('[{"kind": "tap", "args": {"x": 250, "y": 750}}]')[0]["args"]
     assert (s["x"], s["y"]) == (0.25, 0.75)
     with pytest.raises(plan.PlanError):      # вне шкалы 0..1000 — шаг отброшен, а не прижат к углу
         plan.parse_steps('[{"kind": "tap", "args": {"x": 617000, "y": -2}}]')
-    sl = plan.parse_steps('[{"kind": "sleep", "args": {"seconds": 99999}}]')[0]["args"]
-    assert sl["seconds"] <= plan.MAX_SLEEP
+    with pytest.raises(plan.PlanError):
+        plan.parse_steps('[{"kind": "sleep", "args": {"seconds": 99999}}]')
 
 
 @pytest.mark.parametrize("text", ["", "no json here", "[]", '{"kind": "sleep"}', "[1, 2]"])

@@ -25,7 +25,7 @@ from .. import adb
 from .. import lines as lines_mod
 from ..control import display
 from ..devices import registry
-from .screen import ACTIONS
+from .screen import ACTIONS, ActionRejected
 
 router = APIRouter(prefix="/api/bulk")
 log = logging.getLogger("farm.bulk")
@@ -104,7 +104,15 @@ def _summary(results: dict) -> dict:
 def _run_idle(serial: str, fn):
     """Own the phone through completion, coordinated with scenario acquire()."""
     with registry.idle_action(serial):
-        return fn(serial)
+        # Admission failures happen before this boundary. Once a mutating
+        # handler starts, a timeout/offline error may follow partial effects
+        # (e.g. the first contact chunk). Do not authorize a blind replay.
+        try:
+            return fn(serial)
+        except ActionRejected as error:
+            return {**failure(_message(error)), "retryable": True}
+        except Exception as error:  # noqa: BLE001
+            return {**failure(_message(error)), "reason": "outcome_unknown", "retryable": False}
 
 
 def _each(serials: list[str], fn, asked: list[str] | None = None, *, idle: bool = False) -> dict:
@@ -442,7 +450,7 @@ async def bulk_install(request: Request, serials: str = Query(...), name: str = 
         out = adb.raw(["install", "-r", "-g", str(apk)], serial=serial, timeout=INSTALL_TIMEOUT).strip()
         # Старый adb пишет «Failure [INSTALL_FAILED_…]» с кодом выхода 0.
         if "Failure [" in out or "INSTALL_FAILED" in out:
-            raise RuntimeError(out[-300:])
+            raise ActionRejected(out[-300:])
         return {"output": out[-200:]}
 
     try:

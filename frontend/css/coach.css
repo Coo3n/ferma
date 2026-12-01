@@ -42,7 +42,11 @@
 
 .coach-card {
     position: fixed;
+    box-sizing: border-box;
     width: min(340px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--s4) var(--s4) var(--s3);
     border-radius: var(--r3);
     background: var(--panel2);
@@ -164,3 +168,5 @@
         opacity: .6;
     }
 }
+
+.coach-hole[hidden] { display: none; }

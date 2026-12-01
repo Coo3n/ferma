@@ -86,7 +86,9 @@ def test_включить_видно_в_строке_и_уходит_в_реце
     assert scroll == {"dir": "down", "max": 3}
     assert "листает ↓ до 3" in badge
     assert "Вы листали" not in on          # включили — подсказка ушла
-    assert "до" in on and "каждое листание видно в журнале запуска" in on
+    assert '<option value="down" selected>' in on
+    assert "recSetScroll(1, 'max', this.value)" in on and "до" in on
+    assert "повторит поиск" in on and "журнале" in on
     norm = steps.normalize_step(step)
     assert norm["scroll"] == {"dir": "down", "max": 3} and back == norm["scroll"]
     src = codegen.render({"name": "n", "watch_popups": False}, {}, [norm])

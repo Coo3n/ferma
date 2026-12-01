@@ -8,7 +8,7 @@ JS = Path(__file__).resolve().parents[2] / "frontend" / "js" / "ai-wizard.js"
 
 SCRIPT = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
-const ctx = {};
+const ctx = {t: key => key};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + `;this.f={aiApplyFix,aiFindingValid,
   aiShiftFindings,aiAccept,aiRunBadge,aiGroupObs,aiProgress,aiVisionText,aiRiskyText,aiStepLabel,aiIsActive}`, ctx);
@@ -64,13 +64,23 @@ assert.ok(!f.aiAccept(cur, {ch: 'draft', n: 1}, {}), 'канал без запр
 // --- шапка: актуальность проверки
 assert.strictEqual(f.aiRunBadge([], false, false).kind, 'none');
 assert.strictEqual(f.aiRunBadge([], false, true).kind, 'need');
-assert.strictEqual(f.aiRunBadge([{is_current: true}], false, true).kind, 'ok');
+assert.strictEqual(f.aiRunBadge([{is_current: true}], false, true).kind, 'need');
 assert.strictEqual(f.aiRunBadge([{is_current: true}], true, true).text, 'Нужна новая проверка');   // любая правка
 assert.strictEqual(f.aiRunBadge([{is_current: false}], false, true).text, 'Нужна новая проверка');
 // остановленная или упавшая проверка ничего не подтверждает
 assert.strictEqual(f.aiRunBadge([{is_current: true, status: 'cancelled'}], false, true).kind, 'need');
 assert.strictEqual(f.aiRunBadge([{is_current: true, status: 'failed'}], false, true).kind, 'bad');
 assert.strictEqual(f.aiRunBadge([{is_current: true, status: 'passed'}], false, true).kind, 'ok');
+assert.strictEqual(f.aiRunBadge([{is_current: true, status: 'passed'}], false, true).text, 'ai.run_completed');
+for (const [evidence, text] of [
+  [{partial_run:true,start_step:1}, 'ai.run_partial'],
+  [{operator_actions:[{decision:'retry'}]}, 'ai.run_assisted'],
+  [{review_flags:['fallback']}, 'ai.run_uncertain'],
+  [{review_required:true}, 'ai.run_uncertain'],
+]) {
+  const badge=f.aiRunBadge([{is_current:true,status:'passed',...evidence}],false,true);
+  assert.strictEqual(badge.kind,'need');assert.strictEqual(badge.text,text);
+}
 
 // --- анализ: три группы, неизвестная основа = «не проверено»
 const g = J(f.aiGroupObs([{text: 'a', basis: 'confirmed'}, {text: 'b', basis: 'probable'},

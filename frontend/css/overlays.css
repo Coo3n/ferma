@@ -1,3 +1,54 @@
+.runs-more { position: relative; min-width: 0; }
+
+/* Native disclosure controls use the same geometry and click feedback as buttons. */
+summary.btn {
+    display: inline-flex; align-items: center; gap: var(--s2);
+    min-height: var(--ctl); padding: 6px 12px;
+    position: relative; overflow: hidden; list-style: none; cursor: pointer;
+    border: 1px solid transparent; border-radius: var(--r2);
+    background: var(--panel2); color: var(--text); font-weight: 500;
+    transition: background var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--spring);
+}
+summary.btn::-webkit-details-marker { display: none; }
+summary.btn.sm { padding: 4px 10px; gap: 6px; border-radius: var(--r1); font-size: var(--fs-2); }
+summary.btn.sm .ic { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+summary.btn.ghost { background: transparent; color: var(--text2); }
+summary.btn:hover, details[open] > summary.btn { background: var(--panel3); color: var(--text); }
+summary.btn:active { transform: scale(.97); filter: brightness(.92); }
+summary.btn .chev { transition: transform var(--fast) var(--ease); }
+details[open] > summary.btn .chev { transform: rotate(180deg); }
+summary.btn::before, a.btn::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    border-radius: inherit; opacity: 0;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 25%, transparent) 0%, transparent 65%);
+}
+a.btn { position: relative; overflow: hidden; }
+summary.btn.ripple::before, a.btn.ripple::before { animation: ripple 400ms var(--spring) forwards; }
+
+.runs-more-body {
+    display: flex; flex-direction: column; align-items: stretch;
+    gap: var(--s1); padding: var(--s2); max-width: min(340px, calc(100vw - 32px));
+    background: var(--panel2); border-radius: var(--r2); overflow-wrap: anywhere;
+}
+.runs-more-body p { margin: 0; padding: var(--s2); color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); }
+.runs-more-body a, .runs-more-body > button {
+    display: flex; align-items: center; justify-content: flex-start; gap: var(--s2);
+    min-height: var(--ctl); padding: var(--s2) var(--s3);
+    border-radius: var(--r1); white-space: normal; text-align: left;
+    overflow-wrap: anywhere; text-decoration: none;
+}
+.runs-more-body a { color: var(--text); }
+.runs-more-body a:hover { background: var(--panel3); }
+.runs-more-body a > .ic { flex: none; }
+.runs-more-body a > span { min-width: 0; }
+.runs-more-body small { display: block; color: var(--dim); font-size: var(--fs-1); line-height: 1.4; }
+details[data-runs-menu] > .runs-more-body {
+    position: fixed; z-index: 45; width: 280px; min-width: 0;
+    max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto;
+    box-sizing: border-box; background: var(--panel);
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
 .modal {
     position: fixed;
     inset: 0;
@@ -104,7 +155,7 @@
 }
 
 .mbody {
-    padding: 8px 14px;
+    padding: var(--s4);
     overflow-y: auto
 }
 
@@ -169,8 +220,8 @@ body:has(#view-device.on .work.pult-on) #toast {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    width: max-content;
-    min-width: 200px;
+    width: min(420px, calc(100vw - 32px));
+    min-width: 0;
     max-width: min(380px, calc(100vw - 32px));
     background: color-mix(in srgb, var(--panel2) 96%, transparent);
     backdrop-filter: blur(8px);
@@ -203,7 +254,7 @@ body:has(#view-device.on .work.pult-on) #toast {
 }
 
 .toast-text {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     overflow-wrap: anywhere;
 }
@@ -249,3 +300,9 @@ body:has(#view-device.on .work.pult-on) #toast {
 /* Выбраны телефоны — снизу панель «Запустить / Действия»: тосты встают
    над ней, а не закрывают главные кнопки. */
 body:has(#runbar:not([hidden])) #toast { bottom: 84px; }
+
+/* A notification action has its own row if the message needs the width. */
+.toast { flex-wrap: wrap; }
+.toast-action { min-height: var(--ctl); align-self: center; padding-inline: var(--s2); }
+.macts:empty, .macts:not(:has(> :not([hidden]):not(.sp))) { display: none; }
+button.secondary { border-color: var(--line-hover); background: var(--panel2); }

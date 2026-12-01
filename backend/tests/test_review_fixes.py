@@ -80,14 +80,14 @@ def test_мёртвый_u2_кэшируется(monkeypatch):
     monkeypatch.setattr(diagnostics, "fetch_with_retry",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("dead")))
     monkeypatch.setattr(diagnostics.u2pool, "drop", lambda s: None)
-    monkeypatch.setattr(diagnostics.adb, "shell", lambda *a, **k: calls.append("shell"))
+    monkeypatch.setattr(diagnostics.adb, "shell", lambda serial, cmd, **k: calls.append(cmd[0]))
     monkeypatch.setattr(diagnostics.adb, "exec_out", lambda *a, **k: b"<x/>")
     diagnostics._dead_until.clear()
     diagnostics.dump_hierarchy("zz")
     monkeypatch.setattr(diagnostics, "fetch_with_retry",
                         lambda *a, **k: pytest.fail("лестница при кэше «мёртв»"))
     diagnostics.dump_hierarchy("zz")
-    assert len(calls) == 2
+    assert calls.count("uiautomator") == 2
 
 
 def test_повтор_тапа_только_для_безопасного_селектора():

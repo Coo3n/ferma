@@ -5,6 +5,7 @@
 const FILES = {serial: '', path: '', places: [], items: [], sel: new Set(), shown: 0, root: '/sdcard', busy: false};
 const FILES_PAGE = 200;
 let filesRequest = 0;
+let filesDeletePrompt = null;
 const FILES_PLACE_ICON = {camera: 'camera', screenshots: 'image', downloads: 'download',
     pictures: 'image', movies: 'video'};
 function filesPlaceName(id) {
@@ -64,6 +65,12 @@ async function filesGo(path) {
         && box === $('files') && $('modal').classList.contains('on');
     FILES.busy = true;
     FILES.sel.clear();
+    FILES.items = [];
+    FILES.total = 0;
+    FILES.shown = 0;
+    FILES.error = '';
+    // Remove the old folder's rows before yielding to the network.
+    filesRender();
     try {
         const r = await api(filesUrl('', 'path=' + encodeURIComponent(path)));
         if (!current()) return;
@@ -111,7 +118,7 @@ function filesRender() {
           <button class="sm" ${FILES.parent ? '' : 'disabled'} onclick="filesGo(FILES.parent)" title="${esc(t('files.naverh'))}"
               aria-label="${esc(t('files.naverh'))}"><svg class="ic"><use href="#i-up"/></svg></button>
           <div class="files-crumbs">${filesCrumbs()}</div>
-          <button class="sm ghost" onclick="filesAll()">${esc(t('files.vybrat_vse'))}</button>
+          <button class="sm ghost" onclick="filesAll()" ${FILES.busy || !FILES.items.length ? 'disabled' : ''}>${esc(t('files.vybrat_vse'))}</button>
         </div>
         <div class="files-list scroll" id="filesList">${filesRows()}</div>
         <div class="files-drop" aria-hidden="true">${esc(t('files.peretaschite'))}</div>
@@ -120,14 +127,14 @@ function filesRender() {
 }
 
 function filesRows() {
-    if (FILES.busy) return '';
+    if (FILES.busy) return `<div class="empty" role="status">${esc(t('agent.zagruzka'))}</div>`;
     if (FILES.error) return emptyBig({art: 'device', title: esc(t('files.net_papki')), text: esc(FILES.error)});
     if (!FILES.items.length) return emptyBig({art: 'job', title: esc(t('files.pusto')), text: esc(t('files.pusto_text'))});
     const rows = FILES.items.slice(0, FILES.shown).map((it, i) => `
       <div class="files-row${FILES.sel.has(it.path) ? ' sel' : ''}" data-i="${i}">
-        <input type="checkbox" ${FILES.sel.has(it.path) ? 'checked' : ''} onchange="filesToggle(${i})"
+        <input type="checkbox" ${FILES.sel.has(it.path) ? 'checked' : ''} onchange="filesToggle(${i}, ${filesRequest})"
             aria-label="${esc(it.name)}">
-        <button class="files-name" onclick="filesClick(${i})" title="${esc(it.name)}">
+        <button class="files-name" onclick="filesClick(${i}, ${filesRequest})" title="${esc(it.name)}">
           <svg class="ic"><use href="#i-${it.dir ? 'layers' : FILES_IMG.test(it.name) ? 'image' : 'clipboard'}"/></svg>
           <span>${esc(it.name)}</span></button>
         <small>${it.dir ? esc(t('files.papka')) : filesSize(it.size)}</small>
@@ -138,43 +145,90 @@ function filesRows() {
 }
 
 function filesMore() {
+    if (FILES.busy || !$('filesList')) return;
     FILES.shown += FILES_PAGE;
     $('filesList').innerHTML = filesRows();
 }
 
-function filesClick(i) {
+function filesClick(i, request = filesRequest) {
+    if (FILES.busy || request !== filesRequest) return;
     const it = FILES.items[i];
+    if (!it) return;
     if (it.dir) return filesGo(it.path);
     if (FILES_IMG.test(it.name)) return filesPreview(it);
     filesToggle(i);
 }
 
-function filesToggle(i) {
+function filesToggle(i, request = filesRequest) {
+    if (FILES.busy || request !== filesRequest || !FILES.items[i]) return;
     const p = FILES.items[i].path;
     FILES.sel.has(p) ? FILES.sel.delete(p) : FILES.sel.add(p);
     filesSelSync();
 }
 
 function filesAll() {
+    if (FILES.busy) return;
     const all = FILES.items.length && FILES.sel.size === FILES.items.length;
     FILES.sel = new Set(all ? [] : FILES.items.map(i => i.path));
     filesSelSync();
 }
 
 function filesSelSync() {
+    const paths = filesSelectedPaths();
+    FILES.sel = new Set(paths);
     document.querySelectorAll('.files-row').forEach(row => {
         const it = FILES.items[+row.dataset.i];
-        const on = FILES.sel.has(it.path);
+        const on = !!it && FILES.sel.has(it.path);
         row.classList.toggle('sel', on);
         row.querySelector('input').checked = on;
     });
     const n = FILES.sel.size;
     const get = $('filesGet'), del = $('filesDel');
+    if (filesDeletePrompt && (filesDeletePrompt.btn !== del || filesDeletePrompt.key !== filesSelectionKey(paths))) filesDeleteDisarm();
     if (!get) return;
     setText(get.querySelector('span'), n ? t('files.skachat_n', {n}) : t('files.skachat'));
-    setText(del.querySelector('span'), n ? t('files.udalit_n', {n}) : t('files.udalit'));
+    setText(del.querySelector('span'), filesDeletePrompt ? t('files.tochno') : n ? t('files.udalit_n', {n}) : t('files.udalit'));
     disableWithReason(get, !n, t('files.vyberite'));
-    disableWithReason(del, !n, t('files.vyberite'));
+    disableWithReason(del, !n || !!del.dataset.pending, t('files.vyberite'));
+}
+
+/* Actions may only use paths present in the current folder listing. */
+function filesSelectedPaths() {
+    if (FILES.busy || !$('files') || !$('modal').classList.contains('on')) return [];
+    return FILES.items.filter(it => FILES.sel.has(it.path)).map(it => it.path);
+}
+
+function filesSelectionKey(paths) {
+    return JSON.stringify([filesRequest, FILES.serial, FILES.path, [...paths].sort()]);
+}
+
+function filesDeleteDisarm() {
+    if (!filesDeletePrompt) return;
+    clearTimeout(filesDeletePrompt.timer);
+    delete filesDeletePrompt.btn.dataset.armed;
+    filesDeletePrompt.btn.classList.remove('armed');
+    filesDeletePrompt = null;
+}
+
+/* Unlike the generic button confirmation, this belongs to one selection.
+   Its timer is cancelled when the selection or directory changes. */
+function filesConfirmDelete(btn, paths) {
+    const key = filesSelectionKey(paths);
+    if (filesDeletePrompt?.btn === btn && filesDeletePrompt.key === key) {
+        filesDeleteDisarm();
+        return true;
+    }
+    filesDeleteDisarm();
+    const prompt = filesDeletePrompt = {btn, key};
+    btn.dataset.armed = '1';
+    btn.classList.add('armed');
+    setText(btn.querySelector('span'), t('files.tochno'));
+    prompt.timer = setTimeout(() => {
+        if (filesDeletePrompt !== prompt) return;
+        filesDeleteDisarm();
+        if ($('filesDel') === btn) filesSelSync();
+    }, 4000);
+    return false;
 }
 
 function filesPreview(it) {
@@ -190,10 +244,11 @@ function filesPreview(it) {
 }
 
 function filesDownload() {
-    if (!FILES.sel.size) return;
-    const q = [...FILES.sel].map(p => 'path=' + encodeURIComponent(p)).join('&');
-    const one = FILES.items.find(i => FILES.sel.has(i.path));
-    if (FILES.sel.size > 1 || one.dir) toast(t('files.gotovlyu'));
+    const paths = filesSelectedPaths();
+    if (!paths.length) return;
+    const q = paths.map(p => 'path=' + encodeURIComponent(p)).join('&');
+    const one = FILES.items.find(i => i.path === paths[0]);
+    if (paths.length > 1 || one.dir) toast(t('files.gotovlyu'));
     pultDownload(filesUrl('/download', q));
 }
 
@@ -203,6 +258,7 @@ async function filesUpload(files) {
     const batch = [...files];
     FILES.uploading = true;
     FILES.busy = true;
+    filesSelSync();
     let ok = 0;
     for (const file of batch) {
         toast(t('files.zagruzhayu', {file: file.name}));
@@ -224,6 +280,7 @@ async function filesUpload(files) {
 }
 
 function filesMkdir() {
+    if (FILES.busy) return;
     const serial = FILES.serial, path = FILES.path;
     let prompt;
     promptModal(t('files.novaya_papka'), t('files.imya_papki'), '', t('files.sozdat'), async value => {
@@ -247,16 +304,20 @@ function filesOpenAgain() {
 }
 
 async function filesDelete(btn) {
-    if (btn.disabled || !FILES.sel.size || !armConfirm(btn, t('files.tochno'))) return;
+    if (btn !== $('filesDel') || btn.disabled || btn.dataset.pending) return;
+    const paths = filesSelectedPaths();
+    if (!paths.length || !filesConfirmDelete(btn, paths)) return;
     const serial = FILES.serial, path = FILES.path, box = $('files'), request = filesRequest;
+    btn.dataset.pending = '1';
     btn.disabled = true;
     try {
-        const r = await post(filesUrl('/delete'), {paths: [...FILES.sel]});
+        const r = await post(filesUrl('/delete', '', serial), {paths});
         toast(r.failed.length ? t('files.ne_udalos', {error: r.failed[0].error}) : t('files.udaleno', {n: r.deleted}),
             r.failed.length ? 'bad' : 'ok');
     } catch (e) {
         toast(e.message, 'bad');
     } finally {
+        delete btn.dataset.pending;
         btn.disabled = false;
     }
     if (serial === FILES.serial && path === FILES.path && box === $('files')

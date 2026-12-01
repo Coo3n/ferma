@@ -4,20 +4,16 @@
 
    Раньше диалог «Восстановить?» всплывал при каждом входе в конструктор и
    «нет» ничего не запоминало — бесконечно. Теперь:
-   - пустой, из одного шага или старше недели черновик тихо удаляется;
+   - удаляется только пустой черновик без правок и параметров;
    - «Не сейчас» молчит до конца сеанса (перезагрузки страницы);
    - «Удалить» стирает совсем.
    Чистая функция: её проверяет backend/tests/test_draft_js.py. */
 
-const DRAFT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
-const DRAFT_MIN_STEPS = 2;
-
 /* 'drop' — стереть молча, 'skip' — не спрашивать, 'ask' — показать диалог.
-   Черновик без savedAt (записан до этой правки) не считаем старым. */
+   Возраст и количество шагов не определяют ценность работы. */
 function draftPlan(draft, now, snoozed) {
-    const steps = draft && Array.isArray(draft.steps) ? draft.steps.length : 0;
-    if (steps < DRAFT_MIN_STEPS) return 'drop';
-    if (draft.savedAt && now - draft.savedAt > DRAFT_MAX_AGE_MS) return 'drop';
+    if (!draft || !Array.isArray(draft.steps)) return 'drop';
+    if (!draft.steps.length && !draft.edited && !Object.keys(draft.params || {}).length) return 'drop';
     return snoozed ? 'skip' : 'ask';
 }
 

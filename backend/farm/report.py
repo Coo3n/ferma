@@ -126,10 +126,45 @@ def _layer_text(s: dict) -> str:
     return txt
 
 
+def _operations_html(operations) -> str:
+    if not isinstance(operations, list) or not operations:
+        return ""
+    labels = {"confirmed": "Подтверждено квитанцией", "uncertain": "Результат неизвестен",
+              "unavailable": "Подтверждение не получено"}
+    rows = []
+    for op in operations:
+        if not isinstance(op, dict):
+            continue
+        state = op.get("state")
+        external = (f'<br>Квитанция: {_e(str(op.get("external_id", ""))[:512])}'
+                    if state == "confirmed" else "")
+        rows.append('<li style="overflow-wrap:anywhere">'
+                    + _e(str(op.get("operation_id", ""))[:256]) + ': <b>'
+                    + labels.get(state, labels["unavailable"]) + '</b>' + external + '</li>')
+    return ('<div class="card"><b>Результат на платформе</b>'
+            '<p class="muted">Квитанции проверяет адаптер собственной платформы. '
+            'Выполнение шагов само по себе не подтверждает внешний результат.</p><ul>'
+            + ''.join(rows) + '</ul></div>')
+
+
+def _account_checks_html(checks) -> str:
+    if not isinstance(checks, list) or not checks:
+        return ""
+    labels = {"match": "Логин на экране совпал", "mismatch": "Логин не совпал — запуск остановлен",
+              "unknown": "Проверка не выполнена — запуск остановлен"}
+    rows = [f'<li><b>{labels.get(c.get("result"), labels["unknown"])}</b> · '
+            f'{_e(c.get("platform"))} · аккаунт {_e(c.get("account_id"))} · '
+            f'revision {_e(c.get("identity_revision") or "исходная")} · '
+            f'{_e(c.get("package"))} · шаг {_e(c.get("step_id"))}</li>'
+            for c in checks if isinstance(c, dict)]
+    return '<ul>' + ''.join(rows) + '</ul><p class="muted">Наблюдение экрана не подтверждает серверную сессию.</p>'
+
+
 def render_html(report: dict, shots: dict[str, bytes]) -> str:
     steps = report.get("steps") or []
     status = report.get("status") or ""
     fb = fallback_count(steps)
+    revision = report.get("execution_bundle_revision") or report.get("execution_revision")
     info = report.get("error_info") or {}
     parts = [
         f'<h1>Отчёт о запуске: {_e(report.get("scenario"))}</h1>',
@@ -140,16 +175,45 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
         f'<div><b>Телефон</b>{_e(report.get("device") or report.get("serial"))}</div>',
         f'<div><b>Сценарий</b>{_e(report.get("scenario"))}</div>',
         f'<div><b>Версия приложения</b>{_e(_version(report.get("app_version")))}</div>',
-        f'<div><b>Найдено запасным способом</b>{fb} из {len(steps)} шагов</div>',
+        ('<div><b>Найдено запасным способом</b>Есть попадания; шаги не записывались</div>'
+         if not steps and "fallback" in (report.get("review_flags") or [])
+         else f'<div><b>Найдено запасным способом</b>{fb} из {len(steps)} шагов</div>'),
+        ('<div><b>Версия запуска</b><details><summary>'
+         + _e(revision[:12])
+         + '</summary><code style="overflow-wrap:anywhere">'
+         + _e(revision) + "</code></details></div>"
+         if revision else ""),
         _time_by_reason(report.get("time_by_reason")),
         '</div>',
     ]
+    parts.append(_operations_html(report.get("operations")))
+    flags = report.get("review_flags") or []
+    if flags:
+        labels = {"fallback": "Цель найдена запасным способом",
+                  "skipped": "Есть пропущенные шаги", "blind": "Был поиск по сохранённой точке"}
+        parts.append('<div class="card"><b>Результат требует проверки</b><ul>'
+                     + "".join(f"<li>{_e(labels[f])}</li>" for f in flags if f in labels)
+                     + "</ul></div>")
+    actions = report.get("operator_actions") or []
+    if actions:
+        words = {"retry": "повторить шаг", "skip": "пропустить шаг",
+                 "go": "продолжить без проверки", "drop": "остановить с ошибкой"}
+        rows = []
+        for action in actions:
+            index = action.get("step_index", -1)
+            step = f"Шаг {index + 1}" if isinstance(index, int) and index >= 0 else "Без номера шага"
+            label = "исправить цель и повторить" if action.get("target_changed") else words.get(action.get("decision"), "решение оператора")
+            rows.append(f"<li>{_e(step)}: {_e(label)}</li>")
+        parts.append('<div class="card"><b>Потребовалась помощь оператора</b>'
+                     '<p>Этот запуск не подтверждает самостоятельную работу сценария.</p><ul>'
+                     + ''.join(rows) + '</ul></div>')
     if report.get("error"):
         parts.append(
             '<div class="card err"><b>Почему упал</b><br>'
             f'{_e(info.get("title") or report["error"])}'
             + (f'<br><span class="muted">{_e(info["hint"])}</span>' if info.get("hint") else "")
-            + f'<br><span class="muted">{_e(report["error"])}</span></div>')
+            + (f'<br><span class="muted">{_e(report["error"])}</span>'
+               if info.get("title") and info["title"] != report["error"] else "") + '</div>')
     for s in steps:
         st = s.get("status") or "ok"
         layer = _layer_text(s)
@@ -165,6 +229,7 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
             f'{_e(STATUS_RU.get(st, st))}</span> · '
             f'<span class="muted">{" · ".join(meta)}</span>'
             + (f'<br><span class="muted">Цель найдена: {_e(layer)}</span>{warn}' if layer else "")
+            + _account_checks_html(s.get('account_checks'))
             + f'</div>{shot}{exp}</div>')
     if not steps:
         parts.append('<div class="card muted">Шаги не записывались.</div>')

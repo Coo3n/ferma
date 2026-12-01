@@ -42,6 +42,9 @@ const ctx = {window: {}, S: {devices: [{serial: 'a', group: 'g', online: true}],
     api: async (url, opts) => {requests.push({url, opts}); return [];}};
 vm.createContext(ctx);
 for (const file of ['rundialog.js', 'schedule.js', 'jobs.js']) vm.runInContext(fs.readFileSync(dir + '/' + file, 'utf8'), ctx);
+// Account preflight and submission races begin after Android readiness.
+// The real readiness gate and scope races are covered in test_run_readiness_js.
+ctx.rdReadinessFor = () => ({loading: false, hasErrors: false});
 // jobs.js defines showRuns too; isolate navigation from its unrelated polling.
 ctx.showRuns = () => {navigationCalls++;};
 const ready = {counts: {ready: 1}, devices: {a: {status: 'ready'}}};
@@ -124,6 +127,49 @@ Object.defineProperty(nodes.mBody, 'innerHTML', {get() {return this.html || '';}
         assert.strictEqual(modalOpen, true, 'replacement form was closed');
         assert.strictEqual(navigationCalls, 0, 'old handler navigated away from replacement form');
         assert.strictEqual(notices.length, 0, 'old handler reported into replacement flow');
+    } else if (test === 'later_group_changed_scenario' || test === 'later_group_gained_phone') {
+        const second = {value: 'second', dataset: {group: 'g2'}};
+        groupSelects.push(second);
+        ctx.S.devices.push({serial: 'b', group: 'g2', online: true});
+        const check = ctx.rdGroupCheck(select); requests[0].resolve(ready); await check;
+        const operation = start(); await flush();
+        assert.strictEqual(requests[1].url, '/api/run');
+        if (test === 'later_group_changed_scenario') second.value = 'not-submitted';
+        else ctx.S.devices.push({serial: 'new-phone', group: 'g2', online: true});
+        requests[1].resolve({jobs: [{id: 'accepted'}]}); await flush();
+        assert.strictEqual(requests.length, 2, 'later group expanded or changed after submission');
+        await operation;
+        assert.strictEqual(closeCalls, 1);
+        assert.strictEqual(navigationCalls, 1, 'accepted first group must remain discoverable');
+    } else if (test === 'group_double_submit' || test === 'group_reopen_during_submit') {
+        nodes.rdGroupStart = element();
+        const button = nodes.rdGroupStart;
+        const operation = ctx.rdGroupsGo({currentTarget: button});
+        requests[0].resolve(ready); await flush();
+        assert.strictEqual(requests.filter(r => r.url === '/api/run').length, 1);
+        if (test === 'group_double_submit') {
+            assert.strictEqual(button.disabled, true, 'preflight re-enabled the submitting button');
+            // Changing a selection during submission must not unlock another run.
+            const check = ctx.rdGroupCheck(select);
+            await ctx.rdGroupsGo({currentTarget: button});
+            await ctx.rdGroupsGo();
+            assert.strictEqual(requests.filter(r => r.url === '/api/run').length, 1);
+            requests[2].resolve(ready); await check;
+            requests[1].resolve({jobs: [{id: 'accepted'}]}); await operation;
+        } else {
+            ctx.closeModal();
+            groupSelects = [{value: 'new', dataset: {group: 'g'}}];
+            nodes.rdRepeat = element(); nodes.rdRepeat.value = '1';
+            nodes.rdGroupStart = element(); ctx.openModal();
+            const replacement = ctx.rdGroupsGo({currentTarget: nodes.rdGroupStart});
+            requests[2].resolve(ready); await flush();
+            assert.strictEqual(requests.filter(r => r.url === '/api/run').length, 2, 'old owner blocked new dialog');
+            requests[1].resolve({jobs: [{id: 'old'}]}); await operation;
+            assert.strictEqual(modalOpen, true, 'old completion closed new dialog');
+            assert.strictEqual(nodes.rdGroupStart.disabled, true, 'old completion unlocked new submission');
+            requests[3].resolve({jobs: [{id: 'new'}]}); await replacement;
+        }
+        assert.strictEqual(navigationCalls, 1);
     } else if (test === 'valid_group_runs') {
         const check = ctx.rdGroupCheck(select); requests[0].resolve(ready); await check;
         start(); await flush();
@@ -171,6 +217,8 @@ Object.defineProperty(nodes.mBody, 'innerHTML', {get() {return this.html || '';}
     "schedule_missing_tag", "reset_details",
     "close_during_preflight", "replacement_group_during_preflight",
     "replacement_during_run", "replacement_during_run_error",
+    "later_group_changed_scenario", "later_group_gained_phone",
+    "group_double_submit", "group_reopen_during_submit",
 ])
 def test_task3_regression(case):
     res = subprocess.run([require_node(), "-e", SCRIPT, str(JS), case], capture_output=True, text=True)

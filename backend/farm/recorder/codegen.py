@@ -166,7 +166,8 @@ def _call(step: dict):
             return f'ctx.fail({literal(args.get("reason") or "сценарий остановлен шагом")})'
         return f'ctx.finish({literal(args.get("reason") or "")})'
     if kind == "call":
-        return f'ctx.run({literal(args["scenario"])})'
+        extra = f', **{args["params"]!r}' if args.get('params') else ''
+        return f'ctx.run({literal(args["scenario"])}{extra})'
     if kind == "budget":
         parts = [literal(args["name"]), str(int(args["limit"]))]
         if args.get("platform"):
@@ -206,6 +207,10 @@ def _call(step: dict):
         if len(chain) > 1:
             return "ctx.click_any(" + ", ".join([f"dict({a})" for a in chain] + место) + ")"
         return f"ctx.click({', '.join([chain[0]] + место)})"
+    if kind == "account_check":
+        return (f'ctx.check_account_screen({literal(args["platform"])}, '
+                f'package={literal(args["package"])}, resource_id={literal(args["resource_id"])}, '
+                f'timeout={_num(args.get("timeout", 10))}, step_id={literal(step.get("step_id", ""))})')
     if kind in ("wait", "wait_gone"):
         цель = ", ".join(f"dict({a})" for a in step["any"])
         parts = [f"[{цель}]", f'timeout={_num(args.get("timeout", 20))}']
@@ -325,7 +330,7 @@ def render_mapped(meta: dict, params: dict, steps: list,
     for index, step in enumerate(steps):
         while ends and index > ends[-1]:
             ends.pop()
-        строки = _call(step)
+        строки = _call(dict(step, step_id=str(index + 1)) if step["kind"] == "account_check" else step)
         if isinstance(строки, str):
             строки = [строки]
         else:

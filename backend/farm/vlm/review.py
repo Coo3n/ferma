@@ -9,7 +9,8 @@ import json
 import re
 
 from ..recorder import steps as schema
-from . import client, plan as vlm_plan, safety, settings
+from . import client, outcome, plan as vlm_plan, safety, settings
+from .usage_ledger import purpose
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 SEVERITY = ("high", "med", "low")
@@ -132,6 +133,7 @@ def rule_findings(steps: list) -> list:
     return out
 
 
+@purpose("review")
 def review(steps: list) -> tuple[list, int]:
     found, dropped = _review_model(steps)
     seen = {(tuple(f["steps"]), f["fix"] and f["fix"]["op"]) for f in found}
@@ -160,17 +162,27 @@ TEXT_KINDS = {"launch_app", "open_url", "type", "key", "sleep", "click", "stop_a
 def _text_step(raw):
     """Шаг текстового черновика: click — только по тексту кнопки (селектор text="..."),
     без координат; остальное по схеме recorder."""
-    if not isinstance(raw, dict) or raw.get("kind") not in TEXT_KINDS:
+    if (not isinstance(raw, dict) or not isinstance(raw.get("kind"), str)
+            or raw["kind"] not in TEXT_KINDS):
+        return None
+    args = raw.get("args", {})
+    if not isinstance(args, dict):
+        return None
+    if any(name in args and not isinstance(args[name], str)
+           for name in ("package", "url", "value", "name")):
         return None
     if raw["kind"] == "click":
-        text = str((raw.get("args") or {}).get("text") or raw.get("text") or "").strip()
+        text = args.get("text") or raw.get("text") or ""
+        if not isinstance(text, str):
+            return None
+        text = text.strip()
         if not text or '"' in text or "\\" in text or len(text) > 80:
             return None
         raw = {"kind": "click", "args": {}, "texts": [text],
                "selector": {"call": "click", "args": f'text="{text}"'}}
     if raw["kind"] == "key":
         from ..control.input import KEYCODES  # только реальные клавиши: не «back|home|enter» из подсказки
-        name = str((raw.get("args") or {}).get("name") or "").strip().lower()
+        name = str(args.get("name") or "").strip().lower()
         if name not in KEYCODES:
             return None
         raw = {**raw, "args": {**(raw.get("args") or {}), "name": name}}
@@ -180,6 +192,7 @@ def _text_step(raw):
         return None
 
 
+@purpose("draft")
 def draft_text(task: str, answers: list | None) -> dict:
     cfg = settings.get()
     full = task.strip() + ("\nClarifications: " + "; ".join(a for a in (answers or []) if a) if answers else "")
@@ -191,7 +204,7 @@ def draft_text(task: str, answers: list | None) -> dict:
               '{"kind":"sleep","args":{"seconds":n}}, {"kind":"click","args":{"text":"button label"}}. '
               "Do NOT use coordinates: if a target cannot be named by its text, ask a question. "
               "At most 30 steps. No passwords or payment data. Cover the WHOLE task, not only the first "
-              "step. Write every question and note in Russian.")
+              "step. Write every question and note in Russian." + outcome.prompt("\n".join([task, *(answers or [])])))
     try:
         reply = client.chat([{"role": "user", "content": prompt}], cfg=cfg, max_tokens=1800)
     except client.VlmError as e:
@@ -206,15 +219,24 @@ def draft_text(task: str, answers: list | None) -> dict:
     raw = data.get("steps")
     if not isinstance(raw, list):
         raise ModelReplyError("в ответе модели нет списка шагов")
-    steps = [s for s in (_text_step(r) for r in raw[:vlm_plan.MAX_STEPS]) if s]
+    if len(raw) > vlm_plan.MAX_STEPS:
+        raise ModelReplyError(f"модель вернула больше {vlm_plan.MAX_STEPS} шагов; сократите задачу и повторите")
+    steps = []
+    for index, item in enumerate(raw, 1):
+        step = _text_step(item)
+        if step is None:
+            raise ModelReplyError(f"шаг {index} в ответе модели недопустим или неполон; черновик не создан")
+        steps.append(step)
     if not steps:
         if qs:
             return {"status": "questions", "questions": qs}
         raise ModelReplyError("в ответе модели нет подходящих шагов")
+    try:
+        steps = outcome.finish(steps, raw, "\n".join([task, *(answers or [])]), limit=vlm_plan.MAX_STEPS)
+    except outcome.OutcomeError as error:
+        raise ModelReplyError(str(error)) from error
     notes = [str(n)[:300] for n in data.get("notes") or [] if isinstance(n, str)][:5] if isinstance(
         data.get("notes"), list) else []
-    if len(steps) < len(raw):
-        notes.append("Часть шагов отброшена: они требовали координат или были недопустимы.")
     return {"status": "steps", "steps": steps, "notes": notes, "needs_screen": True}
 
 

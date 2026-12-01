@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 import time
+from datetime import datetime
 
 from fastapi import APIRouter
 
@@ -13,8 +15,34 @@ from ..devices.runner import runner
 
 router = APIRouter()
 
+
+@router.get("/api/connection/status")
+def connection_status():
+    """Одна ограниченная проверка ADB; не меняет подключения или кэш registry."""
+    try:
+        devices = adb.scan_devices(timeout=5)
+    except (adb.AdbError, OSError) as exc:
+        cause = exc.__cause__ or exc
+        if isinstance(cause, FileNotFoundError):
+            code = "adb_not_found"
+            message = "ADB не найден. Установите Android Platform-Tools на компьютере фермы."
+        elif isinstance(cause, subprocess.TimeoutExpired):
+            code = "adb_timeout"
+            message = "ADB не ответил за 5 секунд. Повторите проверку."
+        else:
+            code = "adb_error"
+            message = "Не удалось опросить ADB. Проверьте его установку и повторите проверку."
+        return {"checked_at": time.time(), "scan_ok": False, "error_code": code,
+                "message": message, "devices": []}
+    return {"checked_at": time.time(), "scan_ok": True, "error_code": None, "message": "",
+            "devices": [{"serial": d.serial, "state": d.state, "model": d.model} for d in devices]}
+
+
 @router.get("/api/status")
 def status():
+    local = datetime.now().astimezone()
+    offset = local.strftime("%z")
+    timezone = f"{local.tzname()} · UTC{offset[:3]}:{offset[3:]}"
     devices = registry.all()
     targets = net.all()
     return {
@@ -31,6 +59,7 @@ def status():
         "deviations_unseen": deviations.unseen(),
         "scrcpy": bool(shutil.which("scrcpy")),
         "time": time.time(),
+        "schedule_timezone": timezone,
     }
 
 

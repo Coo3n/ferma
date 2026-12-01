@@ -134,9 +134,13 @@ assert.equal(REC.steps[0]?.args.value,'live edit during save','an older save res
 def test_hidden_workspace_restores_saved_split_width():
     run_js(["workspace.js"], r"""
 assert.equal(mirrorWidth(),480,'hidden device view must not clamp stored width to 240px');
+function resize(width){window.innerWidth=width;resizeHandler();for(const f of [...timers.values()])f();timers.clear()}
+resize(390);mirrorApply(false,true);mirrorApply(true,true);resize(1280);
+assert.equal(mirrorWidth(),480,'narrow viewport and collapse must retain the preferred desktop width');
 """, setup_code=r"""
 const work={clientWidth:0,style:{setProperty:(k,v)=>work.width=v},classList:{contains:()=>false,toggle(){}}};
-$=id=>id==='work'?work:null;window.innerWidth=1280;window.addEventListener=()=>{};
+let resizeHandler;$=id=>id==='work'?work:null;window.innerWidth=1280;
+window.addEventListener=(event,fn)=>{if(event==='resize')resizeHandler=fn};
 getComputedStyle=()=>({getPropertyValue:()=>work.width||'380px'});
 storage.set('farm.work.mirror',JSON.stringify({width:480,off:false}));
 """)

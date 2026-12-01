@@ -1,5 +1,8 @@
 ﻿/* Accounts: compact platform directory and a focused desktop editor. */
 #view-accounts { background: var(--well); }
+#view-accounts .acc-load-error { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); padding: var(--s3); border-bottom: 1px solid var(--line); background: var(--panel); }
+#view-accounts .acc-load-error > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+#view-accounts .acc-load-error p { margin: var(--s1) 0 0; color: var(--text2); }
 #view-accounts .acc-toolbar {
     padding: var(--s3) var(--s5);
     gap: var(--s2);
@@ -14,13 +17,6 @@
 #view-accounts .acc-add-control { position: relative; }
 #view-accounts .acc-add-menu { position: absolute; right: 0; top: calc(100% + var(--s2)); z-index: 10; display: grid; gap: var(--s1); min-width: 180px; padding: var(--s2); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r2); }
 #view-accounts .acc-add-menu button { justify-content: flex-start; white-space: nowrap; }
-#view-accounts .acc-tools { position: relative; flex: 0 0 auto; }
-#view-accounts .acc-tools > summary { cursor: pointer; padding: var(--s2) var(--s3); color: var(--text2); font-size: var(--fs-2); border-radius: var(--r2); }
-#view-accounts .acc-tools > summary:hover { background: var(--panel2); }
-#view-accounts .acc-tools-menu { position: absolute; right: 0; top: calc(100% + var(--s2)); z-index: 10; display: grid; gap: var(--s1); min-width: 200px; padding: var(--s2); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r2); }
-#view-accounts .acc-tools-menu button { width: 100%; justify-content: flex-start; white-space: nowrap; }
-#view-accounts .acc-tools-menu .acc-binding-action { padding: 0; }
-#view-accounts summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #view-accounts .acc-toolbar > button { min-height: 36px; padding-inline: var(--s3); }
 #view-accounts .acc-workspace {
     display: grid;
@@ -29,6 +25,8 @@
     min-height: 0;
 }
 #view-accounts .acc-master {
+    container-name: account-list;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -114,6 +112,16 @@
 #view-accounts .acc-row-phone { display: inline-flex; align-items: center; gap: var(--s1); }
 #view-accounts .acc-row-phone .ic { width: 14px; height: 14px; flex: 0 0 auto; color: var(--accent); }
 #view-accounts .acc-row-phone.none { color: var(--dim); }
+
+/* В узком списке важнее различить аккаунты, чем держать всё в одну строку. */
+@container account-list (max-width: 450px) {
+    #view-accounts .acc-item-open { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s1) var(--s2); }
+    #view-accounts .acc-social { grid-row: 1 / 3; width: 28px; height: 28px; align-self: start; }
+    #view-accounts .acc-identity { grid-column: 2; }
+    #view-accounts .acc-identity strong { white-space: normal; overflow-wrap: anywhere; }
+    #view-accounts .acc-row-facts { grid-column: 2; max-width: none; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: var(--s1) var(--s2); }
+    #view-accounts .acc-row-phone { white-space: normal; overflow-wrap: anywhere; }
+}
 #view-accounts .acc-close { display: inline-flex; align-items: center; gap: var(--s1); }
 #view-accounts .acc-close-label { display: none; }
 #view-accounts .acc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -127,8 +135,11 @@
 #view-accounts .acc-list-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--line-soft); font-size: var(--fs-1); color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-accounts .acc-list-footer button { font-size: var(--fs-1); }
 #view-accounts .acc-detail {
+    container-type: inline-size;
     min-width: 0;
     min-height: 0;
+    max-height: calc(100% - var(--s5));
+    align-self: stretch;
     overflow-y: auto;
     margin: var(--s3);
     background: var(--panel);
@@ -137,8 +148,7 @@
     scrollbar-gutter: stable;
     scroll-padding-block: var(--s5) 90px;
 }
-#view-accounts .acc-editor { max-width: 1040px; margin: 0; padding: var(--s5) var(--s6) 0; display: flex; flex-direction: column; min-height: 100%; }
-#view-accounts .acc-editor > fieldset { flex: 1; }
+#view-accounts .acc-editor { margin: 0; padding: var(--s5) var(--s5) 0; display: flex; flex-direction: column; }
 #view-accounts .acc-detail-head { display: flex; align-items: center; gap: var(--s4); padding-bottom: var(--s4); border-bottom: 1px solid var(--line); margin-bottom: var(--s4); }
 #view-accounts .acc-detail-head .acc-social { width: 44px; height: 44px; border-radius: var(--r3); }
 #view-accounts .acc-detail-head .acc-social > span { width: 32px; height: 32px; }
@@ -147,21 +157,26 @@
 #view-accounts .acc-detail-identity > span { font-size: var(--fs-3); color: var(--text2); }
 #view-accounts .acc-close { flex: 0 0 auto; color: var(--dim); }
 #view-accounts fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
-#view-accounts .acc-binding { display: grid; grid-template-columns: 1fr; padding-bottom: var(--s4); }
+#view-accounts .acc-binding { padding-bottom: var(--s4); border-bottom: 1px solid var(--line); margin-bottom: var(--s4); }
 #view-accounts .acc-section-title { margin: 0 0 var(--s2); font-size: var(--fs-3); font-weight: 600; color: var(--text); }
 #view-accounts .acc-section-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-bottom: var(--s3); }
 #view-accounts .acc-section-heading .acc-section-title, #view-accounts .acc-section-heading small { margin: 0; }
-#view-accounts .acc-extra { margin-top: var(--s4); }
-#view-accounts .acc-extra > summary { padding-block: var(--s2); cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
+#view-accounts .acc-extra { margin-top: var(--s3); }
+#view-accounts .acc-extra > summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel2); cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
+#view-accounts .acc-extra > summary:hover { background: var(--panel3); border-color: var(--line-hover); }
 #view-accounts .acc-extra[open] > summary { margin-bottom: var(--s3); }
-#view-accounts .acc-extra-actions { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s3); }
-#view-accounts .acc-binding { border-bottom: 1px solid var(--line-soft); margin-bottom: var(--s4); }
-#view-accounts .acc-binding-button { width: 100%; min-height: 44px; justify-content: flex-start; background: var(--panel2); }
-#view-accounts .acc-binding-button:hover { background: var(--panel3); }
+#view-accounts .acc-phone-controls { display: flex; align-items: stretch; gap: var(--s2); }
+#view-accounts .acc-binding-button { flex: 1; min-width: 0; min-height: 44px; justify-content: flex-start; background: var(--bg); border-color: var(--line-hover); }
+#view-accounts .acc-binding-button:hover { background: var(--panel2); border-color: var(--dim); }
 #view-accounts .acc-binding-button > .ic { color: var(--accent); }
 #view-accounts #accBoundName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#view-accounts .acc-binding-change { margin-left: auto; font-size: var(--fs-2); color: var(--text2); }
-#view-accounts .acc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s5); }
+#view-accounts .acc-binding-change { margin-left: auto; padding-left: var(--s2); border-left: 1px solid var(--line); font-size: var(--fs-2); color: var(--text2); }
+#view-accounts .acc-session-hint { margin: var(--s2) 0 0; max-width: 64ch; color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); }
+#view-accounts .acc-open-phone { flex: 0 0 auto; min-height: 44px; border: 1px solid var(--line-hover); background: var(--panel2); padding-inline: var(--s3); color: var(--text); }
+#view-accounts .acc-open-phone:hover:not(:disabled) { background: var(--panel2); border-color: var(--dim); }
+#view-accounts .acc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s5); align-items: start; }
+#view-accounts .acc-state-field { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s3); color: var(--text2); font-size: var(--fs-2); }
+#view-accounts .acc-state-field > select { min-width: 0; width: min(100%, 240px); min-height: 40px; background-color: var(--bg); border-color: var(--line-hover); color: var(--text); }
 #view-accounts .acc-form-grid label,
 #view-accounts .acc-password-field { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; color: var(--text2); font-size: var(--fs-2); }
 #view-accounts .acc-full { grid-column: 1 / -1; }
@@ -176,12 +191,15 @@
 #view-accounts .acc-detail-budget { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-top: var(--s4); color: var(--text2); font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
 #view-accounts .acc-bud-i { padding: var(--s1) var(--s2); background: var(--panel2); border-radius: var(--r1); }
 #view-accounts .acc-edit-error { margin: var(--s3) 0; font-size: var(--fs-2); color: var(--bad); overflow-wrap: anywhere; }
-#view-accounts .acc-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s4); padding-block: var(--s3); border-top: 1px solid var(--line); position: sticky; bottom: 0; z-index: 1; background: var(--panel); }
-#view-accounts .acc-save-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+#view-accounts .acc-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4); margin-top: var(--s4); padding-block: var(--s3); border-top: 1px solid var(--line); position: sticky; bottom: 0; z-index: 1; background: var(--panel); }
+#view-accounts #accDelete { flex: none; min-height: 40px; background: transparent; border-color: var(--line); color: var(--text2); }
+#view-accounts #accDelete:hover, #view-accounts #accDelete[data-armed] { color: var(--bad); border-color: var(--bad-line); background: var(--bad-dim); }
+#view-accounts .acc-save-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-left: auto; }
 #view-accounts #accSaveState { color: var(--dim); font-size: var(--fs-1); }
-#view-accounts #accSave { min-height: 38px; padding-inline: var(--s4); }
+#view-accounts #accSave { min-height: 40px; padding-inline: var(--s4); }
 #view-accounts .acc-list-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--s5); min-height: 240px; text-align: center; color: var(--text2); }
-#view-accounts .acc-detail-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: var(--s6); text-align: center; }
+@media (min-width: 641px) { #view-accounts .acc-detail:has(> .acc-detail-empty) { display: flex; } }
+#view-accounts .acc-detail-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: var(--s6); text-align: center; }
 #view-accounts .acc-list-empty h2 { font-size: var(--fs-5); color: var(--text); margin: 0 0 var(--s2); }
 #view-accounts .acc-list-empty p { margin: 0; }
 #view-accounts.acc-empty .acc-workspace { grid-template-columns: 1fr; }
@@ -207,14 +225,14 @@
 #view-accounts .acc-bulk-error { color: var(--bad); }
 @media (max-width: 1200px) {
     #view-accounts .acc-workspace { grid-template-columns: 360px minmax(0, 1fr); }
-    #view-accounts .acc-editor { padding: var(--s5); }
+    #view-accounts .acc-editor { padding: var(--s4) var(--s4) 0; }
     #view-accounts .acc-detail-head { gap: var(--s3); }
     #view-accounts .acc-form-grid { column-gap: var(--s4); }
 }
 @media (max-width: 640px) {
     #view-accounts .acc-workspace { display: block; overflow: auto; }
     #view-accounts .acc-master { height: 100%; border-right: 0; }
-    #view-accounts .acc-detail { display: none; margin: 0; border: 0; border-radius: 0; height: 100%; }
+    #view-accounts .acc-detail { display: none; margin: 0; border: 0; border-radius: 0; height: 100%; max-height: none; }
     #view-accounts.acc-detail-on .acc-master { display: none; }
     #view-accounts.acc-detail-on .acc-detail { display: block; }
     #view-accounts .acc-editor { padding: var(--s4); }
@@ -222,16 +240,23 @@
     #view-accounts .acc-close { min-height: 44px; order: -1; }
     #view-accounts .acc-detail-head { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--s3); }
     #view-accounts .acc-detail-head .acc-close { grid-column: 1 / -1; grid-row: 1; justify-self: start; min-height: 36px; padding-inline: 0; }
-    #view-accounts .acc-detail-head .acc-social { width: 36px; height: 36px; }
+    #view-accounts .acc-detail-head .acc-social { grid-column: 1; grid-row: 2; width: 36px; height: 36px; }
+    #view-accounts .acc-detail-head .acc-detail-identity { grid-column: 2; grid-row: 2; min-width: 0; }
     #view-accounts .acc-detail-head h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     #view-accounts .acc-item-open { padding-block: var(--s3); }
     #view-accounts .acc-check { min-width: 44px; }
-    #view-accounts .acc-row-facts { max-width: 45%; }
     #view-accounts .acc-editor-footer { margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); }
     #view-accounts .acc-form-grid { grid-template-columns: 1fr; }
     #view-accounts .acc-toolbar { padding-inline: var(--s3); gap: var(--s1); }
     #view-accounts .acc-toolbar .sp { display: none; }
     #view-accounts .acc-toolbar .find { width: auto; min-width: 0; flex: 1 1 auto; }
+}
+@container (max-width: 540px) {
+    #view-accounts .acc-phone-controls { flex-wrap: wrap; }
+    #view-accounts .acc-binding-button { flex-basis: 100%; }
+    #view-accounts .acc-open-phone { min-height: 40px; }
+    #view-accounts .acc-section-heading { display: block; }
+    #view-accounts .acc-section-heading small { margin-top: var(--s1); }
 }
 @media (min-width: 641px) and (max-width: 760px) {
     #view-accounts .acc-toolbar { flex-wrap: wrap; padding-inline: var(--s4); }

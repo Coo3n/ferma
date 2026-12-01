@@ -75,6 +75,7 @@ class Deviation:
     shot: str = ""
     miss: str = ""
     step_index: int = -1
+    held_at: float | None = None
     at: float = field(default_factory=time.time)
     last_at: float = field(default_factory=time.time)
     hits: int = 1
@@ -95,6 +96,7 @@ class Deviation:
             "shot": self.shot,
             "miss": self.miss,
             "step_index": self.step_index,
+            "held_at": self.held_at,
             "at": self.at,
             "last_at": self.last_at,
             "hits": self.hits,
@@ -117,7 +119,7 @@ class DeviationLog:
                scenario_key: str = "", scenario_name: str = "",
                obstacle_file: str = "", signature: str = "",
                shot: str = "", miss: str = "",
-               step_index: int = -1) -> Deviation:
+               step_index: int = -1, held_at: float | None = None) -> Deviation:
         """Записать отклонение или прибавить к такому же непрочитанному.
 
         Ключ слияния — вид плюс `signature`. Подпись задаёт вызывающий, потому
@@ -168,6 +170,7 @@ class DeviationLog:
                 shot=shot,
                 miss=miss,
                 step_index=step_index,
+                held_at=held_at,
                 devices=[device_name] if device_name else [],
                 signature=ключ,
             )

@@ -1,0 +1,51 @@
+.sheet.device-connect-sheet { width: min(580px, calc(100vw - 32px)); }
+.device-connect-sheet .mhead { padding: var(--s3) var(--s5); }
+.device-connect-sheet .mbody { padding: var(--s5); }
+.device-connect-sheet .macts:empty { display: none; }
+.device-connect { display: grid; gap: var(--s4); color: var(--text); }
+.device-connect p, .device-connect ul, .device-connect ol { margin: 0; }
+.dc-usb-guide { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: var(--s4); }
+.dc-usb-illustration { width: 104px; height: 104px; object-fit: contain; }
+.dc-modes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); padding: var(--s1); background: var(--well); border-radius: var(--r2); }
+.dc-modes button { min-height: calc(var(--ctl) + var(--s1)); border-color: transparent; background: transparent; }
+.dc-modes button[aria-pressed="true"] { background: var(--panel3); color: var(--accent-hi); }
+.dc-instructions { display: grid; gap: var(--s3); padding: var(--s1) 0; list-style: none; }
+.dc-instructions li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.dc-step-number { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--accent-line); border-radius: 50%; color: var(--accent-hi); font-size: var(--fs-2); font-weight: 600; }
+.dc-instructions b { display: block; font-size: var(--fs-3); font-weight: 600; }
+.dc-instructions p { margin-top: var(--s1); color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
+.dc-usb-actions { margin-left: calc(104px + var(--s4)); }
+.dc-form { display: grid; gap: var(--s2); }
+.dc-form label { margin-top: var(--s2); font-size: var(--fs-2); color: var(--text2); }
+.dc-form input { width: 100%; min-width: 0; min-height: calc(var(--ctl) + var(--s1)); }
+.dc-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.device-connect .dc-actions button { flex: 0 1 auto; width: auto; min-height: calc(var(--ctl) + var(--s1)); padding: 0 var(--s3); white-space: normal; justify-content: center; }
+.dc-form .dc-actions { margin-top: var(--s3); }
+.dc-note { color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
+.dc-results { display: grid; gap: var(--s3); overflow-wrap: anywhere; }
+.dc-results:empty { display: none; }
+.dc-error, .dc-empty { padding: var(--s3); border-radius: var(--r2); line-height: 1.5; }
+.dc-error { background: var(--bad-dim); color: var(--bad); }
+.dc-empty { background: var(--well); }
+.dc-empty p { margin-top: var(--s1); color: var(--text2); }
+.dc-saved { display: grid; gap: var(--s1); padding-top: var(--s3); border-top: 1px solid var(--line-soft); font-size: var(--fs-2); }
+.dc-saved span { color: var(--text2); }
+.dc-devices { padding: 0; list-style: none; display: grid; gap: var(--s3); }
+.dc-device { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r2); background: var(--well); }
+.dc-device > div { flex: 1; min-width: 0; }
+.dc-device small { display: block; color: var(--text2); margin-top: var(--s1); }
+.dc-device .dc-state { margin-top: var(--s2); }
+.dc-state.ready { color: var(--accent); }
+.dc-device button { min-height: 44px; flex: 0 0 auto; }
+.device-connect :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 480px) {
+    .dc-usb-guide { grid-template-columns: minmax(0, 1fr); }
+    .dc-usb-illustration { display: none; }
+    .dc-usb-actions { margin-left: 0; }
+    .dc-device { align-items: start; flex-direction: column; }
+    .device-connect-sheet .mbody { padding: var(--s4); }
+    .device-connect-sheet .mhead { padding-inline: var(--s4); }
+}
+@media (pointer: coarse) {
+    .device-connect .dc-actions button { min-height: 44px; padding-block: var(--s2); }
+}

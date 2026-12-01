@@ -28,7 +28,8 @@ function addStepPlan(c) {
        проверка идёт на прогоне. */
     const sub = (s, it) => Object.assign(it, {sub: s});
     const cond = [sub('seen', item('if_seen', deep)), sub('seen', item('if_not', deep))];
-    if (!wrap) cond.push(sub('seen', item('anchor', c.phone ? null : 'phone')));
+    if (!wrap) cond.push(sub('seen', item('anchor', c.phone ? null : 'phone')),
+        sub('seen', item('account_check', c.phone ? null : 'phone')));
     ['phone_app', 'phone_no_app', 'phone_older', 'phone_battery', 'phone_offline', 'phone_space', 'phone_account']
         .forEach(k => cond.push(sub('phone', item(k, deep))));
     cond.push(sub('chance', item('chance', deep)));
@@ -57,6 +58,8 @@ function addStepItemText(key) {
         case 'break': return {icon: 'stop', title: t('rec.vyyti_iz_povtora'), desc: t('rec.l_break_d')};
         case 'if_seen': return {icon: 'eye', title: t('rec.l_esli'), desc: t('rec.l_esli_d')};
         case 'if_not': return {icon: 'eye-off', title: t('rec.l_esli_net'), desc: t('rec.l_esli_net_d')};
+        case 'account_check': return {icon: 'shield', title: 'Проверить аккаунт на экране',
+            desc: 'Сверить логин собственного профиля с аккаунтом этого телефона. Не совпал или не прочитан — остановить запуск.'};
         case 'anchor': return {icon: 'crosshair', title: t('device.proverka_ekrana'),
             desc: t('device.stsenariy_proverit_chto_doshel')};
         case 'chance': return {icon: 'dices', title: t('rec.dob_chance'), desc: t('rec.dob_chance_d')};
@@ -125,7 +128,7 @@ function addStepOwn() {
 }
 
 function addStepMineCard(x, sec) {
-    return addStepCard(`recLogicCall('${esc(x.key)}')`, x.command ? 'zap' : 'layers',
+    return addStepCard(`recBlockOpen(null, '${esc(x.key)}')`, x.command ? 'zap' : 'layers',
         x.name || x.key, x.command ? t('rec.dob_komanda') : t('rec.dob_stsenariy'), null, true, sec);
 }
 

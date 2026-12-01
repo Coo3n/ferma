@@ -13,6 +13,7 @@ const MIRROR_MIN = 240;        // уже — зеркало телефона н�
 const MIRROR_MAX_SHARE = 0.55; // больше половины окна зеркалу не отдаём
 const MIRROR_KEY = 'farm.work.mirror';
 const MIRROR_STEP = 32;        // шаг стрелками с клавиатуры
+let mirrorPreferredWidth = null;
 
 /* -------------------------------------------------------- ширина зеркала */
 
@@ -42,12 +43,13 @@ function mirrorWidth() {
 function mirrorResize(width, save) {
     const work = workEl();
     if (!work) return;
-    const value = Math.min(mirrorLimit(), Math.max(MIRROR_MIN, Math.round(width)));
+    mirrorPreferredWidth = Math.max(MIRROR_MIN, Math.round(width));
+    const value = Math.min(mirrorLimit(), mirrorPreferredWidth);
     work.style.setProperty('--mirror-w', value + 'px');
     if (save) {
         try {
             localStorage.setItem(MIRROR_KEY, JSON.stringify(
-                {width: value, off: work.classList.contains('mirror-off')}));
+                {width: mirrorPreferredWidth, off: work.classList.contains('mirror-off')}));
         } catch (e) {
             /* переполненное хранилище не должно ломать раскладку */
         }
@@ -109,7 +111,7 @@ function mirrorApply(on, save) {
             : t('device.pokazat_ekran');
         setText(btn.querySelector('span'), on ? t('device.skryt_ekran') : t('device.pokazat_ekran'));
     }
-    if (save) mirrorResize(mirrorWidth(), true);
+    if (save) mirrorResize(mirrorPreferredWidth ?? mirrorWidth(), true);
     else if (window.recSchemeSpine && REC.view === 'scheme') recSchemeSpine();
 }
 
@@ -170,7 +172,7 @@ let workResizeTimer = null;
 window.addEventListener('resize', () => {
     clearTimeout(workResizeTimer);
     workResizeTimer = setTimeout(() => {
-        mirrorResize(mirrorWidth(), false);
+        mirrorResize(mirrorPreferredWidth ?? mirrorWidth(), false);
     }, 150);
 });
 

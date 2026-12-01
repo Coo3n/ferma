@@ -129,7 +129,7 @@ function emptyArtSvg(name) {
 
    Внешний .emptywrap центрирует блок и служит контейнером для @container
    в base.css — узкая колонка ужимает заглушку сама, без флага в вызове. */
-function emptyBig({art, title, text, steps, action}) {
+function emptyBig({art, image, title, text, steps, action}) {
     const шаги = (steps || []).length
         ? `<ol>${steps.map((s, i) => `<li><b>${i + 1}</b>${s}</li>`).join('')}</ol>`
         : '';
@@ -139,12 +139,26 @@ function emptyBig({art, title, text, steps, action}) {
         ${action.label}</button>`
         : '';
     return `<div class="emptywrap"><div class="emptybig">
-    ${emptyArtSvg(art)}
+    ${image ? `<img class="empty-image" src="${esc(image)}" alt="" width="240" height="240" loading="lazy" decoding="async">` : art ? emptyArtSvg(art) : ''}
     <h3>${title}</h3>
     ${text ? `<p>${text}</p>` : ''}
     ${шаги}
     ${кнопка}
   </div></div>`;
+}
+
+/* First-use panels share one visual hierarchy; actions lead to existing flows. */
+function startPanel({image, title, text, eyebrow, steps = [], actions = [], options = []}) {
+    const button = (a, i) => `<button class="${i === 0 ? 'primary' : ''}" onclick="${esc(a.onClick)}">${esc(a.label)}</button>`;
+    return `<div class="start-wrap"><section class="start-panel">
+      <div class="start-hero"><div class="start-copy">
+        ${eyebrow ? `<span class="start-eyebrow">${esc(eyebrow)}</span>` : ''}<h3>${esc(title)}</h3>
+        ${text ? `<p>${esc(text)}</p>` : ''}
+        ${steps.length ? `<ol>${steps.map((x, i) => `<li><span>${i + 1}</span>${esc(x)}</li>`).join('')}</ol>` : ''}
+        ${actions.length ? `<div class="start-actions">${actions.map(button).join('')}</div>` : ''}
+      </div><img src="${esc(image)}" alt="" width="280" height="280" decoding="async"></div>
+      ${options.length ? `<div class="start-options">${options.map(o => `<button onclick="${esc(o.onClick)}"><span class="start-option-title">${esc(o.title)}<span aria-hidden="true">→</span></span><span>${esc(o.text)}</span></button>`).join('')}</div>` : ''}
+    </section></div>`;
 }
 
 /* Пишем разметку, только если она правда изменилась.
@@ -310,10 +324,12 @@ async function api(path, options) {
         } else if (detail && typeof detail === 'object') {
             detail = JSON.stringify(detail);
         }
-        throw new Error(detail || (typeof body === 'string' && body.length < 300 && body)
+        const failure = new Error(detail || (typeof body === 'string' && body.length < 300 && body)
             || (response.status >= 500
                 ? `сбой на ферме (код ${response.status}) — повторите или перезапустите ферму`
                 : `запрос не прошёл (код ${response.status}) — обновите страницу`));
+        failure.status = response.status;
+        throw failure;
     }
     return body;
 }
@@ -379,6 +395,18 @@ function modalSheet(...classes) {
     modalSized = true;
 }
 
+// Only exact dismiss actions duplicate the header cross; operation cancellation stays.
+function modalDismissDuplicates() {
+    const cross = $('modal')?.querySelector('.mhead button[onclick="closeModal()"]');
+    if (!cross || cross.hidden) return;
+    $('mActs')?.querySelectorAll('button').forEach(button => {
+        const dismiss = /^closeModal\(\);?$/.test((button.getAttribute('onclick') || '').trim())
+            || (typeof closeModal === 'function' && button.onclick === closeModal);
+        if (/^(Закрыть|Отмена|Close|Cancel)$/.test(button.textContent.trim()) && dismiss) button.hidden = true;
+    });
+}
+let modalActionsObserver;
+
 function openModal() {
     const modal = $('modal');
     if (!modalSized) modal.querySelector('.sheet').className = 'sheet';
@@ -387,6 +415,12 @@ function openModal() {
        первый, а не на кнопку внутри листа. */
     if (!modal.classList.contains('on')) modalReturn = document.activeElement;
     modal.classList.add('on');
+    const actions = $('mActs');
+    modalDismissDuplicates();
+    if (actions && !modalActionsObserver && typeof MutationObserver !== 'undefined') {
+        modalActionsObserver = new MutationObserver(modalDismissDuplicates);
+        modalActionsObserver.observe(actions, {childList: true, subtree: true, characterData: true});
+    }
     /* Сначала содержимое диалога: «×» в шапке первым в обходе, но
        фокус-рамка на нём при открытии выглядит как выделенная кнопка. */
     const items = modalFocusables();
@@ -422,7 +456,7 @@ function disableWithReason(button, disabled, reason) {
    чтобы не было дополнительных DOM-узлов. */
 function initRipples() {
     document.addEventListener('click', (e) => {
-        const btn = e.target.closest('button');
+        const btn = e.target.closest('button, summary.btn, a.btn');
         if (!btn || btn.disabled) return;
 
         // Убрать класс если был на предыдущем клике

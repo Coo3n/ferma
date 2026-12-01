@@ -122,3 +122,18 @@ ctx.location.hash='#device/usb-phone';ctx.applyHash();
 assert.equal(ctx.S.active,'usb-phone');assert.equal(ctx.S.view,'device');
 const count=changes.length;ctx.applyHash();assert.equal(changes.length,count);
 """)
+
+
+def test_switch_phone_updates_route_without_losing_editor():
+    run_js(r"""
+vm.runInContext(fs.readFileSync(process.argv[1]+'/devices.js','utf8'),ctx);
+ctx.S.active='phone-a';ctx.S.view='device';ctx.location.hash='#device/phone-a';
+ctx.REC={on:true,steps:[{kind:'home'}],dump:{old:true}};
+ctx.recPause=()=>{ctx.REC.on=false};ctx.recRender=()=>{};ctx.t=k=>k;
+ctx.setActive=serial=>{ctx.S.active=serial};
+ctx.syncDeviceNav=()=>{};
+ctx.pickPhone=(title,then)=>then('phone-b');
+ctx.switchPhone();
+assert.equal(ctx.location.hash,'#device/phone-b','reload must reopen the phone actually selected');
+assert.equal(ctx.REC.steps.length,1);assert.equal(ctx.REC.on,false);assert.equal(ctx.REC.dump,null);
+""")

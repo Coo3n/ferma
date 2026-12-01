@@ -160,3 +160,38 @@ def test_воркер_подводит_итог_пробы(monkeypatch):
         time.sleep(0.01)
     assert sorted(ran) == ["a", "b", "c"]
     assert trial.state == R.TRIAL_STARTED and trial.started == 2
+
+
+@pytest.mark.parametrize('evidence', ['operator', 'degraded', 'skipped', 'blind'])
+def test_assisted_trial_requires_explicit_fanout(r, evidence):
+    jobs, trial = r.submit_trial('vk', ['1', '2'])
+    job = jobs[0]
+    if evidence == 'operator':
+        job.status = R.HELD
+        job.step_index = 0
+        assert r.decide(job.id, R.HOLD_RETRY)
+        assert not r.decide(job.id, R.HOLD_RETRY)
+    else:
+        job.timeline = [{'i': 0, 'status': 'ok' if evidence == 'degraded' else evidence,
+                         'degraded': evidence == 'degraded'}]
+    _finish(r, job, R.PASSED)
+    assert trial.state == R.TRIAL_FAILED
+    assert len(r.jobs) == 1
+    assert trial.error
+
+
+@pytest.mark.parametrize("evidence", ["fallback", "skipped", "blind"])
+def test_trial_without_line_map_keeps_review_evidence(r, evidence):
+    jobs, trial = r.submit_trial("vk", ["1", "2"])
+    job = jobs[0]
+    if evidence == "fallback":
+        R._note_layer(job, SimpleNamespace(layer="image", detail=""))
+        R._note_layer(job, SimpleNamespace(layer="selector", detail=""))
+    else:
+        R._mark_step(job, evidence)
+        R._mark_step(job, "ok")
+    assert job.timeline == []
+    _finish(r, job, R.PASSED)
+    assert trial.state == R.TRIAL_FAILED and trial.review_required
+    assert len(r.jobs) == 1
+    assert evidence in job.to_dict()["review_flags"]

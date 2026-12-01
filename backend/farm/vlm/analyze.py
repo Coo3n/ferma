@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from . import client, review, settings
+from .usage_ledger import purpose
 
 BASIS_OBS = ("confirmed", "probable", "unverified")
 MAX_SHOTS = 3
@@ -35,6 +36,7 @@ def _useful(text: str) -> bool:
     return len(text.strip()) >= 8 and sum(ch.isalpha() for ch in text) >= 5
 
 
+@purpose("analyze")
 def run(steps: list, report: dict, shots: dict, job_error: str, timeline: list | None = None,
         status: str = "") -> dict:
     cfg = settings.get()
@@ -48,8 +50,10 @@ def run(steps: list, report: dict, shots: dict, job_error: str, timeline: list |
     elif not shots:
         note = "В запуске нет скриншотов — выводы только по журналу шагов."
     prompt = ("Analyze the result of an Android automation run. Answer ONLY with JSON "
-              '{"observations":[{"text":"..","basis":"confirmed|probable|unverified"}],'
-              '"suggestions":[Finding,...]}. confirmed = directly visible in the log/screenshots. '
+              '{"observations":[{"text":"..","basis":"probable|unverified"}],'
+              '"suggestions":[Finding,...]}. Your observations are interpretations, not verified facts. '
+              'Use probable for inferences supported by the log/screenshots and unverified otherwise. '
+              'A completed step does not prove that the business goal was achieved. '
               + review.FINDING_SPEC + "\nSteps:\n" + review.numbered(steps)
               + "\nRun log: " + json.dumps(rep_steps, ensure_ascii=False)
               + "\nError: " + (job_error or "none"))
@@ -65,8 +69,10 @@ def run(steps: list, report: dict, shots: dict, job_error: str, timeline: list |
     for o in data.get("observations") or []:
         if isinstance(o, dict) and isinstance(o.get("text"), str) and _useful(o["text"]):
             basis = o.get("basis") if o.get("basis") in BASIS_OBS else "unverified"
-            if basis == "confirmed" and not use_images and not rep_steps:
-                basis = "unverified"
+            # Only facts() supplies confirmed evidence. A model cannot promote
+            # its interpretation by claiming confidence, even when it saw images.
+            if basis == "confirmed":
+                basis = "probable" if use_images or rep_steps else "unverified"
             obs.append({"text": o["text"].strip()[:500], "basis": basis})
     sugg, dropped = review.validate_findings(data.get("suggestions") or [], steps)
     out = {"observations": obs, "suggestions": sugg, "vision_used": use_images, "dropped": dropped}

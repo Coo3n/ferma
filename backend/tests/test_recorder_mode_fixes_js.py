@@ -4,6 +4,76 @@ import pytest
 from test_mode_regressions_js import run_js
 
 
+def test_draft_preserves_command_and_empty_edit_then_snoozes_only_current_page():
+    run_js(["draft.js", "recorder.js"], r"""
+recRender=()=>{};recSync=()=>{};recLabel=()=> 'Home';node('mDraftOk').focus=()=>{};
+REC.steps=[{kind:'key',args:{name:'home'}}];REC.command=true;recSave();
+REC.steps=[];REC.command=false;recRestore();node('mDraftOk').onclick();
+assert.equal(REC.steps.length,1);assert.equal(REC.command,true);
+REC.edit={key:'fixture'};REC.steps=[];recSave();
+const key=recDraftKey();recDraftOffer(key,'Restore',()=>{});
+assert.ok(storage.has(key),'empty edited draft must survive');
+node('mDraftLater').onclick();assert.equal(recDraftSnoozed(key),true);
+assert.equal(recDraftSnoozed('other'),false);recSave();assert.equal(recDraftSnoozed(key),false);
+""")
+
+
+def test_popup_panel_recovers_errors_and_ignores_older_response():
+    run_js(["recorder.js"], r"""
+const side={innerHTML:'',firstElementChild:null,isConnected:true,contains:()=>false,querySelectorAll:()=>[]};
+document.querySelector=()=>side;document.activeElement={};
+setHTML=(el,html)=>{el.innerHTML=html};popSideHtml=data=>data.label;
+const pending=[];api=()=>new Promise((resolve,reject)=>pending.push({resolve,reject}));
+const a=recSchemeSideLoad(),b=recSchemeSideLoad();
+pending[1].resolve({label:'current'});await b;
+pending[0].reject(Error('old offline'));await a;
+assert.equal(side.innerHTML,'current','older failure must not erase current rules');
+const failing=recSchemeSideLoad();pending[2].reject(Error('offline'));await failing;
+assert.ok(side.innerHTML.includes('recSchemeSideLoad()'),'failed load needs retry');
+assert.ok(!side.innerHTML.includes('sk-line'),'failed load must end skeleton');
+const retry=recSchemeSideLoad();pending[3].resolve({label:'recovered'});await retry;
+assert.equal(side.innerHTML,'recovered');
+""")
+
+
+def test_first_manual_step_enables_save_and_removing_last_disables_it():
+    run_js(["recorder.js"], r"""
+disableWithReason=(el,off)=>{el.disabled=off};
+recBlocksFix=()=>{};recSchemeSpine=()=>{};recSchemeRefresh=()=>{};
+recSelBar=()=>'';recRow=()=>'';recSave=()=>{};recPrune=()=>{};recUndo=()=>{};emptyBig=()=>'';
+node('recSteps').classList.toggle=()=>{};
+REC.steps=[];REC.on=false;REC.emptyOn=false;
+recSync();assert.equal(node('btnRecSave').disabled,true);
+const step=recPush({kind:'press',args:{key:'home'}});
+assert.equal(node('btnRecSave').disabled,false,'first manual step must enable Save without changing mode');
+assert.equal(node('btnRecCode').disabled,false,'code preview follows the same availability');
+recDelete(step.id);
+assert.equal(node('btnRecSave').disabled,true,'removing last step disables Save immediately');
+assert.equal(node('btnRecCode').disabled,true);
+""")
+
+
+@pytest.mark.parametrize("steps", [0, 2])
+def test_exit_edit_confirms_changes_then_returns_to_same_scenario(steps):
+    run_js(["recorder.js"], r"""
+recRender=()=>{};recSync=()=>{};recBanner=()=>{};
+recPause=()=>{REC.on=false};showView=view=>{S.view=view};
+let selected=null,confirm=null;pickScenario=key=>{selected=key};
+confirmModal=(title,body,label,action)=>{confirm=action};
+stCurSig=()=> 'changed';REC.savedSig='saved';
+REC.edit={key:'fixture',meta:{name:'Fixture'}};REC.builder=true;REC.on=true;
+REC.steps=Array.from({length:STEPS},(_,id)=>({id,kind:'sleep',args:{seconds:1}}));
+storage.set(recDraftKey(),'unsaved draft');
+recModeOff();
+assert.equal(typeof confirm,'function','including removal of every step requires confirmation');
+assert.equal(S.view,'device');assert.equal(REC.edit.key,'fixture');
+confirm();
+assert.equal(S.view,'scen');assert.equal(selected,'fixture');
+assert.equal(REC.on,false);assert.equal(REC.builder,false);assert.equal(REC.edit,null);
+assert.equal(storage.has('farm.recorder.draft.fixture'),false);
+""".replace("STEPS", str(steps)))
+
+
 @pytest.mark.parametrize("stay", [False, True])
 def test_pending_save_keeps_replacement_editor_and_draft(stay):
     run_js(["recorder.js", "blocks.js", "steptools.js"], r"""
@@ -64,3 +134,29 @@ recSaveForm();
 const checkbox=node('mBody').innerHTML.match(/<input\b[^>]*id="recCmd"[^>]*>/)[0];
 assert.ok(!/\bchecked\b/.test(checkbox),'explicit false must override a stale command default');
 """)
+
+
+@pytest.mark.parametrize("mode", ["new", "edit", "teach"])
+def test_save_dialog_submit_uses_form_owner(mode):
+    run_js(["recorder.js"], r"""
+blockEmptyCheck=()=>true;recRunAfterPending=()=>false;
+REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];
+REC.edit=MODE==='edit'?{key:'fixture',meta:{name:'Fixture'}}:null;
+REC.teach=MODE==='teach'?{candidates:[{label:'Popup',selector:{text:'Close'}}]}:null;
+recSaveForm();
+const body=node('mBody').innerHTML,footer=node('mActs').innerHTML;
+const form=body.match(/<form\b([^>]*)>/);
+assert.ok(form,'text fields must belong to a native form so Enter submits');
+assert.equal((body.match(/<form\b/g)||[]).length,1,'no nested forms');
+assert.equal((body.match(/<\/form>/g)||[]).length,1);
+const id=form[1].match(/\bid="([^"]+)"/)[1];
+const submit=footer.match(/<button\b[^>]*type="submit"[^>]*>/);
+assert.ok(submit&&submit[0].includes('form="'+id+'"'),'footer submit must own the field form');
+assert.ok(/<button\b[^>]*type="button"[^>]*onclick="closeModal\(\)"/.test(footer),'cancel never submits');
+let prevented=0;const saved=[];
+const handler=form[1].match(/\bonsubmit="([^"]+)"/)[1];
+new Function('event','recSubmit','recTeachSubmit',handler)(
+  {preventDefault(){prevented++;}},overwrite=>saved.push(overwrite),()=>saved.push('teach'));
+assert.equal(prevented,1,'submit must not navigate the page');
+assert.deepEqual(saved,[MODE==='teach'?'teach':MODE==='edit'],'submit retains edit/new/teach semantics');
+""".replace("MODE", repr(mode)))

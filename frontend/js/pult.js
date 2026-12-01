@@ -1,13 +1,13 @@
 /* Пульт телефона. С фермы телефон открывают, чтобы им управлять: экран во
-   всю высоту, справа — кнопки, приложения, текст, файлы, запись и последние
-   запуски. Конструктор (рабочее место записи) появляется по «Записать
+   всю высоту, справа — кнопки, приложения, текст, файлы и запись.
+   Конструктор (рабочее место записи) появляется по «Записать
    сценарий», при правке и обучении — и пока он нужен, пульт спрятан.
 
    Поле текста, «живая клавиатура» и полоса «запуск ждёт» не дублируются:
    это те же узлы, что под экраном в конструкторе, их переносят в пульт и
    обратно (pultPlace). Два поля ввода с одним смыслом путали бы. */
 
-const PULT = {apps: {}, jobsSig: null, appsFor: '', rec: null, recTimer: null};
+const PULT = {apps: {}, appsFor: '', rec: null, recTimer: null};
 
 /* Какие узлы переезжают в пульт: id → слот в пульте. */
 /* «Стоп-кадр» и «В окне» в пульте уезжают в док под экраном: полоса над
@@ -90,7 +90,7 @@ function pultRender() {
     if (device.battery != null) bits.push(`${device.battery}%${device.charging ? ' ⚡' : ''}`);
     if (device.temperature != null && device.temperature >= 40) bits.push(`${Math.round(device.temperature)}°`);
     if (device.group) bits.push(device.group);
-    (device.accounts || []).forEach(a => bits.push(PLATFORM_NAMES[a.platform] || a.platform));
+    new Set((device.accounts || []).map(a => PLATFORM_NAMES[a.platform] || a.platform)).forEach(p => bits.push(p));
     if (device.rest) bits.unshift(t('power.pult_otdyhaet', {reason: device.rest}));
     if (!device.online) bits.unshift(t('pult.ne_v_seti'));
     else if (heldHere()) bits.unshift(t('pult.waiting_decision'));
@@ -106,7 +106,6 @@ function pultRender() {
 
     if (PULT.appsFor !== device.serial && device.online) pultLoadApps(device.serial);
     if (PULT.recFor !== device.serial) pultRecRestore(device.serial);
-    pultJobs();
     pultCommands();
 }
 
@@ -137,10 +136,10 @@ async function pultTagsSave(tags) {
 function pultTagAdd() {
     const device = S.devices.find(d => d.serial === S.active);
     if (!device) return;
-    promptModal(t('pult.novyy_teg'), t('pult.teg_primer'), '', t('pult.dobavit'), value => {
+    promptModal(t('pult.novyy_teg'), t('pult.tag_label'), '', t('pult.dobavit'), value => {
         const tag = String(value || '').trim();
         if (tag) pultTagsSave([...(device.tags || []), tag]);
-    });
+    }, t('pult.teg_primer'));
 }
 
 function pultTagRemove(tag) {
@@ -295,18 +294,21 @@ function pultAppsTab(kind) {
 
 /* Открытые приложения (бэкстек), в том числе системные: закрыть можно
    каждое отдельно или все сразу. Список читается по кнопке, не опросом. */
+let pultRecentsRequest = 0;
 async function pultRecents() {
     const serial = S.active, box = $('pultRecents');
     if (!serial || !box) return;
+    const request = ++pultRecentsRequest;
+    const current = () => request === pultRecentsRequest && S.active === serial && $('pultRecents') === box;
     if (!box.querySelector('.chip')) box.innerHTML = pultSkelChips([88, 64, 104]);
     let pkgs;
     try {
         pkgs = await api(`/api/devices/${serial}/recents`);
     } catch (e) {
-        box.innerHTML = `<span class="pult-hint">${t('pult.ne_prochitat')}</span>`;
+        if (current()) box.innerHTML = `<span class="pult-hint">${t('pult.ne_prochitat')}</span>`;
         return;
     }
-    if (S.active !== serial) return;
+    if (!current()) return;
     if (!pkgs.length) {
         box.innerHTML = `<span class="pult-hint">${t('pult.nichego_ne_otkryto')}</span>`;
         return;
@@ -317,9 +319,20 @@ async function pultRecents() {
         + `<button class="chip ghost-chip" data-live data-close-all>${esc(t('pult.zakryt_vse'))}</button>`;
     box.onclick = async ev => {
         const btn = ev.target.closest('button');
-        if (!btn) return;
+        if (!btn || !current()) return;
         const list = btn.hasAttribute('data-close-all') ? pkgs : btn.dataset.close ? [btn.dataset.close] : [];
-        for (const pkg of list) await act({type: 'close_recent', package: pkg});
+        try {
+            for (const pkg of list) {
+                // Смена телефона прерывает пачку; уже отправленная команда остаётся на исходном.
+                if (!current()) return;
+                const result = await actSend(serial, {type: 'close_recent', package: pkg});
+                if (!result?.ok) return;
+            }
+        } catch (e) {
+            if (current()) toast(e.message, 'bad');
+            return;
+        }
+        if (!current()) return;
         if (list.length > 1) toast(t('pult.zakryto_n', {n: list.length}), 'ok');
         pultRecents();
     };
@@ -348,22 +361,6 @@ function pultCommands() {
         }
     };
     if (window.syncInteractive) syncInteractive();
-}
-
-function pultJobs() {
-    if (!S.jobsLoaded) return;
-    const jobs = (S.jobs || []).filter(j => j.serial === S.active)
-        .sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 5);
-    const sig = jobs.map(j => j.id + j.status).join();
-    if (sig === PULT.jobsSig) return;
-    PULT.jobsSig = sig;
-    $('pultJobs').innerHTML = jobs.length
-        ? jobs.map(j => `<button class="pult-job st-${esc(j.status)}"
-              onclick="showView('jobs');pickJob('${esc(j.id)}')">
-              <i aria-hidden="true"></i><span>${esc(j.scenario_name)}</span>
-              <small>${esc(jobStatusWord(j.status))} · ${new Date(j.created_at * 1000)
-                  .toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}</small></button>`).join('')
-        : `<span class="dim">${t('pult.esche_ne_zapuskali')}</span>`;
 }
 
 /* --------------------------------------------------------------- действия */

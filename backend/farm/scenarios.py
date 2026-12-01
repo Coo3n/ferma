@@ -128,16 +128,19 @@ def _marked(path: Path) -> bool:
         return False
 
 
-def _load_file(path: Path) -> Scenario:
+def _load_file(path: Path, *, module_name: str | None = None, import_hook=None) -> Scenario:
     key = path.stem
     mtime = path.stat().st_mtime
-    mod_name = f"farm_scenario_{key}"
+    mod_name = module_name or f"farm_scenario_{key}"
     spec = importlib.util.spec_from_file_location(mod_name, path)
     if spec is None or spec.loader is None:
         return Scenario(key, key, "", {}, str(path), mtime,
                         error="не удалось прочитать файл", recorded=_marked(path))
     module = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = module
+    if import_hook is not None:
+        import builtins
+        module.__dict__["__builtins__"] = dict(vars(builtins), __import__=import_hook)
     try:
         # исходник читаем сами, мимо __pycache__: pyc валидируется по mtime+size
         # и при перезаписи в тот же тик отдал бы старый байткод.
@@ -193,30 +196,35 @@ def needs_accounts(source: str | bytes) -> list[str]:
     found = set()
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "account" and node.args
+                and node.func.attr in ("account", "check_account_screen") and node.args
                 and isinstance(node.args[0], ast.Constant)
                 and node.args[0].value in accounts.PLATFORMS):
             found.add(node.args[0].value)
     return sorted(found)
 
 
-PREFLIGHT_STATUSES = ("ready", "offline", "busy", "no_account", "banned", "login")
+PREFLIGHT_STATUSES = ("ready", "offline", "busy", "no_account", "banned", "login", "resting", "disabled")
 
 
-def preflight(sc, serials: list[str]) -> dict:
+def preflight(sc, serials: list[str], *, platforms: list[str] | None = None) -> dict:
     """Готов ли каждый телефон к запуску сценария — до запуска, а не по падениям.
 
     busy — не отказ: задача встанет в очередь телефона. login — запускаем, но
     предупреждаем: аккаунт помечен «нужен вход».
     """
+    required = sc.needs_accounts if platforms is None else platforms
     devices, counts = {}, {}
     for serial in dict.fromkeys(serials):
         dev = registry.get(serial)
         info = {"status": "ready"}
         if dev is None or not dev.online:
             info["status"] = "offline"
+        elif not getattr(dev, "enabled", True):
+            info["status"] = "disabled"
+        elif getattr(dev, "rest", ""):
+            info = {"status": "resting", "reason": dev.rest}
         else:
-            for platform in sc.needs_accounts or []:
+            for platform in required or []:
                 acc = accounts.for_device(serial, platform)
                 if acc is None:
                     info = {"status": "no_account", "platform": platform}

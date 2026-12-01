@@ -1,0 +1,65 @@
+/* Saved evidence stays compact; technical measurements are disclosed per phone. */
+.compatibility-matrix { container-type: inline-size; margin-block: var(--s5) 0; }
+.compatibility-matrix[hidden] { display: none; }
+.compatibility-matrix .cm-note { color: var(--dim); font-size: var(--fs-2); line-height: var(--lh); }
+.compatibility-matrix p.cm-note { margin: 0 0 var(--s2); max-width: 70ch; }
+.compatibility-matrix p.cm-note:empty { display: none; }
+.cm-overview { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding: var(--s3); border-radius: var(--r2); background: var(--panel2); }
+.cm-overview strong { font-size: var(--fs-3); font-weight: 600; }
+.cm-controls { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; margin-block: var(--s3); }
+.cm-controls label { display: grid; gap: var(--s1); min-width: 150px; flex: 1; color: var(--text2); font-size: var(--fs-2); }
+.cm-controls input, .cm-controls select { width: 100%; min-width: 0; min-height: 36px; }
+.cm-controls > button { min-height: 36px; }
+.cm-tools { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-bottom: var(--s2); }
+.cm-tool { min-width: 0; }
+.cm-tool[open] { flex-basis: 100%; }
+.cm-tool > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-2); padding-block: var(--s2); }
+.cm-tool .cm-dimensions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: var(--s1); }
+.cm-tool .cm-dimensions label { min-width: 0; align-content: end; }
+.cm-tool .cm-dimensions select { text-overflow: ellipsis; }
+.cm-package { display: grid; gap: var(--s1); max-width: 420px; margin-block: var(--s1) var(--s2); font-size: var(--fs-2); }
+.cm-device-list { border-block: 1px solid var(--line-soft); }
+.cm-device-row { min-width: 0; }
+.cm-device-row + .cm-device-row { border-top: 1px solid var(--line-soft); }
+.cm-device-link { display: flex; gap: var(--s2); align-items: center; min-width: 0; padding: 0; background: transparent; border: 0; text-align: left; white-space: normal; }
+.cm-device-link:hover { background: transparent; color: var(--accent-hi); }
+.cm-device-link > span:last-child { min-width: 0; }
+.cm-device-icon { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 40px; border-radius: var(--r1); background: var(--panel2); color: var(--text2); }
+.cm-device-icon .ic { width: 20px; height: 20px; }
+.cm-device-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cm-result { min-width: 0; overflow-wrap: anywhere; }
+.cm-status { display: block; color: var(--text2); font-size: var(--fs-2); font-weight: 600; }
+.cm-status[data-tone="ok"] { color: var(--ok); }
+.cm-status[data-tone="bad"] { color: var(--bad); }
+.cm-status[data-tone="warn"] { color: var(--warn); }
+.cm-check { min-height: 36px; }
+.cm-device-details { grid-column: 1 / -1; min-width: 0; }
+.cm-device-details > summary { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 16px; align-items: center; gap: var(--s3); padding: var(--s3) var(--s2); cursor: pointer; list-style: none; color: var(--text2); }
+.cm-device-details > summary::-webkit-details-marker { display: none; }
+.cm-device-details > summary::after { display: none; }
+.cm-device-details > summary:hover { background: var(--panel2); }
+.cm-device-details[open] > summary { background: var(--panel2); }
+.cm-device-details[open] .cm-chevron { transform: rotate(180deg); }
+.cm-device-data { display: grid; gap: var(--s3); padding: var(--s4); border-top: 1px solid var(--line-soft); background: var(--well); }
+.cm-profile h4 { margin: 0 0 var(--s2); font-size: var(--fs-2); font-weight: 600; }
+.cm-facts { display: grid; gap: var(--s2); margin: 0 0 var(--s2); }
+.cm-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); font-size: var(--fs-2); }
+.cm-facts dt { color: var(--dim); }
+.cm-facts dd { margin: 0; overflow-wrap: anywhere; }
+.cm-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.cm-environment > summary { cursor: pointer; font-size: var(--fs-2); font-weight: 500; }
+.cm-combination { border-left: 2px solid var(--line); padding: var(--s2) 0 var(--s2) var(--s3); margin-top: var(--s2); overflow-wrap: anywhere; font-size: var(--fs-2); }
+.cm-combination > .cm-note { display: block; }
+.cm-combination p { margin: var(--s2) 0; }
+.compatibility-matrix .cm-explanation { margin-top: var(--s3); }
+.compatibility-matrix .cm-explanation > summary { cursor: pointer; color: var(--dim); font-size: var(--fs-2); padding-block: var(--s2); }
+.cm-guide { display: grid; gap: var(--s2); margin: 0; padding: var(--s2) 0 var(--s2) var(--s4); max-width: 70ch; font-size: var(--fs-2); line-height: var(--lh); color: var(--text2); }
+.cm-empty { color: var(--text2); padding-block: var(--s3); }
+.compatibility-matrix summary:focus-visible, .cm-device-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r1); }
+@container (max-width: 520px) {
+    .cm-device-details > summary { grid-template-columns: minmax(0, 1fr) 16px; gap: var(--s1) var(--s2); }
+    .cm-result { grid-column: 1; padding-left: 44px; }
+    .cm-chevron { grid-column: 2; grid-row: 1; }
+    .cm-controls label { flex-basis: 100%; }
+    .cm-controls > button { align-self: start; }
+}

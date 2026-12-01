@@ -21,7 +21,7 @@ const ctx={window:{addEventListener(){}},document:{addEventListener(){}},setInte
  disableWithReason:(el,disabled)=>el.disabled=disabled,toast(){},openModal(){},
  closeModal(){closed++},S:{devices:[]}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+
- '\nthis.A=ACC; this.renderOriginal=renderAccDetail; loadAccounts=async()=>{ };',ctx);
+ '\nthis.A=ACC; this.renderOriginal=renderAccDetail; loadAccounts=async()=>{ };renderAccounts=()=>{};',ctx);
 (async()=>{
  nodes.accImpText.value='good:password\nbroken\n# ignored';nodes.accImpPlatform.value='vk';
  ctx.accImportPreview();
@@ -109,6 +109,7 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+
  // Save's disabled/replaced action must remain a keyboard recovery location,
  // but a late response must not steal focus from a search or another view.
  vm.runInContext('renderAccounts=()=>{};renderAccDetail=()=>{}',ctx);
+ ctx.A.items=[{id:'a',login:'alice',platform:'vk',serial:''}];
  ctx.S.view='accounts';ctx.A.active='a';ctx.A.drafts.set('a',{login:'edited'});
  assert.equal(ctx.accDraftLabel('a'),'accounts.unsaved_short');
  const body={tagName:'BODY'}, search={id:'accSearch'};

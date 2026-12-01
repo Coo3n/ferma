@@ -65,3 +65,13 @@ def test_submit_shares_one_batch(monkeypatch):
     second = r.submit("k", ["a"])
     assert len({j.batch for j in first}) == 1 and first[0].batch
     assert second[0].batch != first[0].batch
+
+
+def test_preflight_does_not_offer_resting_or_disabled_devices(monkeypatch):
+    devices = {"rest": types.SimpleNamespace(online=True, enabled=True, rest="низкий заряд"),
+               "off": types.SimpleNamespace(online=True, enabled=False, rest="")}
+    monkeypatch.setattr(scenarios.registry, "get", devices.get)
+    result = scenarios.preflight(types.SimpleNamespace(needs_accounts=[]), list(devices))
+    assert result["devices"] == {"rest": {"status": "resting", "reason": "низкий заряд"},
+                                 "off": {"status": "disabled"}}
+    assert "ready" not in result["counts"]

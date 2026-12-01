@@ -41,8 +41,10 @@ assert(!ctx.jobRepairHtml({...ctx.S.jobs[0], artifacts:['99_failure.jpg']}).incl
 assert(ctx.jobRepairHtml({...ctx.S.jobs[0], artifacts:['99_failure.jpg']}).includes('Открыть сценарий'));
 assert.equal(ctx.jobRepairHtml({...ctx.S.jobs[0], artifacts:['99_failure.jpg','failure_hierarchy.xml','failure_size.json']}),'<repair>');
 ctx.scenarioCreateOpen();
-assert(elements.mBody.innerHTML.includes('Записать на телефоне'));
-assert(elements.mBody.innerHTML.includes('Описать нейросети'));
+assert(elements.mBody.innerHTML.includes(strings['scen.create_record']));
+assert(elements.mBody.innerHTML.includes(strings['scen.create_ai']));
+assert(elements.mBody.innerHTML.includes("scenarioCreateChoose('record')"));
+assert(elements.mBody.innerHTML.includes("scenarioCreateChoose('ai')"));
 ctx.scenarioCreateChoose('record');
 assert.deepEqual(calls.at(-1),['record',false]);
 ctx.scenarioCreateChoose('ai');

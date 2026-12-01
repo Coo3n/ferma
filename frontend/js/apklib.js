@@ -4,11 +4,18 @@
    готово»). Одно приложение — один файл: новый APK того же приложения
    заменяет старый, и сценарии сразу ставят новую версию. */
 
-const APK_LIB = {list: null, busy: false, file: null, error: '', message: ''};
+const APK_LIB = {list: null, busy: false, file: null, error: '', message: '', loadSeq: 0};
 
 async function apkList(force) {
     if (APK_LIB.list && !force) return APK_LIB.list;
-    APK_LIB.list = await api('/api/apks');
+    const seq = ++APK_LIB.loadSeq;
+    try {
+        const list = await api('/api/apks');
+        if (seq === APK_LIB.loadSeq) APK_LIB.list = list;
+        return list; // каждый читатель получает свой результат, даже пока свежий запрос ещё идёт
+    } catch (e) {
+        if (seq === APK_LIB.loadSeq) throw e;
+    }
     return APK_LIB.list;
 }
 
@@ -32,18 +39,20 @@ function apkSize(bytes) {
 
 /* Подробная инструкция по запросу; пустой экран сразу ведёт к загрузке. */
 function apkHowHtml() {
+    return `<button type="button" class="sm ghost apk-help-link" onclick="apkHelpOpen()">${esc(t('apk.how_title'))}</button>`;
+}
+
+function apkHelpOpen() {
     const step = (title, text) => `<li><b>${esc(title)}</b> <span>${esc(text)}</span></li>`;
-    return `<details class="apk-help"><summary>${esc(t('apk.how_title'))}</summary><ol class="apk-how">
+    $('mTitle').textContent = t('apk.how_title');
+    $('mBody').innerHTML = `<ol class="apk-how">
         ${step(t('apk.how1_t'), t('apk.how1'))}
         ${step(t('apk.how2_t'), t('apk.how2'))}
         ${step(t('apk.how3_t'), t('apk.how3'))}
-      </ol></details>`;
-}
-
-function apkDropHtml(big) {
-    return `<button type="button" class="apk-drop ${big ? 'big' : ''}" onclick="apkPick()" ${APK_LIB.busy ? 'disabled' : ''}>
-        <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>
-        <span><b>${esc(t('apk.drop_t'))}</b> ${esc(t('apk.drop'))}</span></button>`;
+      </ol>`;
+    $('mActs').innerHTML = '';
+    modalSheet('apk-help-sheet');
+    openModal();
 }
 
 function apkStatusHtml() {
@@ -62,18 +71,21 @@ function apkRender() {
     if (!box) return;
     const list = APK_LIB.list;
     const status = apkStatusHtml();
+    box.classList.toggle('apk-list-empty', Boolean(list && !list.length));
     document.querySelectorAll('[data-count="apps"]').forEach(el => setText(el, list && list.length ? String(list.length) : ''));
     if (!list) {
         setHTML(box, status || `<p class="apk-status" role="status">${esc(t('common.loading'))}</p>`);
         return;
     }
     if (!list.length) {
-        setHTML(box, `<div class="apk-empty"><h3>${esc(t('apk.pusto'))}</h3>
-            <p>${esc(t('apk.pusto_d'))}</p>${status}${apkDropHtml(true)}${apkHowHtml()}</div>`);
+        setHTML(box, `<div class="apk-empty">${emptyBig({
+            image: 'assets/illustrations/farm-ready.png', title: esc(t('apk.pusto')), text: esc(t('apk.pusto_d')),
+            action: APK_LIB.busy ? null : {label: esc(t('apk.dobavit')), icon: 'upload', onClick: 'apkPick()'},
+        })}${status ? `<div class="apk-support">${status}</div>` : ''}</div>`);
         return;
     }
     const avatar = a => window.pultAvatar ? pultAvatar(a.name, a.package) : '';
-    setHTML(box, `<div class="apk-wrap">${status}<div class="apk-list">${list.map(a => `
+    setHTML(box, `<div class="apk-wrap"><p class="apk-description">${esc(t('apk.library_description'))}</p>${status}<div class="apk-list">${list.map(a => `
       <div class="apk-row">
         <span class="apk-av">${avatar(a)}</span>
         <div class="apk-main">
@@ -132,7 +144,7 @@ async function apkUpload(file) {
         disableWithReason(btn, false);
         apkRender();
         if (hadFocus && document.activeElement === document.body && $('view-apps')?.classList.contains('on')) {
-            ($('apkList').querySelector('.apk-status button, .apk-drop') || $('btnApkAdd'))?.focus();
+            ($('apkList').querySelector('.apk-status button, .emptybig button') || $('btnApkAdd'))?.focus();
         }
     }
 }

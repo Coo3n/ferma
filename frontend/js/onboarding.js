@@ -1,8 +1,7 @@
 'use strict';
 
-/* Онбординг: приветственный тур (раз за сессию) и подсказка при первом
-   заходе в раздел (тоже раз за сессию). «?» в шапке открывает тур снова.
-   Не лезет поверх модалок и записи. Грузится после app.js: оборачивает showView. */
+/* Обзор фермы: открывается только по запросу через помощь.
+   Закрытие возвращает фокус к кнопке, с которой открыли обзор. */
 
 const ONB_SEEN_KEY = 'farm.onb.tour';        // sessionStorage: тур уже показан
 const ONB_OFF_KEY = 'farm.onb.off';          // localStorage: «больше не показывать»
@@ -160,6 +159,7 @@ function onbSlides() {
 
 function onbOpen() {
     if (ONB.tour) return;
+    if ($('coach') && window.coachClose) coachClose();
     ONB.opener = document.activeElement;
     ONB.tour = onbSlides();
     ONB.step = 0;
@@ -174,7 +174,7 @@ function onbOpen() {
     const root = document.createElement('div');
     root.className = 'onb';
     root.id = 'onb';
-    root.innerHTML = `<div class="onb-card" role="dialog" aria-modal="true" aria-labelledby="onbTitle" tabindex="-1">
+    root.innerHTML = `<div class="onb-card" role="dialog" aria-modal="true" aria-labelledby="onbTitle" aria-describedby="onbText" tabindex="-1">
         <div class="onb-art" id="onbArt"></div>
         <div class="onb-body">
             <p class="onb-step" id="onbStep" aria-live="polite"></p>
@@ -183,7 +183,6 @@ function onbOpen() {
                 <p class="onb-text" id="onbText"></p>
             </div>
             <div class="onb-dots" id="onbDots"></div>
-            <label class="onb-opt"><input type="checkbox" id="onbOff">${esc(t('onb.ne_pokazyvat'))}</label>
             <div class="onb-nav">
                 <button class="ghost" id="onbSkip" onclick="onbClose()">${esc(t('onb.propustit'))}</button>
                 <span class="sp"></span>
@@ -192,7 +191,6 @@ function onbOpen() {
             </div>
         </div></div>`;
     document.body.appendChild(root);
-    $('onbOff').checked = onbOff();
     onbRender(false);
     $('onbNext').focus();
 }
@@ -205,7 +203,7 @@ function onbRender(animate) {
     setText($('onbStep'), t('onb.shag', {n: ONB.step + 1, total: ONB.tour.length}));
     setText($('onbNext'), last ? t('onb.nachat') : t('onb.dalee'));
     $('onbBack').hidden = ONB.step === 0;
-    $('onbSkip').hidden = last;
+    $('onbSkip').hidden = false;
     $('onbDots').innerHTML = ONB.tour.map((_, i) =>
         `<button class="onb-dot${i === ONB.step ? ' on' : ''}" aria-label="${esc(t('onb.shag', {n: i + 1, total: ONB.tour.length}))}"
             ${i === ONB.step ? 'aria-current="step"' : ''} onclick="onbJump(${i})"></button>`).join('');
@@ -218,8 +216,10 @@ function onbRender(animate) {
 }
 
 function onbJump(i) {
+    if (!ONB.tour || i < 0 || i >= ONB.tour.length) return;
     ONB.step = i;
     onbRender(true);
+    $('onbDots').querySelector('[aria-current]').focus({preventScroll: true});
 }
 
 function onbGo(dir) {
@@ -234,10 +234,9 @@ function onbGo(dir) {
 function onbClose() {
     const root = $('onb');
     if (!root) return;
-    if (window.store) store.set(ONB_OFF_KEY, $('onbOff').checked);
     root.remove();
     ONB.tour = null;
-    if (ONB.opener && ONB.opener.focus) ONB.opener.focus();
+    if (ONB.opener && ONB.opener.focus && ONB.opener.isConnected) ONB.opener.focus({preventScroll: true});
     ONB.opener = null;
 }
 
@@ -258,23 +257,17 @@ document.addEventListener('keydown', ev => {
     else if (ev.key === 'ArrowRight') onbGo(1);
     else if (ev.key === 'ArrowLeft') onbGo(-1);
     else if (ev.key === 'Enter' || ev.key === ' ') {
-        if (ev.target.tagName === 'BUTTON' || ev.target.tagName === 'INPUT') return;   // нативное действие
+        if (ev.target.tagName === 'BUTTON' || ev.target.tagName === 'INPUT') {
+            ev.stopImmediatePropagation();
+            return;   // нативное действие
+        }
     }
     ev.stopImmediatePropagation();
+    ev.preventDefault();
 }, true);
 
 /* Подсказки по разделам живут в coach.js: затемнение и подсветка прямо на
    экране, а не карточка в углу. */
 
-/* Приветствие: после загрузки, когда ничто не мешает. Метим «показано» только
-   в момент показа — тогда занятый экран (модалка, запись) не съедает тур. */
-(function autoTour() {
-    if (onbOff() || onbSession(ONB_SEEN_KEY) || (window.store && store.get(ONB_DONE_KEY, false))) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-        if (++tries > 100) return clearInterval(timer);
-        if (document.hidden || onbBusy() || document.documentElement.classList.contains('boot')) return;
-        clearInterval(timer);
-        onbOpen();
-    }, 200);
-})();
+/* Обучение открывается через «Как тут всё устроено». Автоматический тур
+   перехватывал фокус и закрывал рабочие экраны через секунду после входа. */

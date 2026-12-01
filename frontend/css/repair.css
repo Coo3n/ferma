@@ -92,7 +92,12 @@
 .rp-msg .ic { flex: 0 0 auto; color: var(--warn); }
 .rp-msg p { margin: 0; overflow-wrap: anywhere; }
 
-#rpSave, #rpCancel, #rpRetry, #rpClose { min-height: 44px; min-width: 44px; }
+#rpSave, #rpCancel, #rpRetry, #rpClose { min-height: var(--ctl); min-width: 0; }
+.repair-sheet .macts > button { flex: 0 0 auto; width: auto; padding-inline: var(--s4); }
+.sheet.wide.repair-sheet:has(.rp-msg) { width: 520px; }
+@media (pointer: coarse) {
+    #rpSave, #rpCancel, #rpRetry, #rpClose { min-height: 44px; }
+}
 
 .rp-spin {
     display: inline-block;

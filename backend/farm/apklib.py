@@ -215,7 +215,13 @@ def install(serial: str, package: str,
         check_cancel()
     try:
         check_cancel()
-        apk = str(path_of(package))
+        path = path_of(package)
+        # Индекс может пережить потерю файла; проверяем после ожидания очереди.
+        if not path.is_file():
+            raise InstallFailed(
+                f"файл {name_of(package)} отсутствует в библиотеке — "
+                "загрузите APK заново в Сценарии → Приложения")
+        apk = str(path)
         try:
             out = control.install(serial, apk).strip()
         except Exception as e:  # noqa: BLE001 — adb: таймаут, отключение

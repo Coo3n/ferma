@@ -43,7 +43,7 @@ def test_без_кадров_и_версии_не_падает():
 
 
 def test_слой_худший_побеждает(monkeypatch):
-    job = rn.Job.__new__(rn.Job)
+    job = rn.Job("test", "demo", "Demo", "A", "Phone", {})
     job.timeline = [{"i": 0, "status": "ok"}]
     rn._note_layer(job, Hit(0.5, 0.5, "ocr", "x"))
     rn._note_layer(job, Hit(0.5, 0.5, "selector", ""))

@@ -16,11 +16,13 @@ const d = (n, age) => ({steps: Array(n).fill({}), savedAt: age == null ? undefin
 
 assert.strictEqual(ctx.plan(null, NOW, false), 'drop');
 assert.strictEqual(ctx.plan(d(0, 0), NOW, false), 'drop');
-assert.strictEqual(ctx.plan(d(1, 0), NOW, false), 'drop');          // один шаг — не работа
+assert.strictEqual(ctx.plan(d(1, 0), NOW, false), 'ask');           // один настроенный шаг тоже работа
 assert.strictEqual(ctx.plan(d(5, 2 * H), NOW, false), 'ask');
 assert.strictEqual(ctx.plan(d(5, 2 * H), NOW, true), 'skip');       // «Не сейчас»
-assert.strictEqual(ctx.plan(d(5, 8 * D), NOW, false), 'drop');      // старше недели
-assert.strictEqual(ctx.plan(d(5, 8 * D), NOW, true), 'drop');
+assert.strictEqual(ctx.plan(d(5, 8 * D), NOW, false), 'ask');       // возраст не разрешает удалять работу
+assert.strictEqual(ctx.plan(d(5, 8 * D), NOW, true), 'skip');
+assert.strictEqual(ctx.plan({...d(0,0),edited:true}, NOW, false), 'ask'); // удалённые шаги правки
+assert.strictEqual(ctx.plan({...d(0,0),params:{text:'draft'}}, NOW, false), 'ask');
 assert.strictEqual(ctx.plan(d(5, 6 * D), NOW, false), 'ask');
 assert.strictEqual(ctx.plan(d(5, undefined), NOW, false), 'ask');   // без метки времени — не старый
 

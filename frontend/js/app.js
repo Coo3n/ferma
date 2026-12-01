@@ -122,6 +122,8 @@ document.addEventListener('keydown', ev => {
 async function pollStatus() {
     try {
         const status = await api('/api/status');
+        S.scheduleTimezone = status.schedule_timezone || '';
+        if ($('schTimezone')) setText($('schTimezone'), window.schTimezoneLabel ? schTimezoneLabel() : '');
         /* Шапка молчит, пока всё штатно: «сколько в сети» уже на карточках
            фермы, итоги ok/сбой — в «Задачах» и «Отклонениях». Здесь только то,
            что нужно знать с любой страницы: идёт работа или что-то сломалось. */
@@ -143,7 +145,7 @@ async function pollStatus() {
         const waiting = window.inboxCount ? Math.max(held, inboxCount()) : held;
         /* «работает 0» рядом с «ждёт вас» ничего не говорило: показываем
            только ненулевое, каждое — отдельным элементом с ровным зазором. */
-        setHTML($('stJobs'), (jobs.running ? `<span>работает <b>${jobs.running}</b></span>` : '')
+        setHTML($('stJobs'), (jobs.running ? `<span class="running-state">В работе <b>${jobs.running}</b></span>` : '')
             + (jobs.queued ? `<span>в очереди <b>${jobs.queued}</b></span>` : '')
             + (waiting ? `<button class="sm inbox-btn" onclick="inboxOpen()">${esc(t('inbox.zhdet_vas', {n: waiting}))}</button>` : ''));
 

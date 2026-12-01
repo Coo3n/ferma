@@ -68,6 +68,17 @@ def test_список_без_паролей_после_пачки(acc_file):
     assert all("password" not in a for a in accounts_api.list_accounts())
 
 
+@pytest.mark.parametrize("serials,expected", [([], []), (["A"], ["A"]), (None, ["A", "B"])])
+def test_autobind_respects_explicit_empty_selection(acc_file, monkeypatch, serials, expected):
+    from types import SimpleNamespace
+
+    _make(3)
+    monkeypatch.setattr(accounts_api.registry, "all", lambda: [SimpleNamespace(serial=s) for s in ("A", "B")])
+    result = accounts_api.autobind(platform="vk", serials=serials)
+    assert result["count"] == len(expected)
+    assert [a["serial"] for a in accounts.all_accounts() if a["serial"]] == expected
+
+
 @pytest.mark.parametrize("line,login,password,proxy", [
     ("a:b", "a", "b", None),
     ("a;b;1.2.3.4:80", "a", "b", "1.2.3.4:80"),

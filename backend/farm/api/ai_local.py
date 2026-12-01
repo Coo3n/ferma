@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from ..localmodel import hardware, ollama
 from ..vlm import settings
+from .vlm import put_settings
 
 router = APIRouter(prefix="/api/ai", tags=["ai-local"])
 
@@ -75,7 +76,7 @@ def local_cancel(tid: str):
     return t
 
 
-def _probe():
+def _probe(cfg):
     try:
         mod = importlib.import_module("farm.vlm.probe")
     except ImportError:
@@ -84,7 +85,7 @@ def _probe():
     if not callable(fn):
         return None
     try:
-        return fn(settings.get())
+        return fn(cfg)
     except Exception as e:  # noqa: BLE001 — проба не должна ломать подключение
         return {"reachable": False, "detail": str(e)[:200]}
 
@@ -92,5 +93,34 @@ def _probe():
 @router.post("/local/connect")
 def local_connect(body: dict = Body(...)):
     model = _model(body)
-    settings.save({"url": ollama.V1_URL, "model": model, "enabled": True})
-    return {"url": ollama.V1_URL, "model": model, "probe": _probe()}
+    patch = {"url": ollama.V1_URL, "model": model}
+    # Use the same save policy as the settings form. The lock also keeps the
+    # effective configuration snapshot paired with this connection change.
+    with settings._lock:
+        saved, locked = settings.get(), set(settings.locked())
+        conflicts = [name for name, value in patch.items()
+                     if name in locked and getattr(saved, name) != value]
+        if saved.url != ollama.V1_URL and saved.key and "key" in locked:
+            conflicts.append("key")
+        if conflicts:
+            raise HTTPException(409, "Локальное подключение заблокировано настройками сервера: "
+                                + ", ".join(conflicts))
+        if "key" not in locked:
+            # Ollama needs no key. Also remove a leftover cloud key from an
+            # earlier local connection made before the address-change guard.
+            patch["key"] = ""
+        put_settings(patch)
+        connected = settings.get()
+    result = _probe(connected)
+    # A slow probe must not mark another connection as image-capable.
+    with settings._lock:
+        current = settings.get()
+        same_connection = all(getattr(current, name) == getattr(connected, name)
+                              for name in ("url", "model", "key"))
+        if (same_connection and isinstance(result, dict)
+                and result.get("vision") in ("yes", "no", "unknown")
+                and "vision" not in settings.locked()):
+            settings.save({"vision": result["vision"]})
+        if not same_connection:
+            result = None
+    return {"url": connected.url, "model": connected.model, "probe": result}

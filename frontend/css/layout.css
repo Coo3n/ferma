@@ -671,6 +671,10 @@ body:has(#view-device.on) #stJobs {
 }
 
 @media (max-width: 640px) {
+    /* Все пять названий остаются видимыми: значок над подписью. */
+    .nav { gap: 2px; }
+    .navbtn { flex-direction: column; gap: 3px; padding: 5px 1px; min-height: 52px; font-size: 11px; line-height: 1.2; }
+    .navbtn .badge { position: absolute; top: 1px; right: 2px; min-width: 16px; min-height: 16px; padding: 0 4px; font-size: 10px; }
     body > header h1 span:not(.mark) {
         display: none
     }

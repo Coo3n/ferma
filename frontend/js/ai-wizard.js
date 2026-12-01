@@ -12,12 +12,10 @@ const AI_ACTIVE = ['queued', 'running', 'held', 'cancelling'];
 const AI_STATUS = {
     queued: 'в очереди', running: 'идёт', held: 'ждёт человека', cancelling: 'останавливается',
     passed: 'прошёл', failed: 'упал', cancelled: 'остановлен', canceled: 'остановлен',
+    unknown: 'исход неизвестен',
 };
 const AI_BASIS = {analysis: 'по анализу', result: 'по результату запуска', assumption: 'предположение'};
 const AI_SEV = {high: 'важно', med: 'средне', low: 'мелочь'};
-const AI_OBS = {
-    confirmed: 'Подтверждено', probable: 'Вероятно', unverified: 'Не проверено',
-};
 const AI_KIND = {
     click: 'Нажать', tap: 'Нажать на экран', type: 'Ввести текст', swipe: 'Смахнуть',
     wait: 'Пауза', key: 'Клавиша', back: 'Назад', home: 'Домой', launch: 'Открыть приложение',
@@ -55,6 +53,65 @@ function aiTextArg(step) {
     if (!step || step.kind !== 'type' || !step.args) return null;
     if (typeof step.args.value === 'string') return 'value';
     return typeof step.args.text === 'string' ? 'text' : null;
+}
+
+/* A simple final assertion is stored as an ordinary recorder wait. Only this
+   exact shape is editable here; arbitrary user assertions stay untouched. */
+function aiExpectedRead(steps) {
+    const index = steps.length - 1, step = steps[index];
+    if (!step || step.kind !== 'wait' || step.args?.timeout !== 20 || step.args?.on_fail !== 'fail'
+        || step.optional || step.retries || step.param || step.any?.length !== 1) return null;
+    if (steps.some((s, i) => i < index && Number.isInteger(s.args?.span) && i + s.args.span >= index)) return null;
+    const match = /^(text|packageName)=("(?:[^"\\]|\\.)*"), (text|packageName)=("(?:[^"\\]|\\.)*")$/.exec(step.any[0]);
+    if (!match || match[1] === match[3]) return null;
+    try {
+        const value = {[match[1]]: JSON.parse(match[2]), [match[3]]: JSON.parse(match[4])};
+        if (!value.text.trim() || !/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(value.packageName)) return null;
+        return {text: value.text, package: value.packageName};
+    } catch (_) { return null; }
+}
+
+function aiExpectedForm() {
+    if (!W.expectedForm) {
+        const app = [...W.steps].reverse().find(s => s.kind === 'launch_app' && !s.param && s.args?.package);
+        W.expectedForm = aiExpectedRead(W.steps) || {text: '', package: app?.args.package || ''};
+    }
+    return W.expectedForm;
+}
+
+function aiExpectedError(form = aiExpectedForm()) {
+    if (!form.text.trim()) return '';
+    return /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(form.package.trim()) ? '' : t('ai.expected_app_error');
+}
+
+function aiExpectedInput(field, value) {
+    const form = aiExpectedForm(), previous = aiExpectedRead(W.steps);
+    if (form[field] === value) return;
+    form[field] = value;
+    if (!aiExpectedError(form)) {
+        const next = previous ? W.steps.slice(0, -1) : W.steps.slice();
+        if (form.text.trim()) next.push({kind: 'wait', args: {timeout: 20, on_fail: 'fail'},
+            // Put text first so the existing runner's timeout error names it.
+            any: [`text=${JSON.stringify(form.text.trim())}, packageName=${JSON.stringify(form.package.trim())}`]});
+        W.steps = next;
+    }
+    aiTouch(true);
+    aiRender();
+}
+
+function aiExpectedStatus(run) {
+    const pending = {kind: 'need', text: t('ai.expected_pending')};
+    if (!run || W.dirty || run.is_current !== true || !W.version || run.version !== W.version
+        || !run.serial || run.serial !== W.serial) return pending;
+    const index = W.steps.length - 1;
+    const last = (run.timeline || []).find((s, i) => (s.i ?? s.index ?? i) === index);
+    if (run.status === 'failed' && last && ['failed', 'error'].includes(last.status)) {
+        return {kind: 'bad', text: t('ai.expected_failed')};
+    }
+    if (run.status === 'passed' && run.review_required === false && run.partial_run === false
+        && !run.operator_actions?.length && !run.review_flags?.length && last && !last.degraded
+        && ['ok', 'passed'].includes(last.status)) return {kind: 'ok', text: t('ai.expected_found')};
+    return {kind: 'need', text: t('ai.expected_unconfirmed')};
 }
 
 /* Одна правка: replace/insert/delete по индексу (0-based). Не мутирует вход.
@@ -116,6 +173,7 @@ function aiShiftFindings(findings, fix, doneId) {
    с момента запроса и (если версии известны) версия та же. cur = {req:{канал:n}, editSeq}. */
 function aiAccept(cur, tok, reply) {
     if (!tok || !reply) return false;
+    if (tok.session !== undefined && tok.session !== cur.session) return false;
     if ((cur.req[tok.ch] || 0) !== tok.n) return false;
     if (tok.seq !== undefined && tok.seq !== cur.editSeq) return false;
     if (tok.request_id && reply.request_id && reply.request_id !== tok.request_id) return false;
@@ -129,12 +187,19 @@ function aiRunBadge(runs, dirty, hasSteps) {
     if (!hasSteps) return {kind: 'none', text: ''};
     if (!last) return {kind: 'need', text: 'Не проверен на телефоне'};
     if (dirty || !last.is_current) return {kind: 'need', text: 'Нужна новая проверка'};
-    // «Проверен» — только если запуск дошёл до конца: остановленная или упавшая проверка ничего не подтверждает.
+    // PASSED means execution completed; it does not prove the intended business result.
     const s = last.status;
-    if (!s || s === 'passed') return {kind: 'ok', text: 'Проверен · текущая версия'};
+    if (s === 'passed') {
+        if (last.partial_run) return {kind: 'need', text: t('ai.run_partial')};
+        if (last.operator_actions && last.operator_actions.length) return {kind: 'need', text: t('ai.run_assisted')};
+        if (last.review_required || (last.review_flags && last.review_flags.length)) {
+            return {kind: 'need', text: t('ai.run_uncertain')};
+        }
+        return {kind: 'ok', text: t('ai.run_completed')};
+    }
     if (s === 'failed' || s === 'error') return {kind: 'bad', text: 'Проверка не прошла'};
     if (s === 'cancelled' || s === 'canceled') return {kind: 'need', text: 'Проверка остановлена'};
-    return {kind: 'need', text: 'Идёт проверка'};
+    return {kind: 'need', text: aiIsActive(s) ? 'Идёт проверка' : 'Нужна новая проверка'};
 }
 
 function aiGroupObs(list) {
@@ -176,18 +241,45 @@ function aiKeyFromName() {
 
 const W = {
     open: false, stage: 0, key: null, name: '', steps: [], recipe: null,
-    saved: false, dirty: false, version: null, editSeq: 0, req: {}, rid: 0,
+    saved: false, dirty: false, version: null, editSeq: 0, req: {}, rid: 0, session: 0, phoneSeq: 0,
     task: '', serial: '', questions: null, answers: [], needsScreen: false, notes: [],
     findings: null, dropped: 0, reviewMsg: '',
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
+    expectedForm: null,
+    useBlocks: false, blocks: null, blockKeys: [], blocksMsg: '',
     set: null, setTimer: null, local: null, task2: null,
 };
 
 function aiBegin(ch, extra) {
     W.req[ch] = (W.req[ch] || 0) + 1;
-    return Object.assign({ch, n: W.req[ch], seq: W.editSeq,
+    return Object.assign({ch, n: W.req[ch], seq: W.editSeq, session: W.session,
         request_id: `${ch}-${W.req[ch]}-${Date.now().toString(36)}`}, extra || {});
+}
+
+function aiCurrent(tok) {
+    return W.open && tok.session === W.session && W.req[tok.ch] === tok.n;
+}
+
+function aiInvalidate() {
+    W.session++;
+    aiPollStop();
+    for (const ch of ['blocks', 'draft', 'load', 'save', 'snapshot', 'review', 'runs', 'run', 'openRun', 'poll', 'analyze', 'stop', 'builder']) {
+        W.req[ch] = (W.req[ch] || 0) + 1;
+    }
+    W.busy = {};
+    W.risky = null;
+}
+
+function aiSelectPhone(serial) {
+    if (serial === W.serial) return;
+    W.serial = serial;
+    W.phoneSeq++;
+    for (const ch of ['draft', 'run']) {
+        W.req[ch] = (W.req[ch] || 0) + 1;
+        W.busy[ch] = false;
+    }
+    W.risky = null;
 }
 
 /* fetch с телом ошибки: api() теряет верхнеуровневый {risky}. */
@@ -202,7 +294,7 @@ async function aiCall(method, path, body) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const d = data && data.detail;
-        const msg = typeof d === 'string' ? d
+        const msg = typeof d === 'string' ? d : d && typeof d.message === 'string' ? d.message
             : res.status === 404 ? t('ai.feature_missing')
             : res.status >= 500 ? 'ошибка на ферме или в модели, попробуйте ещё раз' : 'запрос отклонён';
         throw Object.assign(new Error(msg), {status: res.status, body: data});
@@ -212,6 +304,80 @@ async function aiCall(method, path, body) {
 
 const aiGet = p => aiCall('GET', p);
 const aiPost = (p, b) => aiCall('POST', p, b === undefined ? {} : b);
+
+const AI_TRIAL_STORAGE = 'farm.ai-trial-commands.v1';
+
+function aiPendingTrials(strict = false) {
+    try {
+        const rows = JSON.parse(localStorage.getItem(AI_TRIAL_STORAGE) || '[]');
+        if (!Array.isArray(rows) || rows.some(r => !r || typeof r.command_id !== 'string'
+            || typeof r.scenario_key !== 'string' || typeof r.version !== 'string' || typeof r.serial !== 'string')) throw Error();
+        return rows;
+    } catch (_) {
+        if (strict) throw Error('Не удалось прочитать сохранённые команды. Проверьте прежние запуски перед очисткой хранилища браузера.');
+        return [];
+    }
+}
+
+function aiRememberTrial(body, remove = false) {
+    const rows = aiPendingTrials(true).filter(r => r.command_id !== body.command_id);
+    if (!remove) rows.push(body);
+    if (rows.length > 100) throw Error('Слишком много проверок без подтверждённого ответа. Сначала восстановите их.');
+    try { localStorage.setItem(AI_TRIAL_STORAGE, JSON.stringify(rows)); }
+    catch (_) { throw Error('Браузер не сохранил команду проверки. Разрешите локальное хранилище и повторите.'); }
+    if (typeof scRenderTrialRecovery === 'function') scRenderTrialRecovery();
+}
+
+function aiTrialRecoveryPanel() {
+    const pending = aiPendingTrials();
+    return (pending.length ? `<section class="ai-card" aria-label="Восстановление проверок">
+      <h3>Проверки без подтверждённого ответа</h3>
+      <p class="ai-note">Проверка могла начаться. Восстановление использует прежнюю команду и не создаёт дубликат принятого запуска.</p>
+      ${pending.map(r => `<div class="ai-row"><span>${esc(r.scenario_key)} · ${esc(r.serial)} · версия ${esc(r.version)}</span>
+        <button data-act="recover-trial" data-id="${esc(r.command_id)}" ${W.busy.run ? 'disabled' : ''}>Восстановить проверку</button></div>`).join('')}
+      </section>` : '') + (W.recoveryMsg ? `<div class="ai-card" role="status">${esc(W.recoveryMsg)}
+        ${W.recoveredJob ? `<button data-act="trial-job" data-id="${esc(W.recoveredJob)}">Открыть запуск</button>` : ''}</div>` : '');
+}
+
+function aiApplyTrialReply(body, r, recovered = false) {
+    if (!r.run_id || (r.state !== 'unknown' && !r.job_id)) throw Error('Ферма не подтвердила запуск. Восстановите эту проверку.');
+    if (r.state === 'unknown') {
+        W.recoveredJob = null;
+        W.runMsg = W.recoveryMsg = 'Исход проверки неизвестен. Повторного запуска не будет. Проверьте телефон и журнал «Запуски»; затем при необходимости создайте новую проверку.';
+        return;
+    }
+    aiRememberTrial(body, true);
+    W.recoveredJob = r.job_id;
+    W.recoveryMsg = 'Проверка принята: ' + body.scenario_key + ' · ' + body.serial + '.';
+    if (W.key === body.scenario_key && W.serial === body.serial) {
+        W.run = {run_id: r.run_id, job_id: r.job_id, status: 'queued', version: body.version,
+            serial: body.serial, timeline: [], is_current: W.version === body.version && !W.dirty};
+        W.runMsg = '';
+        aiPollStart();
+        aiRefreshRuns().then(() => W.open && aiRender());
+    }
+    aiLive(recovered ? 'Проверка восстановлена' : 'Проверка запущена');
+}
+
+async function aiRecoverTrial(commandId) {
+    if (!W.open || W.busy.run) return;
+    const body = aiPendingTrials().find(r => r.command_id === commandId);
+    if (!body) return;
+    const tok = aiBegin('run');
+    W.req.openRun = (W.req.openRun || 0) + 1;
+    W.busy.run = true;
+    W.recoveryMsg = '';
+    W.recoveredJob = null;
+    aiRender();
+    try {
+        const r = await aiPost('/run', body);
+        if (aiCurrent(tok)) aiApplyTrialReply(body, r, true);
+    } catch (e) {
+        if (aiCurrent(tok)) W.runMsg = W.recoveryMsg = 'Не удалось восстановить проверку: ' + e.message;
+    } finally {
+        if (aiCurrent(tok)) { W.busy.run = false; aiRender(); }
+    }
+}
 
 function aiTouch(clearFindings) {
     W.editSeq++;
@@ -251,7 +417,8 @@ function aiOpen() {
 
 function aiClose() {
     if (W.dirty && !confirm(t('ai.close_unsaved'))) return;
-    aiPollStop();
+    aiInvalidate();
+    if (typeof scenarioComparisonClose === 'function') scenarioComparisonClose();
     W.open = false;
     $('view-scen').classList.remove('ai-on');
     $('aiWiz').hidden = true;
@@ -272,12 +439,15 @@ function aiRender() {
     const index = focused && focused.getAttribute('data-i');
     const selection = focused && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : null;
     const phoneScroll = box.querySelector('.ai-phones')?.scrollTop || 0;
+    const scenarioActionsOpen = box.querySelector('.ai-scenario-actions')?.open || false;
     const [body, side] = [aiStage0, aiStage1, aiStage2, aiStage3][W.stage]();
-    box.innerHTML = aiHeader() + aiStepper() + `<div class="ai-grid${side ? '' : ' ai-solo'}">
+    box.innerHTML = aiHeader() + aiTrialRecoveryPanel() + aiStepper() + `<div class="ai-grid${side ? '' : ' ai-solo'}">
         <div class="ai-body">${body}</div>${side ? `<aside class="ai-side" aria-label="Сводка">${side}</aside>` : ''}</div>
         <div id="aiLive" class="ai-sr" role="status" aria-live="polite"></div>`;
     const phones = box.querySelector('.ai-phones');
     if (phones) phones.scrollTop = phoneScroll;
+    const scenarioActions = box.querySelector('.ai-scenario-actions');
+    if (scenarioActions) scenarioActions.open = scenarioActionsOpen;
     if (identity) {
         const el = [...box.querySelectorAll(`[${identity}]`)].find(el => el.getAttribute(identity) === value
             && (index === null || el.getAttribute('data-i') === index)
@@ -300,7 +470,7 @@ function aiHeader() {
         <button class="sm ghost" data-act="close">${aiIc('back')}<span>Сценарии</span></button>
         <button class="sm ghost" data-act="settings" aria-label="Настройки ИИ">${aiIc('gear')}<span>Настройки ИИ</span></button>
       </div>
-      <h2>${esc(W.name || 'Новый сюжет')}</h2>
+      <h2>${esc(W.name || t('ai.new_scenario'))}</h2>
       <div class="ai-meta"${ver}>
         <span class="ai-chip" data-kind="${saved ? 'ok' : 'warn'}">${saved ? 'Сохранён' : 'Черновик'}</span>
         ${b.kind === 'none' ? '' : `<span class="ai-chip" data-kind="${b.kind}">${esc(b.text)}</span>`}
@@ -311,13 +481,53 @@ function aiStepper() {
     const can = [true, W.steps.length > 0, W.steps.length > 0, W.steps.length > 0];
     const stages = AI_STAGES.map((s, i) => i === 2 ? t('ai.check_phone') : s);
     return `<ol class="ai-stepper" aria-label="Этапы">${stages.map((s, i) => `
-      <li><button class="sm" data-act="stage" data-i="${i}" data-focus="st${i}" ${can[i] ? '' : 'disabled title="Сначала нужны шаги"'}
+      <li><button class="sm" aria-label="${i + 1} ${esc(s)}" data-act="stage" data-i="${i}" data-focus="st${i}" ${can[i] ? '' : 'disabled title="Сначала нужны шаги"'}
         ${can[i] ? `title="${['Описание задачи', 'Шаги и замечания', 'Проверка на телефоне', 'Улучшения и повторная проверка'][i]}"` : ''}
         ${i === W.stage ? 'aria-current="step"' : ''}><b>${i + 1}</b><span>${esc(s)}</span></button></li>`).join('')}</ol>`;
 }
 
 function aiErr(msg) {
     return msg ? `<p class="ai-msg" data-kind="bad" role="alert">${esc(msg)}</p>` : '';
+}
+
+function aiBlocksForm() {
+    const busy = W.busy.draft;
+    const rows = W.blocks || [], chosen = W.blockKeys || [];
+    const ready = rows.filter(b => b.eligible), unavailable = rows.filter(b => !b.eligible);
+    const mode = `<fieldset class="ai-build-mode"><legend>Как составить сценарий</legend>
+      <label><input type="radio" name="aiBuildMode" data-in="useBlocks" value="scratch" ${W.useBlocks ? '' : 'checked'} ${busy ? 'disabled' : ''}><span><b>С нуля</b><small>ИИ составит шаги по описанию задачи</small></span></label>
+      <label><input type="radio" name="aiBuildMode" data-in="useBlocks" value="saved" ${W.useBlocks ? 'checked' : ''} ${busy ? 'disabled' : ''}><span><b>Из сохранённых действий${W.blocks ? ` · ${ready.length}` : ''}</b><small>Использовать сценарии, которые уже прошли проверку</small></span></label>
+    </fieldset>`;
+    if (!W.useBlocks) return mode;
+    const list = ready.map(b => `<label class="ai-block-option">
+      <input type="checkbox" data-in="block" data-key="${esc(b.key)}" ${chosen.includes(b.key) ? 'checked' : ''}
+        ${busy || (chosen.length >= 12 && !chosen.includes(b.key)) ? 'disabled' : ''}>
+      <span><b>${esc(b.name || b.key)}</b><small class="ai-dim">Шагов: ${esc(b.step_count ?? '—')}</small></span></label>`).join('');
+    return `${mode}<div class="ai-block-picker">
+      ${ready.length ? '<p class="ai-note">Выберите до 12 действий. ИИ подберёт порядок под вашу задачу.</p>' : ''}
+      ${W.busy.blocks ? '<p class="ai-note" role="status">Проверяю сохранённые действия…</p>' : ''}
+      ${aiErr(W.blocksMsg)}
+      ${!W.busy.blocks && W.blocks && !ready.length && !W.blocksMsg ? '<div class="ai-block-empty"><b>Проверенных действий пока нет</b><p class="ai-note">Составьте сценарий с нуля или сохраните и успешно проверьте его на телефоне. После этого его можно использовать повторно.</p><button class="sm" data-act="scratch">Составить с нуля</button></div>' : ''}
+      ${list ? `<div class="ai-block-list" role="group" aria-label="Сохранённые действия">${list}</div>` : ''}
+      <div class="ai-row"><button class="sm ghost" data-act="blocks" ${busy || W.busy.blocks ? 'disabled' : ''}>Обновить список</button>${ready.length ? `<span class="ai-dim">Выбрано: ${chosen.length} / 12</span>` : ''}</div>
+      ${unavailable.length ? `<details class="ai-block-unavailable"><summary>Ещё не готовы к использованию · ${unavailable.length}</summary><ul>${unavailable.map(b => `<li><b>${esc(b.name || b.key)}</b><small>${esc(b.reason || 'Сохраните сценарий и проверьте его на телефоне.')}</small></li>`).join('')}</ul></details>` : ''}
+      ${ready.length ? '<p class="ai-note">Новый сценарий нужно проверить отдельно. Модели передаются только выбранные названия и имена параметров.</p>' : ''}
+    </div>`;
+}
+
+async function aiLoadBlocks() {
+    const tok = aiBegin('blocks');
+    W.busy.blocks = true; W.blocksMsg = ''; aiRender();
+    try {
+        const result = await aiGet('/blocks');
+        if (!aiCurrent(tok)) return;
+        W.blocks = result.blocks || [];
+        W.blockKeys = (W.blockKeys || []).filter(key => W.blocks.some(b => b.key === key && b.eligible));
+    } catch (e) {
+        if (aiCurrent(tok)) W.blocksMsg = e.message;
+    } finally {
+        if (aiCurrent(tok)) { W.busy.blocks = false; aiRender(); }
+    }
 }
 
 function aiStage0() {
@@ -336,11 +546,13 @@ function aiStage0() {
           <option value="">Без телефона</option>
           ${phones.map(d => `<option value="${esc(d.serial)}" ${d.serial === W.serial ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
         </select></label>
+      ${aiBlocksForm()}
       ${aiErr(W.draftMsg)}
-      <div class="ai-row"><button class="primary" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : 'Составить шаги'}</button></div>
+      ${/адрес нейросети|подключени[ея].*ИИ/i.test(W.draftMsg || '') ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
+      <div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>
     </section>${qs}`;
     const side = scen.length ? `<section class="ai-card">
-      <label>Готовый сюжет
+      <label>${t('section.gallery')}
         <span class="ai-row">
           <select data-in="pick">
             <option value="">Выберите…</option>
@@ -353,15 +565,27 @@ function aiStage0() {
     return [main, side];
 }
 
+function aiScenarioActions() {
+    const cannotSave = W.busy.save || !W.steps.length || aiExpectedError();
+    return `<details class="ai-scenario-actions">
+      <summary data-focus="scenario-actions">Действия со сценарием</summary>
+      <div class="ai-row">
+        ${W.key ? '<button class="sm ghost" data-act="compareversions">Сравнить версии</button>' : ''}
+        <button class="sm ghost" data-act="savecopy" title="Сохранить как новый сюжет" ${cannotSave ? 'disabled' : ''}>Сохранить копию</button>
+        <button class="sm ghost" data-act="builder" ${W.saved && W.key && !W.busy.save ? '' : 'disabled title="Сначала сохраните"'}>Открыть в конструкторе</button>
+      </div></details>`;
+}
+
 function aiStage1() {
     const steps = W.steps;
+    const expected = aiExpectedRead(steps), expectedError = aiExpectedError();
     const list = steps.length ? `<ol class="ai-steps">${steps.map((s, i) => {
         const tx = aiTextArg(s);
         return `<li class="ai-st"><span class="ai-n">${i + 1}</span>
-          <span class="ai-lab">${tx ? `<input data-in="st${i}" data-act-input="text" data-i="${i}" value="${esc(s.args[tx])}" aria-label="Текст шага ${i + 1}">` : esc(aiStepLabel(s))}</span>
+          <span class="ai-lab">${expected && i === steps.length - 1 ? esc(t('ai.expected_step', {text: expected.text})) : tx ? `<input data-in="st${i}" data-act-input="text" data-i="${i}" value="${esc(s.args[tx])}" aria-label="Текст шага ${i + 1}">` : esc(aiStepLabel(s))}</span>
           <span class="ai-acts">
-            <button class="sm ghost" data-act="up" data-i="${i}" aria-label="Выше" ${i ? '' : 'disabled'}>↑</button>
-            <button class="sm ghost" data-act="down" data-i="${i}" aria-label="Ниже" ${i < steps.length - 1 ? '' : 'disabled'}>↓</button>
+            <button class="sm ghost" data-act="up" data-i="${i}" aria-label="Выше" ${i && !(expected && i === steps.length - 1) ? '' : 'disabled'}>↑</button>
+            <button class="sm ghost" data-act="down" data-i="${i}" aria-label="Ниже" ${i < steps.length - (expected ? 2 : 1) ? '' : 'disabled'}>↓</button>
             <button class="sm ghost danger" data-act="del" data-i="${i}" aria-label="Удалить шаг ${i + 1}">✕</button>
           </span></li>`;
     }).join('')}</ol>` : '<p class="ai-note">Шагов нет.</p>';
@@ -369,19 +593,43 @@ function aiStage1() {
     const screen = W.needsScreen ? '<p class="ai-msg" data-kind="warn">Без экрана телефона: это черновик.</p>' : '';
     const main = `<section class="ai-card">
       <label>Название<input data-in="name" value="${esc(W.name)}" placeholder="Обход настроек"></label>
-      ${screen}${notes}${list}
+      ${screen}${notes}${list}${aiExpectedEditor()}
       ${aiErr(W.saveMsg)}
-      <div class="ai-row">
-        <button class="primary" data-act="save" ${W.busy.save || !steps.length ? 'disabled' : ''} ${!steps.length ? `title="${esc(t('ai.need_steps'))}"` : ''} data-focus="save">${esc(aiRunBadge(W.runs, W.dirty, !!steps.length).kind === 'ok' ? t('apk.sohranit') : t('ai.save_draft'))}</button>
-        <button data-act="review" ${W.busy.review || !steps.length ? 'disabled' : ''}>${W.busy.review ? 'Проверяю…' : esc(t('ai.check_logic'))}</button>
-        <button data-act="stage" data-i="2" ${steps.length ? '' : 'disabled'}>${esc(t('ai.check_phone'))}</button>
-        <span class="ai-spacer"></span>
-        <button class="ghost" data-act="savecopy" title="Сохранить как новый сюжет" ${W.busy.save || !steps.length ? 'disabled' : ''}>Копией</button>
-        <button class="ghost" data-act="builder" ${W.saved && W.key ? '' : 'disabled title="Сначала сохраните"'}>В конструктор</button>
+      <div class="ai-row ai-stage-actions">
+        <button data-act="save" ${W.busy.save || !steps.length || expectedError ? 'disabled' : ''} ${!steps.length ? `title="${esc(t('ai.need_steps'))}"` : ''} data-focus="save">${esc(aiRunBadge(W.runs, W.dirty, !!steps.length).kind === 'ok' ? t('apk.sohranit') : t('ai.save_draft'))}</button>
+        <button class="primary" data-act="stage" data-i="2" ${steps.length ? '' : 'disabled'}>${esc(t('ai.check_phone'))}</button>
       </div>
+      ${aiScenarioActions()}
     </section>`;
     const none = (W.findings === null || W.findings === undefined) && !W.reviewMsg;
-    return [main, `<section class="ai-card"><h3>Замечания</h3>${none ? '<p class="ai-note">Появятся после проверки.</p>' : aiFindingsBlock(W.findings, W.reviewMsg, false)}</section>`];
+    return [main, `<section class="ai-card"><div class="ai-findings-head"><h3>Замечания</h3>
+      <button class="sm" data-act="review" ${W.busy.review || !steps.length || expectedError ? 'disabled' : ''}>${W.busy.review ? 'Проверяю…' : esc(t('ai.check_logic'))}</button></div>
+      ${none ? '<p class="ai-note">Появятся после проверки логики шагов.</p>' : aiFindingsBlock(W.findings, W.reviewMsg, false)}</section>`];
+}
+
+function aiExpectedEditor() {
+    const form = aiExpectedForm(), error = aiExpectedError(form);
+    return `<section class="ai-expected" aria-labelledby="aiExpectedTitle">
+      <div class="ai-expected-title"><h3 id="aiExpectedTitle">${esc(t('ai.expected_title'))}</h3><span class="ai-note">${esc(t('ai.expected_optional'))}</span></div>
+      <p class="ai-note" id="aiExpectedHint">${esc(t('ai.expected_hint'))}</p>
+      <div class="ai-expected-fields">
+        <label>${esc(t('ai.expected_text'))}<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
+        <label>${esc(t('ai.expected_app'))}<input data-in="expectedApp" value="${esc(form.package)}" placeholder="com.example.app" autocomplete="off" spellcheck="false" aria-invalid="${!!error}" aria-describedby="aiExpectedAppHint${error ? ' aiExpectedError' : ''}"></label>
+      </div>
+      <p class="ai-note" id="aiExpectedAppHint">${esc(t('ai.expected_app_hint'))}</p>
+      ${error ? `<p class="ai-msg" data-kind="bad" role="alert" id="aiExpectedError">${esc(error)}</p>` : ''}
+    </section>`;
+}
+
+function aiExpectedSummary() {
+    const error = aiExpectedError(), expected = aiExpectedRead(W.steps);
+    if (error) return aiErr(error);
+    if (!expected) return '';
+    const status = aiExpectedStatus(W.run);
+    return `<section class="ai-expected-summary" aria-label="${esc(t('ai.expected_title'))}">
+      <h3>${esc(t('ai.expected_title'))}</h3><p>${esc(t('ai.expected_step', {text: expected.text}))}</p>
+      <p class="ai-note">${esc(expected.package)}</p><p class="ai-msg" data-kind="${status.kind}" role="status">${esc(status.text)}</p>
+    </section>`;
 }
 
 function aiFindingsBlock(list, msg, stale) {
@@ -426,9 +674,10 @@ function aiStage2() {
     const devs = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.enabled !== false && !(S.hidden && S.hidden.has(d.serial)));
     const shown = devs.filter(d => aiPhoneMatches(d, W.phoneQuery));
     const selected = devs.find(d => d.serial === W.serial);
-    const canRun = selected && selected.online;
+    const canRun = selected && selected.online && !aiExpectedError();
     const busy = W.busy.run;
     const needSave = !W.saved || W.dirty;
+    const pending = aiPendingTrials().find(r => r.scenario_key === W.key && r.serial === W.serial);
     const risky = W.risky ? `<div class="ai-card ai-risky" role="alertdialog" aria-labelledby="aiRiskT">
         <h3 id="aiRiskT">Есть рискованные шаги</h3>
         <ul>${aiRiskyText(W.risky).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -442,9 +691,10 @@ function aiStage2() {
         <p class="ai-note" role="status">${esc(selected ? t('ai.phone_selected', {name: selected.name || selected.serial}) : t('ai.phone_choose'))}</p>
         ${selected?.busy_job ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_queued'))}</p>` : ''}
         ${selected && !selected.online ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_offline'))}</p>` : ''}
-        ${aiErr(W.runMsg)}
-        <div class="ai-row"><button class="primary" data-act="run" data-focus="run" ${busy || !canRun ? 'disabled' : ''}>
-          ${busy ? 'Запускаю…' : needSave ? 'Сохранить и запустить' : esc(t('ai.check_phone'))}</button></div>
+        ${aiErr(W.runMsg)}${aiExpectedSummary()}
+        <div class="ai-row"><button class="primary" data-act="run" data-focus="run" ${busy || (!canRun && !pending) ? 'disabled' : ''}>
+          ${busy ? 'Проверяю…' : pending ? 'Восстановить проверку' : W.run ? 'Новая проверка' : needSave ? 'Сохранить и запустить' : esc(t('ai.check_phone'))}</button>
+          ${pending ? `<button data-act="new-trial" ${busy || !canRun ? 'disabled' : ''}>Новая проверка</button>` : ''}</div>
       </div>
       ${devs.length ? `<div class="ai-phones" role="radiogroup" aria-label="Телефон для проверки">${shown.map(d => `
         <label class="ai-ph" data-off="${d.online ? 0 : 1}"><input type="radio" name="aiPhone" data-in-phone value="${esc(d.serial)}"
@@ -504,8 +754,8 @@ function aiWhen(v) {
 }
 
 function aiHistory() {
-    if (!W.runs.length) return '';
-    return `<div class="ai-card"><h3>История</h3><ul class="ai-hist">${W.runs.map(r => `
+    if (!W.key && !W.runs.length) return '';
+    return `<div class="ai-card"><h3>История</h3>${W.key && W.stage !== 3 ? '<button class="sm" data-act="compareversions">Сравнить версии шагов</button>' : ''}<ul class="ai-hist">${W.runs.map(r => `
       <li><button class="sm ghost" data-act="openrun" data-id="${esc(r.run_id)}">
         <span>${esc(aiWhen(r.started_at) || r.run_id)}</span>
         <span class="ai-dim" title="Версия шагов">${esc(r.version)}</span>
@@ -517,26 +767,27 @@ function aiHistory() {
 function aiStage3() {
     const last = W.run && !aiIsActive(W.run.status) ? W.run : (W.runs.find(r => !aiIsActive(r.status)) || null);
     const a = W.analysis;
+    const needsAnalysis = last && (!a || a.stale);
     let body;
     if (!last) body = '<p class="ai-note">Сначала проверьте на телефоне.</p>';
     else {
         const stale = a && (a.stale);
         body = `<p class="ai-note">Последняя: ${esc([AI_STATUS[last.status] || last.status, aiWhen(last.started_at)].filter(Boolean).join(", "))}</p>
-          <div class="ai-row"><button class="primary" data-act="analyze" data-id="${esc(last.run_id)}" data-focus="analyze" ${W.busy.analyze ? 'disabled' : ''}>${W.busy.analyze ? 'Анализирую…' : 'Разобрать запуск'}</button></div>`;
+          <div class="ai-row"><button class="${needsAnalysis ? 'primary' : 'sm'}" data-act="analyze" data-id="${esc(last.run_id)}" data-focus="analyze" ${W.busy.analyze ? 'disabled' : ''}>${W.busy.analyze ? 'Анализирую…' : 'Разобрать запуск'}</button></div>`;
         if (a) {
             const g = aiGroupObs(a.observations);
             body += `${a.vision_used ? '' : `<p class="ai-msg" data-kind="warn">${esc(a.note || 'Модель не видит картинки: выводы только по тексту.')}</p>`}
               ${stale ? '<p class="ai-msg" data-kind="warn">Анализ для другой версии шагов. Проверьте заново.</p>' : ''}
-              ${['confirmed', 'probable', 'unverified'].map(k => `<section class="ai-obs" data-k="${k}"><h4>${AI_OBS[k]}</h4>
+              ${['confirmed', 'probable', 'unverified'].map(k => `<section class="ai-obs" data-k="${k}"><h4>${esc(k === 'confirmed' ? t('ai.log_facts') : k === 'probable' ? t('ai.assistant_inference') : t('ai.unverified_observations'))}</h4>
                 ${g[k].length ? `<ul>${g[k].map(o => `<li>${esc(o.text)}</li>`).join('')}</ul>` : '<p class="ai-note">Ничего.</p>'}</section>`).join('')}
               <h4>Правки</h4>${aiFindingsBlock(a.suggestions, '', stale)}`;
         }
     }
     const main = `<section class="ai-card"><h3>Улучшения</h3>${aiErr(W.analysisMsg)}${aiErr(W.saveMsg)}${body}
-      <div class="ai-row"><button data-act="stage" data-i="2">${esc(last ? t('ai.check_again') : t('ai.check_phone'))}</button>
-      <span class="ai-spacer"></span>
-       <button class="ghost" data-act="save" ${W.dirty && !W.busy.save ? '' : 'disabled'}>Сохранить</button>
-       <button class="ghost" data-act="savecopy" ${W.busy.save ? 'disabled' : ''} title="Сохранить как новый сюжет">Копией</button></div></section>`;
+      <div class="ai-row ai-stage-actions">
+        <button data-act="save" ${W.dirty && !W.busy.save ? '' : 'disabled'}>Сохранить</button>
+        <button class="${needsAnalysis ? '' : 'primary'}" data-act="stage" data-i="2">${esc(last ? t('ai.check_again') : t('ai.check_phone'))}</button>
+      </div>${aiScenarioActions()}</section>`;
     return [main, aiSideSteps() + aiHistory()];
 }
 
@@ -545,6 +796,7 @@ function aiStage3() {
 function aiInput(e) {
     const el = e.target, k = el.dataset.in;
     if (k === 'task') W.task = el.value;
+    else if (k === 'expectedText' || k === 'expectedApp') aiExpectedInput(k === 'expectedText' ? 'text' : 'package', el.value);
     else if (k === 'phoneQuery') { W.phoneQuery = el.value; aiRender(); }
     else if (k === 'name') {
         W.name = el.value;
@@ -570,12 +822,25 @@ function aiRefreshHead() {
 
 function aiChange(e) {
     const el = e.target;
-    if (el.dataset.in === 'serial') W.serial = el.value;
+    if (el.dataset.in === 'useBlocks') {
+        W.useBlocks = el.value === 'saved';
+        W.questions = null; W.answers = []; W.draftMsg = '';
+        if (W.useBlocks) return aiLoadBlocks();
+        W.req.blocks = (W.req.blocks || 0) + 1;
+        W.busy.blocks = false;
+        return aiRender();
+    } else if (el.dataset.in === 'block') {
+        const key = el.dataset.key;
+        W.blockKeys = (W.blockKeys || []).filter(k => k !== key);
+        if (el.checked && W.blockKeys.length < 12 && (W.blocks || []).some(b => b.key === key && b.eligible)) W.blockKeys.push(key);
+        W.questions = null; W.answers = []; W.draftMsg = '';
+        return aiRender();
+    } else if (el.dataset.in === 'serial') { aiSelectPhone(el.value); aiRender(); }
     else if (el.dataset.in === 'pick') {
         W.pick = el.value;
         aiRender();
     } else if (el.hasAttribute('data-in-phone')) {
-        W.serial = el.value;
+        aiSelectPhone(el.value);
         aiRender();
     }
 }
@@ -592,15 +857,20 @@ function aiClick(e) {
             if (i === 2 && !W.serial) aiDefaultPhone();
             if (i >= 2 && W.run && aiIsActive(W.run.status) && !W.poll) aiPollStart();
             return aiRender();
+        case 'blocks': return aiLoadBlocks();
+        case 'scratch': return aiChange({target: {dataset: {in: 'useBlocks'}, value: 'scratch'}});
         case 'draft': return aiDraft(false);
         case 'answer': return aiDraft(true);
         case 'load': return aiLoad(W.pick);
         case 'up': case 'down': return aiMove(i, b.dataset.act === 'up' ? -1 : 1);
-        case 'del':
+        case 'del': {
+            const removesExpected = i === W.steps.length - 1 && !!aiExpectedRead(W.steps);
             W.steps.splice(i, 1);
+            if (removesExpected) W.expectedForm = null;
             aiTouch(true);
             aiRender();
             return aiLive('Шаг удалён');
+        }
         case 'save': return aiSave(false);
         case 'savecopy': return aiSave(true);
         case 'builder': return aiOpenBuilder();
@@ -608,9 +878,15 @@ function aiClick(e) {
         case 'accept': return aiAcceptFinding(id);
         case 'reject': return aiMarkFinding(id, 'rejected');
         case 'run': return aiRun(false);
-        case 'risk-yes': W.risky = null; return aiRun(true);
+        case 'recover-trial': return aiRecoverTrial(id);
+        case 'trial-job': showRuns(); return pickJob(id);
+        case 'new-trial':
+            if (!confirm('Предыдущая проверка могла выполниться. Создать отдельную новую проверку на телефоне?')) return;
+            return aiRun(false, true);
+        case 'risk-yes': W.risky = null; return aiRun(true, true);
         case 'risk-no': W.risky = null; return aiRender();
         case 'stop': return aiStop();
+        case 'compareversions': return scenarioComparisonOpen(W.key, W.name);
         case 'openrun': return aiOpenRun(id);
         case 'analyze': return aiAnalyze(id);
     }
@@ -618,18 +894,20 @@ function aiClick(e) {
 
 function aiDefaultPhone() {
     const d = (typeof S !== 'undefined' ? S.devices : []).filter(x => x.online);
-    if (d.length === 1) W.serial = d[0].serial;
+    if (d.length === 1) aiSelectPhone(d[0].serial);
 }
 
 async function aiOpenBuilder() {
     if (W.busy.save || !W.key || typeof editScenario !== 'function') return;
+    const tok = aiBegin('builder'), key = W.key;
     if (W.dirty && !await aiSave(false)) return;
-    return editScenario(W.key);
+    if (aiCurrent(tok) && W.key === key) return editScenario(key);
 }
 
 function aiMove(i, dir) {
     const j = i + dir;
     if (j < 0 || j >= W.steps.length) return;
+    if (aiExpectedRead(W.steps) && (i === W.steps.length - 1 || j === W.steps.length - 1)) return;
     [W.steps[i], W.steps[j]] = [W.steps[j], W.steps[i]];
     aiTouch(true);
     aiRender();
@@ -641,18 +919,28 @@ function aiMove(i, dir) {
 /* ------------------------------------------------------------------- шаг 0: черновик */
 
 async function aiDraft(withAnswers) {
-    if (W.busy.draft) return;
+    if (!W.open || W.busy.draft || W.busy.blocks) return;
     const task = (W.task || '').trim();
     if (!task) {
         W.draftMsg = 'Опишите, что должен делать сюжет.';
         return aiRender();
     }
+    const chosen = (W.blocks || []).filter(b => b.eligible && (W.blockKeys || []).includes(b.key));
+    if (W.useBlocks && !chosen.length) {
+        W.draftMsg = 'Выберите сохранённое действие или переключитесь на «С нуля».';
+        return aiRender();
+    }
+    aiInvalidate();
     const tok = aiBegin('draft');
     W.busy.draft = true;
     W.draftMsg = '';
     aiRender();
     aiLive('Составляю шаги');
     const body = {task};
+    if (W.useBlocks) {
+        body.use_blocks = true;
+        body.blocks = chosen.map(b => ({key: b.key, bundle_revision: b.bundle_revision}));
+    }
     if (W.serial) body.serial = W.serial;
     if (withAnswers) body.clarify_answers = (W.questions || []).map((_, i) => W.answers[i] || '');
     try {
@@ -665,6 +953,7 @@ async function aiDraft(withAnswers) {
         } else if (r.status === 'steps' && Array.isArray(r.steps) && r.steps.length) {
             W.questions = null;
             W.steps = r.steps;
+            W.expectedForm = null;
             W.notes = r.notes || [];
             W.needsScreen = !!r.needs_screen;
             W.key = null; W.recipe = null; W.saved = false; W.version = r.version || null;
@@ -684,42 +973,55 @@ async function aiDraft(withAnswers) {
     } catch (e) {
         if (aiAccept(W, tok, {})) W.draftMsg = e.message;
     } finally {
-        if (W.req.draft === tok.n) W.busy.draft = false;
-        aiRender();
+        if (aiCurrent(tok)) { W.busy.draft = false; aiRender(); }
     }
 }
 
 async function aiLoad(key) {
-    if (!key) return;
+    if (!W.open || !key) return;
     if (W.dirty && !confirm(t('ai.replace_unsaved'))) return;
+    aiInvalidate();
+    const tok = aiBegin('load');
+    W.busy.load = true;
     W.loadMsg = '';
     try {
         const r = await api('/api/recorder/recipe/' + encodeURIComponent(key));
+        if (!aiCurrent(tok) || !aiAccept(W, tok, {})) return;
         W.recipe = r;
         W.key = key;
         W.name = (r.meta && r.meta.name) || key;
         W.steps = (r.steps || []).map(s => JSON.parse(JSON.stringify(s)));
-        W.saved = true; W.dirty = false; W.editSeq++; W.findings = null; W.analysis = null;
+        W.expectedForm = null;
+        W.saved = true; W.dirty = false; W.version = null; W.editSeq++; W.findings = null; W.analysis = null;
         W.notes = []; W.needsScreen = false; W.stage = 1;
+        W.run = null; W.runs = []; W.runMsg = '';
         await aiSnapshot();
+        if (!aiCurrent(tok) || W.key !== key) return;
         await aiRefreshRuns();
     } catch (e) {
+        if (!aiCurrent(tok)) return;
         if (W.stage === 1) W.saveMsg = e.message;
         else W.loadMsg = e.message;
+    } finally {
+        if (aiCurrent(tok)) { W.busy.load = false; aiRender(); }
     }
-    aiRender();
 }
 
 /* ------------------------------------------------------------------- сохранение */
 
 async function aiSnapshot() {
-    const r = await aiPost('/versions', {scenario_key: W.key, steps: W.steps, label: W.name});
+    if (!W.open || !W.key) return null;
+    const tok = aiBegin('snapshot'), key = W.key;
+    const r = await aiPost('/versions', {scenario_key: key, steps: W.steps, label: W.name});
+    if (!aiCurrent(tok) || !aiAccept(W, tok, r) || W.key !== key) return null;
     W.version = r.version;
     return r;
 }
 
 async function aiSave(copy) {
-    if (!W.steps.length || W.busy.save) return false;
+    if (!W.open || !W.steps.length || W.busy.save || W.busy.load) return false;
+    if (aiExpectedError()) { W.saveMsg = aiExpectedError(); aiRender(); return false; }
+    const tok = aiBegin('save'), originalKey = W.key;
     const seq = W.editSeq;
     const name = (W.name || '').trim() || 'Сюжет из ИИ-мастера';
     const newKey = copy || !W.key;
@@ -733,27 +1035,40 @@ async function aiSave(copy) {
     aiRender();
     try {
         await api('/api/recorder/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+        if (!aiCurrent(tok) || W.key !== originalKey) return false;
         W.key = key;
+        if (key !== originalKey) {
+            aiPollStop();
+            W.run = null; W.runs = []; W.runMsg = ''; W.analysis = null; W.risky = null;
+            for (const ch of ['poll', 'openRun', 'analyze']) {
+                W.req[ch] = (W.req[ch] || 0) + 1;
+                W.busy[ch] = false;
+            }
+        }
         if (W.editSeq === seq) W.name = body.meta.name;
         W.recipe = Object.assign({}, rec, {meta: body.meta, params: body.params});
         W.saved = true;
         W.dirty = W.editSeq !== seq;
-        if (!W.dirty) await aiSnapshot();
+        if (!W.dirty && !await aiSnapshot()) return false;
+        if (!aiCurrent(tok) || W.key !== key) return false;
         await aiRefreshRuns();
+        if (!aiCurrent(tok) || W.key !== key) return false;
         toast(copy ? 'сохранено копией' : 'сюжет сохранён', 'ok');
         if (window.loadScenarios) loadScenarios(true);
     } catch (e) {
+        if (!aiCurrent(tok) || (W.key !== originalKey && W.key !== key)) return false;
         W.saveMsg = 'Не удалось сохранить: ' + e.message;
         if (W.key === key) { W.dirty = true; W.version = null; }
+    } finally {
+        if (aiCurrent(tok)) { W.busy.save = false; aiRender(); }
     }
-    W.busy.save = false;
-    aiRender();
-    return W.saved && !W.dirty;
+    return aiCurrent(tok) && W.key === key && W.saved && !W.dirty;
 }
 
 /* ------------------------------------------------------------------- ревью и замечания */
 
 async function aiReview() {
+    if (aiExpectedError()) { W.reviewMsg = aiExpectedError(); return aiRender(); }
     const tok = aiBegin('review', {version: W.version});
     W.busy.review = true;
     W.reviewMsg = '';
@@ -796,7 +1111,9 @@ function aiAcceptFinding(id) {
     const r = aiApplyFix(W.steps, f.fix);
     if (r.error) return aiMarkFinding(id, 'failed', r.error);
     const fix = f.fix;
+    const replacesExpected = aiExpectedRead(W.steps) && fix.op !== 'insert' && fix.index === W.steps.length - 1;
     W.steps = r.steps;
+    if (replacesExpected) W.expectedForm = null;
     const shifted = aiShiftFindings(list, fix, id);
     shifted.forEach((g, k) => { list[k] = g; });
     f.state = 'accepted';
@@ -811,38 +1128,59 @@ function aiAcceptFinding(id) {
 
 async function aiRefreshRuns() {
     if (!W.key) { W.runs = []; return; }
+    const tok = aiBegin('runs'), key = W.key;
     try {
-        const r = await aiGet('/runs?scenario_key=' + encodeURIComponent(W.key));
+        const r = await aiGet('/runs?scenario_key=' + encodeURIComponent(key));
+        if (!aiCurrent(tok) || W.key !== key) return;
         W.runs = (Array.isArray(r) ? r : []).slice().sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
     } catch (e) {
-        W.runs = [];
+        if (aiCurrent(tok) && W.key === key) W.runs = [];
     }
 }
 
-async function aiRun(confirmRisky) {
-    if (!W.serial) return;
+async function aiRun(confirmRisky, newTrial = false) {
+    const pending = aiPendingTrials().find(r => r.scenario_key === W.key && r.serial === W.serial);
+    if (pending && !newTrial) return aiRecoverTrial(pending.command_id);
+    if (!W.open || !W.serial || !W.steps.length || W.busy.run || W.busy.save || W.busy.load) return;
+    if (aiExpectedError()) { W.runMsg = aiExpectedError(); return aiRender(); }
+    const tok = aiBegin('run'), serial = W.serial, phoneSeq = W.phoneSeq;
+    const current = () => aiCurrent(tok) && W.serial === serial && W.phoneSeq === phoneSeq && W.editSeq === tok.seq;
     W.runMsg = '';
-    const dev = (typeof S !== 'undefined' ? S.devices : []).find(d => d.serial === W.serial);
+    const dev = (typeof S !== 'undefined' ? S.devices : []).find(d => d.serial === serial);
     if (dev && !dev.online) {
         W.runMsg = t('ai.phone_offline');
         return aiRender();
     }
+    W.req.openRun = (W.req.openRun || 0) + 1;
+    // Keep the visible previous run live until the new request is accepted.
+    if (W.run && aiIsActive(W.run.status) && !W.poll) aiPollStart();
     W.busy.run = true;
     aiRender();
     try {
-        if (!W.saved || W.dirty) {
+        if (!W.saved || W.dirty || !W.version) {
             const ok = await aiSave(false);
+            if (!current()) return;
             if (!ok) throw new Error(W.saveMsg || 'сначала нужно сохранить сюжет');
-            W.busy.run = true;
         }
-        const body = {scenario_key: W.key, version: W.version, serial: W.serial};
+        if (!current() || !W.version) return;
+        const key = W.key, version = W.version;
+        const body = {scenario_key: key, version, serial, command_id:
+            typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
+                : 'ai-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)};
         if (confirmRisky) body.confirm_risky = true;
-        const r = await aiPost('/run', body);
-        W.run = {run_id: r.run_id, job_id: r.job_id, status: 'queued', version: W.version, timeline: []};
-        aiLive('Проверка запущена');
-        aiPollStart();
-        aiRefreshRuns().then(() => W.open && aiRender());
+        aiRememberTrial(body);
+        let r;
+        try { r = await aiPost('/run', body); }
+        catch (error) {
+            // These statuses are pre-enqueue validation failures. Transport and
+            // server failures retain the exact body, including risky consent.
+            if ([400, 404, 409].includes(error.status)) aiRememberTrial(body, true);
+            throw error;
+        }
+        if (!current() || W.key !== key || W.version !== version || W.dirty) return;
+        aiApplyTrialReply(body, r);
     } catch (e) {
+        if (!current()) return;
         const risky = e.body && (e.body.risky || (e.body.detail && e.body.detail.risky));
         if (e.status === 409 && risky) {
             W.risky = risky;
@@ -851,10 +1189,10 @@ async function aiRun(confirmRisky) {
         } else {
             W.runMsg = e.message;
         }
+    } finally {
+        if (aiCurrent(tok)) { W.busy.run = false; aiRender(); }
     }
-    W.busy.run = false;
-    aiRender();
-    if (W.risky) {
+    if (current() && W.risky) {
         const f = document.querySelector('#aiWiz [data-focus="riskno"]');
         if (f) f.focus();
     }
@@ -877,7 +1215,7 @@ async function aiPollTick() {
     const tok = aiBegin('poll');
     try {
         const r = await aiGet('/runs/' + encodeURIComponent(run.run_id));
-        if (W.req.poll !== tok.n || !W.run || W.run.run_id !== run.run_id) return;
+        if (!aiCurrent(tok) || !W.run || W.run.run_id !== run.run_id) return;
         W.run = r;
         const prev = W.runLast;
         W.runLast = r.status;
@@ -887,7 +1225,7 @@ async function aiPollTick() {
         await aiRefreshRuns();
         if (W.open) aiRender();
     } catch (e) {
-        if (W.req.poll !== tok.n) return;
+        if (!aiCurrent(tok) || !W.run || W.run.run_id !== run.run_id) return;
         W.runMsg = 'Не удаётся получить ход проверки: ' + e.message;
         if (W.stage === 2) aiRender();
         if (e.status !== 404) W.poll = setTimeout(aiPollTick, 3000);
@@ -896,23 +1234,38 @@ async function aiPollTick() {
 
 async function aiStop() {
     if (!W.run) return;
+    const tok = aiBegin('stop'), runId = W.run.run_id;
+    const current = () => aiCurrent(tok) && W.run && W.run.run_id === runId;
     try {
-        await aiPost('/runs/' + encodeURIComponent(W.run.run_id) + '/stop');
+        await aiPost('/runs/' + encodeURIComponent(runId) + '/stop');
+        if (!current()) return;
         aiLive('Останавливаю проверку');
         aiPollStart();   // статус покажем только реальный, из job
     } catch (e) {
+        if (!current()) return;
         W.runMsg = 'Не удалось остановить: ' + e.message;
         aiRender();
     }
 }
 
 async function aiOpenRun(id) {
+    const tok = aiBegin('openRun'), key = W.key, previous = W.run;
+    const current = () => aiCurrent(tok) && W.key === key;
+    aiPollStop();
+    for (const ch of ['poll', 'run', 'analyze']) {
+        W.req[ch] = (W.req[ch] || 0) + 1;
+        W.busy[ch] = false;
+    }
     try {
-        W.run = await aiGet('/runs/' + encodeURIComponent(id));
+        const run = await aiGet('/runs/' + encodeURIComponent(id));
+        if (!current()) return;
+        W.run = run;
         W.runMsg = '';
         if (aiIsActive(W.run.status)) aiPollStart();
     } catch (e) {
+        if (!current()) return;
         W.runMsg = e.message;
+        if (W.run === previous && previous && aiIsActive(previous.status)) aiPollStart();
     }
     aiRender();
 }
@@ -938,7 +1291,7 @@ async function aiAnalyze(runId) {
             aiLive('Анализ готов');
         }
     } catch (e) {
-        W.analysisMsg = e.message;
+        if (aiAccept(W, tok, {})) W.analysisMsg = e.message;
     }
     if (W.req.analyze === tok.n) W.busy.analyze = false;
     aiRender();
@@ -952,6 +1305,9 @@ async function aiSettings() {
     $('mActs').innerHTML = '<button onclick="aiSettingsClose()">Закрыть</button>';
     if (typeof modalSheet === 'function') modalSheet('wide');
     openModal();
+    if (typeof apDialogReset === 'function') apDialogReset();
+    W.set = null;
+    W.setErr = '';
     W.setEdits = {};
     await Promise.all([aiSetLoad(), aiLocalLoad()]);
 }
@@ -959,16 +1315,24 @@ async function aiSettings() {
 function aiSettingsClose() {
     clearTimeout(W.setTimer);
     W.setTimer = null;
+    if (typeof apDialogReset === 'function') apDialogReset();
     closeModal();
 }
 
-const aiSetAlive = () => !!$('aiSet');
+const aiSetAlive = () => !!$('aiSet') && !!$('modal')?.classList.contains('on');
 
 async function aiSetLoad() {
+    const panel = $('aiSet'), tok = aiBegin('settings');
+    const ownsDialog = typeof apDialogOwner === 'function' ? apDialogOwner()
+        : () => aiSetAlive() && $('aiSet') === panel;
+    const current = () => ownsDialog() && W.req.settings === tok.n;
     try {
-        W.set = await api('/api/vlm');
+        const data = await api('/api/vlm');
+        if (!current()) return;
+        W.set = data;
         W.setErr = '';
     } catch (e) {
+        if (!current()) return;
         W.set = null;
         W.setErr = e.message;
     }
@@ -1070,6 +1434,12 @@ function aiSetBody() {
 
 async function aiSetClick(e) {
     const b = e.currentTarget, a = b.dataset.sact;
+    const panel = a === 'connect' ? $('aiSet') : null;
+    const connectToken = a === 'connect' ? aiBegin('localConnect') : null;
+    const ownsDialog = a === 'connect'
+        ? (typeof apDialogOwner === 'function' ? apDialogOwner()
+            : () => aiSetAlive() && $('aiSet') === panel) : null;
+    const ownsConnection = ownsDialog ? () => ownsDialog() && W.req.localConnect === connectToken.n : null;
     W.setMsg = ''; W.localMsg = '';
     try {
         if (a === 'reload') return aiSetLoad();
@@ -1119,13 +1489,17 @@ async function aiSetClick(e) {
         }
         if (a === 'connect') {
             const r = await aiPost('/local/connect', {model: b.dataset.m});
-            W.probe = r && r.reachable !== undefined ? r : W.probe;
+            if (!ownsConnection()) return;
             W.localMsg = '';
             await aiSetLoad();
+            if (!ownsConnection()) return;
+            W.probe = r && r.probe && W.set && r.url === W.set.url && r.model === W.set.model ? r.probe : null;
             W.setMsg = '';
+            aiSetPaint();
             return;
         }
     } catch (err) {
+        if (ownsConnection && !ownsConnection()) return;
         W.probeBusy = false;
         if (a === 'probe' || a === 'models') W.setMsg = err.message; else W.localMsg = err.message;
         aiSetPaint();

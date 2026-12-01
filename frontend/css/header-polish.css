@@ -1,0 +1,68 @@
+/* Related section controls share one surface and wrap in reading order. */
+.view > .compact-heading {
+    justify-content: flex-start;
+    gap: var(--s3) var(--s4);
+}
+.compact-heading > h2 { flex: 0 0 auto; text-wrap: balance; }
+.compact-heading > .runs-seg { flex: 0 1 auto; min-width: 0; margin-left: 0; }
+.compact-heading > .section-actions { margin-left: auto; }
+.compact-heading .runs-seg { flex-wrap: wrap; }
+.compact-heading .runs-seg button { white-space: nowrap; }
+.deviation-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
+.deviation-filters[hidden] { display: none; }
+.deviation-filters .stat:empty { display: none; }
+/* The problem title and context lead; filters stay in a secondary row. */
+#view-deviations > .deviations-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4); align-items: center; }
+.deviations-title { min-width: 0; }
+.deviations-title .section-context { margin: var(--s1) 0 0; color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
+.deviations-heading > .section-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; margin-left: 0; }
+.deviations-heading > .deviation-filters { grid-column: 1 / -1; grid-row: 2; padding-top: var(--s3); border-top: 1px solid var(--line-soft); }
+#view-deviations.dvn-empty .deviations-title .section-context { display: none; }
+#view-gallery > .gal-heading { gap: var(--s3) var(--s4); }
+#view-gallery .gal-heading > .gal-find { flex: 1 1 200px; min-width: 180px; max-width: 300px; }
+#view-gallery .gal-heading .gal-chips { flex: 0 1 auto; }
+#view-gallery .gal-heading .gal-platform-filter > span { display: none; }
+#view-gallery .gal-heading .gal-platform-filter select { min-width: 150px; }
+#view-gallery .gal-heading #galCount { margin-left: auto; white-space: nowrap; }
+
+/* The action column must remain on the right when the empty list hides search. */
+#view-accounts .acc-heading > h2 { grid-column: 1; grid-row: 1; }
+#view-accounts .acc-heading > .acc-search { grid-column: 2; grid-row: 1; }
+#view-accounts .acc-heading > .section-actions { grid-column: 3; grid-row: 1; }
+
+/* One graphite surface; mint identifies icons and available actions. */
+#galList .gal-card {
+    --gal-surface: var(--panel);
+    background: var(--panel);
+    border-color: var(--line);
+}
+#galList .gal-card:hover { border-color: var(--line-hover); }
+#galList .gal-tile { background: var(--panel2); color: var(--accent-hi); }
+#galList .gal-plat { color: var(--text2); }
+#galList .gal-badge.ok { background: var(--panel2); color: var(--text2); }
+
+@media (max-width: 1000px) {
+    .scen-heading > .runs-seg { order: 3; flex-basis: 100%; }
+    #view-gallery .gal-heading > .runs-seg { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 760px) {
+    #view-accounts .acc-heading > .section-actions { grid-column: 2; }
+    #view-accounts .acc-heading > .acc-search { grid-column: 1 / -1; grid-row: 2; }
+    .deviations-heading > .deviation-filters { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 640px) {
+    #view-deviations > .deviations-heading { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+    .deviations-heading > .section-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+    .deviations-heading > .deviation-filters { grid-row: 3; }
+    .compact-heading > .runs-seg { width: 100%; }
+    .compact-heading > .section-actions { flex-wrap: wrap; }
+    #view-gallery .gal-heading > .gal-find { order: 4; flex-basis: 100%; max-width: none; min-width: 0; }
+    #view-gallery .gal-heading .gal-chips { order: 5; flex: 1 1 160px; }
+    #view-gallery .gal-heading #galCount { order: 5; }
+    #view-gallery .gal-heading .gal-platform-filter select { min-width: 0; }
+}
+
+@media (max-width: 640px) {
+    .compact-heading > .runs-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .compact-heading > .runs-seg button { min-width: 0; padding-inline: 5px; font-size: var(--fs-2); justify-content: center; }
+}

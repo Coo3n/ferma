@@ -265,11 +265,15 @@ def is_safe_serial(serial: str) -> bool:
 def list_devices() -> list[AdbDevice]:
     """Разбор `adb devices -l`. Не бросает исключений — при сбое вернёт пустой список."""
     try:
-        out = raw(["devices", "-l"], timeout=15)
+        return scan_devices(timeout=15)
     except AdbError as e:
         log.warning("list_devices: %s", e)
         return []
 
+
+def scan_devices(*, timeout: float = 5) -> list[AdbDevice]:
+    """Свежий список ADB: ошибка команды остаётся ошибкой, а не пустым списком."""
+    out = raw(["devices", "-l"], timeout=timeout)
     devices: list[AdbDevice] = []
     for line in out.splitlines():
         line = line.strip()

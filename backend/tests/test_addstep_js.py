@@ -24,7 +24,7 @@ const sub = (p, s) => items(p, 'cond').filter(i => i.sub === s).map(i => i.key);
 assert.deepStrictEqual(sub(p, 'phone'),
     ['phone_app', 'phone_no_app', 'phone_older', 'phone_battery', 'phone_offline', 'phone_space', 'phone_account']);
 assert.deepStrictEqual(items(p, 'repeat').map(i => i.key), ['loop', 'until']);
-assert.deepStrictEqual(sub(p, 'seen'), ['if_seen', 'if_not', 'anchor']);
+assert.deepStrictEqual(sub(p, 'seen'), ['if_seen', 'if_not', 'anchor', 'account_check']);
 assert.deepStrictEqual(sub(p, 'chance'), ['chance']);
 assert.deepStrictEqual(items(p, 'other').map(i => i.key), ['budget', 'finish']);
 assert.deepStrictEqual(items(p, 'mine').map(i => i.key), ['mine']);
@@ -38,6 +38,7 @@ assert.deepStrictEqual(items(p, 'repeat').map(i => i.key), ['loop', 'until', 'br
 // Без телефона «убедиться, что экран тот» выключен с причиной.
 p = plan({sel: 0, depth: 0, inLoop: false, phone: false});
 assert.strictEqual(item(p, 'anchor').off, 'phone');
+assert.strictEqual(item(p, 'account_check').off, 'phone');
 assert.strictEqual(item(p, 'loop').off, null);
 
 // На предельной глубине новый блок не встанет — блоки выключены, остальное нет.

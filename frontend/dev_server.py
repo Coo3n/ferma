@@ -60,7 +60,8 @@ class Handler(SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass   # вкладку закрыли посреди потока — это нормально
         except OSError as e:
-            self.send_error(502, f"сервер фермы недоступен ({API}): {e}")
+            # HTTP reason is Latin-1; the explanation body supports UTF-8.
+            self.send_error(502, explain=f"сервер фермы недоступен ({API}): {e}")
         finally:
             conn.close()
 

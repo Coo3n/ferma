@@ -3,10 +3,11 @@
 function scenarioCreateOpen() {
     $('mTitle').textContent = t('scen.create');
     $('mBody').innerHTML = `<div class="scenario-create">
-      <button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
+      <button onclick="showOnceStart()"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span><b>${esc(t('scen.create_show_once'))}</b><small>${esc(t('scen.create_show_once_hint'))}</small></span></button>
       <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
+      <details><summary>${esc(t('scen.create_advanced'))}</summary><button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button></details>
     </div>`;
-    $('mActs').innerHTML = `<button class="ghost" onclick="scenarioCreateChoose('gallery')">${esc(t('scen.create_gallery'))}</button>
+    $('mActs').innerHTML = `${typeof showOnceLocal === 'function' && showOnceLocal()?.id ? '<button onclick="showOnceOpen(true)">Продолжить проверку записи</button>' : ''}<button class="ghost" onclick="scenarioCreateChoose('gallery')">${esc(t('scen.create_gallery'))}</button>
         <button onclick="closeModal()">${esc(t('scen.create_cancel'))}</button>`;
     openModal();
 }
@@ -26,8 +27,25 @@ function scenarioCreateChoose(method) {
    только если что-то правда изменилось. */
 let scSig = '';
 const scRecipeCache = new Map();
+const SC_DETAIL = {key: null, tab: 'content'};
+
+function scRenderTrialRecovery() {
+    const box = $('scList');
+    if (!box || typeof aiPendingTrials !== 'function') return;
+    const count = aiPendingTrials().length;
+    let entry = $('scAiTrialRecovery');
+    if (!count) { entry?.remove(); return; }
+    if (!entry) {
+        box.insertAdjacentHTML('afterbegin', '<div id="scAiTrialRecovery" class="ai-card" role="status"></div>');
+        entry = $('scAiTrialRecovery');
+    }
+    setHTML(entry, `<p class="ai-note">${count === 1 ? 'Проверка осталась без ответа и могла уже начаться.'
+        : `Проверки без ответа: ${count}. Они могли уже начаться.`}</p>
+        <button class="sm" onclick="aiOpen()">${count === 1 ? 'Восстановить проверку' : 'Восстановить проверки'}</button>`);
+}
 
 async function loadScenarios(reload) {
+    scRenderTrialRecovery();
     let list;
     try {
         list = await api('/api/scenarios' + (reload ? '?reload=true' : ''));
@@ -37,6 +55,7 @@ async function loadScenarios(reload) {
             action: {label: t('common.retry'), icon: 'refresh', onClick: 'loadScenarios()'},
         }));
         else if (reload) toast(e.message, 'bad');
+        scRenderTrialRecovery();
         return;
     }
     const sig = JSON.stringify(list);
@@ -75,13 +94,19 @@ function scVisible(list) {
 function scRenderList() {
     const box = $('scList');
     if (!S.scenariosLoaded) return;   // заготовки из разметки стоят до первого ответа
+    $('view-scen')?.classList.toggle('sc-empty', S.scenarios.length === 0);
     if (!S.scenarios.length) {
-        setHTML(box, emptyBig({
-            art: 'scenario',
+        setHTML(box, startPanel({
+            image: 'assets/illustrations/farm-ready.png', eyebrow: 'Первый сценарий',
             title: t('scen.empty_title'),
             text: t('scen.empty_hint'),
-            action: {label: t('scen.create'), icon: 'record', onClick: 'scenarioCreateOpen()'},
+            actions: [{label: 'Выбрать готовый', onClick: "showView('gallery')"}, {label: t('scen.create'), onClick: 'scenarioCreateOpen()'}],
+            options: [
+                {title: 'Описать задачу ИИ', text: 'Помощник составит черновик шагов для вашей задачи.', onClick: 'aiOpen()'},
+                {title: 'Записать на телефоне', text: 'Покажите действия один раз и сохраните их как сценарий.', onClick: "scenarioCreateChoose('record')"},
+            ],
         }));
+        scRenderTrialRecovery();
         return;
     }
     /* Поиск и фильтры нужны, когда список не помещается в глаз; на двух
@@ -111,8 +136,11 @@ function scRenderList() {
     });
     const shown = scVisible(S.scenarios);
     setHTML($('scCards'), shown.length ? scListHtml(shown)
-        : `<div style="padding:var(--s4)"><p class="dim">${esc(t('scen.nichego'))}</p>
-           <button class="sm" onclick="scResetFilters()">${esc(t('gallery.sbrosit'))}</button></div>`);
+        : `<div class="search-empty">
+           <img src="assets/illustrations/farm-ready.png" alt="" width="96" height="96" loading="lazy" decoding="async">
+           <h3>${esc(t('scen.nichego'))}</h3><p>${esc(t('scen.no_matches_hint'))}</p>
+           <button class="sm" onclick="scResetFilters()">${esc(t('jobs.reset_filters'))}</button></div>`);
+    scRenderTrialRecovery();
 }
 
 function scResetFilters() {
@@ -201,7 +229,7 @@ function scenarioCard(scenario) {
   </div>`;
 }
 
-function deleteScenario(key) {
+function deleteScenario(key, onDeleted) {
     const name = ((S.scenarios || []).find(s => s.key === key) || {}).name || key;
     confirmModal('Удалить сценарий?',
         `<p>«${esc(name)}» удалится без возврата.</p>`,
@@ -211,6 +239,7 @@ function deleteScenario(key) {
                 toast('сценарий удалён', 'ok');
                 if (S.scenario === key) S.scenario = null;
                 await loadScenarios(true);
+                if (typeof onDeleted === 'function') await onDeleted();
             } catch (e) {
                 toast(e.message, 'bad');
             }
@@ -270,8 +299,8 @@ function paramsFormHtml(sc, values, prefix) {
     const v = values || {};
     return paramSpecs(sc).map(([name, spec]) => {
         const value = name in v ? v[name] : (spec.default == null ? '' : spec.default);
-        return `<label class="bulk-row" title="${esc(spec.help || '')}">${esc(spec.label || name)}
-          ${paramField(name, spec, value).replace(/id="p_/g, `id="${prefix}`)}</label>`;
+        return `<label class="bulk-row sc-param-field"><span>${esc(spec.label || name)}</span>
+          ${paramField(name, spec, value).replace(/id="p_/g, `id="${prefix}`)}${spec.help ? `<small>${esc(spec.help)}</small>` : ''}</label>`;
     }).join('');
 }
 
@@ -316,11 +345,12 @@ function scMeta(sc) {
 
 /* Запуск — в окне запуска (rundialog.js): там же параметры, кто
    запускает и проверка готовности. Здесь только вход в него. */
-function scRunBarHtml(key, editable) {
+function scRunBarHtml(key, editable, recorded = false) {
     return `<div class="sc-acts">
       <button class="primary" onclick="openRunDialog({scenario: '${esc(key)}'})">
          <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Запустить</button>
-      ${editable ? `<button onclick="editScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>${esc(t('scen.edit_steps'))}</button>` : ''}
+      ${editable ? `<button onclick="editScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить</button>` : ''}
+      ${recorded ? `<details class="sc-menu"><summary aria-label="Другие действия со сценарием"><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><div><button class="ghost danger sc-delete" onclick="deleteScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить сценарий</button></div></details>` : ''}
     </div>`;
 }
 
@@ -342,8 +372,34 @@ function renderParams() {
 
     // Recipes already expose their actual recorded steps below; code-only stories need the textual summary.
     const what = scenario.editable ? '' : scWhatHtml(scenario);
-    setHTML(box, `<h3>${esc(scenario.name)}</h3>${scMeta(scenario)}${scRunBarHtml(scenario.key, scenario.editable)}${what}${scTemplateInfo(scenario)}`);
+    const compatibility = typeof compatibilityMatrixHtml === 'function' ? compatibilityMatrixHtml(scenario.key) : '';
+    if (SC_DETAIL.key !== scenario.key) { SC_DETAIL.key = scenario.key; SC_DETAIL.tab = 'content'; }
+    const settings = scTemplateInfo(scenario);
+    setHTML(box, `<div class="sc-detail-head"><div><div class="sc-heading"><h3>${esc(scenario.name)}</h3></div>${scMeta(scenario)}</div>${scRunBarHtml(scenario.key, scenario.editable, scenario.recorded)}</div>
+      <div class="sc-detail-nav" role="group" aria-label="Сведения о сценарии">
+        <button type="button" data-sc-tab="content" aria-pressed="${SC_DETAIL.tab === 'content'}" onclick="scSetDetailTab('content')">Содержание${scenario.steps != null ? `<span>${scenario.steps}</span>` : ''}</button>
+        ${settings ? `<button type="button" data-sc-tab="params" aria-pressed="${SC_DETAIL.tab === 'params'}" onclick="scSetDetailTab('params')">Параметры<span>${paramSpecs(scenario).length}</span></button>` : ''}
+        ${compatibility ? `<button type="button" data-sc-tab="checks" aria-pressed="${SC_DETAIL.tab === 'checks'}" onclick="scSetDetailTab('checks')">Проверки на телефонах</button>` : ''}
+      </div>
+      <div id="scContent" class="sc-content"${SC_DETAIL.tab === 'content' ? '' : ' hidden'}>${what}</div>
+      ${settings ? `<section id="scSettings" class="sc-settings"${SC_DETAIL.tab === 'params' ? '' : ' hidden'}>${settings}</section>` : ''}${compatibility}`);
+    scSetDetailTab(SC_DETAIL.tab);
     renderScenarioSteps(scenario);
+}
+
+function scSetDetailTab(tab) {
+    if (!['content', 'params', 'checks'].includes(tab)) return;
+    SC_DETAIL.tab = tab;
+    const box = $('scParams');
+    box?.closest?.('.sc-detail')?.setAttribute('data-tab', tab);
+    box?.querySelectorAll?.('[data-sc-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.scTab === tab)));
+    if ($('scContent')) $('scContent').hidden = tab !== 'content';
+    if ($('scSettings')) $('scSettings').hidden = tab !== 'params';
+    const matrix = $('compatibilityMatrix');
+    if (matrix) {
+        matrix.hidden = tab !== 'checks';
+        if (tab === 'checks' && typeof loadCompatibilityMatrix === 'function') compatibilityMatrixToggle(matrix);
+    }
 }
 
 /* Нумерованный список «Что делает»: отступ — по depth, номера рисует CSS.
@@ -362,7 +418,7 @@ const SC_WHAT_KEY = 'sc_what_open';
 function scWhatHtml(sc) {
     const items = sc.steps_text || [];
     if (!items.length) return '';
-    const open = !!store.get(SC_WHAT_KEY, false);
+    const open = !!store.get(SC_WHAT_KEY, true);
     const foot = sc.editable
         ? `<button class="sm" onclick="editScenario('${esc(sc.key)}')">
              <svg class="ic"><use href="#i-pencil"/></svg>${esc(t('scen.what_open'))}</button>`
@@ -384,29 +440,19 @@ function scWhatToggle(btn) {
     store.set(SC_WHAT_KEY, open);
 }
 
-/* Шаблон не из конструктора — шагов у него нет, и правая панель пустовала.
-   Показываем, что он делает, с какими настройками стартует по умолчанию и
-   куда его поставить; менять настройки — в окне запуска или в смене. */
+/* Настройки показываем только при наличии параметров. Менять их можно
+   в окне запуска или в смене; действия доступны прямо в панели сценария. */
 function scTemplateInfo(sc) {
     if (!sc.template && !sc.recorded) return '';
-    const facts = paramSpecs(sc).map(([, spec]) => {
+    const facts = paramSpecs(sc).map(([name, spec]) => {
         const d = spec.default;
-        const shown = d === true ? 'да' : d === false ? 'нет' : esc(d);
-        return `<div><dt>${esc(spec.label)}</dt><dd>${shown}</dd></div>`;
+        const shown = d == null || d === '' ? 'Не задано' : d === true ? 'Да' : d === false ? 'Нет' : esc(d);
+        return `<div class="sc-tpl-field"><dt>${esc(spec.label || name)}</dt><dd>${shown}</dd>${spec.help ? `<dd class="sc-tpl-help">${esc(spec.help)}</dd>` : ''}</div>`;
     }).join('');
-    return `<details class="sc-secondary"><summary>${esc(t('scen.more_actions'))}</summary><div class="sc-tpl-info">
-      ${facts ? `<h4>${esc(t('scen.defaults'))}</h4><dl class="sc-tpl-facts">${facts}</dl>
-        <p class="dim">${esc(t('scen.defaults_hint'))}</p>` : ''}
-      <div class="sc-secondary-actions"><button class="sm" onclick="scToSchedule('${esc(sc.key)}')">
-        <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>${esc(t('scen.to_schedule'))}</button>
-      ${sc.recorded ? `<button class="sm danger" onclick="deleteScenario('${esc(sc.key)}')">${esc(t('scen.delete_action'))}</button>` : ''}</div>
-    </div></details>`;
-}
-
-function scToSchedule(key) {
-    S.scenario = key;
-    showView('schedule');
-    if (window.schEdit) schEdit(null, key);
+    if (!facts) return '';
+    return `<div class="sc-settings-head"><h3>${esc(t('scen.defaults'))}</h3><p>${esc(t('scen.defaults_hint'))}</p></div><div class="sc-tpl-info">
+      <dl class="sc-tpl-facts">${facts}</dl>
+    </div>`;
 }
 
 /* Что сценарий делает — по шагам, теми же словами, что в конструкторе.

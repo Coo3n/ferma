@@ -96,8 +96,8 @@ def test_предупреждение_шага_для_номера_и_для_м�
         recSelWarn({{call: 'click', args: 'x="y"', matches: 1, fragile: false}}), recSelWarn({{matches: null}})]));""")
     nth, many, dyn, ok, unknown = got
     assert "2-й" in nth and "3" in nth
-    assert "подходит 3 элемента" in many
-    assert "меняется" in dyn
+    assert "3" in many and "другой" in many
+    assert "изменения" in dyn and "не найтись" in dyn
     assert ok == "" and unknown == ""
 
 
@@ -109,7 +109,7 @@ def test_выбор_способа_пересчитывает_предупреж
     const w1 = REC.steps[0].warn;
     recPickSelector(7, 0);
     console.log(JSON.stringify([w1, REC.steps[0].warn, REC.steps[0].selector]));""")
-    assert "меняется" in got[0]
+    assert "изменения" in got[0] and "не найтись" in got[0]
     assert "2-й" in got[1]
     assert got[2] == {"call": "click", "args": 'resourceId="app:id/like", instance=1'}
 
