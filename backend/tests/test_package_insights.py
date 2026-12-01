@@ -236,7 +236,9 @@ def test_export_whitelists_columns_and_guards_spreadsheet_formulas():
     records = list(csv.DictReader(io.StringIO(raw.lstrip('\ufeff'))))
     assert list(records[0]) == ['package_id', 'manifest_revision', 'row', 'line', 'serial',
         'status', 'attempts', 'clean', 'first_pass_clean', 'latest_job_id', 'measured_attempts',
-        'execution_seconds', 'known_assistance_attempts', 'operator_actions']
+        'execution_seconds', 'known_assistance_attempts', 'operator_actions',
+        'execution_evidence', 'review_state', 'reviewed_at', 'files_expected', 'files_verified',
+        'files_failed', 'files_unknown', 'file_delivery_state']
     assert all(row['serial'].startswith("'") for row in records)
     assert all(row['clean'] == row['first_pass_clean'] == 'true' for row in records)
     assert records[0]['execution_seconds'] == '0'

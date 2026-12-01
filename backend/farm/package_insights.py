@@ -6,12 +6,14 @@ import io
 import math
 import unicodedata
 
+from .package_result_facts import RESULT_FACT_COLUMNS, row_result_facts
+
 
 ACTIVE_STATUSES = frozenset(('queued', 'running', 'preparing', 'executing', 'cancelling'))
 KNOWN_STATUSES = ACTIVE_STATUSES | {'pending', 'passed', 'failed', 'cancelled', 'held'}
 CSV_COLUMNS = ('package_id', 'manifest_revision', 'row', 'line', 'serial', 'status',
                'attempts', 'clean', 'first_pass_clean', 'latest_job_id', 'measured_attempts',
-               'execution_seconds', 'known_assistance_attempts', 'operator_actions')
+               'execution_seconds', 'known_assistance_attempts', 'operator_actions') + RESULT_FACT_COLUMNS
 
 
 def _nonnegative_number(value):
@@ -117,5 +119,7 @@ def results_csv(package):
                   row.get('line'), row.get('serial'), row.get('status'), len(history), clean,
                   clean and len(history) == 1, latest.get('job_id'), timing['known_attempts'],
                   timing['seconds'], assistance['known_attempts'], assistance['actions'])
+        facts = row_result_facts(row)
+        values += tuple(facts[key] for key in RESULT_FACT_COLUMNS)
         writer.writerow([_csv_cell(value) for value in values])
     return output.getvalue()
