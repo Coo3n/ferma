@@ -187,3 +187,21 @@ for(const execution_summary of [null,{...summary(3,0,0,0),version:2}]){
  assert.equal((card.match(/<button\b/g)||[]).length,1,'one navigation action per card');
 }
 ''')
+
+
+def test_transfer_summary_removes_only_claimed_untouched_rows_from_remaining():
+    run_js(r'''
+const transfer={version:1,total_rows:2,pending_rows:2,attention_rows:0,successor_package_ids:['b'.repeat(32)]};
+let value=pkg({execution_summary:summary(1,2,0,0),transfer_summary:transfer,snapshot_state:'completed',snapshot_available:false});
+let p=c.tpPackageListProject(value);assert.equal(p.state,'transferred');assert.equal(p.needsAction,false);assert.equal(p.counts.pending,0);assert.equal(p.counts.transferred,2);
+let html=c.tpPackageListMarkup([value]);assert.ok(html.includes('Передано'));assert.ok(!html.includes('Осталось'));assert.ok(!html.includes('Посмотреть проблему'));assert.ok(!html.includes('Продолжение недоступно'));
+assert.ok(c.tpPackageListMarkup([value],'action').includes('Нет запусков, требующих действия'));
+value=pkg({execution_summary:summary(0,2,0,1,1),transfer_summary:transfer});p=c.tpPackageListProject(value);assert.equal(p.state,'attention');assert.equal(p.counts.unknown,1);assert.equal(p.counts.attention,1);
+value=pkg({execution_summary:summary(0,2,1,0),transfer_summary:transfer});p=c.tpPackageListProject(value);assert.equal(p.state,'running');assert.equal(p.counts.active,1);
+value=pkg({cancelled:true,execution_summary:summary(1,0,0,2),transfer_summary:{...transfer,pending_rows:0,attention_rows:2}});p=c.tpPackageListProject(value);assert.equal(p.state,'cancelled');assert.equal(p.counts.attention,0);assert.equal(p.counts.transferred,2);
+for(const broken of [{...transfer,total_rows:3},{...transfer,pending_rows:-1},{...transfer,successor_package_ids:['bad']},{...transfer,successor_package_ids:[]},{...transfer,version:2}]){
+ p=c.tpPackageListProject(pkg({execution_summary:summary(1,2,0,0),transfer_summary:broken}));assert.equal(p.state,'unknown');assert.equal(p.needsAction,true);
+}
+// Corrupt transfer evidence cannot subtract an unknown outcome.
+p=c.tpPackageListProject(pkg({execution_summary:summary(0,0,0,3,2),transfer_summary:{...transfer,pending_rows:0,attention_rows:2}}));assert.equal(p.state,'unknown');assert.equal(p.counts,null);
+''')

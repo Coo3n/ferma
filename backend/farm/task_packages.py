@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from . import accounts, config, execution, scenarios
 from .devices.runner import Job, _account_platforms, _step_labels, verified_line_map, clean_trial, runner
 from .devices.registry import registry
-from .task_package_store import TaskPackageStore, encoded
+from .task_package_store import TaskPackageStore, RemainderConflict, encoded
 from .package_bundles import BundleStore
 from .task_assets import AssetStore, AssetError, remote_path
 from .wave_selection import capture_environment, build_plan
@@ -161,7 +161,11 @@ class TaskPackages:
             error('account_id',str(exc))
         return errors, warnings
 
-    def preview(self, payload):
+    def prepare_remainder(self, package_id, payload):
+        from .package_remainder import prepare_remainder
+        return prepare_remainder(self, package_id, payload)
+
+    def preview(self, payload, *, _persist=True):
         if not isinstance(payload,dict): raise PackageError('Нужен объект запроса.')
         raw = payload.get('csv')
         if not isinstance(raw,str) or len(raw.encode('utf-8')) > 1024*1024:
@@ -253,17 +257,23 @@ class TaskPackages:
         capture_environment(rows, recipe, captured_at)
         entry={'scenario':sc.key,'source_sha':sc.sha256,'bundle_revision':bundle_info['revision'],
                'rows':rows,'headers':headers,'errors':errors,'created_at':captured_at}
-        entry['preview_revision']=digest(entry)
         with self.lock:
-            self.previews={k:v for k,v in self.previews.items() if time.time()-v['created_at']<3600}
-            if len(self.previews)>=100: self.previews.pop(next(iter(self.previews)))
-            pid=uuid.uuid4().hex; self.previews[pid]=entry
-        return {'preview_id':pid,'preview_revision':entry['preview_revision'],'headers':headers,'errors':errors,
+            if 'remainder_source' in payload:
+                from .package_remainder import validate_remainder
+                entry['source_lineage'] = validate_remainder(self, payload['remainder_source'], rows, preview_sc)
+            entry['preview_revision']=digest(entry)
+            reference = {}
+            if _persist:
+                self.previews={k:v for k,v in self.previews.items() if time.time()-v['created_at']<3600}
+                if len(self.previews)>=100: self.previews.pop(next(iter(self.previews)))
+                pid=uuid.uuid4().hex; self.previews[pid]=entry
+                reference = {'preview_id':pid,'preview_revision':entry['preview_revision']}
+        return {**reference,'headers':headers,'errors':errors,
                 'rows':[self._public_row(r) for r in rows], 'valid':not errors and not any(r['errors'] for r in rows)}
 
     @staticmethod
     def _public_row(row):
-        return {k:copy.deepcopy(row[k]) for k in ('row_id','line','serial','account_id','errors','warnings') if k in row} | {
+        return {k:copy.deepcopy(row[k]) for k in ('row_id','source_row_id','line','serial','account_id','errors','warnings') if k in row} | {
             'params_preview':copy.deepcopy(row['params']),
             'files':copy.deepcopy(row.get('files', [])),
             'account':next((copy.deepcopy(b) for b in row['account_bindings'] if b['id']==row['account_id']),None)}
@@ -311,6 +321,11 @@ class TaskPackages:
             if self.store.package_count() >= MAX_PACKAGES:
                 raise PackageError(f'Достигнут лимит истории: {MAX_PACKAGES} пакетов. Новые пакеты заблокированы; сохранённые данные не удалены.',409)
             p = self._preview(payload)
+            if p.get('source_lineage'):
+                from .package_remainder import validate_remainder
+                validate_remainder(self, p['source_lineage'], p['rows'], self._scenario(p['scenario']))
+                if any(r['errors'] for r in p['rows']):
+                    raise PackageError('Исходные привязки или материалы изменились. Подготовьте остаток заново.',409)
             requirements = EnvironmentRequirements.model_validate(payload['requirements']) if payload.get('requirements') is not None else None
             plan = self._plan(p, payload)
             if payload.get('plan_revision') is not None and payload['plan_revision'] != plan['plan_revision']:
@@ -350,9 +365,17 @@ class TaskPackages:
                       'wave_selection':plan['wave_selection'],'wave_plan':plan,'preview_revision':p['preview_revision'],
                       'requirements':requirements.model_dump(by_alias=True, exclude_none=True) if requirements else None,
                       'requirements_revision':requirements.revision if requirements else None}
+            if p.get('source_lineage'):
+                manifest['source_lineage'] = copy.deepcopy(p['source_lineage'])
             revision=digest(manifest)
             self.bundles[pid]=frozen
-            try: return self._enqueue(manifest,revision,[trial],[],cid,fp,create=True, receipt_id=payload.get('readiness_receipt_id'), mode='accept')
+            try:
+                response = self._enqueue(manifest,revision,[trial],[],cid,fp,create=True, receipt_id=payload.get('readiness_receipt_id'), mode='accept')
+                if manifest.get('source_lineage'):
+                    # Claims are durable before the source can release its snapshot.
+                    source_id = manifest['source_lineage']['package_id']
+                    self._release_if_terminal(source_id, self.store.get(source_id))
+                return response
             except BaseException:
                 # A post-commit exception must retain the archive and attempt history.
                 # If the database cannot answer, leave the archive intact as well.
@@ -433,7 +456,10 @@ class TaskPackages:
             evidence = self.receipts.resolve(receipt_id, [row['serial'] for row in scope_rows], manifest.get('requirements_revision'))
             evidence.update(command_id=cid, mode=mode, manifest_revision=revision,
                             row_ids=[row['row_id'] for row in rows], serials=sorted({row['serial'] for row in rows}))
-            self.store.claim(manifest,revision,attempts,cid,fp,response,create=create,readiness_evidence=evidence)
+            try:
+                self.store.claim(manifest,revision,attempts,cid,fp,response,create=create,readiness_evidence=evidence)
+            except RemainderConflict as exc:
+                raise PackageError(str(exc),409) from None
         # Durable evidence, command and ALL attempts precede worker registration.
         self.runner.submit_rows(jobs, claim)
         return response
@@ -446,6 +472,7 @@ class TaskPackages:
             completed=self._terminal(pid,stored)
             snapshot_state,snapshot_error=self._snapshot_status(manifest, completed=completed)
             available=snapshot_state in ('available','restorable')
+            transferred = self.store.remainder_claims(pid)
             rows=[]
             for row in manifest['rows']:
                 history=[a for a in attempts if a['row_id']==row['row_id']]
@@ -462,7 +489,7 @@ class TaskPackages:
                         live_status=live.status
                         if live_status in ('held','cancelling'):
                             status=live_status
-                rows.append(self._public_row(row)|{'status':status,'error':last.get('error',''),'job_id':last.get('job_id'),
+                rows.append(self._public_row(row)|{'transferred_to_package_id':transferred.get(row['row_id']), 'status':status,'error':last.get('error',''),'job_id':last.get('job_id'),
                              'retry_eligible':not cancelled and available and status=='failed' and last.get('scenario_entered') is False and len(history)<MAX_ROW_ATTEMPTS,
                              'retry_limit_reached':len(history)>=MAX_ROW_ATTEMPTS,
                              'attempts':history,'outcome_evidence':last.get('outcome_evidence','not_observed'),
@@ -474,7 +501,7 @@ class TaskPackages:
             clean=bool(trial['attempts'] and trial['attempts'][-1]['clean_trial'])
             staged=manifest.get('rollout_mode')=='waves'
             wave_index=max((a.get('wave_index',0) for a in attempts),default=0)
-            pending=[r['row_id'] for r in rows if r['status']=='pending']
+            pending=[r['row_id'] for r in rows if r['status']=='pending' and not r['transferred_to_package_id']]
             if staged and wave_index==0:
                 first_ids = manifest.get('wave_plan', {}).get('first_wave_row_ids', pending[:manifest['wave_size']])
                 next_ids = [row_id for row_id in first_ids if row_id in pending]
@@ -489,7 +516,16 @@ class TaskPackages:
             if staged and pending and not cancelled and available and not wave_clean:
                 blocked=('Дождитесь завершения всех строк текущей волны.' if all(r['status'] in ('passed','queued','running') and (r['status']!='passed' or r['attempts'][-1].get('clean_trial')) for r in started)
                          else 'Продолжение остановлено: не все строки завершились без ошибок и вмешательства. Проверьте результаты; повтор доступен только для ошибок до начала сценария.')
+            if transferred and not pending:
+                can_start = False
+                blocked = 'Оставшиеся строки переданы в новый пакет. Продолжайте работу в нём.'
+            moved = [r for r in rows if r['transferred_to_package_id'] and not r['attempts']]
+            transfer_summary = {'version': 1, 'total_rows': len(moved),
+                                'pending_rows': sum(r['status']=='pending' for r in moved),
+                                'attention_rows': sum(r['status']=='cancelled' for r in moved),
+                                'successor_package_ids': sorted({r['transferred_to_package_id'] for r in moved})}
             return {'package_id':pid,'manifest_revision':revision,'scenario':manifest['scenario'],'created_at':manifest['created_at'],
+                    'source_lineage':copy.deepcopy(manifest.get('source_lineage')),
                     'trial_row_id':manifest['trial_row_id'],'trial_status':trial['status'],'trial_review_required':trial['status']=='passed' and not clean,'snapshot_available':available,
                     'snapshot_state':snapshot_state,'snapshot_error':snapshot_error,
                     'cancelled':cancelled,'can_start':can_start,
@@ -499,7 +535,7 @@ class TaskPackages:
                     'next_wave_index':wave_index+1 if pending else None,'next_wave_count':len(next_ids),
                     'next_wave_row_ids':next_ids,'wave_block_reason':blocked,
                     'can_retry':any(r['retry_eligible'] for r in rows),'rows':rows,'total':len(rows),
-                    'execution_summary':execution_summary(rows),
+                    'execution_summary':execution_summary(rows), 'transfer_summary':transfer_summary,
                     'requirements':copy.deepcopy(manifest.get('requirements')), 'requirements_revision':manifest.get('requirements_revision'),
                     'readiness_history':self.store.readiness_history(pid) if include_readiness_history else []}
 
@@ -595,10 +631,11 @@ class TaskPackages:
         """Read-only terminal check; interrupted outcomes remain unresolved."""
         manifest,_,cancelled,attempts=stored
         latest={a['row_id']:a for a in attempts}
+        transferred = self.store.remainder_claims(pid)
         for row in manifest['rows']:
             last=latest.get(row['row_id'])
             if last is None:
-                if not cancelled: return False
+                if not cancelled and row['row_id'] not in transferred: return False
                 continue
             if last['status'] not in ('passed','failed','cancelled') and not self._reviewed(last): return False
             if (not cancelled and last['status']=='failed' and not last['scenario_entered']

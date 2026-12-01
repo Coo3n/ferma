@@ -80,3 +80,8 @@ async def cancel(package_id:str,request:Request): return call('command',package_
 
 @router.post('/{package_id}/reconcile')
 async def reconcile(package_id:str,request:Request): return call('reconcile',package_id,await payload(request))
+
+
+@router.post('/{package_id}/prepare-remainder')
+async def prepare_remainder(package_id:str,request:Request):
+    return call('prepare_remainder',package_id,await payload(request))

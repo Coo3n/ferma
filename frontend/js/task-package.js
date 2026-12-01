@@ -193,6 +193,7 @@ function tpRender() {
       ${state.rollout_mode==='waves'?`<div class="tp-wave-choice"><label class="tp-readiness-consent"><input id="tpWaveSelection" type="checkbox" onchange="tpWaveSelection(this.checked)"${state.wave_selection==='representative'?' checked':''}${disabled} aria-describedby="tpWaveOrderHelp"><span>Подобрать разные измеренные окружения для первой волны</span></label><p id="tpWaveOrderHelp" class="tp-readiness-meta">${state.wave_selection==='representative'?'Строки могут запускаться раньше их места в CSV. Для зависимых заданий оставьте порядок CSV. Выбранная проба не меняется.':'По умолчанию первые пять оставшихся строк идут в порядке CSV.'}</p></div>`:''}</div>`:'';
     state.root.innerHTML = `${state.grid?'':'<p class="tp-note-text">Загрузите таблицу: в каждой строке телефон и его данные. Сначала проверим одну строку.</p>'}${!state.grid && typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}
       <p id="tpError" class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>
+      ${state.remainderReport?tpRemainderReportHtml(state):''}
       ${preview?.valid?source:''}
       <div id="tpPreview" tabindex="-1" aria-label="Результат проверки таблицы">${preview ? tpPreviewHtml(preview,state,launchOptions) : ''}</div>
       ${!preview?.valid?source:''}
@@ -246,6 +247,7 @@ function tpAssetsToggle(element) {
     if(TP && tpCurrent(TP) && element===$('tpAssetsOptions'))TP.assetsOpen=element.open;
 }
 function tpAssetsHtml(state,scenario) {
+    if(state.remainder_source)return '';
     if(state.assetsSupported===false)return '';
     const expanded=state.assetsOpen || state.assets.length || state.uploadProgress || state.assetError;
     return `<details id="tpAssetsOptions" class="tp-assets-options"${expanded?' open':''} ontoggle="tpAssetsToggle(this)"><summary id="tpAssetsHeading">Файлы для заданий <span class="tp-readiness-meta">${state.assets.length?`Выбрано: ${state.assets.length}`:'Необязательно'}</span></summary>${tpAssetsContent(state,scenario)}</details>`;
@@ -301,7 +303,8 @@ async function tpUploadAssets(fileList) {
 function tpPreviewPayload(state) {
     if(state.grid)tpDraftSync(state);
     return {scenario:state.scenario,csv:state.csv,delimiter:state.delimiter,mapping:state.mapping,
-        ...(state.assets?.length?{assets:Object.fromEntries(state.assets.map(a=>[a.name,a.id]))}:{})};
+        ...(state.assets?.length?{assets:Object.fromEntries(state.assets.map(a=>[a.name,a.id]))}:{}),
+        ...(state.remainder_source?{remainder_source:tpDraftCopy(state.remainder_source)}:{})};
 }
 function tpRowFiles(row,preview=false) {
     if(!row.files?.length)return '—';
@@ -385,7 +388,7 @@ function tpWavePlanHtml(state) {
         return `<section class="tp-wave-plan" aria-busy="${!!result?.loading}"><h4>Первая волна после пробы</h4>${result?.loading?'<p role="status" class="tp-readiness-meta">Подбираю строки по сохранённым измерениям…</p>':`<p class="tp-error" role="alert"${result?.error?'':' hidden'}>${esc(result?.error || '')}</p><button class="sm" onclick="tpLoadWavePlan()"${state.busy?' disabled':''}>Получить состав волны</button>`}</section>`;
     }
     const selected=(plan.first_wave_row_ids || []).map(id=>rows.find(r=>r.row_id===id)).filter(Boolean);
-    const historical=!!pkg && selected.some(row=>row.attempts?.length || ['queued','preparing','running','executing','passed','failed','unknown','needs_review','blocked','held'].includes(row.status));
+    const historical=!!pkg && selected.some(row=>tpTransferredTo(row) || row.attempts?.length || ['queued','preparing','running','executing','passed','failed','unknown','needs_review','blocked','held'].includes(row.status));
     const content=`<section class="tp-wave-plan"><h4>Первая волна после пробы · ${selected.length}</h4><p class="tp-readiness-meta">${plan.wave_selection==='representative'?'Разные измеренные окружения':'Порядок CSV'}</p>
       ${selected.length?`<ul class="tp-wave-rows">${selected.map(row=>`<li><span>Строка ${esc(row.line)}</span><strong>${esc(row.serial)}</strong></li>`).join('')}</ul>`:'<p class="tp-readiness-meta">После пробы не осталось строк.</p>'}
       <p class="tp-note-text">${plan.known_total===0?'Нет данных об окружении.':`Сочетания с учётом пробы: <strong>${esc(plan.known_selected)} из ${esc(plan.known_total)}</strong>.`} Без полного измерения: ${esc(plan.unknown_rows)} строк.</p>
@@ -406,6 +409,8 @@ function tpCsvSource(state) {
 }
 function tpChange(field,value,paint=true) {
     if (!TP || TP.busy || TP.pending) return;
+    if(TP.remainder_source && ['scenario','delimiter'].includes(field))return;
+    TP.remainderValidation=null;
     if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(TP);
     if(field==='csv' && value!==TP.csv && TP.csvFileName)TP.csvFileEdited=true;
     TP[field]=value; TP.sourceOpen=true; TP.seq++; TP.preview=null; TP.trial=''; TP.commands={}; TP.readiness=null; TP.error=''; TP.wavePlan=null;
@@ -420,7 +425,7 @@ function tpChange(field,value,paint=true) {
     }
 }
 function tpMap(column,value) {
-    if(!TP || TP.busy || TP.pending)return;
+    if(!TP || TP.busy || TP.pending || TP.remainder_source)return;
     TP.mapping[column]=value; TP.seq++; TP.commands={}; TP.readiness=null; TP.trial=''; TP.wavePlan=null;
     if(TP.preview) TP.preview={...TP.preview,valid:false,rows:[]};
     tpRender();
@@ -428,7 +433,7 @@ function tpMap(column,value) {
 async function tpFile(file) {
     if (!file || !TP || TP.busy || TP.pending) return;
     const state=TP;
-    if(state.grid?.accountTargets) {
+    if(state.grid?.accountTargets || state.remainder_source) {
         state.error='Для другой таблицы начните отдельную подготовку. Здесь сохранены выбранные аккаунты и их телефоны.';
         tpRender();return;
     }
@@ -452,7 +457,7 @@ async function tpFile(file) {
 // inputs whose normal UI handlers invalidate seq. No serialization mutates it.
 function tpPreviewInputKey(state) {
     return JSON.stringify([state.scenario,S.scenarios.find(s=>s.key===state.scenario)?.params,
-        state.csv,state.delimiter,state.mapping,state.grid,state.assets,state.requirements,
+        state.csv,state.delimiter,state.mapping,state.grid,state.assets,state.requirements,state.remainder_source,
         state.rollout_mode,state.wave_selection]);
 }
 function tpDiscardChangedPreview(state) {
@@ -468,7 +473,7 @@ async function tpPreview() {
         tpDraftSync(state);
     }
     if(typeof tpDraftAssignmentClear==='function')tpDraftAssignmentClear(state);
-    const seq=++state.seq; state.busy=true;state.error='';state.commands={};state.readiness=null;state.wavePlan=null;state.preview=null;state.trial='';tpRender();
+    const seq=++state.seq; state.busy=true;state.error='';state.commands={};state.readiness=null;state.wavePlan=null;state.preview=null;state.remainderValidation=null;state.trial='';tpRender();
     let input=tpPreviewInputKey(state);
     const current=()=>tpCurrent(state) && seq===state.seq && input===tpPreviewInputKey(state) && !state.pending && !state.package;
     try {
@@ -815,7 +820,7 @@ function tpReadinessHtml(state,action) {
       </div><p class="tp-readiness-meta">${scope.requirements?'Сравниваем только выбранные условия. Допуск приложения, сервера и Play Integrity неизвестны.':'Это измерения ADB shell. Root приложения, Play Integrity и допуск сервером не проверены; неизвестное значение не означает отказ.'}</p></section>`;
 }
 function tpCanCancel(pkg) {
-    return !!pkg && !pkg.cancelled && (pkg.rows || []).some(row=>['pending','queued','running','preparing','executing','held'].includes(row.status));
+    return !!pkg && !pkg.cancelled && (pkg.rows || []).some(row=>!tpTransferredTo(row) && ['pending','queued','running','preparing','executing','held'].includes(row.status));
 }
 function tpCancelIntentCurrent(state,intent) {
     return !!intent && state.cancelIntent===intent && intent.owner===state && intent.root===state.root
@@ -999,7 +1004,12 @@ function tpReadinessHistoryHtml(pkg) {
 }
 
 // Result filters are presentation-only. Commands and readiness always use pkg.rows.
+function tpTransferredTo(row) {
+    return /^[a-f0-9]{32}$/.test(row?.transferred_to_package_id || '') && Array.isArray(row.attempts) && !row.attempts.length
+        && ['pending','cancelled'].includes(row.status)?row.transferred_to_package_id:'';
+}
 function tpNeedsAttention(row) {
+    if(tpTransferredTo(row))return false;
     return !(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)
         && !['pending','queued','running','preparing','executing','cancelling'].includes(row.status);
 }
@@ -1056,9 +1066,11 @@ function tpRenderPackage(state) {
     const hasAccounts=rows.some(row=>String(row.account_id || row.account?.id || '').trim());
     const scenario=S.scenarios.find(s=>s.key===pkg.scenario)?.name || pkg.scenario || 'Результат запуска';
     const allClean=rows.length>0 && rows.every(r=>r.status==='passed' && r.attempts?.at(-1)?.clean_trial===true);
-    const counts={completed:0,active:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0};
+    const allSettled=rows.length>0 && rows.every(row=>tpTransferredTo(row) || (row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true));
+    const counts={completed:0,active:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0,transferred:0};
     for(const row of rows){
-        if(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)counts.completed++;
+        if(tpTransferredTo(row))counts.transferred++;
+        else if(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)counts.completed++;
         else if(['queued','running','preparing','executing','cancelling'].includes(row.status))counts.active++;
         else if(row.status==='pending')counts.pending++;
         else if(row.status==='failed')counts.failed++;
@@ -1067,11 +1079,11 @@ function tpRenderPackage(state) {
         else if(row.status==='cancelled')counts.cancelled++;
         else counts.review++;
     }
-    const resultSummary=allClean?`Все задания завершены · ${rows.length}`:`Без замечаний: ${counts.completed} из ${rows.length}`;
-    const resultCounts=[['active','В работе'],['pending','Не запускались'],['failed','Ошибки'],['unknown','Результат неизвестен'],['reconciled','Проверены человеком'],['review','Нужна проверка'],['cancelled','Отменены']]
+    const resultSummary=allClean?`Все задания завершены · ${rows.length}`:counts.transferred===rows.length && rows.length?'Все задания переданы в новый запуск':`Без замечаний: ${counts.completed} из ${rows.length-counts.transferred}`;
+    const resultCounts=[['active','В работе'],['pending','Не запускались'],['failed','Ошибки'],['unknown','Результат неизвестен'],['reconciled','Проверены человеком'],['review','Нужна проверка'],['cancelled','Отменены'],['transferred','Передано']]
         .filter(([key])=>counts[key]).map(([key,label])=>`<span>${label}: ${counts[key]}</span>`).join('');
-    const finalRunning=!rows.some(r=>r.status==='pending') && rows.some(r=>['queued','running','preparing','executing'].includes(r.status));
-    const problemRow=!pkg.cancelled && !pkg.can_start && rows.find(r=>!r.resolution && (['failed','unknown','needs_review','blocked','cancelled'].includes(r.status)
+    const finalRunning=!rows.some(r=>r.status==='pending' && !tpTransferredTo(r)) && rows.some(r=>['queued','running','preparing','executing'].includes(r.status));
+    const problemRow=!pkg.cancelled && !pkg.can_start && rows.find(r=>!tpTransferredTo(r) && !r.resolution && (['failed','unknown','needs_review','blocked','cancelled'].includes(r.status)
         || (r.status==='passed' && r.attempts?.at(-1)?.clean_trial===false)));
     const stopping=rows.some(row=>['queued','running','preparing','executing','cancelling','held'].includes(row.status));
     const waveNote=allClean?`Все задания завершены · ${rows.length}`:pkg.cancelled?'Запуск остановлен.':pkg.wave_block_reason || (pkg.can_start?`Заданий на следующем этапе: ${pkg.next_wave_count}. Запуск — отдельной кнопкой.`:finalRunning?'Выполняется последняя волна.':'Проверьте результаты последней волны.');
@@ -1079,16 +1091,18 @@ function tpRenderPackage(state) {
       ${pkg.cancelled?`<p id="tpCancelStatus" class="tp-note" role="status">${stopping?'Остановка запрошена. Продолжение запуска отключено.':'Запуск остановлен. Продолжить или повторить задания в нём нельзя.'}</p>`:''}
       ${state.auto?.error?`<p class="tp-error" role="alert">${esc(state.auto.error)}</p>`:''}
       ${tpReviewHtml(state)}
+      ${tpRemainderHtml(state)}
       <div class="tp-result-tools"><div class="tp-result-filters" role="group" aria-label="Показать строки"><button type="button" id="tpFilter-all" aria-pressed="${!attention}" onclick="tpResultFilter('all')">Все · ${rows.length}</button><button type="button" id="tpFilter-attention" aria-pressed="${attention}" onclick="tpResultFilter('attention')">Требуют внимания · ${attentionRows.length}</button></div>${tpExecutionSummary(pkg) && /^[a-f0-9]{32}$/.test(pkg.package_id || '')?`<a class="tp-result-download" href="/api/task-packages/${pkg.package_id}/results.csv" download aria-label="Скачать CSV всех строк запуска">Скачать CSV</a>`:''}</div>
       ${attention && !renderedRows.length?`<div class="tp-result-empty" role="status"><p>Нет строк, требующих внимания.</p><button type="button" onclick="tpResultFilter('all')">Показать все строки</button></div>`:''}
       ${renderedRows.length?`<div class="tp-table tp-results-table"><table role="table"><caption>Результат каждой строки</caption><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Строка</th><th scope="col" role="columnheader">Телефон</th>${hasFiles?'<th scope="col" role="columnheader">Доставка файлов</th>':''}${hasAccounts?'<th scope="col" role="columnheader">Аккаунт</th>':''}<th scope="col" role="columnheader">Состояние</th><th scope="col" role="columnheader">Результат</th></tr></thead><tbody role="rowgroup">${renderedRows.map(row=>{
         const last=row.attempts?.at(-1),job=row.job_id || last?.job_id;
-        const statusLabel=row.resolution?.kind==='operator_confirmed_complete'?'Проверено вами · повторяться не будет':row.status==='passed' && last?.clean_trial!==true?'Завершена · нужна проверка':tpStatus(row.status);
+        const successor=tpTransferredTo(row);
+        const statusLabel=successor?'Передана в новый запуск':row.resolution?.kind==='operator_confirmed_complete'?'Проверено вами · повторяться не будет':row.status==='passed' && last?.clean_trial!==true?'Завершена · нужна проверка':tpStatus(row.status);
         const evidence=last?.outcome_evidence;
         const outcome=({execution_completed:'Сценарий завершён',not_observed:'Нет подтверждения результата',needs_review:'Нужна проверка результата'})[typeof evidence==='string'?evidence:''] || evidence?.label || '';
-        return `<tr role="row" id="tpResult-${esc(row.row_id)}" tabindex="-1"><td role="cell"><span class="tp-result-label" aria-hidden="true">Строка</span>${esc(row.line)}${row.row_id===pkg.trial_row_id?' · проба':''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Телефон</span>${esc(row.serial)}</td>${hasFiles?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Доставка файлов</span>${tpRowFiles(row)}</td>`:''}${hasAccounts?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Аккаунт</span>${esc(String(row.account_id || row.account?.id || '').trim() || '—')}</td>`:''}<td role="cell"><span class="tp-result-label" aria-hidden="true">Состояние</span>${esc(statusLabel)}${row.status==='unknown' && !row.resolution?'<small class="tp-unknown-result">Проверьте результат вручную. Эта строка не будет запущена повторно.</small>':''}${!row.resolution && (row.error || last?.error)?`<small class="tp-error">${esc(row.error || last.error)}</small>`:''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Результат</span>${!row.resolution && outcome?`<small>${esc(outcome)}</small>`:''}${row.resolution?.kind==='operator_confirmed_complete'?`<details class="tp-review-evidence"><summary>Результат проверен человеком</summary><p>${esc(row.resolution.evidence)}</p><small>${esc(tpReadinessTime(row.resolution.reviewed_at))} · Исход прогона неизвестен; это не подтверждение фермы.</small>${row.error || last?.error?`<small>${esc(row.error || last.error)}</small>`:''}</details>`:''}${row.can_reconcile?`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpReviewOpen(this.dataset.row)"${disabled}>Проверить результат</button>`:''}${job?(state.unavailableJobs?.has(job)?'<small role="status">Журнал запуска недоступен. Сохранённый результат — в этой строке.</small>':`<button class="sm" data-job="${esc(job)}" onclick="return tpOpenJob(this.dataset.job)"${disabled}>Открыть запуск</button>`):'—'}</td></tr>`;
+        return `<tr role="row" id="tpResult-${esc(row.row_id)}" tabindex="-1"><td role="cell"><span class="tp-result-label" aria-hidden="true">Строка</span>${esc(row.line)}${row.row_id===pkg.trial_row_id?' · проба':''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Телефон</span>${esc(row.serial)}</td>${hasFiles?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Доставка файлов</span>${tpRowFiles(row)}</td>`:''}${hasAccounts?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Аккаунт</span>${esc(String(row.account_id || row.account?.id || '').trim() || '—')}</td>`:''}<td role="cell"><span class="tp-result-label" aria-hidden="true">Состояние</span>${esc(statusLabel)}${row.status==='unknown' && !row.resolution?'<small class="tp-unknown-result">Проверьте результат вручную. Эта строка не будет запущена повторно.</small>':''}${!row.resolution && (row.error || last?.error)?`<small class="tp-error">${esc(row.error || last.error)}</small>`:''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Результат</span>${!row.resolution && outcome?`<small>${esc(outcome)}</small>`:''}${row.resolution?.kind==='operator_confirmed_complete'?`<details class="tp-review-evidence"><summary>Результат проверен человеком</summary><p>${esc(row.resolution.evidence)}</p><small>${esc(tpReadinessTime(row.resolution.reviewed_at))} · Исход прогона неизвестен; это не подтверждение фермы.</small>${row.error || last?.error?`<small>${esc(row.error || last.error)}</small>`:''}</details>`:''}${row.can_reconcile?`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpReviewOpen(this.dataset.row)"${disabled}>Проверить результат</button>`:''}${successor?`<button type="button" class="sm" data-package="${esc(successor)}" onclick="tpShow(this.dataset.package)"${disabled}>Открыть новый запуск</button>`:job?(state.unavailableJobs?.has(job)?'<small role="status">Журнал запуска недоступен. Сохранённый результат — в этой строке.</small>':`<button class="sm" data-job="${esc(job)}" onclick="return tpOpenJob(this.dataset.job)"${disabled}>Открыть запуск</button>`):'—'}</td></tr>`;
     }).join('')}</tbody></table></div>`:''}
-      ${pkg.rollout_mode==='waves' && !allClean && !pkg.cancelled?(problemRow?`<div class="tp-note tp-wave-stopped" role="status"><strong>${problemRow.status==='failed'?'Волна остановлена: есть ошибка':'Волна остановлена: нужна проверка'}</strong><button class="sm" data-row="${esc(problemRow.row_id)}" onclick="tpInspectRow(this.dataset.row)">Посмотреть строку ${esc(problemRow.line)}</button></div>`:`<p class="tp-note">Поэтапный запуск: 1 → ${esc(pkg.wave_size)} → остаток. ${esc(waveNote)}</p>`):''}
+      ${pkg.rollout_mode==='waves' && !allSettled && !pkg.cancelled?(problemRow?`<div class="tp-note tp-wave-stopped" role="status"><strong>${problemRow.status==='failed'?'Волна остановлена: есть ошибка':'Волна остановлена: нужна проверка'}</strong><button class="sm" data-row="${esc(problemRow.row_id)}" onclick="tpInspectRow(this.dataset.row)">Посмотреть строку ${esc(problemRow.line)}</button></div>`:`<p class="tp-note">Поэтапный запуск: 1 → ${esc(pkg.wave_size)} → остаток. ${esc(waveNote)}</p>`):''}
       ${pkg.trial_review_required?'<p class="tp-note">Проба завершилась, но полнота выполнения не подтверждена или потребовалась помощь. Проверьте сценарий и создайте новый запуск.</p>':''}
       <details id="tpResultDetails" class="tp-result-details" data-tp-key="result-details"${state.resultDetailsOpen || tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' open':''} ontoggle="tpResultDetailsToggle(this)"><summary>Подробности${tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' · требуется проверка телефонов':''}</summary><div class="tp-result-details-content">
       ${tpExecutionInsightsHtml(pkg)}
@@ -1183,4 +1197,62 @@ async function tpList() {
         state.root.innerHTML=`${typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}<div id="tpPackageList">${tpPackageListMarkup(list,'all',S.scenarios)}</div>`;
     }catch(e){if(tpCurrent(state))state.root.innerHTML=`<p role="alert" class="tp-error">${esc(e.message)}</p><button onclick="tpList()">Повторить</button>`;}
     finally {if(tpCurrent(state) && state.view==='list'){state.busy=false;$('mActs').innerHTML='<button onclick="tpOpen()">Импортировать CSV</button><button class="primary" onclick="openRunDialog({dataMode:true})">Новый запуск</button>';}}
+}
+
+function tpRemainderScenario(value) {
+    const state=TP;if(!state?.package || state.busy || state.pending || !tpCurrent(state))return;
+    if(!S.scenarios.some(scenario=>scenario.key===value))return;
+    state.remainderScenario=value;state.remainderReport=null;state.remainderOpen=true;state.error='';state.seq++;tpRender();$('tpRemainderScenario')?.focus({preventScroll:true});
+}
+function tpRemainderHtml(state) {
+    const pkg=state.package;
+    if(!pkg?.rows?.some(row=>Array.isArray(row.attempts) && !row.attempts.length && ['pending','cancelled'].includes(row.status) && !row.transferred_to_package_id)
+        || !/^[a-f0-9]{32}$/.test(pkg.package_id || '') || !pkg.manifest_revision)return '';
+    const selected=state.remainderScenario || pkg.scenario,disabled=state.busy || state.pending || state.cancelIntent;
+    return `<details id="tpRemainderOptions" class="tp-remainder"${state.remainderOpen || state.remainderReport?' open':''} ontoggle="if(this === $('tpRemainderOptions'))TP.remainderOpen=this.open"><summary>Продолжить с исправленным сценарием</summary>
+      <p>Подготовьте новый запуск для заданий, которые ещё ни разу не начинались. Выполненные задания и строки с неизвестным результатом пропустим.</p>
+      <div class="tp-remainder-controls"><label for="tpRemainderScenario">Исправленный сценарий<select id="tpRemainderScenario" onchange="tpRemainderScenario(this.value)"${disabled?' disabled':''}>${!S.scenarios.some(s=>s.key===selected)?'<option value="">Выберите сценарий</option>':''}${S.scenarios.map(s=>`<option value="${esc(s.key)}"${s.key===selected?' selected':''}>${esc(s.name || s.key)}</option>`).join('')}</select></label>
+      <button id="tpPrepareRemainder" type="button" onclick="tpPrepareRemainder()"${disabled || !S.scenarios.some(s=>s.key===selected)?' disabled':''}>${state.remainderPreparing?'Подготавливаю…':'Подготовить оставшиеся'}</button></div>
+      <p class="tp-readiness-meta">Это подготовит таблицу. Ничего не запустится.</p>${state.remainderReport?tpRemainderReportHtml(state):''}</details>`;
+}
+function tpRemainderReportHtml(state) {
+    const report=state.remainderReport,counts=report.counts,reasons={completed:'Уже завершены',unknown:'Результат неизвестен',attempted:'Уже были попытки',transferred:'Уже перенесены в другой запуск',unproven_zero_attempts:'Нет подтверждения, что задание не начиналось'};
+    const grouped={};for(const row of report.excluded || []){const label=reasons[row.reason] || 'Нельзя безопасно перенести';grouped[label]=(grouped[label] || 0)+1;}
+    const errors=state.remainderValidation?.errors || [];
+    return `<section class="tp-remainder-report" aria-label="Итог подготовки"><p role="status"><strong>Подготовлено: ${counts.included}</strong> · Пропущено: ${counts.excluded}</p>${Object.keys(grouped).length?`<details><summary>Почему пропущены</summary><ul>${Object.entries(grouped).map(([label,count])=>`<li>${esc(label)}: ${count}</li>`).join('')}</ul></details>`:''}
+      ${errors.length?`<p class="tp-error" role="alert">${esc(tpErrorText(errors))}</p>`:''}</section>`;
+}
+async function tpPrepareRemainder() {
+    const state=TP,pkg=state?.package;
+    if(!pkg || state.busy || state.pending || state.cancelIntent || !tpCurrent(state))return;
+    const scenario=S.scenarios.find(s=>s.key===(state.remainderScenario || pkg.scenario));if(!scenario)return;
+    tpAutoPause(state);
+    const seq=++state.seq,current=()=>tpCurrent(state) && state.seq===seq && state.package===pkg;
+    state.busy=true;state.remainderPreparing=true;state.remainderOpen=true;state.error='';state.remainderReport=null;tpRender();
+    try {
+        const response=await post(`/api/task-packages/${encodeURIComponent(pkg.package_id)}/prepare-remainder`,{scenario:scenario.key,manifest_revision:pkg.manifest_revision});
+        if(!current())return;
+        const {draft,counts,validation}=response || {};
+        if(response?.launched!==false || !draft || draft.scenario!==scenario.key || !counts
+            || !['total','included','excluded'].every(key=>Number.isSafeInteger(counts[key]) && counts[key]>=0)
+            || counts.total!==counts.included+counts.excluded || !Array.isArray(draft.rows) || draft.rows.length!==counts.included
+            || !Array.isArray(response.excluded) || response.excluded.length!==counts.excluded
+            || draft.remainder_source?.package_id!==pkg.package_id || draft.remainder_source?.manifest_revision!==pkg.manifest_revision
+            || JSON.stringify(draft.rows.map(row=>row.source_row_id))!==JSON.stringify(draft.remainder_source.row_ids))
+            throw Error('Не удалось подтвердить состав оставшихся заданий. Обновите результат и повторите подготовку.');
+        state.remainderReport=tpDraftCopy({counts,excluded:response.excluded});state.remainderValidation=tpDraftCopy(validation || {});
+        if(!counts.included)return;
+        const grid=tpDraftRemainderBuild(draft,scenario),assets=Object.entries(draft.assets || {}).map(([name,id])=>{
+            const file=draft.rows.flatMap(row=>row.files || []).find(file=>file.id===id && file.name===name);
+            if(!file)throw Error('Не удалось подтвердить исходные файлы. Обновите результат и повторите подготовку.');
+            return {id,name,size:file.size,sha256:file.sha256};
+        });
+        tpAutoStop(state);state.auto=null;
+        Object.assign(state,{package:null,view:'create',draftId:'draft-'+(++TP_DRAFT_SEQUENCE),draftAccepted:false,scenario:draft.scenario,grid,
+            remainder_source:tpDraftCopy(draft.remainder_source),assets,preview:null,trial:'',commands:{},readiness:null,wavePlan:null,
+            csvFileName:'',csvFileEdited:false,sourceOpen:true,draftNotice:'',rollout_mode:'all',wave_selection:'csv',
+            requirements:{min_api:draft.requirements?.min_api==null?'':String(draft.requirements.min_api),apps:tpDraftCopy(draft.requirements?.apps || []),emulator_policy:draft.requirements?.emulator_policy || 'unspecified'}});
+        tpDraftSync(state);$('mTitle').textContent='Подготовка оставшихся заданий';
+    }catch(error){if(current())state.error=error.message;}
+    finally {if(tpCurrent(state) && state.seq===seq){state.busy=false;state.remainderPreparing=false;tpRender();(state.package?$('tpPrepareRemainder'):$('tpDraftTable'))?.focus({preventScroll:true});}}
 }

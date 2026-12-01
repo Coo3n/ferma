@@ -44,7 +44,7 @@ function tpDraftPayload(grid) {
 function tpDraftCapture(state) {
     if(!state || state.package || state.draftAccepted || state.draftChoice || ['list','detail'].includes(state.view))return null;
     if(!state.grid && !state.csv?.trim() && !state.assets?.length && !state.requirements?.min_api && !state.requirements?.apps?.length && state.requirements?.emulator_policy!=='physical_only')return null;
-    const fields=['draftId','scenario','grid','csv','csvFileName','csvFileEdited','sourceOpen','delimiter','mapping','requirements','requirementsOpen','assets','assetsOpen','assetLibraryOpen','rollout_mode','wave_selection'];
+    const fields=['draftId','scenario','grid','csv','csvFileName','csvFileEdited','sourceOpen','delimiter','mapping','requirements','requirementsOpen','assets','assetsOpen','assetLibraryOpen','rollout_mode','wave_selection','remainder_source','remainderReport'];
     return tpDraftCopy(Object.fromEntries(fields.filter(key=>state[key]!==undefined).map(key=>[key,state[key]])));
 }
 function tpDraftPrepare(previous,scenario,options,pending) {
@@ -141,6 +141,7 @@ function tpDraftSync(state) {
 function tpDraftCell(rowIndex,columnIndex,value) {
     const state=TP;if(!state?.grid || state.busy || state.pending || !tpCurrent(state))return;
     const row=state.grid.rows[rowIndex],col=state.grid.columns[columnIndex];if(!row)return;
+    if(state.grid.remainder && (columnIndex===-1 || col?.mode==='file'))return;
     if(columnIndex===-1 && state.grid.accountTargets)return;
     if(columnIndex===-1)row.account_id=value;
     else if(col) (col.mode==='file'?row.files:row.values)[col.name]=value;
@@ -155,12 +156,13 @@ function tpDraftCell(rowIndex,columnIndex,value) {
 }
 function tpDraftColumn(index,mode) {
     const state=TP,col=state?.grid?.columns[index];
+    if(state?.grid?.remainder)return;
     if(!col || state.busy || state.pending || !tpCurrent(state) || !['param','file'].includes(mode))return;
     if(mode==='file' && (state.assetsSupported!==true || !tpFileParams({params:state.grid.schema}).some(([name])=>name===col.name)))return;
     col.mode=mode;tpDraftSync(state);tpChange('csv',state.csv);
 }
 function tpDraftAccounts(value) {
-    if(TP?.grid?.accountTargets)return;
+    if(TP?.grid?.accountTargets || TP?.grid?.remainder)return;
     if(!TP?.grid || TP.busy || TP.pending || !tpCurrent(TP))return;
     if(value && TP.grid.columns.length+2>64){TP.error='С аккаунтом получится больше 64 столбцов.';tpRender();return;}
     TP.grid.accounts=value===true;tpDraftSync(TP);tpChange('csv',TP.csv);
@@ -177,12 +179,15 @@ function tpDraftCellHtml(state,row,index,col,columnIndex,proposal=null) {
     const file=col?.mode==='file',value=columnIndex===-1?row.account_id:file?row.files[col.name] || '':row.values[col.name];
     const label=columnIndex===-1?'ID аккаунта':col.spec.label || col.name;
     const target=columnIndex===-1?'account_id':col.mode+':'+col.name;
-    const messages=(state.preview?.rows?.[index]?.errors || []).filter(e=>e.column===target || e.column===Object.keys(state.mapping).find(k=>state.mapping[k]===target)).map(e=>e.message || e);
+    const messages=((state.preview || state.remainderValidation)?.rows?.[index]?.errors || []).filter(e=>e.column===target || e.column===Object.keys(state.mapping).find(k=>state.mapping[k]===target)).map(e=>e.message || e);
     const errorId=`tpCellError-${index}-${columnIndex}`,disabled=state.busy?' disabled':'';
     const attrs=`id="tpDraftCell-${index}-${columnIndex}" aria-label="${esc(tpDraftRowLabel(row))} · ${row.repeat} · ${esc(label)}" aria-describedby="${errorId}" aria-invalid="${messages.length>0}"${disabled}`;
     const call=`tpDraftCell(${index},${columnIndex},this.value)`;
     let input;
-    if(file){
+    if(state.grid.remainder && (file || columnIndex===-1)){
+        const accountLabel=columnIndex===-1?tpDraftAccountLabel(row):'';
+        input=columnIndex===-1 && value?`<span class="tp-draft-fixed">${esc(accountLabel!==value?accountLabel:'Аккаунт выбран')}</span><details><summary>ID аккаунта</summary><code>${esc(value)}</code></details>`:`<span class="tp-draft-fixed">${esc(value || 'Не задано')}</span>`;
+    } else if(file){
         const assets=state.assets || [],missing=value && !assets.some(a=>a.name===value);
         input=`<select ${attrs} onchange="${call}"><option value="">Выберите файл</option>${missing?`<option value="${esc(value)}" selected>${esc(value)} · не выбран</option>`:''}${assets.map(a=>`<option value="${esc(a.name)}"${a.name===value?' selected':''}>${esc(a.name)}</option>`).join('')}</select>`;
     } else if(col?.spec.options?.length || ['bool','boolean'].includes(col?.type)){
@@ -200,12 +205,12 @@ function tpDraftTrialHtml(state,index) {
     return `<label class="tp-draft-trial"><input id="tpDraftTrial-${index}" type="radio" name="tpTrial" value="${esc(row.row_id)}" aria-label="Проба: ${esc(tpDraftRowLabel(state.grid.rows[index]))}, повтор ${state.grid.rows[index].repeat}"${state.trial===row.row_id?' checked':''}${state.busy || !state.preview.valid || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"><span>Проба</span></label>`;
 }
 function tpDraftStatusHtml(state,index) {
-    const row=state.preview?.rows?.[index];
+    const row=(state.preview || state.remainderValidation)?.rows?.[index];
     if(!row)return '<td class="tp-draft-status"><span class="tp-readiness-meta">Не проверено</span></td>';
     // Field errors stay next to the input. All other errors (including serial,
     // bindings without an account column, and unnamed errors) stay in this row.
     const targets=new Set(state.grid.columns.map(col=>col.mode+':'+col.name));
-    if(state.grid.accounts)targets.add('account_id');
+    if(state.grid.accounts && (!state.grid.remainder || state.grid.rows.some(row=>row.account_id)))targets.add('account_id');
     const errors=row.errors || [],general=errors.filter(error=>!targets.has(state.mapping?.[error.column] || error.column));
     const warnings=row.warnings || [];
     return `<td class="tp-draft-status">${general.length?`<ul class="tp-error">${general.map(error=>`<li>${esc(tpErrorText([error]))}</li>`).join('')}</ul>`:''}${errors.length>general.length?'<p class="tp-error">Проверьте отмеченные поля.</p>':''}${!errors.length && !warnings.length?'<p class="tp-readiness-meta">Данные корректны</p>':''}${warnings.length?`<ul class="tp-draft-warnings">${warnings.map(warning=>`<li>${esc(typeof warning==='string'?warning:warning.message || tpErrorText([warning]))}</li>`).join('')}</ul>`:''}${row.files?.length?tpRowFiles(row,true):''}</td>`;
@@ -231,7 +236,7 @@ function tpDraftAssignmentEmpty(row,name) {
 }
 function tpDraftAssignmentAllowed(state,columnName) {
     return !!state && typeof TP!=='undefined' && TP===state && tpCurrent(state) && !!state.grid
-        && !state.package && !state.draftAccepted && !state.draftChoice && !state.busy && !state.pending
+        && !state.grid.remainder && !state.package && !state.draftAccepted && !state.draftChoice && !state.busy && !state.pending
         && !state.assetLoading && !state.uploadProgress && !state.csvReading && state.assetsSupported===true
         && !tpDraftSchemaIssue(state) && state.grid.columns.some(col=>col.name===columnName && col.mode==='file')
         && tpFileParams({params:state.grid.schema}).some(([name])=>name===columnName);
@@ -330,17 +335,64 @@ function tpDraftGridHtml(state) {
     const grid=state.grid,issue=tpDraftSchemaIssue(state),disabled=state.busy?' disabled':'';
     const files=new Set(tpFileParams({params:grid.schema}).map(([name])=>name));
     const proposal=state.assetAssignment && tpDraftAssignmentCurrent(state,state.assetAssignment.token)?state.assetAssignment:null;
-    const accountFirst=grid.accountTargets===true;
+    const accountFirst=grid.accountTargets===true,showAccounts=grid.accounts && (!grid.remainder || grid.rows.some(row=>row.account_id));
     const phoneCell=(row,index)=>{
         const tag=accountFirst?'td':'th',attrs=accountFirst?' class="tp-draft-phone"':' scope="row"';
         return `<${tag}${attrs}><strong>${esc(row.name)}</strong>${!accountFirst && grid.repeat>1?`<small>Повтор ${row.repeat} из ${grid.repeat}</small>`:''}${row.accountTarget?`<small class="tp-readiness-meta">${esc(tpDraftAccountNote(row))}</small>`:''}${accountFirst?'':`${tpDraftTrialHtml(state,index)}<details><summary>Идентификатор телефона</summary><code>${esc(row.serial)}</code></details>`}</${tag}>`;
     };
-    return `<section class="tp-draft-editor" aria-label="Индивидуальные данные"><div class="tp-draft-summary"><strong>${esc(S.scenarios.find(s=>s.key===state.scenario)?.name || state.scenario)}</strong><span>${grid.phoneCount} ${declOfNum(grid.phoneCount,['телефон','телефона','телефонов'])} · ${grid.rows.length} ${declOfNum(grid.rows.length,['задание','задания','заданий'])}</span></div>
-      <p class="tp-note-text">${grid.columns.length?'Измените данные в нужных строках.':'У этого сценария нет индивидуальных параметров.'} Сначала запустим одну строку для проверки, затем остальные.</p>
+    return `<section class="tp-draft-editor" aria-label="Индивидуальные данные"><div class="tp-draft-summary"><strong>${esc(S.scenarios.find(s=>s.key===state.scenario)?.name || state.scenario)}</strong>${grid.remainder?'':`<span>${grid.phoneCount} ${declOfNum(grid.phoneCount,['телефон','телефона','телефонов'])} · ${grid.rows.length} ${declOfNum(grid.rows.length,['задание','задания','заданий'])}</span>`}</div>
+      ${grid.remainder?'':`<p class="tp-note-text">${grid.columns.length?'Измените данные в нужных строках.':'У этого сценария нет индивидуальных параметров.'} Сначала запустим одну строку для проверки, затем остальные.</p>`}
       ${state.draftNotice?`<p class="tp-readiness-meta" role="status">${esc(state.draftNotice)}</p>`:''}${grid.repeat>1?'<p class="tp-readiness-meta">Каждый повтор — отдельная строка.</p>':''}
-      ${issue?`<p class="tp-error" role="alert">${esc(issue)}</p>${accountFirst?`<button onclick="closeModal()"${disabled}>Закрыть и исправить выбор</button>`:`<button onclick="openRunDialog({scenario:TP.scenario})"${disabled}>Выбрать сценарий заново</button>`}`:''}
+      ${issue?`<p class="tp-error" role="alert">${esc(issue)}</p>${grid.remainder?`<button onclick="tpShow(TP.remainder_source.package_id)"${disabled}>Подготовить заново из результата</button>`:accountFirst?`<button onclick="closeModal()"${disabled}>Закрыть и исправить выбор</button>`:`<button onclick="openRunDialog({scenario:TP.scenario})"${disabled}>Выбрать сценарий заново</button>`}`:''}
       ${tpDraftAssignmentHtml(state,proposal)}
-      ${grid.rows.length?`<div id="tpDraftTable" class="tp-draft-scroll" tabindex="0" role="region" aria-label="Редактируемая таблица заданий"><table><caption>Индивидуальные данные для каждого задания</caption><thead><tr>${accountFirst?'<th scope="col">Аккаунт</th>':''}<th scope="col">Телефон</th>${grid.columns.map((col,i)=>`<th scope="col"><span>${esc(col.spec.label || col.name)}${col.spec.required?' *':''}</span>${files.has(col.name) && state.assetsSupported===true?`<select aria-label="Источник: ${esc(col.spec.label || col.name)}" onchange="tpDraftColumn(${i},this.value)"${disabled}><option value="param"${col.mode==='param'?' selected':''}>Значение</option><option value="file"${col.mode==='file'?' selected':''}>Файл</option></select>${tpDraftAssignmentButtonHtml(state,col,i)}`:''}</th>`).join('')}${grid.accounts && !accountFirst?'<th scope="col">ID аккаунта</th>':''}<th scope="col" class="tp-draft-check-heading">Проверка</th></tr></thead><tbody>${grid.rows.map((row,i)=>`<tr>${accountFirst?tpDraftCellHtml(state,row,i,null,-1):''}${phoneCell(row,i)}${grid.columns.map((col,j)=>tpDraftCellHtml(state,row,i,col,j,proposal)).join('')}${grid.accounts && !accountFirst?tpDraftCellHtml(state,row,i,null,-1):''}${tpDraftStatusHtml(state,i)}</tr>`).join('')}</tbody></table></div>`:!accountFirst?'<p class="tp-note" role="status">Телефоны не выбраны. Вернитесь в окно запуска и выберите нужные телефоны.</p>':''}
-      ${accountFirst?'<p class="tp-readiness-meta">Проверяем текущую привязку аккаунта к телефону. Вход в приложении не переключаем. Для другого состава выберите аккаунты заново.</p>':`<details class="tp-draft-options"><summary>Дополнительно</summary><div class="tp-draft-tools"><label><input type="checkbox" onchange="tpDraftAccounts(this.checked)"${grid.accounts?' checked':''}${disabled}> Проверять ID аккаунта в каждой строке</label><button type="button" class="sm" onclick="$('tpCsvFile').click()"${disabled}>Импортировать CSV вместо таблицы</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Импортировать CSV вместо таблицы" onchange="tpFile(this.files[0])"${disabled} hidden></div>${grid.accounts?'<p class="tp-readiness-meta">ID проверяет существующую привязку, не переключает вход. Оставьте пустым, чтобы использовать текущие аккаунты сценария.</p>':''}</details>`}
+      ${grid.rows.length?`<div id="tpDraftTable" class="tp-draft-scroll" tabindex="0" role="region" aria-label="Редактируемая таблица заданий"><table><caption>Индивидуальные данные для каждого задания</caption><thead><tr>${accountFirst?'<th scope="col">Аккаунт</th>':''}<th scope="col">Телефон</th>${grid.columns.map((col,i)=>`<th scope="col"><span>${esc(col.spec.label || col.name)}${col.spec.required?' *':''}</span>${!grid.remainder && files.has(col.name) && state.assetsSupported===true?`<select aria-label="Источник: ${esc(col.spec.label || col.name)}" onchange="tpDraftColumn(${i},this.value)"${disabled}><option value="param"${col.mode==='param'?' selected':''}>Значение</option><option value="file"${col.mode==='file'?' selected':''}>Файл</option></select>${tpDraftAssignmentButtonHtml(state,col,i)}`:''}</th>`).join('')}${showAccounts && !accountFirst?`<th scope="col">${grid.remainder?'Аккаунт':'ID аккаунта'}</th>`:''}<th scope="col" class="tp-draft-check-heading">Проверка</th></tr></thead><tbody>${grid.rows.map((row,i)=>`<tr>${accountFirst?tpDraftCellHtml(state,row,i,null,-1):''}${phoneCell(row,i)}${grid.columns.map((col,j)=>tpDraftCellHtml(state,row,i,col,j,proposal)).join('')}${showAccounts && !accountFirst?tpDraftCellHtml(state,row,i,null,-1):''}${tpDraftStatusHtml(state,i)}</tr>`).join('')}</tbody></table></div>`:!accountFirst?'<p class="tp-note" role="status">Телефоны не выбраны. Вернитесь в окно запуска и выберите нужные телефоны.</p>':''}
+      ${grid.remainder?'<p class="tp-readiness-meta">Меняйте только параметры. Телефоны, аккаунты и файлы сохранены из исходного запуска.</p>':accountFirst?'<p class="tp-readiness-meta">Проверяем текущую привязку аккаунта к телефону. Вход в приложении не переключаем. Для другого состава выберите аккаунты заново.</p>':`<details class="tp-draft-options"><summary>Дополнительно</summary><div class="tp-draft-tools"><label><input type="checkbox" onchange="tpDraftAccounts(this.checked)"${grid.accounts?' checked':''}${disabled}> Проверять ID аккаунта в каждой строке</label><button type="button" class="sm" onclick="$('tpCsvFile').click()"${disabled}>Импортировать CSV вместо таблицы</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Импортировать CSV вместо таблицы" onchange="tpFile(this.files[0])"${disabled} hidden></div>${grid.accounts?'<p class="tp-readiness-meta">ID проверяет существующую привязку, не переключает вход. Оставьте пустым, чтобы использовать текущие аккаунты сценария.</p>':''}</details>`}
       <p class="tp-readiness-meta">Черновик хранится до обновления этой страницы.</p></section>`;
+}
+
+// Receiver order and attachments belong to the source; only scalar inputs are editable.
+function tpDraftRemainderBuild(draft,scenario) {
+    const schema=tpDraftCopy(scenario.params || {}),original=draft.rows;
+    if(!Array.isArray(original) || !original.length)throw Error('Нет заданий без попыток.');
+    const grid=tpDraftBuild({schema,serials:[],repeat:1}),csvRows=tpDraftRemainderCsv(draft.csv,draft.delimiter);
+    const headers=csvRows.shift();
+    if(csvRows.length!==original.length)throw Error('Исходная таблица изменилась. Подготовьте оставшиеся задания заново.');
+    const fileNames=new Set(original.flatMap(row=>(row.files || []).map(file=>file.parameter)));
+    const names=[...new Set([...grid.columns.map(col=>col.name),...original.flatMap(row=>[...Object.keys(row.params || {}),...(row.files || []).map(file=>file.parameter)])])];
+    grid.columns=names.map(name=>{
+        const col=grid.columns.find(item=>item.name===name) || {name,spec:{label:name},type:'string'};
+        if(tpDraftSensitive(name,col.spec))throw Error('В исходных данных есть закрытый параметр. Подготовка недоступна.');
+        return {...col,mode:fileNames.has(name)?'file':'param'};
+    });
+    grid.rows=original.map((row,index)=>({draftRowId:row.source_row_id,source_row_id:row.source_row_id,
+        serial:row.serial,account_id:row.account_id,name:S.devices?.find(device=>device.serial===row.serial)?.name || row.serial,
+        repeat:1,values:Object.fromEntries(grid.columns.map(col=>{
+            const value=Object.hasOwn(row.params || {},col.name)?row.params[col.name]:col.spec.default;
+            if(value!==null && typeof value==='object')throw Error('Параметры должны быть простыми значениями. Исправьте схему сценария.');
+            const sourceColumn=headers.findIndex(header=>(draft.mapping?.[header] || header)==='param:'+col.name);
+            return [col.name,sourceColumn>=0?csvRows[index][sourceColumn]:String(value ?? '')];
+        })),files:Object.fromEntries((row.files || []).map(file=>[file.parameter,file.name]))}));
+    grid.accounts=true;grid.remainder=true;grid.phoneCount=new Set(grid.rows.map(row=>row.serial)).size;
+    return grid;
+}
+
+// Read server-produced CSV without passing original numeric cells through JS Number.
+function tpDraftRemainderCsv(csv,delimiter=',') {
+    if(typeof csv!=='string' || typeof delimiter!=='string' || delimiter.length!==1)throw Error('Не удалось прочитать исходную таблицу.');
+    const rows=[];let row=[],cell='',quoted=false;
+    for(let i=0;i<csv.length;i++){
+        const char=csv[i];
+        if(char==='"'){
+            if(quoted && csv[i+1]==='"'){cell+='"';i++;}
+            else quoted=!quoted;
+        }else if(!quoted && char===delimiter){row.push(cell);cell='';}
+        else if(!quoted && (char==='\n' || char==='\r')){
+            if(char==='\r' && csv[i+1]==='\n')i++;
+            row.push(cell);rows.push(row);row=[];cell='';
+        }else cell+=char;
+    }
+    if(quoted)throw Error('Не удалось прочитать исходную таблицу.');
+    if(cell || row.length){row.push(cell);rows.push(row);}
+    if(!rows.length || rows.some(row=>row.length!==rows[0].length))throw Error('Не удалось прочитать исходную таблицу.');
+    return rows;
 }

@@ -71,3 +71,22 @@
  .tp-draft-resume-card {align-items:stretch;flex-direction:column}
  .tp-draft-resume-card>.tp-draft-resume {align-self:flex-start}
 }
+
+.tp-remainder {padding-block:var(--s3);border-block:1px solid var(--line);min-width:0}
+.tp-remainder h4,.tp-remainder p,.tp-remainder-report p {margin:0}
+.tp-remainder p,.tp-remainder-report {line-height:1.5;overflow-wrap:anywhere}
+.tp-remainder-controls {display:flex;align-items:end;flex-wrap:wrap;gap:var(--s3)}
+.tp-remainder-controls label {display:grid;gap:var(--s1);flex:1 1 240px;min-width:0}
+.tp-remainder-controls select {width:100%;min-height:44px}
+.tp-remainder-controls button {min-height:44px;white-space:normal}
+.tp-remainder :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.tp-remainder-report {display:grid;gap:var(--s2);padding-block:var(--s2)}
+.tp-remainder-report ul {margin:0;padding-left:1.25em;color:var(--dim)}
+.tp-draft-fixed {display:block;max-width:260px;overflow-wrap:anywhere;white-space:pre-wrap}
+
+.tp-remainder>summary {cursor:pointer;min-height:44px;align-content:center;color:var(--text2)}
+.tp-remainder[open]>summary {margin-bottom:var(--s2)}
+.tp-remainder-controls {margin-block:var(--s3)}
+
+.tp-remainder-report>details>summary {cursor:pointer;min-height:44px;align-content:center;color:var(--text2)}
+.tp-remainder-report>details>summary:focus-visible {outline:2px solid var(--accent);outline-offset:3px}

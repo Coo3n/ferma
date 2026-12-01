@@ -17,6 +17,10 @@ def encoded(value):
 MAX_PACKAGE_EVIDENCE_BYTES = 16 * 1024 * 1024
 
 
+class RemainderConflict(ValueError):
+    """A source row cannot be claimed by two packages."""
+
+
 class TaskPackageStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -29,6 +33,10 @@ class TaskPackageStore:
                 CREATE TABLE IF NOT EXISTS packages (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, revision TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS commands (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT NOT NULL, package_id TEXT NOT NULL DEFAULT '');
                 CREATE TABLE IF NOT EXISTS readiness_evidence (command_id TEXT PRIMARY KEY, package_id TEXT NOT NULL, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS remainder_claims (
+                    source_package_id TEXT NOT NULL, source_row_id TEXT NOT NULL,
+                    successor_package_id TEXT NOT NULL,
+                    PRIMARY KEY(source_package_id,source_row_id));
                 CREATE TABLE IF NOT EXISTS attempts (package_id TEXT NOT NULL, row_id TEXT NOT NULL, attempt INTEGER NOT NULL, job_id TEXT NOT NULL UNIQUE, data TEXT NOT NULL, PRIMARY KEY(package_id,row_id,attempt));
             ''')
             if 'package_id' not in {r[1] for r in db.execute('PRAGMA table_info(commands)')}:
@@ -61,6 +69,14 @@ class TaskPackageStore:
     def claim(self, manifest, revision, attempts, command_id, fingerprint, response, *, create=False, cancel=False, readiness_evidence=None):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
+            # This transaction, not the process-local lock, is the final barrier:
+            # either a source attempt or its successor owns the row, never both.
+            transferred = dict(db.execute('SELECT source_row_id,successor_package_id FROM remainder_claims WHERE source_package_id=?', (manifest['package_id'],)))
+            if any(item['row_id'] in transferred for item in attempts):
+                raise RemainderConflict('Строки исходного пакета уже переданы в новый пакет. Продолжайте работу в нём.')
+            lineage = manifest.get('source_lineage') if create else None
+            if lineage:
+                self._claim_remainder(db, manifest, lineage)
             if create:
                 db.execute('INSERT INTO packages(id,manifest,revision) VALUES(?,?,?)', (manifest['package_id'], encoded(manifest), revision))
             if cancel:
@@ -75,6 +91,27 @@ class TaskPackageStore:
                     raw = encoded(readiness_evidence)
                 db.execute('INSERT INTO readiness_evidence VALUES(?,?,?)', (command_id, manifest['package_id'], raw))
             db.execute('INSERT INTO commands(id,fingerprint,response,package_id) VALUES(?,?,?,?)', (command_id,fingerprint,encoded(response),manifest['package_id']))
+
+    @staticmethod
+    def _claim_remainder(db, manifest, lineage):
+        from .package_remainder import _selection
+        source_id = lineage['package_id']
+        source = db.execute('SELECT manifest,revision,cancelled FROM packages WHERE id=?', (source_id,)).fetchone()
+        if source is None or source[1] != lineage.get('manifest_revision') or bool(source[2]) is not lineage.get('cancelled'):
+            raise RemainderConflict('Исходный пакет изменился. Подготовьте остаток заново.')
+        attempts = [json.loads(r[0]) for r in db.execute('SELECT data FROM attempts WHERE package_id=? ORDER BY attempt', (source_id,))]
+        transferred = dict(db.execute('SELECT source_row_id,successor_package_id FROM remainder_claims WHERE source_package_id=?', (source_id,)))
+        selected, _, attempt_revision = _selection(json.loads(source[0]), attempts, transferred)
+        ids = [row['row_id'] for row in selected]
+        if (not ids or ids != lineage.get('row_ids') or attempt_revision != lineage.get('attempts_revision')
+                or [row.get('source_row_id') for row in manifest['rows']] != ids):
+            raise RemainderConflict('Строки исходного пакета уже запускались или переданы в другой пакет. Подготовьте остаток заново.')
+        db.executemany('INSERT INTO remainder_claims VALUES(?,?,?)',
+                       [(source_id, row_id, manifest['package_id']) for row_id in ids])
+
+    def remainder_claims(self, package_id):
+        with self.connect() as db:
+            return dict(db.execute('SELECT source_row_id,successor_package_id FROM remainder_claims WHERE source_package_id=?', (package_id,)))
 
     def get(self, package_id):
         with self.connect() as db:
