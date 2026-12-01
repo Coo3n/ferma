@@ -40,10 +40,10 @@ function appLabel(pkg) {
     return appKnownLabel(pkg) || recApp(pkg).replace(/[«»]/g, '');
 }
 
-async function appChoices(serial) {
+async function appChoices(serial, installedOnly = false) {
     let lib = [];
     try {
-        lib = (await apkList()).map(a => ({package: a.package, label: a.name}));
+        lib = (installedOnly ? [] : await apkList()).map(a => ({package: a.package, label: a.name}));
     } catch (e) {
         lib = [];
     }
@@ -51,15 +51,15 @@ async function appChoices(serial) {
     const cached = APP_PICK.byDevice[serial];
     /* Сервер отдаёт названия, какие успел; остальные доберёт — неполный
        список через 5 с спрашиваем снова, а не держим «Yandex» навсегда. */
-    if (!cached || (cached.partial && Date.now() - cached.at > 5000)) {
+    if (!cached || Date.now() - cached.at > 30000 || (cached.partial && Date.now() - cached.at > 5000)) {
         let rows = [];
         try {
-            rows = await api(`/api/devices/${serial}/apps`);
+            rows = await api(`/api/devices/${encodeURIComponent(serial)}/apps`);
         } catch (e) {
             try {
-                rows = (await api(`/api/devices/${serial}/packages`)).map(pkg => ({package: pkg}));
+                rows = (await api(`/api/devices/${encodeURIComponent(serial)}/packages`)).map(pkg => ({package: pkg}));
             } catch (e2) {
-                rows = [];
+                throw e2;
             }
         }
         const mapped = rows.map(r => ({
@@ -87,12 +87,14 @@ function appLabelOf(serial, pkg) {
 
 /* Разметка: список приложений + поле «другое», пока скрытое. Заполняется
    appPickFill(id) — список приходит с телефона не сразу. */
-function appPickHtml(id, value, onchange) {
+function appPickHtml(id, value, onchange, installedOnly = false) {
     APP_PICK.cb[id] = onchange || null;
-    return `<span class="apppick grow" id="${esc(id)}" data-value="${esc(value || '')}">
+    return `<span class="apppick grow" id="${esc(id)}" data-installed-only="${installedOnly}" data-value="${esc(value || '')}">
       <select class="grow" aria-label="${esc(t('app.prilozhenie'))}" onchange="appPickChanged('${esc(id)}')"></select>
       <input type="text" class="grow" hidden placeholder="${esc(t('app.kod_prilozheniya'))}"
              aria-label="${esc(t('app.kod_prilozheniya'))}" oninput="appPickChanged('${esc(id)}', true)">
+      <small class="apppick-status" role="status" aria-live="polite"></small>
+      <button type="button" class="sm apppick-retry" hidden onclick="appPickFill('${esc(id)}')">Обновить список</button>
     </span>`;
 }
 
@@ -101,24 +103,40 @@ async function appPickFill(id) {
     if (!box) return;
     const select = box.querySelector('select');
     const input = box.querySelector('input');
+    const status = box.querySelector('.apppick-status');
+    const retry = box.querySelector('.apppick-retry');
     const initial = box._appPickRequest ? select.value : (box.dataset.value || '');
     const request = box._appPickRequest = (box._appPickRequest || 0) + 1;
     const serial = S.active;
     const draw = (list, current) => {
         const known = list.some(a => a.package === current);
         const rows = list.slice();
-        if (current && current !== APP_OTHER && !known) rows.unshift({package: current, label: appLabel(current)});
+        if (current && current !== APP_OTHER && !known) rows.unshift({package: current, label: appLabel(current) + ' · сохранённый пакет'});
         select.innerHTML = (current ? '' : `<option value="" disabled selected>${esc(t('app.vyberite'))}</option>`)
             + rows.map(a => `<option value="${esc(a.package)}" title="${esc(a.package)}"
                 ${a.package === current ? 'selected' : ''}>${esc(a.label)}</option>`).join('')
-            + `<option value="${APP_OTHER}" ${current === APP_OTHER ? 'selected' : ''}>${esc(t('app.drugoe'))}</option>`;
+            + `<option value="${APP_OTHER}" ${current === APP_OTHER ? 'selected' : ''}>Указать пакет вручную…</option>`;
         input.hidden = current !== APP_OTHER;
     };
     draw([], initial);
-    const list = await appChoices(serial);
+    if (status) status.textContent = serial ? 'Загружаем приложения выбранного телефона…' : 'Выберите телефон, чтобы увидеть его приложения. Пакет можно указать вручную.';
+    if (retry) retry.hidden = true;
+    let list;
+    try {
+        list = await appChoices(serial, box.dataset.installedOnly === 'true');
+    } catch (e) {
+        if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || S.active !== serial) return;
+        if (status) status.textContent = 'Не удалось загрузить приложения. Проверьте подключение телефона и повторите.';
+        if (retry) retry.hidden = false;
+        return;
+    }
     if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || S.active !== serial) return;
     // The response supplies options, not a new choice: preserve typing during loading.
     draw(list, select.value);
+    if (status && serial) status.textContent = list.length
+        ? (box.dataset.installedOnly === 'true' ? 'Приложения выбранного телефона' : 'Приложения телефона и библиотеки APK')
+        : 'Приложения не найдены. Обновите список или укажите пакет вручную.';
+    if (retry) retry.hidden = !serial || !!list.length;
 }
 
 function appPickValue(id) {

@@ -146,25 +146,17 @@ async function pollStatus() {
            проверки отмены, — значок в полёте её обязан учитывать. */
         const active = (jobs.queued || 0) + (jobs.running || 0) + held
             + (jobs.cancelling || 0);
-        /* «Ждёт вас» — кнопка: ждущие решения и свежие сбои одним окном
-           (inbox.js), а не надпись, которую нельзя нажать. */
-        const waiting = window.inboxCount ? Math.max(held, inboxCount()) : held;
-        /* «работает 0» рядом с «ждёт вас» ничего не говорило: показываем
-           только ненулевое, каждое — отдельным элементом с ровным зазором. */
-        setHTML($('stJobs'), (jobs.running ? `<span class="running-state">В работе <b>${jobs.running}</b></span>` : '')
-            + (jobs.queued ? `<span>в очереди <b>${jobs.queued}</b></span>` : '')
-            + (waiting ? `<button class="sm inbox-btn" onclick="inboxOpen()">${esc(t('inbox.zhdet_vas', {n: waiting}))}</button>` : ''));
-
-        // Значок на «Задачах»: сколько работ в полёте прямо сейчас.
-        const badge = $('navJobs');
-        badge.hidden = !active;
-        setText(badge, active);
-
-        // Значок на «Отклонениях»: сколько из них ещё никто не смотрел.
+        // A single nav badge prioritizes attention; activity remains available in Results.
         const deviated = status.deviations_unseen || 0;
+        const waiting = window.inboxCount ? Math.max(held, inboxCount(), deviated) : Math.max(held, deviated);
+        setHTML($('stJobs'), '');
+        const badge = $('navJobs');
+        badge.hidden = !!waiting || !active;
+        setText(badge, active);
         const dvnBadge = $('navDeviations');
-        dvnBadge.hidden = !deviated;
-        setText($('navDeviationsCount'), deviated);
+        dvnBadge.hidden = !waiting;
+        dvnBadge.title = 'Требуют внимания: ' + waiting;
+        setText($('navDeviationsCount'), waiting);
         document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
     } catch (e) {
         S.startStatus = null;

@@ -441,3 +441,13 @@ button.jchip:hover { filter: brightness(1.25); }
 #jobSteps .jshot { gap: var(--s1); }
 #jobSteps .jshot.fail img { max-height: 200px; max-width: 160px; }
 #jobSteps .jtap { animation: none; }
+
+/* Application step fields stack so long labels never squeeze the control. */
+.rec-lib-field { display: grid; gap: var(--s2); margin-bottom: var(--s4); min-width: 0; }
+.rec-lib-field > label { margin: 0; color: var(--text2); }
+.rec-lib-field > input, .rec-lib-field > select { width: 100%; min-width: 0; box-sizing: border-box; }
+.apppick { display: grid; gap: var(--s2); min-width: 0; width: 100%; }
+.apppick > select, .apppick > input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.apppick-status { color: var(--text2); line-height: 1.5; overflow-wrap: anywhere; }
+.apppick-status:empty { display: none; }
+.apppick-retry { justify-self: start; }

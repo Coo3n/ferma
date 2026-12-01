@@ -96,3 +96,38 @@ vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';sh
 """
     result = subprocess.run([require_node(), '-e', script, str(JS)], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_missing_second_phone_has_one_refresh_action_and_keeps_proof_locks():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const nodes={mTitle:{},mBody:{},mActs:{}};
+const draft={id:'d',source_serial:'source',target_serial:'offline',name:'N',recipe:{steps:[]},
+ expected:{text:'Saved',package:'com.example.app'},proof:{state:'draft'}};
+const c={S:{devices:[{serial:'source',online:true},{serial:'hidden',online:true},{serial:'offline',online:false}],hidden:new Set(['hidden'])},
+ esc:s=>String(s),t:k=>k,$:id=>nodes[id],draft,
+ pollDevices:async()=>{c.S.devices.push({serial:'target',online:true})}};
+vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+(async()=>{
+ vm.runInContext('SO.draft=draft;showOnceRender()',c);
+ assert(nodes.mActs.innerHTML.includes('showOnceRefreshPhones()'),'no usable second phone must offer refresh');
+ assert(!nodes.mActs.innerHTML.includes('type="submit"'),'offline saved selection cannot invite launch');
+ assert(!nodes.mBody.innerHTML.includes('onclick="showOnceRefreshPhones()"'),'refresh must have one owner');
+ assert(nodes.mBody.innerHTML.includes('Черновик сохранён'),'preserve recovery reassurance');
+ assert(!nodes.mBody.innerHTML.includes('value="source"')&&!nodes.mBody.innerHTML.includes('value="hidden"'),'excluded phones cannot become options');
+ for(const [state,action] of [['unknown','showOnceOpen(true)'],['running','Проверка идёт'],['verified','showOnceFinish()']]) {
+  c.draft.proof={state,verified:state==='verified'};c.showOnceRender();
+  assert(nodes.mActs.innerHTML.includes(action),'proof state retains its action: '+state);
+  assert(!nodes.mActs.innerHTML.includes('showOnceRefreshPhones()'),'missing phones cannot unlock proof: '+state);
+  assert(!nodes.mBody.innerHTML.includes('<form'),'locked proof stays read-only');
+ }
+ c.draft.proof={state:'draft'};
+ await c.showOnceRefreshPhones();
+ assert(nodes.mActs.innerHTML.includes('type="submit"'),'available second phone restores explicit launch');
+ assert(nodes.mBody.innerHTML.includes('value="target"'),'refreshed phone is selectable');
+ assert.equal(c.draft.target_serial,'offline','refresh cannot silently choose another phone');
+ assert(nodes.mBody.innerHTML.includes('Проверка экрана не подтверждает операцию на сервере приложения.'));
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    result = subprocess.run([require_node(), '-e', script, str(JS)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr

@@ -230,7 +230,7 @@ function tileCreate(serial) {
     </div>
     <div class="cap">
       <div class="top"><span class="dot"></span><span class="nm"></span><span class="os" hidden></span></div>
-      <span class="accflag" hidden></span>
+      <div class="labels"><span class="accflag" hidden></span><div class="device-labels"></div></div>
       <div class="metrics tnum"></div>
       <div class="alert" hidden><svg class="ic"><use href="#i-alert"/></svg><span></span></div>
     </div>`;
@@ -324,6 +324,7 @@ function tileUpdate(el, device, ghost) {
     os.hidden = !device.android;
     if (device.android) setText(os, 'A' + device.android);
 
+    tileLabels(el.querySelector('.device-labels'), device);
     tileMetrics(el.querySelector('.metrics'), device);
 
     // Флаг поверх превью: занятость и ошибку видно, даже если экран чёрный.
@@ -348,6 +349,7 @@ function tileUpdate(el, device, ghost) {
     const text = device.warnings.join('; ');
     alert.hidden = !text;
     if (text) setText(alert.querySelector('span'), text);
+    alert.title = text;
 
     // Превью заводим только у устройств в сети — у остальных кадра нет.
     const shot = el.querySelector('.shot');
@@ -429,6 +431,23 @@ function statusWord(device) {
    которой низкий заряд ничем не выделялся. Теперь у каждого числа свой знак,
    а порог заряда и перегрев красят сами себя. Версия Android уехала в ярлык
    рядом с именем: её ищут отдельно. */
+function tileLabels(box, device) {
+    const bits = [];
+    if (device.group) bits.push(`<span class="m device-group" title="Группа телефонов"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>${esc(device.group)}</span>`);
+    const tags = device.tags || [];
+    if (tags.length) {
+        bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${
+            tags.slice(0, 2).map(tg => `<span class="tagchip" role="button" tabindex="-1"
+                title="${esc(t('fleet.pokazat_tolko_teg', {teg: tg}))}"
+                onclick="event.stopPropagation();fleetShowTag(this.textContent)">${esc(tg)}</span>`).join('')}${
+            tags.length > 2 ? `<span class="tagmore">+${tags.length - 2}</span>` : ''}</span>`);
+    }
+    const key = bits.join('');
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.innerHTML = key;
+}
+
 function tileMetrics(box, device) {
     if (!device.online) {
         const key = 'sn:' + device.serial;
@@ -441,28 +460,19 @@ function tileMetrics(box, device) {
     }
 
     const bits = [];
-    if (device.group) bits.push(`<span class="m device-group" title="Группа телефонов"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>${esc(device.group)}</span>`);
-    const tags = device.tags || [];
-    if (tags.length) {
-        bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${
-            tags.slice(0, 2).map(tg => `<span class="tagchip" role="button" tabindex="-1"
-                title="${esc(t('fleet.pokazat_tolko_teg', {teg: tg}))}"
-                onclick="event.stopPropagation();fleetShowTag(this.textContent)">${esc(tg)}</span>`).join('')}${
-            tags.length > 2 ? `<span class="tagmore">+${tags.length - 2}</span>` : ''}</span>`);
-    }
     if (device.battery != null) {
         const charging = !!device.charging;
         const tone = charging ? 'chg'
             : device.battery <= BATTERY_LOW ? 'low'
                 : device.battery <= BATTERY_MID ? 'mid' : '';
-        bits.push(`<span class="m ${tone}" title="Заряд${charging ? ', на зарядке' : ''}">
+        bits.push(`<span class="m battery ${tone}" title="Заряд${charging ? ', на зарядке' : ''}">
       <svg class="ic"><use href="#i-${charging ? 'zap' : 'battery'}"/></svg>${device.battery}%</span>`);
     }
     /* Температура — только когда это повод посмотреть: на каждой плитке она
        обрезалась на полуцифре и спорила с зарядом. */
     if (device.temperature != null && device.temperature >= 40) {
         const hot = device.temperature >= 42 ? 'hot' : '';
-        bits.push(`<span class="m ${hot}" title="Температура батареи">
+        bits.push(`<span class="m temperature ${hot}" title="Температура батареи">
       <svg class="ic"><use href="#i-thermo"/></svg>${device.temperature.toFixed(0)}°</span>`);
     }
     // Способ подключения пишем словом: значок кабеля в 12 пикселей

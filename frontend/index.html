@@ -163,6 +163,7 @@
             <button class="sm" onclick="this.closest('details').open=false;toolsOpen()" title="Здоровье телефонов, уведомления, резервная копия, API" data-t-title="tools.podskazka">
                 <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Настройки и диагностика
             </button>
+            <button class="sm" onclick="this.closest('details').open=false;showView('apps')">APK-файлы для установки</button>
             <button class="sm" onclick="this.closest('details').open=false;dfOpen()">Сохранённые проверки</button>
             <button class="sm" onclick="restartAdb(event)" aria-describedby="farmReconnectHint" title="Если телефон пропал или завис" data-t-title="nav.esli_telefon_propal_ili">
                 <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span data-t="nav.perepodklyuchit_telefony">Переподключить телефоны</span>
@@ -183,7 +184,6 @@
         <a href="#scen" data-section="scen"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></a>
         <a href="#gallery" data-section="gallery" data-t="gallery.tab">Готовые</a>
         <a href="#schedule" data-section="schedule" data-t="apk.tab_raspisanie">Расписание</a>
-        <a href="#apps" data-section="apps"><span data-t="apk.tab_apps">Приложения</span><b class="tab-n" data-count="apps"></b></a>
     </nav>
     <nav class="area-nav" data-area="jobs" aria-label="Результаты работы" data-t-aria-label="nav.result_sections" hidden>
         <a href="#jobs" data-section="jobs" data-t="nav.zapuski">Запуски</a>
@@ -212,6 +212,7 @@
             <details class="recmore fleet-more">
                 <summary class="btn sm"><span data-t="fleet.view">Фильтры и вид</span><span id="fleetViewCount" class="tnum" hidden></span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
                 <div class="recmore-pop">
+            <button class="sm" onclick="this.closest('details').open=false;fleetDiagnosticsOpen()" title="Проверить все подключённые телефоны"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z M9 12l2 2 4-4"/></svg>Диагностика всех</button>
                 <label for="groupFilter">Группа телефонов</label>
                 <select id="groupFilter" class="sm" aria-label="Группа" hidden
                         onchange="setGroupFilter(this.value)" data-t-aria-label="fleet.gruppa"></select>
@@ -230,7 +231,7 @@
 
             <span class="sp"></span>
 
-            <button class="sm" onclick="fleetDiagnosticsOpen()" title="Проверить все подключённые телефоны"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z M9 12l2 2 4-4"/></svg>Диагностика всех</button>
+
             <button class="sm" id="fleetConnectBtn" onclick="deviceConnectOpen()"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="connect.title">Подключить телефон</span></button>
         </div>
 
@@ -829,7 +830,7 @@
          «Приложение готово»). Вкладка «Сценариев», а не пятый раздел. -->
     <section class="view" id="view-apps" aria-label="Приложения для сценариев" data-t-aria-label="apk.razdel"
              ondragover="event.preventDefault()" ondrop="apkDrop(event)">
-        <div class="section-head apps-heading"><h2 data-t="section.apps">Приложения</h2>
+        <div class="section-head apps-heading"><h2 data-t="section.apps">APK-файлы для установки</h2>
 <div class="section-actions" id="appsActions"><button class="sm" id="btnApkAdd" onclick="apkPick()" data-t="apk.dobavit">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-upload"/>
@@ -864,17 +865,15 @@
         <div class="bar jobs-toolbar section-head">
             <div class="jobs-heading section-heading">
                 <h2>Запуски</h2>
-                <nav class="jobs-sections" aria-label="Результаты запусков">
-                    <span aria-current="page">История</span>
-                    <button class="sm" onclick="tpList()" aria-haspopup="dialog">Запуски с разными данными</button>
-                </nav>
+
             </div>
             <div class="jobs-actions section-actions">
             <!-- Одна кнопка «Скачать» с выбором, что именно: две кнопки
                  «Скачать таблицу» и «Таблица по шагам» рядом читались как одно. -->
             <details class="dl-menu runs-more" data-runs-menu>
-                <summary class="btn sm" title="Экспорт и очистка истории"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span>Журнал</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+                <summary class="btn sm" title="Запуск по таблице, экспорт и очистка"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span>Действия</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
                 <div class="runs-more-body">
+                    <button class="sm" onclick="this.closest('details').open=false;tpList()" aria-haspopup="dialog">Запустить с данными из таблицы</button>
                     <a href="/api/jobs/export.csv" download onclick="this.closest('details').open=false">
                         <svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>
                         <span><b data-t="jobs.dl_runs_t">Запуски</b><small data-t="jobs.dl_runs">Строка на запуск: сценарий, телефон, итог</small></span></a>
@@ -1032,6 +1031,11 @@
             });
             document.querySelectorAll('.area-nav').forEach(function (nav) {
                 nav.hidden = nav.dataset.area !== area || view === 'start' || view === 'device';
+                var heading = document.querySelector('#view-' + view + ' > .section-head');
+                var inline = !nav.hidden && ['fleet', 'jobs'].includes(view) && heading;
+                nav.classList.toggle('area-nav-inline', !!inline);
+                if (inline) heading.prepend(nav);
+                else document.getElementById('main').prepend(nav);
             });
             document.querySelectorAll('[data-section]').forEach(function (link) {
                 if (link.dataset.section === view) link.setAttribute('aria-current', 'page');

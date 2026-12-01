@@ -164,18 +164,18 @@ function dcResultHtml() {
     let html = DC.error ? `<p class="dc-error" role="alert">${esc(DC.error)}</p>` : '';
     const preparing = DC.mode === 'network' && DC.networkPath === 'first';
     const target = DC.mode === 'network' && !preparing && DC.target;
-    if (target) {
+    if (target && !dcReady(target.address)) {
         const status = target.state === 'failed' ? t('connect.failed')
             : target.enabled === false ? t('connect.disabled') : t('connect.pending');
         html += `<div class="dc-saved"><b>${esc(t('connect.saved'))}</b><span>${esc(target.address)}</span>
-          ${dcReady(target.address) ? '' : `<p>${esc(status)}</p>${target.error ? `<p class="dc-note">${esc(target.error)}</p>` : ''}`}</div>`;
+          <p>${esc(status)}</p>${target.error ? `<p class="dc-note">${esc(target.error)}</p>` : ''}</div>`;
     }
     if (DC.busy) return html + `<p class="dc-note" role="status">${esc(t('connect.checking'))}</p>`;
     const scan = DC.scan;
     if (!scan) return html;
     if (!scan.scan_ok) return html + `<p class="dc-error" role="alert">${esc(scan.message || t('connect.scan_failed'))}</p>`;
     const devices = DC.mode === 'network' && !preparing ? scan.devices.filter(d => d.serial === (target?.address || dcAddress())) : scan.devices;
-    if (devices.length) html += `<ul class="dc-devices">${devices.map(dcDeviceHtml).join('')}</ul>`;
+    if (devices.length) html += `${preparing ? `<p class="dc-note">${esc(t('connect.all_devices'))}</p>` : ''}<ul class="dc-devices">${devices.map(dcDeviceHtml).join('')}</ul>`;
     else if (preparing) html += `<div class="dc-empty" role="status"><b>${esc(t('connect.scan_empty'))}</b><p>${esc(t('connect.wifi_empty_hint'))}</p></div>`;
     else if (DC.mode === 'usb') html += `<div class="dc-empty" role="status"><b>${esc(t('connect.scan_empty'))}</b><p>${esc(t('connect.scan_empty_hint'))}</p></div>`;
     else if (!target) html += `<p class="dc-note">${esc(t('connect.unconfirmed'))}</p>`;
@@ -184,7 +184,6 @@ function dcResultHtml() {
 
 function dcWifiPreparationHtml() {
     return `<div class="dc-wifi-guide">
-      <p class="dc-note">${esc(t('connect.wifi_scope'))}</p>
       <ol class="dc-wifi-steps">
         <li>${esc(t('connect.wifi_network'))}</li>
         <li>${esc(t('connect.wifi_pair'))} <a href="https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi" target="_blank" rel="noopener noreferrer">${esc(t('connect.wifi_docs'))}</a></li>
@@ -192,7 +191,6 @@ function dcWifiPreparationHtml() {
       </ol>
       <p class="dc-note">${esc(t('connect.wifi_boundary'))}</p>
       <div class="dc-actions"><button type="button" class="primary" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.wifi_scan'))}</button></div>
-      <p class="dc-note">${esc(t('connect.all_devices'))}</p>
     </div>`;
 }
 

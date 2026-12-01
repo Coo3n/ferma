@@ -39,3 +39,11 @@
 }
 
 #main:has(#view-scen.ai-on.on) > .area-nav[data-area="start"] { display: none; }
+
+/* Context navigation shares the heading row instead of adding another toolbar. */
+.area-nav.area-nav-inline { padding: 0; border: 0; gap: var(--s1); }
+.area-nav-inline a { border-bottom: 2px solid transparent; border-radius: 0; min-height: var(--ctl); }
+.area-nav-inline a[aria-current="page"] { border-bottom-color: var(--accent); background: transparent; }
+#view-fleet > .section-head:has(.area-nav-inline) > h2,
+#view-jobs > .section-head:has(.area-nav-inline) > .jobs-heading { display: none; }
+#stJobs:empty { display: none; }

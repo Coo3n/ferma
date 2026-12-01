@@ -28,7 +28,7 @@ assert(!html.includes('schToggle('),'overview cannot silently enable or launch a
 assert.equal(writes,0);
 html=c.schOverviewHtml([{...base,enabled:false,next_at:null}]);
 assert(html.includes('Все расписания выключены'));
-assert(html.includes("schEdit('a')"),'paused recovery edits an existing schedule');
+assert(!html.includes("schEdit("),'paused overview leaves editing inside the schedule details');
 assert(!html.includes('sch-upcoming-row'),'paused overview must not fabricate a timeline');
 c.schEdit=id=>{edited=id};vm.runInContext("schEdit('a')",c);assert.equal(edited,'a');assert.equal(writes,0);
 html=c.schOverviewHtml([{...base,next_at:null}]);

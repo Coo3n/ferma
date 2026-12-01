@@ -123,8 +123,9 @@ function showOnceRender() {
     const phones = S.devices.filter(p => p.serial !== d.source_serial && p.online && !S.hidden?.has(p.serial));
     $('mTitle').textContent = 'Покажи один раз';
     $('mBody').innerHTML = `<div id="showOnce" class="show-once">
-      <div class="so-route"><div><span>Записано на</span><strong>${esc(showOncePhone(d.source_serial))}</strong><small>Действий: ${d.recipe.steps.length}</small></div>
-      <div><span>${esc(verified ? t('so.checked_on') : t('so.check_on'))}</span><strong>${esc(d.target_serial ? showOncePhone(d.target_serial) : 'Другом телефоне')}</strong><small>Полный запуск без вмешательства</small></div></div>
+      <div class="so-route"><div><span>Записано на</span> <strong>${esc(showOncePhone(d.source_serial))}</strong></div>
+      <div><span>${esc(verified ? t('so.checked_on') : t('so.check_on'))}</span> <strong>${esc(d.target_serial ? showOncePhone(d.target_serial) : 'другом телефоне')}</strong></div>
+      <small>Полный запуск без вмешательства</small></div>
       <div id="soStatus" role="status" class="so-status so-${tone}">${esc(d.proof?.message || (verified ? 'Наличие текста в конце записи проверено. Новое появление не проверялось.' : t('so.ready')))}</div>
       ${locked ? `<dl class="so-result"><div><dt>${esc(t('so.scenario'))}</dt><dd>${esc(d.name)}</dd></div><div><dt>${esc(t('so.expected'))}</dt><dd>${esc(d.expected.text)}</dd></div><div><dt>${esc(t('so.application'))}</dt><dd>${esc(d.expected.package)}</dd></div><div><dt>Что проверяем</dt><dd>${mode === 'appears' ? `Перед действием ${Number(beforeStep) + 1} текста нет; в конце записи он есть` : 'Наличие текста в конце записи'}</dd></div></dl>` : `<form id="showOnceForm" onsubmit="event.preventDefault();showOnceRun()">
         <label for="soName">Название сценария</label><input id="soName" maxlength="120" value="${esc(d.name)}" ${locked ? 'disabled' : ''} oninput="showOnceInput('name',this.value)">
@@ -138,7 +139,7 @@ function showOnceRender() {
         <div id="soBoundary" ${mode === 'appears' ? '' : 'hidden'}>${showOnceBoundary(d)}</div>
         <label for="soTarget">Второй телефон</label><select id="soTarget" required ${locked ? 'disabled' : ''} onchange="showOnceInput('target_serial',this.value)">
           <option value="">Выберите другой телефон</option>${d.target_serial && !phones.some(p => p.serial === d.target_serial) ? `<option value="${esc(d.target_serial)}" selected>${esc(showOncePhone(d.target_serial))} · не в сети</option>` : ''}${phones.map(p => `<option value="${esc(p.serial)}" ${d.target_serial === p.serial ? 'selected' : ''}>${esc(showOncePhone(p.serial))}</option>`).join('')}</select>
-        ${!phones.length && !locked ? '<p class="so-notice">Подключите ещё один телефон. Телефон записи исключён из списка. Черновик сохранён — можно вернуться позже.</p><button type="button" class="sm" onclick="showOnceRefreshPhones()">Обновить телефоны</button>' : ''}
+        ${!phones.length && !locked ? '<p class="so-notice">Нужен второй телефон. Черновик сохранён.</p>' : ''}
       </form>`}
       <small>Проверка экрана не подтверждает операцию на сервере приложения.</small>
       ${d.proof?.job?.error ? `<details class="so-error-details"><summary>Подробности остановки</summary><p>${esc(d.proof.job.error)}</p></details>` : ''}
@@ -150,6 +151,7 @@ function showOnceRender() {
       (verified ? '<button type="button" class="primary" onclick="showOnceFinish()">Открыть проверенный сценарий</button>'
       : unknown ? '<button type="button" class="primary" onclick="showOnceOpen(true)">Обновить статус</button>'
       : running ? '<button type="button" class="primary" disabled>Проверка идёт…</button>'
+      : !phones.length ? '<button type="button" class="primary" onclick="showOnceRefreshPhones()">Обновить телефоны</button>'
       : '<button type="submit" form="showOnceForm" id="soRun" class="primary">Проверить на другом телефоне</button>');
 }
 async function showOnceRefreshPhones() {

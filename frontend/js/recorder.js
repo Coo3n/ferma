@@ -2883,12 +2883,12 @@ function recLibPick(index) {
     modalSheet();
     $('mTitle').textContent = preset.title;
     $('mBody').innerHTML = preset.inputs.map(input => input.choices ? `
-      <div class="row"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
+      <div class="rec-lib-field"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
         <select class="grow" id="lib_${esc(input.name)}">${Object.entries(input.choices).map(([v, label]) =>
             `<option value="${esc(v)}">${esc(label)}</option>`).join('')}</select>
       </div>` : input.packages ? `
-      <div class="row"><label for="lib_${esc(input.name)}_select">${esc(input.label)}</label>${appPickHtml('lib_' + input.name, input.default)}</div>` : `
-      <div class="row"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
+      <div class="rec-lib-field"><label for="lib_${esc(input.name)}_select">${esc(input.label)}</label>${appPickHtml('lib_' + input.name, input.default, null, preset.key !== 'ensure_app')}</div>` : `
+      <div class="rec-lib-field"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
         <input type="${input.number ? 'number' : 'text'}" step="any" class="grow"
                id="lib_${esc(input.name)}" placeholder="${esc(input.hint || '')}"
                value="${esc(input.default ?? '')}"

@@ -1,7 +1,8 @@
 .show-once {display:grid;gap:var(--s4);max-width:640px;min-width:0;line-height:var(--lh)}
 .show-once p{margin:0}
-.so-route{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4);padding-bottom:var(--s4);border-bottom:1px solid var(--line)}
-.so-route>div{display:grid;gap:var(--s1);min-width:0}
+.so-route{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2) var(--s4);padding-bottom:var(--s4);border-bottom:1px solid var(--line)}
+.so-route>div{min-width:0;overflow-wrap:anywhere}
+.so-route>small{grid-column:1/-1}
 .show-once strong,.so-status{overflow-wrap:anywhere}
 .so-route span,.show-once small{color:var(--text2)}
 .show-once form{display:grid;gap:var(--s2);min-width:0}
@@ -23,4 +24,4 @@
 .show-once button{min-height:44px}
 .scenario-create details summary{min-height:44px;padding-block:var(--s3);cursor:pointer;color:var(--text2)}
 .scenario-create details button{width:100%;margin-top:var(--s2)}
-@media(max-width:480px){.so-route{grid-template-columns:1fr;gap:var(--s3)}.so-result>div{grid-template-columns:1fr;gap:var(--s1)}}
+@media(max-width:480px){.so-route{grid-template-columns:1fr;gap:var(--s1)}.so-result>div{grid-template-columns:1fr;gap:var(--s1)}}

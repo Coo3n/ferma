@@ -61,6 +61,13 @@ function reset(mode='usb'){
  await f.dcSubmit();assert.equal(DC.address,'192.0.2.1:5555');assert.equal(DC.label,'Test phone');assert.equal(DC.error,'invalid address');
  assert(calls.some(r=>r.method==='POST'&&r.path==='/api/network/192.0.2.1%3A5555/connect'),'saved target retry must use existing connect route');
 
+ // Saved address is not proof; a ready device does not need a duplicate card.
+ reset('network');DC.target={address:DC.address,state:'pending'};
+ assert(f.dcResultHtml().includes('dc-saved'));
+ DC.scan=scan([{serial:DC.address,state:'device'}]);DC.devices=[{serial:DC.address,online:true}];
+ assert(!f.dcResultHtml().includes('dc-saved'));assert(f.dcResultHtml().includes('connect.open'));
+ DC.devices=[];assert(f.dcResultHtml().includes('dc-saved'));assert(!f.dcResultHtml().includes('connect.open'));
+
  // First-time preparation never saves/connects, and observes all ADB serial forms.
  reset('network');await f.dcNetworkPath('first');assert.equal(calls.length,0);
  c.render();assert(panel.innerHTML.includes('id="dcSetupPath"'));assert(panel.innerHTML.includes('connect.wifi_scan'));

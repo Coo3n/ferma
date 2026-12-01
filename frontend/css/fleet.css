@@ -70,7 +70,8 @@
     gap: var(--s4);
     padding: var(--s3) var(--s5) var(--s5);
     align-content: start;
-    align-items: start;
+    align-items: stretch;
+    grid-auto-rows: 1fr;
 }
 
 .tile {
@@ -140,6 +141,7 @@
     /* Пропорция задана заранее — картинка приходит асинхронно, и без неё
        плитка прыгала бы на каждом обновлении (CLS). */
     aspect-ratio: 10 / 15;
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -443,7 +445,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s2);
-    flex: 0 0 auto;
+    flex: 1 0 auto;
 }
 
 .tile .cap .top {
@@ -476,21 +478,45 @@
 }
 
 .tile .metrics {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s3);
+    gap: var(--s1);
+    min-height: 20px;
     color: var(--text2);
     font: var(--fs-2) var(--sans);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    overflow: hidden;
-    margin-top: 0;
 }
+.tile .metrics .battery { grid-column: 1; grid-row: 1; }
+.tile .metrics .temperature { grid-column: 2; grid-row: 1; }
+.tile .metrics .link { grid-column: 3; grid-row: 1; }
+.tile .metrics .sn { grid-column: 1 / -1; }
 
-.tile .metrics:empty { display: none; }
-.tile .metrics .device-group { flex-basis: 100%; color: var(--text2); gap: var(--s1); }
-.tile .cap > .accflag { align-self: flex-start; max-width: 100%; white-space: normal; }
+/* Labels stay consecutive; values occupy the same columns on every card. */
+.tile .labels, .tile .device-labels {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.tile .labels { height: 24px; flex: 0 0 24px; }
+.tile .device-labels { flex: 1; }
+.tile .labels .accflag { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.tile .device-labels .device-group {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text2);
+    font-size: var(--fs-1);
+}
+.tile .device-labels .ic { width: var(--icon-sm); height: var(--icon-sm); flex: 0 0 auto; }
 
 .tile .metrics .m {
     display: inline-flex;
@@ -528,20 +554,21 @@
 
 /* Теги: до двух чипов, остальное — «+N» (полный список в подсказке).
    На плотности S весь ряд метрик скрыт (bulk.css). */
-.tile .metrics .m.tags {
+.tile .device-labels .m.tags {
     gap: 4px;
     min-width: 0;
     overflow: hidden;
 }
 
-.tile .metrics .tags {
+.tile .device-labels .tags {
+    display: inline-flex;
     flex: 0 1 auto;
     gap: 4px;
     min-width: 0;
     overflow: hidden;
 }
 
-.tile .metrics .tagchip {
+.tile .device-labels .tagchip {
     flex: 0 1 auto;
     font-size: var(--fs-1);
     line-height: calc(var(--s5) - var(--s1));
@@ -555,7 +582,7 @@
     text-overflow: ellipsis;
 }
 
-.tile .metrics .tagmore {
+.tile .device-labels .tagmore {
     color: var(--dim);
 }
 
@@ -599,6 +626,13 @@
     gap: 5px
 }
 
+.tile .alert span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
 .tile .alert .ic {
     width: 12px;
     height: 12px;
@@ -957,3 +991,8 @@ body > header > .icon, body > header .farm-tools > summary.icon { width: 36px; h
 body > header .farm-tools > summary::after { display: none; }
 body > header > .icon .ic, body > header .farm-tools > summary .ic { width: 18px; height: 18px; }
 .fleet-listbar > .sect { display: flex; align-items: center; gap: var(--s4); }
+
+/* Small density keeps its existing compact state indicators. */
+.tiles[data-density="s"] .tile .labels { height: 14px; flex-basis: 14px; }
+.tiles[data-density="s"] .tile .device-labels { display: none; }
+.tiles[data-density="s"] .tile .labels:has(.accflag[hidden]) { display: none; }

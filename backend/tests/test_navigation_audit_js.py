@@ -25,7 +25,7 @@ const ctx = {
   addEventListener:()=>{}, $:id=>nodes[id] ||= element(),
   setInterval:()=>1, clearInterval:()=>{}, setTimeout:()=>1,
   api:async()=>({}), setHTML:()=>{}, setText:()=>{}, toast:()=>{},
-  syncInteractive:()=>{}, recAutoAnchorOn:()=>false,
+  syncAreaNav:()=>{}, syncInteractive:()=>{}, recAutoAnchorOn:()=>false,
   renderFleet:()=>{}, loadAccounts:()=>{}, apkShow:()=>{},
   pollDevices:()=>{}, pollJobs:()=>{}, pollDeviations:()=>{}, loadScenarios:()=>{},
   setActive:serial=>{ctx.S.active=serial;},
@@ -39,7 +39,7 @@ vm.runInContext(fs.readFileSync(process.argv[1]+'/app.js','utf8'),ctx);
 ctx.galleryShow=()=>{};
 changes.length=0;
 function key(value, extra={}) {
-  return {key:value,target:{tagName:'DIV'},defaultPrevented:false,
+  return {key:value,target:{tagName:'DIV',closest:()=>null},defaultPrevented:false,
     preventDefault(){this.defaultPrevented=true;},...extra};
 }
 function dispatch(event) {for (const fn of listeners.keydown) fn(event);}

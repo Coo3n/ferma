@@ -109,7 +109,7 @@ function schOverviewHtml(items) {
           <span class="sch-upcoming-time">Ближайший: ${s.next_label ? `<time datetime="${new Date(s.next_at * 1000).toISOString()}">${esc(s.next_label)}</time>` : `<span class="sch-when" data-at="${s.next_at}" data-label=""></span>`}</span>
           <b>${esc(s.name)}</b>
         </button></li>`).join('')}</ol>`
-        : `<div class="sch-overview-recovery"><span>${esc(recovery.name)}</span><button class="sm" onclick="schEdit('${esc(recovery.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить расписание</button></div>`}
+        : paused ? '' : `<div class="sch-overview-recovery"><span>${esc(recovery.name)}</span><button class="sm" onclick="schEdit('${esc(recovery.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить расписание</button></div>`}
       ${upcoming.length && attention.length ? `<div class="sch-overview-attention"><p>Требуют настройки: ${attention.length}</p><button class="sm" onclick="schEdit('${esc(attention[0].id)}')">Проверить расписание</button></div>` : ''}
     </aside>`;
 }
@@ -147,37 +147,28 @@ function schCardHtml(s) {
         ? t('schedule.missing_hint') : t('schedule.no_phones_hint');
     const runs = `${s.runs_per_day} ${declOfNum(s.runs_per_day, ['раз', 'раза', 'раз'])}`;
     return `<article class="sch-card" data-id="${esc(s.id)}" data-state="${s.scenario_missing ? 'attention' : s.enabled ? 'enabled' : 'paused'}">
+      <div class="sch-timing"><span class="sch-window" title="${esc(schTimezoneLabel())}">${esc(s.window.from)}–${esc(s.window.to)}</span><span>${schDaysText(s.days)}</span></div>
       <div class="sch-head">
-        <span class="sch-mark">${schCalendarIcon()}</span>
         <div class="sch-title">
           <b>${esc(s.name)}</b>
           <span class="dim">${esc(s.scenario_name)}${s.scenario_missing ? ' <em class="sch-bad">— сценарий удалён</em>' : ''}</span>
         </div>
-        <label class="sch-toggle" title="${s.enabled ? 'Выключить расписание' : 'Включить расписание'}">
-          <span class="sch-switch"><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="schToggle('${esc(s.id)}', this)"
-                 aria-label="Расписание «${esc(s.name)}» включено"><span></span></span>
-          <span>${esc(s.enabled ? t('schedule.enabled') : t('schedule.disabled'))}</span></label>
+        <p class="sch-meta"><span>${schTargetText(s.target)}</span><span aria-hidden="true">·</span><span title="${esc(t('schedule.per_phone'))}">${runs}/день на телефон</span></p>
       </div>
-      <dl class="sch-facts">
-        <div><dt>${esc(t('schedule.phones_label'))}</dt><dd>${schTargetText(s.target)}</dd></div>
-        <div><dt>${esc(t('schedule.when_label'))}</dt><dd><span class="sch-window" title="${esc(schTimezoneLabel())}">${esc(s.window.from)}–${esc(s.window.to)}</span><small>${schDaysText(s.days)}</small></dd></div>
-        <div><dt>${esc(t('schedule.runs_label'))}</dt><dd>${runs}<small>${esc(t('schedule.per_phone'))}</small></dd></div>
-      </dl>
       ${s.enabled || s.scenario_missing ? `<div class="sch-next${hasNext ? '' : ' dim'}${s.scenario_missing ? ' sch-needs-attention' : ''}">
         ${hasNext ? `<span>${esc(t('schedule.next_run'))}</span><b class="sch-when" data-at="${esc(s.next_at)}" data-label="${esc(s.next_label || '')}"></b>${s.next_label ? '<small class="sch-date"></small>' : ''}`
             : `<b>${esc(next)}</b><small>${esc(hint)}</small>`}
       </div>` : ''}
       <div class="sch-acts">
+        <label class="sch-toggle" title="${s.enabled ? 'Выключить расписание' : 'Включить расписание'}">
+          <span class="sch-switch"><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="schToggle('${esc(s.id)}', this)"
+                 aria-label="Расписание «${esc(s.name)}» включено"><span></span></span>
+          <span>${esc(s.enabled ? t('schedule.enabled') : t('schedule.disabled'))}</span></label>
         <button class="sm" onclick="schTogglePlan('${esc(s.id)}')" aria-expanded="${open}" aria-controls="schPlan-${esc(s.id)}">
           <svg class="ic" aria-hidden="true"><use href="#i-${open ? 'up' : 'down'}"/></svg>
-          Время и результаты</button>
-        <span class="sp"></span>
-        <button class="sm" onclick="schEdit('${esc(s.id)}')">
-          <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить</button>
-        <details class="sch-menu"><summary aria-label="Другие действия: ${esc(s.name)}"><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><div><button class="sm danger" onclick="schDelete('${esc(s.id)}', this)">
-          <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить расписание</span></button></div></details>
+          Подробнее</button>
       </div>
-      <div class="sch-plan" id="schPlan-${esc(s.id)}"${open ? '' : ' hidden'}>${open ? (SCH.plans[s.id] ? schPlanHtml(SCH.plans[s.id], s.id) : '<div class="skel-list" aria-busy="true"><span class="sk sk-line" style="--w:70%"></span><span class="sk sk-line" style="--w:55%"></span><span class="sk sk-line" style="--w:62%"></span></div>') : ''}</div>
+      <div class="sch-plan" id="schPlan-${esc(s.id)}"${open ? '' : ' hidden'}><div class="sch-detail-actions"><button class="sm" onclick="schEdit('${esc(s.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить расписание</button><button class="sm danger" onclick="schDelete('${esc(s.id)}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить расписание</span></button></div><div id="schPlanContent-${esc(s.id)}">${open ? (SCH.plans[s.id] ? schPlanHtml(SCH.plans[s.id], s.id) : '<div class="skel-list" aria-busy="true"><span class="sk sk-line" style="--w:70%"></span><span class="sk sk-line" style="--w:55%"></span><span class="sk sk-line" style="--w:62%"></span></div>') : ''}</div></div>
     </article>`;
 }
 
@@ -237,7 +228,7 @@ async function schLoadPlan(id) {
         if (!current()) return;
         SCH.plans[id] = {error: e.message};
     }
-    setHTML($('schPlan-' + id), schPlanHtml(SCH.plans[id], id));
+    setHTML($('schPlanContent-' + id), schPlanHtml(SCH.plans[id], id));
 }
 
 function schReviewButton(id, item) {
@@ -258,7 +249,7 @@ async function schReviewUnknown(id, btn) {
     try {
         SCH.plans[id] = await post(`/api/schedules/${encodeURIComponent(id)}/unknown/review`, JSON.parse(btn.dataset.review));
         SCH.revision++;
-        setHTML($('schPlan-' + id), schPlanHtml(SCH.plans[id], id));
+        setHTML($('schPlanContent-' + id), schPlanHtml(SCH.plans[id], id));
         await loadSchedules();
     } catch (e) {
         btn.disabled = false;
