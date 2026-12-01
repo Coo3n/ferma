@@ -12,16 +12,17 @@ def test_ordinary_readiness_scope_races_and_explicit_submission():
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let now=Date.parse('2026-12-01T10:00:00Z'),visible=true,values={text:'original'},groups=[];
 class Clock extends Date {static now(){return now;}}
-const nodes={},requests=[],pending=[],timers=new Map();let tid=0,accepted=0,closed=0;
+const nodes={},requests=[],pending=[],timers=new Map(),storage=new Map();let tid=0,accepted=0,closed=0,commandSeq=0;
+const locks={request:async(key,fn)=>fn()};
 function node(id){return {id,value:'',checked:true,hidden:false,disabled:false,dataset:{},textContent:'',
  innerHTML:'',contains:()=>false,querySelectorAll:()=>[],getAttribute:()=>null,setAttribute(){},removeAttribute(){},focus(){}};}
 for(const id of ['mTitle','mBody','mActs','rdScen','rdPresets','rdParams','rdWho','rdGo','rdCheck','rdRepeat','rdTrial','rdTrialRow','rdTrialHint','rdFormError','rdReadiness','rdGroupStart'])nodes[id]=node(id);
 Object.defineProperty(nodes.mBody,'innerHTML',{set(html){this.html=html;nodes.rdReadiness=node('rdReadiness');nodes.rdScen=node('rdScen');nodes.rdRepeat=node('rdRepeat');nodes.rdRepeat.value='1';},get(){return this.html;}});
 nodes.modal={classList:{contains:()=>visible}};
-const c={console,window:{},Date:Clock,CSS:{escape:String},S:{view:'fleet',scenarios:[{key:'demo',name:'Demo',params:{}},{key:'other',name:'Other',params:{}}],
+const c={console,window:{},navigator:{locks},crypto:{randomUUID:()=>`ordinary-${++commandSeq}`},Date:Clock,CSS:{escape:String},S:{view:'fleet',scenarios:[{key:'demo',name:'Demo',params:{}},{key:'other',name:'Other',params:{}}],
  devices:[{serial:'a',name:'Телефон Альфа',online:true,group:'North'},{serial:'b',online:true,group:'South'},{serial:'c',online:true,group:'Other'}],hidden:new Set(),selected:new Set()},FLEET:{},
  $:id=>nodes[id],document:{activeElement:null,querySelectorAll:()=>groups,querySelector:()=>node('cell')},
- t:k=>k,esc:s=>String(s).replaceAll('<','&lt;').replaceAll('"','&quot;'),store:{get:(k,d)=>d,set(){}},
+ t:k=>k,esc:s=>String(s).replaceAll('<','&lt;').replaceAll('"','&quot;'),store:{get:(k,d)=>storage.has(k)?JSON.parse(storage.get(k)):d,set:(k,v)=>storage.set(k,JSON.stringify(v))},
  paramsRead:()=>({...values}),paramsFormHtml:()=>'',setHTML:(el,s)=>{if(el)el.innerHTML=s},setText:(el,s)=>el.textContent=s,
  disableWithReason:(el,d)=>el.disabled=d,toast(){},modalSheet(){},openModal(){visible=true},closeModal(){visible=false;closed++},showRuns(){},
  setTimeout:fn=>{timers.set(++tid,fn);return tid},clearTimeout:id=>timers.delete(id),
@@ -29,7 +30,7 @@ const c={console,window:{},Date:Clock,CSS:{escape:String},S:{view:'fleet',scenar
 vm.createContext(c);for(const file of ['rundialog','task-package'])vm.runInContext(fs.readFileSync(process.argv[1]+'/'+file+'.js','utf8'),c);
 function preflight(serials){return {counts:{ready:serials.length},devices:Object.fromEntries(serials.map(s=>[s,{status:'ready'}]))};}
 function measured(status='measured',age_ms=0){return {status,age_ms,checked_at:new Date(now-age_ms).toISOString(),report:{os:{release:'14',sdk:34},signals:[{id:'selinux',status:'measured',value:'enforcing',method:'getenforce',confidence:'high',action:'Проверьте требования приложения.'},{id:'play_integrity',status:'unknown',value:null,method:'not_checked',confidence:'none'}]},history:{saved:true,changes:[]},cached:age_ms>0};}
-function resolve(data){pending.shift().resolve(data)}
+function resolve(data){if(data?.ok===true)data.command_id=requests.filter(r=>r.url==='/api/run').at(-1).data.command_id;pending.shift().resolve(data)}
 function tick(){const [id,fn]=timers.entries().next().value||[];if(fn){timers.delete(id);return fn();}}
 function open(serials=['a','b']){timers.clear();c.openRunDialog({scenario:'demo',serials,onAccepted:()=>{accepted++;return true}});nodes.rdTrialRow.hidden=false;nodes.rdTrial.checked=true;}
 async function ready(serials=['a','b'],result){open(serials);const account=tick();assert.equal(requests.at(-1).url,'/api/run/preflight');resolve(preflight(serials));await account;const scan=tick();assert.equal(requests.at(-1).url,'/api/devices/readiness','readiness must start automatically after account check');resolve(result||{devices:Object.fromEntries(serials.map(s=>[s,measured()]))});await scan;}
@@ -41,8 +42,8 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  assert.ok(nodes.rdReadiness.innerHTML.includes('Уверенность'));
  assert.ok(nodes.rdReadiness.innerHTML.includes('<strong>Телефон Альфа</strong>'));
  assert.ok(nodes.rdReadiness.innerHTML.includes('data-tp-key="device:a"'),'label replaced identity');
- const launch=c.rdGo();assert.equal(requests.at(-1).url,'/api/run');
- assert.deepEqual(requests.at(-1).data,{scenario:'demo',serials:['a','b'],params:{text:'original'},repeat:1,trial_serial:'a'});
+ const launch=c.rdGo();await new Promise(setImmediate);assert.equal(requests.at(-1).url,'/api/run');
+ assert.deepEqual(requests.at(-1).data,{scenario:'demo',serials:['a','b'],params:{text:'original'},repeat:1,trial_serial:'a',command_id:'ordinary-1'});
  resolve({ok:true,batch:'batch',jobs:[{id:'job',batch:'batch'}]});await launch;assert.equal(accepted,1);assert.equal(closed,0);
 
  await ready();values.text='changed';c.rdReadinessChanged();assert.equal(nodes.rdGo.disabled,true,'changed params kept old authority');
@@ -62,7 +63,7 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  const count=requests.length;await c.rdGo();assert.equal(requests.length,count,'unacknowledged failure launched');
  c.rdReadinessAcknowledge(true);scan=c.rdCheckReadiness(true);resolve({devices:{a:measured(),b:{status:'offline',error:{message:'Подключите телефон.'}}}});await scan;
  assert.equal(nodes.rdReadiness._readiness.acknowledged,false);assert.ok(nodes.rdReadiness.innerHTML.includes('Подключите телефон.'));
- c.rdReadinessAcknowledge(true);const unverified=c.rdGo();assert.equal(requests.at(-1).url,'/api/run');resolve({ok:true,batch:'batch',jobs:[{id:'job',batch:'batch'}]});await unverified;
+ c.rdReadinessAcknowledge(true);const unverified=c.rdGo();await new Promise(setImmediate);assert.equal(requests.at(-1).url,'/api/run');resolve({ok:true,batch:'batch',jobs:[{id:'job',batch:'batch'}]});await unverified;
 
  await ready(['a','b'],{devices:{a:measured('measured',29000),b:measured()}});now+=1001;
  scan=c.rdGo();assert.equal(requests.at(-1).url,'/api/devices/readiness','cache age received a new TTL');resolve({devices:{a:measured(),b:measured()}});await scan;

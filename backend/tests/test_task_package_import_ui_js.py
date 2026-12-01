@@ -132,13 +132,14 @@ async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.win
  let catalogResolve;const listed=[{package_id:'a'.repeat(32),scenario:'demo',total:3,trial_status:'passed'}];
  c.api=url=>url==='/api/task-assets'?new Promise(resolve=>catalogResolve=resolve):Promise.resolve(listed);
  await c.tpList();const listHtml=nodes.tpRoot.innerHTML;
- assert.ok(listHtml.includes('data-package='));assert.equal(nodes.mTitle.textContent,'Пакеты заданий');
- assert.ok(nodes.mActs.innerHTML.includes('tpOpen()'),'list has no primary create action');
+ assert.ok(listHtml.includes('data-package='));assert.equal(nodes.mTitle.textContent,'Запуски с разными данными');
+ assert.ok(nodes.mActs.innerHTML.includes('openRunDialog({dataMode:true})'),'list has no native preparation action');
  catalogResolve([]);await tick();assert.equal(nodes.tpRoot.innerHTML,listHtml,'late asset catalog replaced package list');
  c.api=async()=>[];await c.tpList();await tick();
- assert.ok(nodes.tpRoot.innerHTML.includes('tpCsvFile'),'empty list should open creation');
- assert.ok(nodes.mActs.innerHTML.includes('tpPreview()'),'list completion replaced create action');
- assert.ok(!nodes.mActs.innerHTML.includes('tpOpen()'),'empty list offers duplicate creation');
+ assert.ok(nodes.tpRoot.innerHTML.includes('Запусков пока нет'),'empty history not explained');
+ assert.ok(!nodes.tpRoot.innerHTML.includes('tpCsvFile'),'empty history must not open CSV import');
+ assert.ok(nodes.mActs.innerHTML.includes('openRunDialog({dataMode:true})'),'native preparation is unavailable');
+ assert.ok(nodes.mActs.innerHTML.includes('tpOpen()'),'optional CSV import is unavailable');
  console.log('DONE');
 })().catch(error=>{console.error(error);process.exitCode=1});
 '''

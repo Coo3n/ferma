@@ -52,8 +52,8 @@ def test_run_dialog_invalidates_old_preflight_and_ignores_late_errors():
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const nodes={rdGo:{disabled:false},rdCheck:{},rdScen:{value:'one'},
  modal:{classList:{contains:()=>true}},rdTrialRow:{hidden:true},rdTrial:{checked:false},rdRepeat:{value:'1',removeAttribute(){},setAttribute(){},focus(){}}};
-const requests=[],runs=[],runResponses=[];
-const ctx={window:{},S:{scenarios:[{key:'one',params:{}},{key:'two',params:{}}],
+const requests=[],runs=[],runResponses=[],storage=new Map();
+const ctx={window:{},navigator:{locks:{request:async(key,fn)=>fn()}},crypto:{randomUUID:()=> 'ordinary-1'},store:{get:(k,d)=>storage.has(k)?JSON.parse(storage.get(k)):d,set:(k,v)=>storage.set(k,JSON.stringify(v))},S:{scenarios:[{key:'one',params:{}},{key:'two',params:{}}],
  devices:[{serial:'a',online:true},{serial:'b',online:true}],hidden:new Set()},
  $:id=>nodes[id],setTimeout,clearTimeout,t:k=>k,esc:String,
  setHTML:(el,s)=>el.innerHTML=s,disableWithReason:(el,off)=>el.disabled=off,
@@ -88,9 +88,11 @@ ctx.rdReadinessFor=()=>({loading:false,hasErrors:false});
  const fresh=ctx.rdPreflight();requests[5].resolve({counts:{ready:1},devices:{a:{status:'ready'}}});await fresh;
  nodes.rdScen.value='two';assert.equal(ctx.rdRunnable().length,0);
  // Re-rendering readiness while the first POST is pending must not allow a duplicate.
- nodes.rdScen.value='one';const launch=ctx.rdGo();ctx.rdRenderCheck();
+ nodes.rdScen.value='one';const launch=ctx.rdGo();await new Promise(setImmediate);ctx.rdRenderCheck();
  assert.equal(nodes.rdGo.disabled,true);await ctx.rdGo();assert.equal(runs.length,1);
- runResponses[0]({batch:'batch'});await launch;
+ runResponses[0]({ok:true,command_id:'ordinary-1',batch:'batch',jobs:[{id:'one',batch:'batch'}]});await launch;
+ // A fresh modal owns this subsequent readiness check; accepted owners cannot rerun.
+ nodes.rdScen={value:'one'};
  // Polling can change readiness without firing a dialog input event. Clicking
  // the still-visible action must recheck rather than silently doing nothing.
  ctx.S.devices[0].online=false;

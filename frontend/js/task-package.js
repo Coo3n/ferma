@@ -31,7 +31,7 @@ function tpOpen(scenario,options={}) {
         package:null,resultFilter:'all',error:'',busy:false,seq:0,commands:{},readiness:null,root:null,pending,grid:null,view:pending?'create':options.entry || 'create',
         requirements:{min_api:'',emulator_policy:'unspecified',apps:[]},requirementsOpen:false,
         assets:[],assetCatalog:[],assetsSupported:null,assetLoading:false,assetError:'',uploadProgress:'',assetLibraryOpen:false,assetsOpen:false,...prepared};
-    $('mTitle').textContent = TP.pending?'Восстановление пакета':TP.grid?'Данные для телефонов':'Новый пакет';
+    $('mTitle').textContent = TP.pending?'Восстановление запуска':TP.grid?'Запуск с разными данными':'Импорт данных из CSV';
     $('mBody').innerHTML = '<div id="tpRoot" class="tp"></div>';
     TP.root = $('tpRoot');
     modalSheet('wide'); openModal(); tpRender();
@@ -151,7 +151,7 @@ async function tpAutoRefresh(state) {
     try {
         const data=await api(`/api/task-packages/${encodeURIComponent(pkg.package_id)}`,controller?{signal:controller.signal}:undefined);
         if(current()){
-            if(data?.package_id!==pkg.package_id || data.manifest_revision!==pkg.manifest_revision)throw Error('Состояние пакета изменилось. Получите результат заново.');
+            if(data?.package_id!==pkg.package_id || data.manifest_revision!==pkg.manifest_revision)throw Error('Состояние запуска изменилось. Получите результат заново.');
             changed=JSON.stringify(data)!==JSON.stringify(pkg);
             if(changed)tpHydratePackage(state,data);
         }
@@ -191,8 +191,7 @@ function tpRender() {
       </div></details>`;
     const launchOptions = preview?.valid?`<div class="tp-launch-options"><label>Порядок запуска<select onchange="tpRollout(this.value)"${disabled}><option value="all"${state.rollout_mode!=='waves'?' selected':''}>Проба → все оставшиеся</option><option value="waves"${state.rollout_mode==='waves'?' selected':''}>Поэтапно: 1 → 5 → остаток</option></select><span class="tp-readiness-meta">Каждый этап — вручную. Продолжение — после этапа без ошибок и вмешательства.</span></label>
       ${state.rollout_mode==='waves'?`<div class="tp-wave-choice"><label class="tp-readiness-consent"><input id="tpWaveSelection" type="checkbox" onchange="tpWaveSelection(this.checked)"${state.wave_selection==='representative'?' checked':''}${disabled} aria-describedby="tpWaveOrderHelp"><span>Подобрать разные измеренные окружения для первой волны</span></label><p id="tpWaveOrderHelp" class="tp-readiness-meta">${state.wave_selection==='representative'?'Строки могут запускаться раньше их места в CSV. Для зависимых заданий оставьте порядок CSV. Выбранная проба не меняется.':'По умолчанию первые пять оставшихся строк идут в порядке CSV.'}</p></div>`:''}</div>`:'';
-    state.root.innerHTML = `${state.grid?'':`<ol class="tp-flow" aria-label="Как устроен пакет"><li><strong><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Данные</strong><span>Строки CSV</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Сценарий</strong><span>Один для всех строк</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Телефоны</strong><span>Из колонки serial</span></li></ol>
-      <p class="tp-note-text">Одна строка — одно задание. Сначала проба, затем остальные.</p>`}${!state.grid && typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}
+    state.root.innerHTML = `${state.grid?'':'<p class="tp-note-text">Загрузите таблицу: в каждой строке телефон и его данные. Сначала проверим одну строку.</p>'}${!state.grid && typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}
       <p id="tpError" class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>
       ${preview?.valid?source:''}
       <div id="tpPreview" tabindex="-1" aria-label="Результат проверки таблицы">${preview ? tpPreviewHtml(preview,state,launchOptions) : ''}</div>
@@ -261,7 +260,7 @@ function tpAssetsContent(state,scenario) {
       ${params.length?`<label class="tp-file">Добавить файлы<input type="file" multiple onchange="tpUploadAssets(this.files)"${disabled} aria-describedby="tpAssetsHelp"></label><p id="tpAssetsHelp" class="tp-readiness-meta">До 128 МБ на файл · до 200 файлов · всего 1 ГБ. На телефон отправим при запуске задания.</p>`:'<p class="tp-note">В сценарии нет подходящего текстового параметра. Добавьте параметр для пути к файлу и используйте его в шагах сценария.</p>'}
       ${state.uploadProgress?`<p role="status">${esc(state.uploadProgress)}</p>`:''}
       ${state.assetError?`<p class="tp-error" role="alert">${esc(state.assetError)}</p>`:''}
-      ${state.assets.length?`<ul class="tp-asset-list">${state.assets.map(a=>`<li><div><strong>${esc(a.name)}</strong><small>${esc(tpAssetSize(a.size))} · На ферме · в этом пакете не передан</small></div><button type="button" class="sm" data-asset="${esc(a.id)}" onclick="tpRemoveAsset(this.dataset.asset)" aria-label="Убрать из пакета ${esc(a.name)}"${disabled}>Убрать</button></li>`).join('')}</ul>`:''}
+      ${state.assets.length?`<ul class="tp-asset-list">${state.assets.map(a=>`<li><div><strong>${esc(a.name)}</strong><small>${esc(tpAssetSize(a.size))} · На ферме · в этом запуске не передан</small></div><button type="button" class="sm" data-asset="${esc(a.id)}" onclick="tpRemoveAsset(this.dataset.asset)" aria-label="Убрать из запуска ${esc(a.name)}"${disabled}>Убрать</button></li>`).join('')}</ul>`:''}
       ${params.length?`<details id="tpAssetLibrary" class="tp-asset-library"${state.assetLibraryOpen?' open':''} ontoggle="if(this === $('tpAssetLibrary'))TP.assetLibraryOpen=this.open"><summary>Выбрать ранее загруженные файлы · ${state.assetCatalog.length}</summary><button type="button" class="sm" onclick="tpLoadAssets()"${state.busy || state.assetLoading?' disabled':''}>Обновить список</button>${state.assetCatalog.length?`<ul class="tp-asset-list">${state.assetCatalog.map(a=>{const chosen=state.assets.some(x=>x.id===a.id),duplicate=state.assets.some(x=>x.name===a.name);return `<li><div><strong>${esc(a.name)}</strong><small>${esc(tpAssetSize(a.size))} · SHA-256 ${esc(a.sha256.slice(0,12))}</small></div><button type="button" class="sm" data-asset="${esc(a.id)}" onclick="tpSelectAsset(this.dataset.asset)" aria-label="Добавить ${esc(a.name)}"${state.busy || duplicate?' disabled':''}>${chosen?'Выбран':duplicate?'Имя уже выбрано':'Добавить'}</button></li>`;}).join('')}</ul>`:'<p class="tp-readiness-meta">Ранее загруженных файлов пока нет.</p>'}</details><p class="tp-readiness-meta">${state.grid?'В заголовке нужного столбца выберите «Файл».':'В назначении колонок выберите «Файл → параметр».'} Один файл можно использовать в нескольких строках. Передача файла ничего не публикует.</p>`:''}
       </section>`;
 }
@@ -542,17 +541,17 @@ function tpAcceptedRequirementsHtml(state) {
     const parts=[...(rules?.min_api!=null?[`Android API ≥ ${rules.min_api}`]:[]),
         ...(rules?.apps || []).map(app=>`${app.package} · versionCode ${app.version_code}`),
         ...(rules?.emulator_policy==='physical_only'?['Только физические устройства']:rules?.emulator_policy==='allow'?['Эмуляторы разрешены']:[])];
-    return `<details class="tp-requirements tp-requirements-accepted"><summary>Условия принятого пакета <span>${rules?'Сохранены':'Не заданы'}</span></summary>
-      ${parts.length?`<ul class="tp-accepted-rules">${parts.map(part=>`<li>${esc(part)}</li>`).join('')}</ul>`:'<p class="tp-readiness-meta">При принятии пакета условия не были заданы.</p>'}
-      <p class="tp-readiness-meta">Эти условия используются при следующих запусках и повторах. Изменить их можно в новом пакете. Расхождение не блокирует запуск.</p>
+    return `<details class="tp-requirements tp-requirements-accepted"><summary>Условия принятого запуска <span>${rules?'Сохранены':'Не заданы'}</span></summary>
+      ${parts.length?`<ul class="tp-accepted-rules">${parts.map(part=>`<li>${esc(part)}</li>`).join('')}</ul>`:'<p class="tp-readiness-meta">При принятии запуска условия не были заданы.</p>'}
+      <p class="tp-readiness-meta">Эти условия используются при следующих запусках и повторах. Изменить их можно в новом запуске. Расхождение не блокирует запуск.</p>
       ${pkg.requirements_revision?`<p class="tp-readiness-meta tp-requirements-revision">Версия условий: <code>${esc(pkg.requirements_revision)}</code></p>`:''}
-      <button type="button" class="sm" onclick="tpOpen(TP.package.scenario)"${state.busy?' disabled':''}>Новый пакет</button></details>`;
+      <button type="button" class="sm" onclick="tpOpen(TP.package.scenario)"${state.busy?' disabled':''}>Импортировать CSV</button></details>`;
 }
 function tpRequirementsHtml(state) {
     if(state.package)return tpAcceptedRequirementsHtml(state);
     const draft=state.requirements || {min_api:'',emulator_policy:'unspecified',apps:[]},validation=tpRequirements(state),disabled=state.busy?' disabled':'';
     return `<details id="tpRequirements" class="tp-requirements"${state.requirementsOpen?' open':''} ontoggle="if(this === $('tpRequirements'))TP.requirementsOpen=this.open"><summary>Условия проверки <span id="tpRequirementsSummary">${validation.error?'Проверьте поля':validation.value?'Заданы':'Не заданы'}</span></summary>
-      <p class="tp-readiness-meta">Необязательно. Условия сохранятся с пакетом для следующих запусков и повторов. После принятия изменить их можно в новом пакете. Расхождение не блокирует запуск.</p>
+      <p class="tp-readiness-meta">Необязательно. Условия сохранятся с запуском для следующих запусков и повторов. После принятия изменить их можно в новом запуске. Расхождение не блокирует запуск.</p>
       <div class="tp-requirements-fields"><label for="tpRequirementsApi">Минимальный Android API<input id="tpRequirementsApi" type="text" inputmode="numeric" maxlength="3" placeholder="Например, 33" value="${esc(draft.min_api)}" oninput="tpRequirementsEdit('min_api',this.value)" aria-describedby="tpRequirementsError"${disabled}></label>
       <label for="tpRequirementsEmulator">Эмуляторы<select id="tpRequirementsEmulator" onchange="tpRequirementsEdit('emulator_policy',this.value)"${disabled}><option value="unspecified"${draft.emulator_policy!=='physical_only'?' selected':''}>Без ограничений</option><option value="physical_only"${draft.emulator_policy==='physical_only'?' selected':''}>Только физические устройства</option></select></label></div>
       <p class="tp-readiness-meta">Приложения: точный package и versionCode, до 8. Версия — внутренний номер, не название вроде «1.2».</p>
@@ -808,7 +807,7 @@ function tpReadinessHtml(state,action) {
       ${tpRequirementsHtml(state)}<div id="tpReadinessResults" class="tp-requirements-results">
       ${!result?'<p class="tp-readiness-meta">Снимок окружения выбранных телефонов перед запуском.</p>':result.loading?'<p role="status">Читаю окружение телефонов… Обычно до 20 секунд. Задания не запускаются.</p>':`
       ${result.error?`<p class="tp-error" role="alert">Проверка не завершена: ${esc(result.error)}</p>`:''}
-      ${!result.error && result.receipt_saved===false?'<p class="tp-readiness-meta">Проверка получена, но сохранить её для истории пакета не удалось.</p>':''}
+      ${!result.error && result.receipt_saved===false?'<p class="tp-readiness-meta">Проверка получена, но сохранить её для истории запуска не удалось.</p>':''}
       ${devices.length?`${tpRequirementsOverview(devices,!!scope.requirements)}${scope.requirements?'':`<div class="tp-readiness-counts" role="status">${['error','offline','partial','measured'].filter(status=>counts[status]).map(status=>`<span class="tp-readiness-status tp-readiness-${status}">${names[status]}: ${counts[status]}</span>`).join('')}</div>`}
       ${incomplete?'<p class="tp-readiness-evidence-unknown">Данные получены частично: часть локальных полей недоступна. Это не означает отказ сервера.</p>':''}
       <details class="tp-readiness-details"${attention || result.hasErrors?' open':''}><summary>Результаты по телефонам${attention?' · требуют внимания':''}</summary><ul>${devices.map(d=>tpReadinessEvidenceDevice(d,names,!!scope.requirements,d.serial,scope.requirements && result.receipt_saved && typeof dfInlineHtml==='function'?dfInlineHtml(state,{receipt_id:result.receipt_id,serial:d.serial},d):'')).join('')}</ul></details>`:''}
@@ -943,7 +942,7 @@ async function tpSend(state,pending) {
 function tpHistoryReason(reason) {
     const reasons={not_provided:'Проверка не была приложена к команде.',receipt_unavailable:'Сохранённая проверка недоступна.',
         scope_mismatch:'Набор проверенных телефонов не соответствует команде.',requirements_mismatch:'Проверка выполнена с другими условиями.',
-        storage_unavailable:'Сохранить проверку не удалось.',history_limit:'Достигнут предел сохранённой истории пакета.'};
+        storage_unavailable:'Сохранить проверку не удалось.',history_limit:'Достигнут предел сохранённой истории запуска.'};
     return Object.hasOwn(reasons,reason)?reasons[reason]:'Данные проверки недоступны.';
 }
 function tpHistoryAssessment(status) {
@@ -994,9 +993,9 @@ function tpReadinessHistoryHtml(pkg) {
           <p class="tp-readiness-meta">Строк в команде: ${rows.length} · Проверено телефонов: ${serials.length}</p>
           ${entry.mode==='accept' && entry.status==='recorded'?'<p class="tp-readiness-meta">Перед пробой проверены все телефоны таблицы. Команда запускает только выбранную строку.</p>':''}
           ${rows.length?`<div class="tp-history-rows">${rows.map(row=>`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpInspectRow(this.dataset.row)">Строка ${esc(row.line)} · ${esc(row.serial)}</button>`).join('')}</div>`:''}
-          <details class="tp-history-reference"><summary>Данные сохранённой проверки</summary><dl><dt>Проверено</dt><dd>${esc(tpReadinessTime(entry.checked_at))}</dd><dt>Команда</dt><dd>${esc(entry.command_id || 'Неизвестна')}</dd><dt>Проверка</dt><dd>${esc(entry.receipt_id || 'Не сохранена')}</dd><dt>Версия условий</dt><dd>${esc(entry.requirements_revision || 'Условия не заданы')}</dd><dt>Версия пакета</dt><dd>${esc(entry.manifest_revision || 'Неизвестна')}</dd></dl></details>
+          <details class="tp-history-reference"><summary>Данные сохранённой проверки</summary><dl><dt>Проверено</dt><dd>${esc(tpReadinessTime(entry.checked_at))}</dd><dt>Команда</dt><dd>${esc(entry.command_id || 'Неизвестна')}</dd><dt>Проверка</dt><dd>${esc(entry.receipt_id || 'Не сохранена')}</dd><dt>Версия условий</dt><dd>${esc(entry.requirements_revision || 'Условия не заданы')}</dd><dt>Версия запуска</dt><dd>${esc(entry.manifest_revision || 'Неизвестна')}</dd></dl></details>
           ${entry.status==='recorded'?serials.map(serial=>tpHistoryDeviceHtml(serial,entry.devices?.[serial],typeof dfInlineHtml==='function'?dfInlineHtml(TP,{package_id:pkg.package_id,command_id:entry.command_id,serial},entry.devices?.[serial]):'')).join(''):''}</details>`;
-      }).join(''):'<p class="tp-readiness-meta">К этому пакету не приложены проверки. Восстановить прежнее окружение по текущему состоянию телефонов нельзя.</p>'}</details>`;
+      }).join(''):'<p class="tp-readiness-meta">К этому запуску не приложены проверки. Восстановить прежнее окружение по текущему состоянию телефонов нельзя.</p>'}</details>`;
 }
 
 // Result filters are presentation-only. Commands and readiness always use pkg.rows.
@@ -1037,7 +1036,7 @@ function tpExecutionInsightsHtml(pkg) {
             {value:'Нет данных',coverage:'Покрытие неизвестно'};
     }
     const timing=metric('timing','seconds',tpMeasuredDuration),assistance=metric('assistance','actions',value=>value.toLocaleString('ru-RU'));
-    return `<dl class="tp-execution-insights" aria-label="Итоги выполнения пакета"><div><dt>С первой попытки</dt><dd>${summary?(summary.attempted_rows?`${summary.first_pass_clean_rows} из ${summary.attempted_rows}`:'Нет попыток'):'Нет данных'}</dd><dd class="tp-insight-coverage"><small>Без замечаний, из запускавшихся строк</small></dd></div>
+    return `<dl class="tp-execution-insights" aria-label="Итоги выполнения запуска"><div><dt>С первой попытки</dt><dd>${summary?(summary.attempted_rows?`${summary.first_pass_clean_rows} из ${summary.attempted_rows}`:'Нет попыток'):'Нет данных'}</dd><dd class="tp-insight-coverage"><small>Без замечаний, из запускавшихся строк</small></dd></div>
       <div><dt>Время выполнения · сумма</dt><dd>${esc(timing.value)}</dd><dd class="tp-insight-coverage"><small>${esc(timing.coverage)}</small></dd></div>
       <div><dt>Действия оператора</dt><dd>${esc(assistance.value)}</dd><dd class="tp-insight-coverage"><small>${esc(assistance.coverage)}</small></dd></div></dl>`;
 }
@@ -1047,7 +1046,7 @@ function tpResultDetailsToggle(element) {
     TP.resultDetailsOpen=element.open;
 }
 function tpRenderPackage(state) {
-    if($('mTitle'))$('mTitle').textContent='Пакет заданий';
+    if($('mTitle'))$('mTitle').textContent='Результат запуска';
     if(state.cancelIntent && !tpCancelIntentCurrent(state,state.cancelIntent))state.cancelIntent=null;
     tpAutoSync(state);
     const cancelIntent=state.cancelIntent;
@@ -1055,7 +1054,7 @@ function tpRenderPackage(state) {
     const attentionRows=rows.filter(tpNeedsAttention),attention=state.resultFilter==='attention';
     const renderedRows=attention?attentionRows:rows;
     const hasAccounts=rows.some(row=>String(row.account_id || row.account?.id || '').trim());
-    const scenario=S.scenarios.find(s=>s.key===pkg.scenario)?.name || pkg.scenario || 'Пакет заданий';
+    const scenario=S.scenarios.find(s=>s.key===pkg.scenario)?.name || pkg.scenario || 'Результат запуска';
     const allClean=rows.length>0 && rows.every(r=>r.status==='passed' && r.attempts?.at(-1)?.clean_trial===true);
     const counts={completed:0,active:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0};
     for(const row of rows){
@@ -1075,12 +1074,12 @@ function tpRenderPackage(state) {
     const problemRow=!pkg.cancelled && !pkg.can_start && rows.find(r=>!r.resolution && (['failed','unknown','needs_review','blocked','cancelled'].includes(r.status)
         || (r.status==='passed' && r.attempts?.at(-1)?.clean_trial===false)));
     const stopping=rows.some(row=>['queued','running','preparing','executing','cancelling','held'].includes(row.status));
-    const waveNote=allClean?`Все задания завершены · ${rows.length}`:pkg.cancelled?'Пакет остановлен.':pkg.wave_block_reason || (pkg.can_start?`Заданий на следующем этапе: ${pkg.next_wave_count}. Запуск — отдельной кнопкой.`:finalRunning?'Выполняется последняя волна.':'Проверьте результаты последней волны.');
+    const waveNote=allClean?`Все задания завершены · ${rows.length}`:pkg.cancelled?'Запуск остановлен.':pkg.wave_block_reason || (pkg.can_start?`Заданий на следующем этапе: ${pkg.next_wave_count}. Запуск — отдельной кнопкой.`:finalRunning?'Выполняется последняя волна.':'Проверьте результаты последней волны.');
     state.root.innerHTML=`<div class="tp-intro"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3 id="tpPackageSummary" tabindex="-1">${esc(scenario)}</h3><p class="tp-result-summary">${esc(resultSummary)}</p>${resultCounts?`<p class="tp-result-counts">${resultCounts}</p>`:''}</div></div>
-      ${pkg.cancelled?`<p id="tpCancelStatus" class="tp-note" role="status">${stopping?'Остановка запрошена. Продолжение пакета отключено.':'Пакет остановлен. Продолжить или повторить задания в нём нельзя.'}</p>`:''}
+      ${pkg.cancelled?`<p id="tpCancelStatus" class="tp-note" role="status">${stopping?'Остановка запрошена. Продолжение запуска отключено.':'Запуск остановлен. Продолжить или повторить задания в нём нельзя.'}</p>`:''}
       ${state.auto?.error?`<p class="tp-error" role="alert">${esc(state.auto.error)}</p>`:''}
       ${tpReviewHtml(state)}
-      <div class="tp-result-tools"><div class="tp-result-filters" role="group" aria-label="Показать строки"><button type="button" id="tpFilter-all" aria-pressed="${!attention}" onclick="tpResultFilter('all')">Все · ${rows.length}</button><button type="button" id="tpFilter-attention" aria-pressed="${attention}" onclick="tpResultFilter('attention')">Требуют внимания · ${attentionRows.length}</button></div>${tpExecutionSummary(pkg) && /^[a-f0-9]{32}$/.test(pkg.package_id || '')?`<a class="tp-result-download" href="/api/task-packages/${pkg.package_id}/results.csv" download aria-label="Скачать CSV всех строк пакета">Скачать CSV</a>`:''}</div>
+      <div class="tp-result-tools"><div class="tp-result-filters" role="group" aria-label="Показать строки"><button type="button" id="tpFilter-all" aria-pressed="${!attention}" onclick="tpResultFilter('all')">Все · ${rows.length}</button><button type="button" id="tpFilter-attention" aria-pressed="${attention}" onclick="tpResultFilter('attention')">Требуют внимания · ${attentionRows.length}</button></div>${tpExecutionSummary(pkg) && /^[a-f0-9]{32}$/.test(pkg.package_id || '')?`<a class="tp-result-download" href="/api/task-packages/${pkg.package_id}/results.csv" download aria-label="Скачать CSV всех строк запуска">Скачать CSV</a>`:''}</div>
       ${attention && !renderedRows.length?`<div class="tp-result-empty" role="status"><p>Нет строк, требующих внимания.</p><button type="button" onclick="tpResultFilter('all')">Показать все строки</button></div>`:''}
       ${renderedRows.length?`<div class="tp-table tp-results-table"><table role="table"><caption>Результат каждой строки</caption><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Строка</th><th scope="col" role="columnheader">Телефон</th>${hasFiles?'<th scope="col" role="columnheader">Доставка файлов</th>':''}${hasAccounts?'<th scope="col" role="columnheader">Аккаунт</th>':''}<th scope="col" role="columnheader">Состояние</th><th scope="col" role="columnheader">Результат</th></tr></thead><tbody role="rowgroup">${renderedRows.map(row=>{
         const last=row.attempts?.at(-1),job=row.job_id || last?.job_id;
@@ -1090,7 +1089,7 @@ function tpRenderPackage(state) {
         return `<tr role="row" id="tpResult-${esc(row.row_id)}" tabindex="-1"><td role="cell"><span class="tp-result-label" aria-hidden="true">Строка</span>${esc(row.line)}${row.row_id===pkg.trial_row_id?' · проба':''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Телефон</span>${esc(row.serial)}</td>${hasFiles?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Доставка файлов</span>${tpRowFiles(row)}</td>`:''}${hasAccounts?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Аккаунт</span>${esc(String(row.account_id || row.account?.id || '').trim() || '—')}</td>`:''}<td role="cell"><span class="tp-result-label" aria-hidden="true">Состояние</span>${esc(statusLabel)}${row.status==='unknown' && !row.resolution?'<small class="tp-unknown-result">Проверьте результат вручную. Эта строка не будет запущена повторно.</small>':''}${!row.resolution && (row.error || last?.error)?`<small class="tp-error">${esc(row.error || last.error)}</small>`:''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Результат</span>${!row.resolution && outcome?`<small>${esc(outcome)}</small>`:''}${row.resolution?.kind==='operator_confirmed_complete'?`<details class="tp-review-evidence"><summary>Результат проверен человеком</summary><p>${esc(row.resolution.evidence)}</p><small>${esc(tpReadinessTime(row.resolution.reviewed_at))} · Исход прогона неизвестен; это не подтверждение фермы.</small>${row.error || last?.error?`<small>${esc(row.error || last.error)}</small>`:''}</details>`:''}${row.can_reconcile?`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpReviewOpen(this.dataset.row)"${disabled}>Проверить результат</button>`:''}${job?(state.unavailableJobs?.has(job)?'<small role="status">Журнал запуска недоступен. Сохранённый результат — в этой строке.</small>':`<button class="sm" data-job="${esc(job)}" onclick="return tpOpenJob(this.dataset.job)"${disabled}>Открыть запуск</button>`):'—'}</td></tr>`;
     }).join('')}</tbody></table></div>`:''}
       ${pkg.rollout_mode==='waves' && !allClean && !pkg.cancelled?(problemRow?`<div class="tp-note tp-wave-stopped" role="status"><strong>${problemRow.status==='failed'?'Волна остановлена: есть ошибка':'Волна остановлена: нужна проверка'}</strong><button class="sm" data-row="${esc(problemRow.row_id)}" onclick="tpInspectRow(this.dataset.row)">Посмотреть строку ${esc(problemRow.line)}</button></div>`:`<p class="tp-note">Поэтапный запуск: 1 → ${esc(pkg.wave_size)} → остаток. ${esc(waveNote)}</p>`):''}
-      ${pkg.trial_review_required?'<p class="tp-note">Проба завершилась, но полнота выполнения не подтверждена или потребовалась помощь. Проверьте сценарий и создайте новый пакет.</p>':''}
+      ${pkg.trial_review_required?'<p class="tp-note">Проба завершилась, но полнота выполнения не подтверждена или потребовалась помощь. Проверьте сценарий и создайте новый запуск.</p>':''}
       <details id="tpResultDetails" class="tp-result-details" data-tp-key="result-details"${state.resultDetailsOpen || tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' open':''} ontoggle="tpResultDetailsToggle(this)"><summary>Подробности${tpReadinessFor(state,'start')?.hasErrors || tpReadinessFor(state,'retry-failed')?.hasErrors?' · требуется проверка телефонов':''}</summary><div class="tp-result-details-content">
       ${tpExecutionInsightsHtml(pkg)}
       ${tpWavePlanHtml(state)}
@@ -1099,10 +1098,10 @@ function tpRenderPackage(state) {
       ${pkg.can_start || pkg.can_retry?tpReadinessHtml(state,tpReadinessFor(state,'retry-failed')?'retry-failed':pkg.can_start?'start':'retry-failed'):tpAcceptedRequirementsHtml(state)}
       ${tpReadinessHistoryHtml(pkg)}
       </div></details>
-      ${cancelIntent?`<section id="tpCancelPrompt" class="tp-cancel-prompt" aria-labelledby="tpCancelTitle"><h4 id="tpCancelTitle">Остановить весь пакет?</h4><p id="tpCancelHelp">Текущие задания получат команду остановки, незапущенные строки будут отменены. Продолжить или повторить задания в этом пакете будет нельзя. Уже выполненные действия не отменятся.</p></section>`:''}
+      ${cancelIntent?`<section id="tpCancelPrompt" class="tp-cancel-prompt" aria-labelledby="tpCancelTitle"><h4 id="tpCancelTitle">Остановить запуск?</h4><p id="tpCancelHelp">Текущие задания получат команду остановки, незапущенные строки будут отменены. Продолжить или повторить задания в этом запуске будет нельзя. Уже выполненные действия не отменятся.</p></section>`:''}
       <p class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>`;
-    $('mActs').innerHTML=cancelIntent?`<button type="button" id="tpCancelKeep"${disabled}>Не останавливать</button><button type="button" id="tpCancelConfirm" class="danger" aria-describedby="tpCancelHelp"${disabled}>Остановить пакет</button>`:
-        `${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${!pkg.cancelled && pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${!pkg.cancelled && pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${tpCanCancel(pkg)?`<button type="button" id="tpCancelOpen" class="danger" onclick="tpCommand('cancel')"${disabled}>Остановить пакет</button>`:''}`;
+    $('mActs').innerHTML=cancelIntent?`<button type="button" id="tpCancelKeep"${disabled}>Не останавливать</button><button type="button" id="tpCancelConfirm" class="danger" aria-describedby="tpCancelHelp"${disabled}>Остановить запуск</button>`:
+        `${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${!pkg.cancelled && pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${!pkg.cancelled && pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${tpCanCancel(pkg)?`<button type="button" id="tpCancelOpen" class="danger" onclick="tpCommand('cancel')"${disabled}>Остановить запуск</button>`:''}`;
     // Bind this render's owner/intent, never resolve a stale button against a new TP.
     if(cancelIntent){
         if($('tpCancelKeep'))$('tpCancelKeep').onclick=()=>tpCancelDismiss(state,cancelIntent);
@@ -1171,17 +1170,17 @@ async function tpShow(id,context='results') {
 }
 async function tpList() {
     tpOpen(null,{entry:'list'});const state=TP;if(state.pending)return;state.busy=true;state.view='list';
-    $('mTitle').textContent='Пакеты заданий';
-    state.root.innerHTML='<p role="status">Загружаю пакеты…</p>';$('mActs').innerHTML='';
+    $('mTitle').textContent='Запуски с разными данными';
+    state.root.innerHTML='<p role="status">Загружаем запуски…</p>';$('mActs').innerHTML='';
     try {
         const list=await api('/api/task-packages');if(!tpCurrent(state))return;
         if (!list.length) {
+            state.packageList=[];state.packageListFilter='all';
             const resume=typeof tpDraftResumeLink==='function'?tpDraftResumeLink():'';
-            if(resume){state.root.innerHTML=resume+'<p class="tp-readiness-meta">Принятых пакетов пока нет.</p>';return;}
-            state.busy=false;state.view='create';$('mTitle').textContent='Новый пакет';tpRender();return;
+            state.root.innerHTML=`<div class="tp-history-empty-state"><section class="tp-history-empty" aria-labelledby="tpHistoryEmptyTitle" role="status"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3 id="tpHistoryEmptyTitle">Запусков пока нет</h3><p>Выберите сценарий и телефоны, затем задайте данные для каждой строки.</p></div></section>${resume}</div>`;return;
         }
         state.packageList=list;state.packageListFilter='all';
         state.root.innerHTML=`${typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}<div id="tpPackageList">${tpPackageListMarkup(list,'all',S.scenarios)}</div>`;
     }catch(e){if(tpCurrent(state))state.root.innerHTML=`<p role="alert" class="tp-error">${esc(e.message)}</p><button onclick="tpList()">Повторить</button>`;}
-    finally {if(tpCurrent(state) && state.view==='list'){state.busy=false;$('mActs').innerHTML='<button class="primary" onclick="tpOpen()">Новый пакет</button>';}}
+    finally {if(tpCurrent(state) && state.view==='list'){state.busy=false;$('mActs').innerHTML='<button onclick="tpOpen()">Импортировать CSV</button><button class="primary" onclick="openRunDialog({dataMode:true})">Новый запуск</button>';}}
 }

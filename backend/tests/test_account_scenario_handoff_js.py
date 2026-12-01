@@ -164,3 +164,63 @@ c.openRunDialog({scenario:'vk',serials:['A']});assert.equal(nodes.rdParameters.h
 assert.equal(calls[1].scenario,'vk');assert.deepEqual(Array.from(calls[1].handoff.serials),['A']);assert.equal(calls[1].handoff.accountTargets,undefined);
 console.log('DONE');
 ''')
+
+
+def test_account_first_table_keeps_identity_errors_and_distinct_accessible_targets():
+    run_js(r'''
+A.loaded=true;A.items=[{id:'one',serial:'A',platform:'vk',login:'First account'},{id:'two',serial:'A',platform:'vk',login:'Second account'}];
+const schema={message:{type:'string',label:'Сообщение'}};c.S.scenarios[0].params=schema;
+const grid=c.tpDraftBuild({scenario:'vk',schema,accountTargets:[{account_id:'one',serial:'A',platform:'vk'},{account_id:'two',serial:'A',platform:'vk'}],devices:[{serial:'A',name:'Phone A'}]});
+const state={scenario:'vk',grid,...c.tpDraftPayload(grid),preview:{valid:false,rows:[{row_id:'1',errors:[{column:'account_id',message:'Binding mismatch'}]},{row_id:'2',errors:[]}]}};
+c.tpErrorText=errors=>errors.map(e=>e.message).join(' · ');
+const before=c.tpDraftPayload(grid),html=c.tpDraftGridHtml(state);
+assert.ok(html.includes('scope="col">Аккаунт'));assert.ok(html.indexOf('scope="col">Аккаунт')<html.indexOf('scope="col">Телефон'),'account identity must precede its device');
+assert.ok(html.includes('First account'));assert.ok(html.includes('Second account'));
+assert.ok(html.indexOf('First account')<html.indexOf('<strong>Phone A</strong>'));
+assert.ok(html.includes('value="one"'));assert.ok(html.includes(' readonly'));assert.ok(html.includes('Binding mismatch'));
+assert.equal((html.match(/id="tpDraftCell-0--1"/g)||[]).length,1,'account input duplicated after reordering');
+assert.match(html,/aria-label="First account[^"]*Сообщение"/);assert.match(html,/aria-label="Second account[^"]*Сообщение"/);
+assert.match(html,/aria-label="Проба: First account/);assert.match(html,/aria-label="Проба: Second account/);
+assert.deepEqual(c.tpDraftPayload(grid),before,'display order changed serialized binding');
+assert.ok(!JSON.stringify(grid).includes('First account'),'display label leaked into snapshot');
+A.items=[];assert.ok(c.tpDraftGridHtml(state).includes('<strong>one</strong>'),'missing current account must keep exact identity');
+console.log('DONE');
+''')
+
+
+def test_excluding_all_account_rows_gives_empty_selection_not_platform_mismatch():
+    run_js(r'''
+const grid=c.tpDraftBuild({scenario:'vk',schema:{},accountTargets:[{account_id:'one',serial:'A',platform:'vk'}]});
+const state={scenario:'vk',grid};c.TP=state;c.tpCurrent=()=>true;c.tpChange=()=>{};
+c.tpDraftExcludeAccount(0);
+assert.equal(grid.rows.length,0);assert.match(c.tpDraftAccountIssue(state),/строки исключены/);
+const html=c.tpDraftGridHtml(state);assert.ok(!html.includes('нужна одна платформа'));assert.ok(!html.includes('Закройте пакет'));
+assert.ok(!html.includes('tpOpen(TP.scenario)'),'empty account selection must not send user to CSV import');
+console.log('DONE');
+''')
+
+
+def test_readonly_account_table_has_no_edit_prompt_and_one_identity_disclosure():
+    run_js(r'''
+const handoff={scenario:'vk',schema:{},accountTargets:[{account_id:'one',serial:'A',platform:'vk'}],devices:[{serial:'A',name:'Phone A'}]};
+const state=c.tpDraftPrepare(null,'vk',{handoff},null),html=c.tpDraftGridHtml(state);
+assert.ok(html.includes('нет индивидуальных параметров'));assert.ok(!html.includes('Измените нужные ячейки'));
+assert.equal((html.match(/<details>/g)||[]).length,1,'account and phone identity should share one disclosure');
+assert.ok(html.includes('ID аккаунта'));assert.ok(html.includes('ID телефона'));assert.ok(html.includes('<code>A</code>'));
+assert.ok(!/<td class="tp-draft-phone">[\s\S]*?<details>[\s\S]*?<\/td>/.test(html),'phone cell adds a second disclosure');
+const restored=c.tpDraftPrepare(state,'vk',{resume:true},null);assert.ok(c.tpDraftGridHtml(restored).includes('Подготовка восстановлена'));
+console.log('DONE');
+''')
+
+
+def test_data_mode_prepares_phone_rows_without_dispatch_and_resets_on_normal_entry():
+    run_js(r'''
+c.tpOpen=(scenario,opts)=>calls.push({scenario,...opts});
+c.openRunDialog({scenario:'vk',serials:['A','B'],dataMode:true});
+assert.ok(nodes.mActs.innerHTML.includes('rdOpenTable()'));assert.ok(!nodes.mActs.innerHTML.includes('rdGo()'));
+assert.equal(nodes.rdParameters.hidden,true);assert.ok(nodes.rdWho.innerHTML.includes('Изменить телефоны'));
+c.rdGo();c.rdAutobind('vk');assert.equal(calls.length,0);
+c.rdOpenTable();assert.deepEqual(Array.from(calls[0].handoff.serials),['A','B']);assert.equal(calls[0].handoff.accountTargets,undefined);
+c.openRunDialog({scenario:'vk',serials:['A']});assert.ok(nodes.mActs.innerHTML.includes('rdGo()'));assert.equal(nodes.rdParameters.hidden,false);
+console.log('DONE');
+''')

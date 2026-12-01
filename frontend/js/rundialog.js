@@ -10,6 +10,7 @@
    задача и живёт в steptools.js. */
 
 const RD_LAST_KEY = 'farm.run.last';
+const RD_COMMAND_KEY = 'farm.run.pending-command.v1';
 const RD_PREFLIGHT_DEBOUNCE_MS = 150;
 const RD_PARAMETER_SETS_KEY = 'farm.run.parameter-sets.v1:';
 
@@ -250,6 +251,7 @@ function openRunDialog(opts) {
         return toast(t('schedule.scenario_missing', {name: opts.scenario}), 'bad');
     }
     RD.mode = Array.isArray(opts.accountTargets) ? 'accounts' : opts.mode || 'devices';
+    RD.dataMode = opts.dataMode === true;
     clearTimeout(RD.timer); ++RD.seq;
     if (RD.mode === 'groups') return rdGroupsOpen();
 
@@ -277,16 +279,16 @@ function openRunDialog(opts) {
     RD.checkKey = null;
     RD.submitting = false;
 
-    $('mTitle').textContent = RD.mode === 'accounts' ? 'Подготовить сценарий для аккаунтов' : 'Запуск сценария';
+    $('mTitle').textContent = RD.mode === 'accounts' ? 'Сценарий для выбранных аккаунтов' : RD.dataMode ? 'Запуск с разными данными' : 'Запуск сценария';
     $('mBody').innerHTML = `<div class="rd">
-      ${RD.mode === 'accounts' ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к таблице.</p>' : ''}
+      ${RD.mode === 'accounts' || RD.dataMode ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к данным для каждой строки.</p>' : ''}
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
             `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
       <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
-            ${RD.mode === 'accounts' ? 'hidden' : ''}>Разные данные для каждого телефона</button></div>
+            ${RD.mode === 'accounts' || RD.dataMode ? 'hidden' : ''}>Запустить с разными данными</button></div>
         <div id="rdPresets" class="rd-presets" hidden></div>
         <div id="rdParams" oninput="rdReadinessChanged()" onchange="rdReadinessChanged()"></div>
       </section>
@@ -302,7 +304,7 @@ function openRunDialog(opts) {
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
-      ${RD.mode === 'accounts' ? '<button class="primary" id="rdAccountTable" onclick="rdOpenTable()">Подготовить таблицу</button>' : '<button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>'}`;
+      ${RD.mode === 'accounts' || RD.dataMode ? '<button class="primary" id="rdAccountTable" onclick="rdOpenTable()">Подготовить данные</button>' : '<button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>'}`;
     modalSheet('wide');
     const sel = $('rdScen');
     // The callback belongs to this DOM owner, never the next opened dialog.
@@ -320,7 +322,7 @@ function rdScenarioChanged() {
     if (!sc) return;
     if (typeof rdMatchChanged === 'function') rdMatchChanged('scenario');
     store.set(RD_LAST_KEY, sc.key);
-    if ($('rdParameters')) $('rdParameters').hidden = RD.mode === 'accounts' && !Object.keys(sc.params || {}).length;
+    if ($('rdParameters')) $('rdParameters').hidden = (RD.mode === 'accounts' || RD.dataMode) && !Object.keys(sc.params || {}).length;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
     $('rdParams').innerHTML = paramsFormHtml(sc, preset, 'rd_');
     RD.parameterSet = ''; RD.parameterSetReview = false; RD.parameterSetEditor = false;
@@ -403,7 +405,7 @@ function rdRenderWho() {
       ${RD.who === 'tag' && tags.length ? `<select id="rdTag" aria-label="Тег" onchange="rdSetScope('tag',this.value)">${tags.map(tg =>
         `<option value="${esc(tg)}" ${tg === RD.tag ? 'selected' : ''}>${esc(tg)}</option>`).join('')}</select>` : ''}
       ${typeof rdMatchHtml === 'function' ? rdMatchHtml() : ''}
-      ${groups.length > 1 ? `<button type="button" class="sm ghost rd-group-mode" onclick="openRunDialog({mode:'groups'})" title="Открыть все группы фермы и назначить каждой свой сценарий">Разные сценарии по группам</button>` : ''}` : ''}</div>`;
+      ${groups.length > 1 && !RD.dataMode ? `<button type="button" class="sm ghost rd-group-mode" onclick="openRunDialog({mode:'groups'})" title="Открыть все группы фермы и назначить каждой свой сценарий">Разные сценарии по группам</button>` : ''}` : ''}</div>`;
     if (focusId && $(focusId)) $(focusId).focus();
     else if (focusAction) [...root.querySelectorAll('button[onclick]')]
         .find(b => b.getAttribute('onclick') === focusAction)?.focus();
@@ -489,7 +491,7 @@ function rdSetScope(field, value) {
 /* ------------------------------------------------- сводка готовности */
 
 function rdRefresh() {
-    if (RD.mode === 'accounts') { clearTimeout(RD.timer); ++RD.seq; rdReadinessInvalidate(); return; }
+    if (RD.mode === 'accounts' || RD.dataMode) { clearTimeout(RD.timer); ++RD.seq; rdReadinessInvalidate(); return; }
     clearTimeout(RD.timer);
     ++RD.seq;  // invalidate in-flight requests now, not after the debounce
     RD.check = null;
@@ -506,7 +508,7 @@ function rdSelectionKey() {
 }
 
 async function rdPreflight() {
-    if (RD.mode === 'accounts') return;
+    if (RD.mode === 'accounts' || RD.dataMode) return;
     const select = $('rdScen');
     if (!select || !$('modal').classList.contains('on')) return;
     const sc = rdScenario();
@@ -546,11 +548,12 @@ function rdRunnable() {
 }
 
 function rdRenderCheck() {
-    if (RD.mode === 'accounts') return;
+    if (RD.mode === 'accounts' || RD.dataMode) return;
     if ($('rdScen')?._rdAccepted) {
         if ($('rdGo')) { $('rdGo').disabled = true; $('rdGo').textContent = 'Запуск принят'; }
         return;
     }
+    if (rdCommandRender()) return;
     if (!RD.check && rdTargets().length) {
         rdReadinessRender();
         setHTML($('rdCheck'), `<div class="rd-empty">${esc(t('run.checking'))}</div>`);
@@ -598,7 +601,7 @@ function rdRenderCheck() {
 const RD_READINESS_TTL_MS = 30000;
 
 function rdReadinessScope() {
-    if (RD.mode === 'accounts') return null;
+    if (RD.mode === 'accounts' || RD.dataMode) return null;
     const repeat = $('rdRepeat')?.value;
     if (RD.mode === 'groups') {
         const groups = [...document.querySelectorAll('.grun select')].filter(sel => sel.value)
@@ -643,7 +646,7 @@ function rdReadinessChanged() {
 }
 
 function rdReadinessQueue() {
-    if (RD.mode === 'accounts') return;
+    if (RD.mode === 'accounts' || RD.dataMode) return;
     const box = $('rdReadiness');
     if (!box || !$('modal').classList.contains('on')) return;
     clearTimeout(box._timer);
@@ -707,6 +710,7 @@ function rdReadinessAcknowledge(value) {
 }
 
 function rdReadinessRender() {
+    if (RD.mode === 'devices' && rdCommandRender()) return;
     const box = $('rdReadiness');
     if (!box) return;
     const scope = rdReadinessScope(), result = rdReadinessFor();
@@ -892,7 +896,7 @@ function rdAutobindKey(platform, serials = rdTargets()) {
 }
 
 async function rdAutobind(platform) {
-    if (RD.mode === 'accounts') return;
+    if (RD.mode === 'accounts' || RD.dataMode) return;
     const select = $('rdScen');
     if (!select || !$('modal').classList.contains('on') || RD.submitting) return;
     const serials = rdTargets();
@@ -926,10 +930,127 @@ function rdParams() {
     return paramsRead(rdScenario(), 'rd_');
 }
 
+/* Keep only identity in durable storage: parameters may contain credentials.
+   Web Locks serialize reservation across tabs; unavailable storage/locks fail
+   closed instead of silently falling back to an unprotected submission. */
+function rdPendingCommand() {
+    return store.get(RD_COMMAND_KEY, null);
+}
+
+function rdUnconfirmedCommand() {
+    const select = $('rdScen');
+    const commandId = select?._rdCommandId || select?._rdRecoveryCommand;
+    return rdPendingCommand() || (commandId && !select._rdAccepted
+        ? {command_id: commandId} : null);
+}
+
+async function rdCommandClear(commandId) {
+    if (typeof navigator === 'undefined' || !navigator.locks?.request) return;
+    await navigator.locks.request(RD_COMMAND_KEY, () => {
+        if (rdPendingCommand()?.command_id === commandId) store.set(RD_COMMAND_KEY, null);
+    });
+}
+
+function rdCommandErrorCode(error) {
+    try { return JSON.parse(error.message).code || ''; } catch (_) { return ''; }
+}
+
+function rdCommandReceipt(res, commandId) {
+    return res?.ok === true && res.command_id === commandId
+        && typeof res.batch === 'string' && res.batch
+        && Array.isArray(res.jobs) && res.jobs.length
+        && res.jobs.every(job => typeof job?.id === 'string' && job.id && job.batch === res.batch);
+}
+
+function rdCommandRender() {
+    if (RD.mode !== 'devices' || RD.dataMode) return false;
+    const pending = rdUnconfirmedCommand(), select = $('rdScen'), go = $('rdGo');
+    if (!pending || !select || !go || select._rdAccepted) return false;
+    if (select._rdRetryCommand && select._rdRetryCommand === pending.command_id && !RD.submitting) return false;
+    go.disabled = RD.submitting;
+    go.textContent = RD.submitting ? 'Проверяю отправленный запуск…' : 'Проверить отправленный запуск';
+    const error = $('rdFormError');
+    if (error) {
+        error.hidden = false;
+        error.textContent = select._rdCommandMessage
+            || 'Есть отправленный запуск без подтверждённого результата. Сначала проверьте его; новая команда не будет отправлена.';
+    }
+    return true;
+}
+
+async function rdRecoveredReceipt(res, select, isCurrent) {
+    // The durable receipt contains identity only. A matching command ID does
+    // not prove that this owner's payload won a race with another tab.
+    // Fetch authoritative metadata only for the existing one-job consumer.
+    const acceptReceipt = select._rdAcceptReceiptId === res.command_id ? select._rdAcceptReceipt : null;
+    if (acceptReceipt && res.jobs.length === 1) {
+        try {
+            const identity = res.jobs[0];
+            const job = await api('/api/jobs/' + encodeURIComponent(identity.id));
+            if (job?.id === identity.id && job.batch === res.batch && job.serial === identity.serial
+                && typeof job.scenario_key === 'string' && job.params && typeof job.params === 'object'
+                && !Array.isArray(job.params)) {
+                await acceptReceipt({...res, jobs: [job]}, true);
+                return;
+            }
+        } catch (_) { /* The run is accepted; missing metadata cannot authorize a retry. */ }
+    }
+    if (isCurrent()) {
+        toast('Запуск найден. Результат доступен в запусках.', 'ok');
+        closeModal();
+        showRuns(res.batch);
+    }
+}
+
+async function rdRecoverCommand(pending, select = $('rdScen')) {
+    if (RD.mode !== 'devices' || RD.dataMode || RD.submitting || !select) return;
+    const view = S.view;
+    const current = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view;
+    RD.submitting = true;
+    select._rdRetryCommand = null;
+    select._rdRecoveryCommand = pending.command_id;
+    rdCommandRender();
+    try {
+        if (typeof pending.command_id !== 'string' || !pending.command_id) throw Error('Повреждена запись отправленного запуска. Проверьте журнал запусков.');
+        const res = await api('/api/run/commands/' + encodeURIComponent(pending.command_id));
+        if (!rdCommandReceipt(res, pending.command_id)) throw Error('Сервер не подтвердил результат запуска. Повторите проверку.');
+        await rdCommandClear(pending.command_id);
+        select._rdAccepted = true;
+        // Reopened owners do not inherit callbacks or submitted parameters.
+        await rdRecoveredReceipt(res, select, current);
+    } catch (error) {
+        if (!current()) return;
+        if (error.status === 404) {
+            select._rdRetryCommand = pending.command_id;
+            select._rdCommandMessage = 'Сервер пока не нашёл команду. Проверьте параметры и нажмите запуск для повторной отправки с тем же ID. Новая команда не создаётся.';
+        } else if (error.status === 400 && rdCommandErrorCode(error) === 'run_command_rejected') {
+            // The server retains a rejected receipt only when no job was queued.
+            await rdCommandClear(pending.command_id);
+            select._rdCommandId = null;
+            select._rdRecoveryCommand = null;
+            select._rdAcceptReceipt = null;
+            select._rdAcceptReceiptId = null;
+            if (!current()) return;
+            select._rdCommandMessage = 'Сервер отклонил запуск до постановки задач. Исправьте данные и повторите запуск.';
+        } else {
+            select._rdCommandMessage = 'Исход отправки пока неизвестен. Повторная отправка заблокирована. Проверьте запуск ещё раз или откройте «Запуски».';
+        }
+        const node = $('rdFormError');
+        if (node) { node.hidden = false; node.textContent = select._rdCommandMessage; }
+    } finally {
+        if ($('rdScen') === select) {
+            RD.submitting = false;
+            if ($('modal').classList.contains('on')) rdRenderCheck();
+        }
+    }
+}
+
 async function rdGo() {
-    if (RD.mode === 'accounts') return;
+    if (RD.mode === 'accounts' || RD.dataMode) return;
     const sc = rdScenario();
     if (!sc || RD.submitting || $('rdScen')?._rdAccepted) return;
+    const pending = rdUnconfirmedCommand();
+    if (pending && (!$('rdScen')._rdRetryCommand || $('rdScen')._rdRetryCommand !== pending.command_id)) return rdRecoverCommand(pending);
     if (!rdPresetReady()) return;
     if (RD.checkKey !== rdSelectionKey()) {
         rdRefresh();
@@ -973,26 +1094,16 @@ async function rdGo() {
     const isCurrent = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view;
     const submitted = JSON.parse(JSON.stringify({scenario:sc.key, serials, params, repeat,
         ...(trial ? {trial_serial:trial.first} : {})}));
-    let res;
-    try {
-        try {
-            /* С пробой сервер сам запустит остальных, когда она пройдёт. */
-            res = await post('/api/run', submitted);
-            if (res?.ok === true) select._rdAccepted = true;
-        } catch (e) {
-            if ($('rdScen') === select && error) {
-                error.hidden = false;
-                error.textContent = e.message;
-            } else toast(e.message, 'bad');
-            return;
-        }
+    let callbackCommandId = null;
+    const acceptReceipt = async (res, recovered = false) => {
         if (isCurrent()) {
-            if (trial) toast(t('run.proba_poshla', {name: rdName(trial.first), n: trial.rest.length}), 'ok');
+            if (recovered) toast('Запуск найден. Результат доступен в запусках.', 'ok');
+            else if (trial) toast(t('run.proba_poshla', {name: rdName(trial.first), n: trial.rest.length}), 'ok');
             else toast(`${sc.name}: запущено на ${serials.length} тел.`, 'ok');
         }
         // Receipt consumers cannot turn a successful submission into a retryable
         // form error. Keep ordinary navigation when they decline or cannot track it.
-        if (onAccepted && res?.ok === true && typeof res.batch === 'string' && res.batch
+        if (onAccepted && callbackCommandId && callbackCommandId === res?.command_id && res?.ok === true && typeof res.batch === 'string' && res.batch
             && Array.isArray(res.jobs) && res.jobs.length
             && res.jobs.every(job => typeof job?.id === 'string' && job.id && job.batch === res.batch)) {
             try {
@@ -1006,6 +1117,56 @@ async function rdGo() {
         if (!isCurrent()) return;
         closeModal();
         showRuns(res.batch);
+    };
+    try {
+        if (typeof navigator === 'undefined' || !navigator.locks?.request
+            || typeof crypto === 'undefined' || !crypto.randomUUID) {
+            throw Error('Для безопасного запуска нужен браузер с Web Locks и защищённое соединение (HTTPS или localhost).');
+        }
+        const reservation = await navigator.locks.request(RD_COMMAND_KEY, () => {
+            if (!isCurrent()) return null;
+            const existing = rdUnconfirmedCommand();
+            if (existing && (!select._rdRetryCommand || select._rdRetryCommand !== existing.command_id)) return {recover: existing};
+            const commandId = existing?.command_id || crypto.randomUUID();
+            select._rdRetryCommand = null;
+            store.set(RD_COMMAND_KEY, {command_id: commandId});
+            if (rdPendingCommand()?.command_id !== commandId) {
+                throw Error('Не удалось сохранить ID запуска в браузере. Разрешите локальное хранилище и повторите. Задачи не отправлены.');
+            }
+            return {commandId, retry: !!existing};
+        });
+        if (!reservation || !isCurrent()) return;
+        if (reservation.recover) {
+            RD.submitting = false;
+            return await rdRecoverCommand(reservation.recover, select);
+        }
+        submitted.command_id = reservation.commandId;
+        // Freeze the first submitted scope/callback. A 404 retry may carry
+        // edited fields, but cannot rewrite the original consumer's evidence.
+        if (select._rdAcceptReceiptId !== reservation.commandId) {
+            select._rdAcceptReceipt = null;
+            select._rdAcceptReceiptId = null;
+        }
+        callbackCommandId = reservation.commandId;
+        if (!reservation.retry && onAccepted) {
+            select._rdAcceptReceipt = acceptReceipt;
+            select._rdAcceptReceiptId = callbackCommandId;
+        }
+        select._rdCommandId = reservation.commandId;
+        /* С пробой сервер сам запустит остальных, когда она пройдёт. */
+        const res = await post('/api/run', submitted);
+        if (!rdCommandReceipt(res, reservation.commandId)) throw Error('Сервер не подтвердил результат запуска. Проверьте отправленный запуск.');
+        select._rdAccepted = true;
+        await rdCommandClear(reservation.commandId);
+        if (reservation.retry) await rdRecoveredReceipt(res, select, isCurrent);
+        else await acceptReceipt(res);
+    } catch (e) {
+        if ($('rdScen') === select && error) {
+            error.hidden = false;
+            error.textContent = e.message;
+            if (rdPendingCommand()) select._rdCommandMessage = 'Ответ на отправку не получен или не подтверждён. Сначала проверьте отправленный запуск; повторной отправки не будет.';
+        } else toast(e.message, 'bad');
+
     } finally {
         if ($('rdScen') === select) {
             RD.submitting = false;

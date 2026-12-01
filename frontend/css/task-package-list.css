@@ -28,3 +28,11 @@
  .tp-package-list-counts dt {overflow-wrap:anywhere}
  .tp-package-list .tp-package-list-open {justify-self:stretch;margin-top:var(--s1)}
 }
+
+/* Empty history has one compact explanation, with the saved draft as a secondary action. */
+.tp-history-empty-state {display:grid;align-content:start;gap:var(--s4);min-width:0}
+.tp-history-empty {display:flex;align-items:flex-start;gap:var(--s3);padding-block:var(--s2);min-width:0}
+.tp-history-empty>.ic {width:32px;height:32px;flex:none;color:var(--dim)}
+.tp-history-empty>div {display:grid;gap:var(--s1);min-width:0;max-width:52ch}
+.tp .tp-history-empty h3 {font-size:var(--fs-3);font-weight:600;line-height:1.4;margin:0}
+.tp .tp-history-empty p {font-size:var(--fs-2);line-height:1.5;color:var(--text2);margin:0}

@@ -53,7 +53,7 @@ let p=c.tpPackageListProject(pkg({cancelled:true,execution_summary:summary(1,0,1
 assert.equal(p.state,'cancelled');assert.equal(p.counts.active,1);assert.equal(p.needsAction,false);assert.equal(p.context,'results');
 assert.ok(p.label.includes('Останов'));assert.ok(!p.label.includes('заверш'));
 p=c.tpPackageListProject(pkg({cancelled:true,execution_summary:summary(1,1,0,1,1)}));assert.equal(p.label,'Остановка запрошена');
-p=c.tpPackageListProject(pkg({cancelled:true,execution_summary:null}));assert.equal(p.state,'cancelled');assert.equal(p.counts,null);assert.notEqual(p.label,'Пакет остановлен');
+p=c.tpPackageListProject(pkg({cancelled:true,execution_summary:null}));assert.equal(p.state,'cancelled');assert.equal(p.counts,null);assert.notEqual(p.label,'Запуск остановлен');
 ''')
 
 
@@ -91,7 +91,7 @@ assert.ok(html.includes('aria-pressed="true"'));assert.ok(html.includes('Без 
 assert.ok(html.includes('Посмотреть проблему'));assert.ok(html.includes('К следующему этапу'));assert.ok(html.includes('Посмотреть результат'));
 assert.ok(!/tp(Start|Dispatch|Command)|\/start|\/accept/.test(html));
 html=c.tpPackageListMarkup(rows,'action',[]);assert.equal((html.match(/data-package=/g)||[]).length,3);assert.ok(!html.includes('data-package="0123456789abcdef0123456789abcdef"'));
-html=c.tpPackageListMarkup([pkg()],'action',[]);assert.ok(html.includes('Нет пакетов, требующих действия'));assert.equal((html.match(/data-package=/g)||[]).length,0);
+html=c.tpPackageListMarkup([pkg()],'action',[]);assert.ok(html.includes('Нет запусков, требующих действия'));assert.equal((html.match(/data-package=/g)||[]).length,0);
 html=c.tpPackageListMarkup([pkg({created_at:'bad',package_id:'\" onclick="evil',scenario:'<script>'})],'all',[]);
 assert.ok(html.includes('Дата неизвестна'));assert.ok(!html.includes('<script>'));assert.ok(!html.includes('onclick="evil'));assert.ok(html.includes('disabled'));
 ''')
@@ -152,8 +152,10 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
  assert.equal(c.window.TP,current);assert.equal(oldList.packageList,undefined);assert.equal(nodes.tpRoot.innerHTML,before);
  request=c.tpShow('a'.repeat(32),'attention');const oldDetail=c.window.TP;c.tpOpen('demo',{fresh:true});const focusCount=focus.length;reply(detail({rows:[row('1','failed')]}));await request;
  assert.equal(oldDetail.package,null);assert.equal(focus.length,focusCount);assert.equal(c.window.TP.package,null);
- // With no draft, the existing empty-list route still opens package preparation.
- request=c.tpList();reply([]);await request;assert.equal(c.window.TP.view,'create');assert.equal(nodes.mTitle.textContent,'Новый пакет');
+ // Empty history stays an empty history; native preparation is primary, CSV stays optional.
+ request=c.tpList();reply([]);await request;assert.equal(c.window.TP.view,'list');assert.equal(nodes.mTitle.textContent,'Запуски с разными данными');
+ assert.ok(nodes.tpRoot.innerHTML.includes('Запусков пока нет'));assert.ok(!nodes.tpRoot.innerHTML.includes('tpCsvFile'));
+ assert.ok(nodes.mActs.innerHTML.includes('openRunDialog('));assert.ok(nodes.mActs.innerHTML.includes('Импортировать CSV'));
  // Recovery takes precedence over both destinations; the exact command is not resubmitted.
  const command={action:'start',package_id:'a'.repeat(32),payload:{command_id:'unchanged',manifest_revision:'r'}};
  c.tpPendingSave(command);const readCount=reads.length;

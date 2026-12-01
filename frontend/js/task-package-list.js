@@ -17,7 +17,7 @@ function tpPackageListProject(value) {
         context:'results',action:'Посмотреть результат',counts,nextCount:0};
     const status=(state,label,needsAction,context,action)=>({...result,state,label,needsAction,context,action});
     // Cancellation is independent of evidence completeness; in-flight work stays visible.
-    if(pkg.cancelled===true)return status('cancelled',!counts || counts.active || counts.unknown?'Остановка запрошена':'Пакет остановлен',false,'results','Посмотреть результат');
+    if(pkg.cancelled===true)return status('cancelled',!counts || counts.active || counts.unknown?'Остановка запрошена':'Запуск остановлен',false,'results','Посмотреть результат');
     if(!counts || pkg.cancelled!==false || typeof pkg.can_start!=='boolean'
         || typeof pkg.snapshot_available!=='boolean'
         || !['available','restorable','unavailable','completed'].includes(pkg.snapshot_state)
@@ -54,14 +54,14 @@ function tpPackageListMarkup(items,filter='all',scenarios=[]) {
     const visible=actionOnly?rows.filter(row=>row.projection.needsAction):rows;
     const names=Array.isArray(scenarios)?scenarios:[];
     return `<div class="tp-package-list">
-      <div class="tp-package-list-filters" role="group" aria-label="Показать пакеты">
+      <div class="tp-package-list-filters" role="group" aria-label="Показать запуски">
         <button type="button" id="tpPackageListFilter-all" aria-pressed="${!actionOnly}" onclick="tpPackageListFilter('all')">Все · ${rows.length}</button>
         <button type="button" id="tpPackageListFilter-action" aria-pressed="${actionOnly}" onclick="tpPackageListFilter('action')">Требуют действия · ${actionCount}</button>
       </div>
       ${visible.length?`<ul class="tp-package-list-items">${visible.map(({pkg,projection:p})=>{
           const id=typeof pkg.package_id==='string'?pkg.package_id:'';
           const validId=/^[a-f0-9]{32}$/.test(id);
-          const title=names.find(s=>s && s.key===pkg.scenario)?.name || (typeof pkg.scenario==='string'?pkg.scenario:'') || 'Пакет заданий';
+          const title=names.find(s=>s && s.key===pkg.scenario)?.name || (typeof pkg.scenario==='string'?pkg.scenario:'') || 'Запуск сценария';
           const shortId=validId?id.slice(0,8):'ID неизвестен';
           const c=p.counts;
           return `<li class="tp-package-list-card" data-state="${p.state}">
@@ -70,7 +70,7 @@ function tpPackageListMarkup(items,filter='all',scenarios=[]) {
             ${c?`<dl class="tp-package-list-counts">${[['clean','Без замечаний'],['active','В работе'],['attention','Требуют внимания'],['pending','Осталось']].filter(([key])=>c[key]>0).map(([key,label])=>`<div${key==='attention'?' class="tp-package-list-attention"':''}><dt>${label}</dt><dd>${c[key]}</dd></div>`).join('')}</dl>`:'<p class="tp-package-list-meta">Нет сводки выполнения</p>'}
             <button type="button" class="tp-package-list-open" data-package="${escape(id)}" data-context="${p.context}" onclick="tpShow(this.dataset.package,this.dataset.context)" aria-label="${escape(p.action+': '+title+', '+shortId)}"${validId?'':' disabled'}>${p.action}${p.nextCount?` · ${p.nextCount}`:''}</button>
           </li>`;
-      }).join('')}</ul>`:`<p class="tp-package-list-empty" role="status">${actionOnly?'Нет пакетов, требующих действия.':'Принятых пакетов пока нет.'}</p>`}
+      }).join('')}</ul>`:`<p class="tp-package-list-empty" role="status">${actionOnly?'Нет запусков, требующих действия.':'Запусков пока нет.'}</p>`}
     </div>`;
 }
 function tpPackageListFilter(value) {

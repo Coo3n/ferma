@@ -123,7 +123,7 @@ CASES = {
  for(const mode of ['all','waves'])for(const status of ['running','held','cancelling','cancelled']){
   const data=pkg();data.rollout_mode=mode;data.cancelled=true;data.rows.forEach(r=>r.status=status);c.tpHydratePackage(state,data);c.tpRender();
   assert.ok(!stop(),'cancelled '+status+' shows stop');assert.ok(!$('mActs').innerHTML.includes('tpPrepareCommand'));
-  assert.match(state.root.innerHTML,status==='cancelled'?/Пакет остановлен/:/Остановка запрошена/);
+  assert.match(state.root.innerHTML,status==='cancelled'?/Запуск остановлен/:/Остановка запрошена/);
  }
  c.tpHydratePackage(state,pkg());await c.tpCommand('cancel');const completed=$('tpCancelConfirm').onclick;
  state.package.rows.forEach(r=>r.status='passed');await completed();assert.equal(requests.length,0,'finished work dispatched cancel');

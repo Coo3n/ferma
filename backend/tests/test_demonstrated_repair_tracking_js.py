@@ -15,14 +15,14 @@ def run_js(script):
 RUN = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let visible=true,resolve,values={text:'Saved'},callbacks=[],runs=[],toasts=[];
-const nodes={};
+const nodes={},storage=new Map();let commandSeq=0;
 const node=id=>({id,value:'',hidden:true,disabled:false,innerHTML:'',textContent:'',setAttribute(){},removeAttribute(){}});
 for(const id of ['mTitle','mBody','mActs','rdScen','rdGo','rdRepeat','rdFormError','rdTrialRow'])nodes[id]=node(id);
 nodes.modal={classList:{contains:()=>visible}};
-const c={window:{},setTimeout,clearTimeout,S:{scenarios:[{key:'copy',name:'Copy',params:{}}],devices:[{serial:'phone',online:true}],selected:new Set(),hidden:new Set()},
- FLEET:{},$:id=>nodes[id],t:x=>x,esc:String,store:{get:(k,d)=>d,set(){}},
+const c={window:{},setTimeout,clearTimeout,navigator:{locks:{request:async(key,fn)=>fn()}},crypto:{randomUUID:()=>`ordinary-${++commandSeq}`},S:{scenarios:[{key:'copy',name:'Copy',params:{}}],devices:[{serial:'phone',online:true}],selected:new Set(),hidden:new Set()},
+ FLEET:{},$:id=>nodes[id],t:x=>x,esc:String,store:{get:(k,d)=>storage.has(k)?JSON.parse(storage.get(k)):d,set:(k,v)=>storage.set(k,JSON.stringify(v))},
  modalSheet(){},openModal(){visible=true},closeModal(){visible=false},showRuns:b=>runs.push(b),toast:(...a)=>toasts.push(a),
- paramsRead:()=>values,post:()=>new Promise(r=>resolve=r)};
+ paramsRead:()=>values,post:(url,payload)=>new Promise(r=>resolve=data=>r({...data,command_id:payload.command_id}))};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/rundialog.js','utf8'),c);
 c.rdScenarioChanged=()=>{};c.rdRenderCheck=()=>{};
 // These tests isolate accepted-run receipts after readiness; full gate is covered in test_run_readiness_js.
@@ -38,15 +38,15 @@ def test_accepted_callback_snapshots_owner_and_scope_and_keeps_default_navigatio
     run_js(RUN + r'''
 (async()=>{
  open((res,scope)=>{callbacks.push([res,scope]);return false});
- const pending=c.rdGo();values.text='Changed while submitting';resolve(receipt);await pending;
+ const pending=c.rdGo();await new Promise(setImmediate);values.text='Changed while submitting';resolve(receipt);await pending;
  assert.equal(callbacks.length,1,'accepted run did not notify its caller');
  assert.equal(callbacks[0][1].params.text,'Saved','scope mutated after submission');
  assert.equal(callbacks[0][1].scenario,'copy');assert.deepEqual(Array.from(callbacks[0][1].serials),['phone']);
  assert.equal(callbacks[0][1].repeat,1);assert.deepEqual(runs,['batch']);
- values={text:'Saved'};open((res,scope,owner)=>{callbacks.push(['old',owner.isCurrent()]);return true});const old=c.rdGo();
+ values={text:'Saved'};open((res,scope,owner)=>{callbacks.push(['old',owner.isCurrent()]);return true});const old=c.rdGo();await new Promise(setImmediate);
  open(()=>{callbacks.push('new');return true});resolve(receipt);await old;
  assert.deepEqual(callbacks[1],['old',false],'stale receipt must reach its captured callback without UI ownership');assert.equal(visible,true);
- open((res,scope,owner)=>{callbacks.push(['closed',owner.isCurrent()])});const closed=c.rdGo();visible=false;resolve(receipt);await closed;
+ open((res,scope,owner)=>{callbacks.push(['closed',owner.isCurrent()])});const closed=c.rdGo();await new Promise(setImmediate);visible=false;resolve(receipt);await closed;
  assert.deepEqual(callbacks[2],['closed',false],'closed dialog lost accepted receipt');
 })().catch(e=>{console.error(e);process.exit(1)});
 ''')
@@ -55,11 +55,11 @@ def test_accepted_callback_snapshots_owner_and_scope_and_keeps_default_navigatio
 def test_callback_failure_cannot_turn_an_accepted_run_into_submission_failure():
     run_js(RUN + r'''
 (async()=>{
- open(async()=>{throw Error('tracker failed')});const pending=c.rdGo();resolve(receipt);await pending;
+ open(async()=>{throw Error('tracker failed')});const pending=c.rdGo();await new Promise(setImmediate);resolve(receipt);await pending;
  assert.deepEqual(runs,['batch']);assert.equal(visible,false);
  assert.equal(nodes.rdFormError.textContent,'','accepted run shown as submission error');
  assert(toasts.some(([s])=>s.includes('принят')),'must explain receipt tracking failure without offering run retry');
- open(()=>{callbacks.push('bad')});const invalid=c.rdGo();resolve({ok:true,batch:'batch',jobs:[]});await invalid;
+ open(()=>{callbacks.push('bad')});const invalid=c.rdGo();await new Promise(setImmediate);resolve({ok:true,batch:'batch',jobs:[]});await invalid;
  assert.equal(callbacks.length,0,'malformed receipt delivered as accepted');
 })().catch(e=>{console.error(e);process.exit(1)});
 ''')
@@ -68,8 +68,8 @@ def test_callback_failure_cannot_turn_an_accepted_run_into_submission_failure():
 def test_waiting_callback_does_not_unlock_accepted_submission_for_second_click():
     run_js(RUN + r'''
 (async()=>{
- let finish;open(()=>new Promise(r=>finish=r));const pending=c.rdGo();resolve(receipt);
- for(let i=0;i<5;i++)await Promise.resolve();
+ let finish;open(()=>new Promise(r=>finish=r));const pending=c.rdGo();await new Promise(setImmediate);resolve(receipt);
+ await new Promise(setImmediate);
  assert.equal(nodes.rdGo.disabled,true,'accepted submission unlocked during callback');
  assert.equal(c.window.RD.submitting,true);finish(false);await pending;
  assert.deepEqual(runs,['batch']);
@@ -213,7 +213,7 @@ def test_late_receipt_never_overwrites_a_newer_saved_candidate():
 def test_navigation_during_submit_cannot_enable_accepted_form_for_resubmission():
     run_js(RUN + r'''
 (async()=>{
- open(()=>false);c.rdRenderCheck=()=>{nodes.rdGo.disabled=false};const pending=c.rdGo();c.S.view='fleet';resolve(receipt);await pending;
+ open(()=>false);c.rdRenderCheck=()=>{nodes.rdGo.disabled=false};const pending=c.rdGo();await new Promise(setImmediate);c.S.view='fleet';resolve(receipt);await pending;
  assert.equal(nodes.rdGo.disabled,true);const before=runs.length;
  let second=0;c.post=async()=>{second++;return receipt};await c.rdGo();
  assert.equal(second,0,'accepted form submitted again after navigation');assert.equal(runs.length,before);
