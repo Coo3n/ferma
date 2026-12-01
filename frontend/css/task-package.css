@@ -319,3 +319,19 @@
  .tp-results-table tbody>tr {padding:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel)}
  .tp-results-table td:first-child {padding-bottom:var(--s2);border-bottom:1px solid var(--line);font-weight:550}
 }
+
+/* Import starts with the task and file; format controls are secondary. */
+.tp-import-scenario {grid-template-columns:minmax(0,1fr)}
+.tp-csv-file {padding:var(--s3);background:var(--well);border-radius:var(--r2)}
+.tp-import-visual {display:flex;align-items:center;gap:var(--s3);min-width:0}
+.tp-import-visual svg {width:112px;height:64px;flex:none;fill:none;stroke:var(--text2);stroke-width:1.5}
+.tp-import-visual .tp-import-arrow {stroke:var(--accent)}
+.tp-import-visual span {display:grid;gap:var(--s1);min-width:0;overflow-wrap:anywhere}
+.tp-import-visual small {font-size:var(--fs-2);color:var(--text2)}
+.tp-paste>label {margin-block:var(--s2)}
+@media(max-width:480px){.tp-import-visual svg{width:80px;height:48px}.tp-import-visual{gap:var(--s2)}}
+
+.tp-csv-file {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s2) var(--s3)}
+.tp-csv-file>.tp-readiness-meta {grid-column:1/-1}
+.tp-csv-file .tp-csv-picker {justify-content:flex-end}
+@media(max-width:480px){.tp-csv-file{grid-template-columns:minmax(0,1fr)}.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
