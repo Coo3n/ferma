@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-01T08:42:39+00:00",
+  "scope": "offline composition plumbing only; synthetic evidence/model/device sink",
+  "not_measured": [
+    "model quality",
+    "HTTP attempts",
+    "tokens",
+    "operator time",
+    "device latency",
+    "external outcome"
+  ],
+  "isolation": {
+    "farm_environment_before_import": true,
+    "temporary_fixture_storage": true,
+    "network_and_process_execution": "blocked",
+    "writes_outside_temp": "blocked",
+    "prohibited_attempts": 0
+  },
+  "host": {
+    "python": "3.11.15",
+    "platform": "darwin",
+    "machine": "arm64"
+  },
+  "script_sha256": "2d84ae1d71ace121c53f1ed96ea2667f1940bffbf69e952639506e743b257fe3",
+  "source_sha256": {
+    "ai_blocks.py": "c6fc7b649b29e5be16a126b9418c8c7328d77d17f2f32338d40b17c4e957dc17",
+    "recorder/codegen.py": "545c51f38618024e4eb2460cc17a5af3cda299fe7a8d41bbb8d90c718b2e7ecb",
+    "block_catalog.py": "9b92bfa2601578bddb8f0302bf2d393338ce9adf44dffd69b3c78ec79651f4c3",
+    "execution.py": "d1ad3375273d306d9d742aeb98a550e0c1330ea149feb37fc7f09d6812198a50",
+    "recorder/save.py": "82486dd8a92858379973e5ca846f5ebec324d6362733d145a7a7247834cb3038",
+    "recorder/steps.py": "f8c1cc94ad21d4667b8de91f27c1ab27496d1a5634b698c7051194ba6ee520e3",
+    "config.py": "cb6c69f5c03eb9722f295c0c47d73a7fd4242b99a93437c53e190961a1bccb6a",
+    "block_verification.py": "9b1f1ce24ba61a6b85155a85aa910467c8490c77d4db9cd282e34f689b06c070"
+  },
+  "results": [
+    {
+      "selected_blocks": 1,
+      "expanded_steps": 10,
+      "fixture_library_blocks": 12,
+      "samples": 5,
+      "local_draft_samples_ms": [
+        29.967,
+        26.037,
+        25.156,
+        25.392,
+        24.83
+      ],
+      "planner_calls_per_draft": 1.0,
+      "prompt_utf8_bytes": 731,
+      "local_draft_median_ms": 25.392,
+      "local_draft_min_ms": 24.83,
+      "local_draft_max_ms": 29.967,
+      "stub_replays": 20,
+      "stub_key_invocations": 200,
+      "additional_planner_calls_during_stub_replay": 0
+    },
+    {
+      "selected_blocks": 6,
+      "expanded_steps": 60,
+      "fixture_library_blocks": 12,
+      "samples": 5,
+      "local_draft_samples_ms": [
+        35.649,
+        35.463,
+        37.541,
+        35.644,
+        35.789
+      ],
+      "planner_calls_per_draft": 1.0,
+      "prompt_utf8_bytes": 1106,
+      "local_draft_median_ms": 35.649,
+      "local_draft_min_ms": 35.463,
+      "local_draft_max_ms": 37.541,
+      "stub_replays": 20,
+      "stub_key_invocations": 1200,
+      "additional_planner_calls_during_stub_replay": 0
+    },
+    {
+      "selected_blocks": 12,
+      "expanded_steps": 120,
+      "fixture_library_blocks": 12,
+      "samples": 5,
+      "local_draft_samples_ms": [
+        46.056,
+        51.749,
+        60.985,
+        53.797,
+        57.277
+      ],
+      "planner_calls_per_draft": 1.0,
+      "prompt_utf8_bytes": 1560,
+      "local_draft_median_ms": 53.797,
+      "local_draft_min_ms": 46.056,
+      "local_draft_max_ms": 60.985,
+      "stub_replays": 20,
+      "stub_key_invocations": 2400,
+      "additional_planner_calls_during_stub_replay": 0
+    }
+  ]
+}

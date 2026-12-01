@@ -256,6 +256,7 @@ const W = {
     open: false, stage: 0, key: null, name: '', steps: [], recipe: null,
     saved: false, dirty: false, version: null, editSeq: 0, req: {}, rid: 0, session: 0, phoneSeq: 0,
     task: '', serial: '', questions: null, answers: [], needsScreen: false, notes: [],
+    draftInputSeq: 0, draftFailure: null, settingsRecovery: null,
     findings: null, dropped: 0, reviewMsg: '',
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
@@ -317,6 +318,62 @@ async function aiCall(method, path, body) {
 
 const aiGet = p => aiCall('GET', p);
 const aiPost = (p, b) => aiCall('POST', p, b === undefined ? {} : b);
+
+function aiDraftConnectionError(error) {
+    const message = String(error?.message || '');
+    // /draft wraps provider failures in 502; HTTP status alone also covers recipe errors.
+    return /^(?:нейросеть не ответила:\s*)?нейросеть (?:ответила ошибкой (?:401|403|404)\b|недоступна:)/i.test(message)
+        || /^(?:сначала укажите адрес нейросети в настройках|адрес нейросети должен начинаться с http)/i.test(message);
+}
+
+function aiDraftInputSnapshot() {
+    return JSON.stringify([W.task, W.serial, W.phoneSeq, W.useBlocks, W.blockKeys,
+        (W.blocks || []).filter(b => (W.blockKeys || []).includes(b.key)).map(b => [b.key, b.eligible, b.bundle_revision]),
+        W.questions, W.answers]);
+}
+
+function aiRecoveryCurrent(failure) {
+    return !!failure && W.open && W.stage === 0 && W.draftFailure === failure
+        && W.session === failure.session && W.req.draft === failure.request
+        && W.editSeq === failure.editSeq && W.draftInputSeq === failure.inputSeq
+        && aiDraftInputSnapshot() === failure.input;
+}
+
+function aiRecoveryReset() { W.settingsRecovery = null; }
+function aiRecoveryInvalidate() {
+    const wasVerified = !!W.settingsRecovery?.verified;
+    if (W.settingsRecovery) W.settingsRecovery.verified = null;
+    return wasVerified;
+}
+function aiRecoveryOpen() {
+    const failure = W.draftFailure;
+    W.settingsRecovery = aiRecoveryCurrent(failure) && W.draftMsg === failure.message
+        ? {failure, panel: $('aiSet'), verified: null, cleared: false} : null;
+}
+function aiRecoveryOwned(r) {
+    return !!r && aiSetAlive() && $('aiSet') === r.panel && aiRecoveryCurrent(r.failure);
+}
+function aiRecoveryConfirm(probe, saved, fresh) {
+    const r = W.settingsRecovery;
+    if (!aiRecoveryOwned(r) || probe?.reachable !== true || probe?.text_ok !== true
+        || !saved?.url || !saved?.model || saved.url !== fresh?.url || saved.model !== fresh?.model
+        || (W.draftMsg !== r.failure.message && !(r.cleared && W.draftMsg === ''))) return;
+    r.verified = {url: fresh.url, model: fresh.model};
+    r.cleared = true;
+    W.draftMsg = '';
+    aiRender();
+}
+function aiRecoveryReady() {
+    const r = W.settingsRecovery;
+    return aiRecoveryOwned(r) && !!r.verified && W.draftMsg === ''
+        && W.set?.url === r.verified.url && W.set?.model === r.verified.model;
+}
+async function aiRecoveryContinue() {
+    if (!aiRecoveryReady() || W.busy.draft || W.busy.blocks) return;
+    const withAnswers = W.settingsRecovery.failure.withAnswers;
+    aiSettingsClose();
+    return aiDraft(withAnswers);
+}
 
 const AI_TRIAL_STORAGE = 'farm.ai-trial-commands.v1';
 
@@ -561,7 +618,7 @@ function aiStage0() {
         </select></label>
       ${aiBlocksForm()}
       ${aiErr(W.draftMsg)}
-      ${/адрес нейросети|подключени[ея].*ИИ/i.test(W.draftMsg || '') ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
+      ${aiDraftConnectionError({message: W.draftMsg}) ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
       <div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>
     </section>${qs}`;
     const side = scen.length ? `<section class="ai-card">
@@ -808,7 +865,7 @@ function aiStage3() {
 
 function aiInput(e) {
     const el = e.target, k = el.dataset.in;
-    if (k === 'task') W.task = el.value;
+    if (k === 'task') { W.task = el.value; W.draftInputSeq++; }
     else if (k === 'expectedText' || k === 'expectedApp') aiExpectedInput(k === 'expectedText' ? 'text' : 'package', el.value);
     else if (k === 'phoneQuery') { W.phoneQuery = el.value; aiRender(); }
     else if (k === 'name') {
@@ -817,7 +874,7 @@ function aiInput(e) {
         W.editSeq++;
         aiRefreshHead();
     }
-    else if (k && k.startsWith('ans')) W.answers[Number(el.dataset.i)] = el.value;
+    else if (k && k.startsWith('ans')) { W.answers[Number(el.dataset.i)] = el.value; W.draftInputSeq++; }
     else if (el.dataset.actInput === 'text') {
         const s = W.steps[Number(el.dataset.i)];
         if (s) {
@@ -836,6 +893,7 @@ function aiRefreshHead() {
 function aiChange(e) {
     const el = e.target;
     if (el.dataset.in === 'useBlocks') {
+        W.draftInputSeq++;
         W.useBlocks = el.value === 'saved';
         W.questions = null; W.answers = []; W.draftMsg = '';
         if (W.useBlocks) return aiLoadBlocks();
@@ -843,6 +901,7 @@ function aiChange(e) {
         W.busy.blocks = false;
         return aiRender();
     } else if (el.dataset.in === 'block') {
+        W.draftInputSeq++;
         const key = el.dataset.key;
         W.blockKeys = (W.blockKeys || []).filter(k => k !== key);
         if (el.checked && W.blockKeys.length < 12 && (W.blocks || []).some(b => b.key === key && b.eligible)) W.blockKeys.push(key);
@@ -947,6 +1006,7 @@ async function aiDraft(withAnswers) {
     const tok = aiBegin('draft');
     W.busy.draft = true;
     W.draftMsg = '';
+    W.draftFailure = null;
     aiRender();
     aiLive('Составляю шаги');
     const body = {task};
@@ -956,6 +1016,8 @@ async function aiDraft(withAnswers) {
     }
     if (W.serial) body.serial = W.serial;
     if (withAnswers) body.clarify_answers = (W.questions || []).map((_, i) => W.answers[i] || '');
+    const attempted = {session: W.session, request: W.req.draft, editSeq: W.editSeq,
+        inputSeq: W.draftInputSeq, input: aiDraftInputSnapshot(), withAnswers: !!withAnswers};
     try {
         const r = await aiPost('/draft', body);
         if (!aiAccept(W, tok, r)) return;
@@ -981,7 +1043,10 @@ async function aiDraft(withAnswers) {
             W.draftMsg = t('ai.no_steps_reply');
         }
     } catch (e) {
-        if (aiAccept(W, tok, {})) W.draftMsg = e.message;
+        if (aiAccept(W, tok, {})) {
+            W.draftMsg = e.message;
+            if (aiDraftConnectionError(e)) W.draftFailure = {...attempted, message: e.message};
+        }
     } finally {
         if (aiCurrent(tok)) { W.busy.draft = false; aiRender(); }
     }
@@ -1316,6 +1381,7 @@ async function aiSettings() {
     if (typeof modalSheet === 'function') modalSheet('wide');
     openModal();
     if (typeof apDialogReset === 'function') apDialogReset();
+    aiRecoveryOpen();
     W.set = null;
     W.setErr = '';
     W.setEdits = {};

@@ -6,7 +6,7 @@
 
 const AP = {list: null, loading: false, err: '', sel: null, changing: false, key: '', model: '', url: '',
     region: '', models: null, mErr: '', mseq: 0, mBusy: false, manualModel: false, modelTimer: null,
-    selectionSeq: 0, busy: false, status: null,
+    selectionSeq: 0, editSeq: 0, busy: false, status: null,
     edits: {}, limitsOpen: false, clearKey: false, usage: null, usageErr: '',
     usageBusy: false, usageLoaded: false, usageOpen: false, usageSeq: 0};
 
@@ -17,6 +17,7 @@ function apDialogOwner() {
 }
 
 function apDialogReset() {
+    if (typeof aiRecoveryReset === 'function') aiRecoveryReset();
     if (AP.modelTimer) clearTimeout(AP.modelTimer);
     AP.selectionSeq++; AP.mseq++; AP.usageSeq++;
     if ($('apKey')) $('apKey').value = '';
@@ -50,8 +51,11 @@ function apReadEdits() {
 }
 
 function apEdited() {
+    AP.editSeq++;
+    const wasRecovery = typeof aiRecoveryInvalidate === 'function' && aiRecoveryInvalidate();
     AP.status = null;
     if ($('apStatus')) $('apStatus').hidden = true;
+    if (wasRecovery) apActionsRefresh();
 }
 
 const AP_NAMES = {
@@ -161,6 +165,7 @@ async function apFetchModels() {
 }
 
 function apPick(id) {
+    if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
     const d = W.set;
     const was = apProvOf(d);
     apReadEdits();
@@ -199,8 +204,10 @@ function apBody() {
 }
 
 async function apConnect(check = true) {
-    const current = apDialogOwner();
+    const ownsDialog = apDialogOwner(), editSeq = AP.editSeq;
+    const current = () => ownsDialog() && AP.editSeq === editSeq;
     if (AP.busy || !current() || !W.set) return;
+    if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
     let form;
     try { form = apBody(); } catch (e) { AP.status = {kind: 'bad', text: e.message}; return aiSetPaint(); }
     AP.busy = true; AP.mseq++; AP.mBusy = false;
@@ -229,6 +236,8 @@ async function apConnect(check = true) {
             if (fresh.url !== data.url || fresh.model !== data.model) {
                 W.probe = null;
                 AP.status = {kind: 'warn', text: 'Подключение изменилось на сервере. Проверьте связь ещё раз.'};
+            } else if (typeof aiRecoveryConfirm === 'function') {
+                aiRecoveryConfirm(r, data, fresh);
             }
         }
     } catch (e) {
@@ -243,6 +252,7 @@ async function apConnect(check = true) {
 async function apTest() {
     const current = apDialogOwner();
     if (AP.busy || !current() || !W.set) return;
+    if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
     let form;
     try { form = apBody(); } catch (e) { AP.status = {kind: 'bad', text: e.message}; return aiSetPaint(); }
     AP.busy = true; AP.status = {kind: '', text: t('vlm.proveryayu')}; aiSetPaint();
@@ -355,11 +365,22 @@ function apLockedSummary(d) {
 function apActions(d) {
     const editing = AP.sel && AP.sel !== 'local';
     const canTest = editing || !!d.url;
-    return `<div class="ap-actions">
+    if (!AP.busy && typeof aiRecoveryReady === 'function' && aiRecoveryReady()) {
+        return `<div class="ap-actions" id="apActions"><p class="ai-msg" data-kind="ok" role="status">Подключение готово. Можно продолжить задачу.</p>
+          <button class="primary" data-pact="draft-continue">${W.settingsRecovery.failure.withAnswers ? 'Продолжить с ответами' : 'Составить шаги'}</button></div>`;
+    }
+    return `<div class="ap-actions" id="apActions">
       ${AP.status ? `<p id="apStatus" class="ai-msg" data-kind="${AP.status.kind}" role="status" aria-live="polite">${esc(AP.status.text)}</p>` : ''}
       ${canTest ? `<button class="ap-test" data-pact="test"${AP.busy ? ' disabled' : ''}>${esc(t('vlm.proverit'))}</button>` : ''}
       <button class="primary" data-pact="${editing ? 'connect' : 'save'}"${AP.busy ? ' disabled' : ''}>${editing ? 'Сохранить и проверить' : esc(t('vlm.sohranit'))}</button>
       </div>`;
+}
+
+function apActionsRefresh() {
+    const host = $('apActions');
+    if (!host || !W.set) return;
+    host.outerHTML = apActions(W.set);
+    $('apActions')?.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
 }
 
 function apTiles() {
@@ -505,9 +526,11 @@ window.aiSetPaint = function () {
 function apClick(e) {
     const b = e.currentTarget, a = b.dataset.pact;
     if (b.disabled) return;
+    if (a === 'draft-continue') return aiRecoveryContinue();
     if (a === 'reload') { AP.err = ''; return apLoad(); }
     if (a === 'edit') return apPick(apProvOf(W.set)?.id || 'custom');
     if (a === 'change') {
+        if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
         apReadEdits(); AP.selectionSeq++; apModelsInvalidate(); AP.busy = false;
         AP.changing = !AP.changing || !!AP.sel; AP.sel = null; AP.key = ''; AP.clearKey = false; AP.status = null;
         return aiSetPaint();
@@ -534,9 +557,11 @@ function apClick(e) {
     const old = aiSetClick;
     window.aiSetClick = async function (e) {
         const a = e.currentTarget.dataset.sact, model = e.currentTarget.dataset.m;
-        const current = apDialogOwner();
+        const ownsDialog = apDialogOwner(), editSeq = AP.editSeq;
+        const current = () => ownsDialog() && AP.editSeq === editSeq;
         if (a === 'connect') {
             if (AP.busy || !current() || apLocalBlocked(W.set || {}, model)) return;
+            if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
             apReadEdits(); AP.busy = true; AP.status = null; aiSetPaint();
         }
         await old.call(this, e);
@@ -544,7 +569,7 @@ function apClick(e) {
             apUsageLoad(true);
             AP.busy = false;
             if (!W.localMsg && W.set && apProvOf(W.set)?.id === 'local' && W.set.model === model) {
-                const probe = W.probe;
+                const probe = W.probe, connected = {url: W.set.url, model: W.set.model};
                 // Подключение не включает помощника само: применяем именно состояние формы.
                 if (Object.keys(AP.edits).length) {
                     await apConnect(false);
@@ -554,6 +579,7 @@ function apClick(e) {
                 AP.status = probe ? apProbeStatus(probe) : {kind: 'warn', text: 'Модель подключена. Связь не проверена.'};
                 if (AP.status.kind === 'bad') AP.status.text = t('vlm.saved_check_failed', {text: AP.status.text});
                 AP.sel = null; AP.changing = false; AP.key = ''; AP.clearKey = false;
+                if (typeof aiRecoveryConfirm === 'function') aiRecoveryConfirm(probe, connected, W.set);
             }
             aiSetPaint();
         }
