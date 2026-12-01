@@ -266,20 +266,80 @@ const W = {
     set: null, setTimer: null, local: null, task2: null,
 };
 
-// Only editable input belongs in tab-local storage. Never serialize W: it also
-// contains credentials, execution evidence and pending command ownership.
+// Keep the v1 storage key so existing task-only drafts can migrate in place.
+// This is an editable NEW scenario, never a saved recipe or execution receipt.
 const AI_INPUT_DRAFT_KEY = 'ai-wizard-input-v1';
+const AI_INPUT_DRAFT_BYTES = 512 * 1024;
 let aiInputDraftRestored = false;
+// Runtime-only ownership: newer edits can outlive the first save's reply.
+// The key itself is never included in the reload scratch.
+let aiInputDraftScratchKey = null;
 
 function aiInputDraftClear() {
+    aiInputDraftScratchKey = null;
     try { sessionStorage.removeItem(AI_INPUT_DRAFT_KEY); } catch (_) { /* storage may be disabled */ }
 }
 
+function aiInputDraftJSON(value, depth = 0, budget = {left: 10000}) {
+    if (--budget.left < 0 || depth > 8) return false;
+    if (value === null || typeof value === 'boolean') return true;
+    if (typeof value === 'string') return value.length <= 20000;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (typeof value !== 'object') return false;
+    const array = Array.isArray(value), proto = Object.getPrototypeOf(value);
+    // Accept plain JSON objects from another realm as well as this window.
+    if (!array && proto !== null && (Object.getPrototypeOf(proto) !== null
+        || !Object.hasOwn(proto, 'constructor') || proto.constructor.name !== 'Object')) return false;
+    const keys = Object.keys(value);
+    if (keys.length > 200 || (array && (value.length > 200 || keys.length !== value.length))) return false;
+    return keys.every(key => key.length <= 128 && !['__proto__', 'prototype', 'constructor'].includes(key)
+        && Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value')
+        && aiInputDraftJSON(value[key], depth + 1, budget));
+}
+
+function aiInputDraftSize(raw) {
+    if (raw.length > AI_INPUT_DRAFT_BYTES) return false;
+    let bytes = 0;
+    for (const char of raw) {
+        const point = char.codePointAt(0);
+        bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+        if (bytes > AI_INPUT_DRAFT_BYTES) return false;
+    }
+    return true;
+}
+
+function aiInputDraftData(draft) {
+    const str = (v, max) => typeof v === 'string' && v.length <= max;
+    const strings = (v, max) => Array.isArray(v) && v.length <= max && v.every(x => str(x, 20000));
+    if (!draft || !str(draft.task, 20000) || !str(draft.serial, 512)) return null;
+    if (draft.version === 1) draft = {version: 2, task: draft.task, serial: draft.serial,
+        name: '', steps: [], questions: null, answers: [], expectedForm: null, notes: [], needsScreen: false};
+    if (draft.version !== 2 || draft.useBlocks || !str(draft.name, 512)
+        || !Array.isArray(draft.steps) || draft.steps.length > 200
+        || !draft.steps.every(step => step && !Array.isArray(step) && str(step.kind, 80) && step.kind
+            && (step.args === undefined || (step.args && typeof step.args === 'object' && !Array.isArray(step.args))))
+        || !(draft.questions === null || strings(draft.questions, 100)) || !strings(draft.answers, 100)
+        || !strings(draft.notes, 100) || typeof draft.needsScreen !== 'boolean'
+        || !(draft.expectedForm === null || (str(draft.expectedForm?.text, 20000) && str(draft.expectedForm?.package, 512)))) return null;
+    // Explicit allowlist prevents untrusted extra fields from becoming wizard state.
+    const clean = {version: 2, task: draft.task, serial: draft.serial, name: draft.name,
+        steps: draft.steps, questions: draft.questions, answers: draft.answers,
+        expectedForm: draft.expectedForm === null ? null : {text: draft.expectedForm.text, package: draft.expectedForm.package},
+        notes: draft.notes, needsScreen: draft.needsScreen};
+    return aiInputDraftJSON(clean) ? clean : null;
+}
+
 function aiInputDraftSave() {
-    if (W.stage !== 0 || W.steps.length || W.key || W.useBlocks || !W.task
-        || W.task.length > 20000 || W.serial.length > 512) return aiInputDraftClear();
+    if ((W.key && W.key !== aiInputDraftScratchKey) || W.useBlocks || W.answers.length > 100
+        || !(W.task || W.name || W.steps.length || W.questions?.length)) return aiInputDraftClear();
     try {
-        sessionStorage.setItem(AI_INPUT_DRAFT_KEY, JSON.stringify({version: 1, task: W.task, serial: W.serial}));
+        const draft = aiInputDraftData({version: 2, task: W.task, serial: W.serial, name: W.name,
+            steps: W.steps, questions: W.questions, answers: Array.from(W.answers, answer => answer === undefined ? '' : answer), expectedForm: W.expectedForm,
+            notes: W.notes, needsScreen: W.needsScreen});
+        if (!draft) return aiInputDraftClear();
+        const raw = JSON.stringify(draft);
+        if (!aiInputDraftSize(raw)) return aiInputDraftClear();
+        sessionStorage.setItem(AI_INPUT_DRAFT_KEY, raw);
     } catch (_) { aiInputDraftClear(); }
 }
 
@@ -290,14 +350,18 @@ function aiInputDraftRestore() {
     try {
         const raw = sessionStorage.getItem(AI_INPUT_DRAFT_KEY);
         if (!raw) return;
-        if (raw.length > 130000) return aiInputDraftClear();
-        const draft = JSON.parse(raw);
-        if (!draft || draft.version !== 1 || typeof draft.task !== 'string'
-            || !draft.task || draft.task.length > 20000 || typeof draft.serial !== 'string'
-            || draft.serial.length > 512) return aiInputDraftClear();
-        W.task = draft.task;
-        W.serial = draft.serial;
+        if (!aiInputDraftSize(raw)) return aiInputDraftClear();
+        const draft = aiInputDraftData(JSON.parse(raw));
+        if (!draft) return aiInputDraftClear();
+        W.task = draft.task; W.serial = draft.serial; W.name = draft.name;
+        W.steps = draft.steps; W.questions = draft.questions; W.answers = draft.answers;
+        W.expectedForm = draft.expectedForm; W.notes = draft.notes; W.needsScreen = draft.needsScreen;
+        W.stage = W.steps.length ? 1 : 0;
+        W.dirty = W.steps.length > 0;
+        W.saved = false; W.key = null; W.recipe = null; W.version = null;
+        W.run = null; W.runs = []; W.draftOperation = null;
         W.draftInputSeq++;
+        aiInputDraftSave();
     } catch (_) { aiInputDraftClear(); }
 }
 
@@ -350,6 +414,7 @@ async function aiCall(method, path, body) {
             : res.status >= 500 ? 'ошибка на ферме или в модели, попробуйте ещё раз' : 'запрос отклонён';
         throw Object.assign(new Error(msg), {status: res.status, body: data});
     }
+    try { window.journeyObserveResponse?.('/api/ai' + path, data); } catch (_) {}
     return data;
 }
 
@@ -496,6 +561,7 @@ function aiTouch(clearFindings) {
         W.findings = null;
         W.reviewMsg = t('ai.steps_changed');
     }
+    aiInputDraftSave();
 }
 
 function aiLive(text) {
@@ -1007,9 +1073,10 @@ function aiInput(e) {
         W.name = el.value;
         W.dirty = true;
         W.editSeq++;
+        aiInputDraftSave();
         aiRefreshHead();
     }
-    else if (k && k.startsWith('ans')) { W.answers[Number(el.dataset.i)] = el.value; W.draftInputSeq++; }
+    else if (k && k.startsWith('ans')) { W.answers[Number(el.dataset.i)] = el.value; W.draftInputSeq++; aiInputDraftSave(); }
     else if (el.dataset.actInput === 'text') {
         const s = W.steps[Number(el.dataset.i)];
         if (s) {
@@ -1030,8 +1097,8 @@ function aiChange(e) {
     if (el.dataset.in === 'useBlocks') {
         W.draftInputSeq++;
         W.useBlocks = el.value === 'saved';
-        aiInputDraftSave();
         W.questions = null; W.answers = []; W.draftMsg = '';
+        aiInputDraftSave();
         if (W.useBlocks) return aiLoadBlocks();
         W.req.blocks = (W.req.blocks || 0) + 1;
         W.busy.blocks = false;
@@ -1155,7 +1222,6 @@ function aiDraftApply(op, r) {
         W.answers = [];
         aiLive('Модель задала уточняющие вопросы');
     } else if (r.status === 'steps' && Array.isArray(r.steps) && r.steps.length) {
-        aiInputDraftClear();
         W.questions = null;
         W.steps = r.steps;
         W.expectedForm = null;
@@ -1173,7 +1239,10 @@ function aiDraftApply(op, r) {
         W.draftMsg = t('ai.no_steps_reply');
     }
 
-    if (r.status === 'questions' || r.status === 'steps') op.pending = false;
+    if (r.status === 'questions' || r.status === 'steps') {
+        op.pending = false;
+        aiInputDraftSave();
+    }
 }
 
 async function aiRecoverDraft() {
@@ -1302,6 +1371,7 @@ async function aiSave(copy) {
     try {
         await api('/api/recorder/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         if (!aiCurrent(tok) || W.key !== originalKey) return false;
+        const preserveScratch = W.editSeq !== seq && (!originalKey || aiInputDraftScratchKey === originalKey);
         W.key = key;
         if (key !== originalKey) {
             aiPollStop();
@@ -1315,6 +1385,10 @@ async function aiSave(copy) {
         W.recipe = Object.assign({}, rec, {meta: body.meta, params: body.params});
         W.saved = true;
         W.dirty = W.editSeq !== seq;
+        if (preserveScratch) {
+            aiInputDraftScratchKey = key;
+            aiInputDraftSave();
+        } else aiInputDraftClear();
         if (!W.dirty && !await aiSnapshot()) return false;
         if (!aiCurrent(tok) || W.key !== key) return false;
         await aiRefreshRuns();
@@ -1386,6 +1460,7 @@ function aiAcceptFinding(id) {
     W.editSeq++;
     W.dirty = true;
     W.version = null;
+    aiInputDraftSave();
     aiRender();
     aiLive(t('ai.fix_applied'));
 }

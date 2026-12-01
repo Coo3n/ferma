@@ -31,9 +31,7 @@ function currentAppName(device) {
 function deviceRows(device) {
     const rows = [
         ['Серийный номер', device.serial],
-        ['Экран', device.width > 0 && device.height > 0 ? `${device.width} × ${device.height}` : ''],
         ['Android SDK', device.sdk],
-        ['Группа', device.group],
         ['Запись шагов', device.u2 ? 'Готова' : ''],
         ['Подключение ADB', device.state && device.state !== 'device' ? device.state : ''],
         ['Запуск', device.busy_job],
@@ -82,7 +80,9 @@ function deviceBody(device, {loading = false, detailsOpen = false} = {}) {
         </div>
       </div>
       ${metrics.length ? `<dl class="device-info-metrics">${metrics.join('')}</dl>` : ''}
-      ${currentApp || device.busy_job ? `<dl class="device-info-activity">
+      ${currentApp || device.busy_job || device.group || (device.width > 0 && device.height > 0) ? `<dl class="device-info-activity">
+        ${device.group ? `<div><dt>Группа</dt><dd>${esc(device.group)}</dd></div>` : ''}
+        ${device.width > 0 && device.height > 0 ? `<div><dt>Экран</dt><dd>${esc(device.width)} × ${esc(device.height)}</dd></div>` : ''}
         ${currentApp ? `<div><dt>На экране</dt><dd>${esc(currentApp)}</dd></div>` : ''}
         ${device.busy_job ? `<div><dt>Идёт запуск</dt><dd>${esc(job?.scenario_name || 'Выполняется на телефоне')}</dd></div>` : ''}
       </dl>` : ''}

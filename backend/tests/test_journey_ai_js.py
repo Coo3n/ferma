@@ -1,0 +1,45 @@
+"""AI uses its own fetch wrapper; successful trials must reach journey metrics."""
+import subprocess
+from pathlib import Path
+from _node import require_node
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const sent=[];let response={ok:true,status:200,body:{job_id:'trial1'}},failNetwork=false;
+const ctx={console,URLSearchParams,crypto:require('crypto').webcrypto,
+ location:{search:'?measure=candidate&case=screen-result'},
+ document:{createElement:()=>({style:{}}),body:{append(){}},addEventListener(){}},
+ addEventListener(){},setInterval:()=>1,clearInterval(){},t:k=>k,
+ api:async(path,options)=>{sent.push({path,body:options?JSON.parse(options.body):null});return {id:'journey1'}},
+ fetch:async()=>{if(failNetwork)throw Error('offline');return {...response,json:async()=>response.body}}};
+ctx.window=ctx;vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/journey.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/ai-wizard.js','utf8'),ctx);
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+(async()=>{
+ await flush();
+ const result=await ctx.aiCall('POST','/run',{scenario_key:'saved'});await flush();
+ assert.equal(result.job_id,'trial1');
+ let submissions=sent.filter(r=>r.body?.kind==='submitted');
+ assert.equal(submissions.length,1,'AI trial was absent from journey');
+ assert.equal(submissions[0].body.job_id,'trial1');
+ assert.equal(submissions[0].path,'/api/journey/journey1/events');
+ // Non-run responses and rejected/network-lost requests are not accepted jobs.
+ await ctx.aiCall('GET','/runs?scenario=saved');
+ response={ok:false,status:409,body:{job_id:'not-accepted',detail:'rejected'}};
+ await assert.rejects(ctx.aiCall('POST','/run',{}));
+ failNetwork=true;await assert.rejects(ctx.aiCall('POST','/run',{}));await flush();
+ assert.equal(sent.filter(r=>r.body?.kind==='submitted').length,1);
+ // Metrics errors must never turn an accepted trial into a UI failure/retry.
+ failNetwork=false;response={ok:true,status:200,body:{job_id:'trial2'}};
+ ctx.journeyObserveResponse=()=>{throw Error('metrics failure')};
+ assert.equal((await ctx.aiCall('POST','/run',{})).job_id,'trial2');
+ delete ctx.journeyObserveResponse;
+ assert.equal((await ctx.aiCall('POST','/run',{})).job_id,'trial2');
+})().catch(error=>{console.error(error);process.exitCode=1});
+'''
+
+def test_ai_trial_reaches_enabled_journey_collector():
+    result = subprocess.run([require_node(), '-e', SCRIPT, str(ROOT)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

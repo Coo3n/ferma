@@ -1719,3 +1719,15 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 .account-check-editor > button { justify-self: start; width: auto; max-width: 100%; }
 .account-check-editor details p { margin: var(--s2) 0 0; overflow-wrap: anywhere; color: var(--text2); }
 @media (max-width: 560px) { .blk-ed.account-check-editor { grid-template-columns: minmax(0, 1fr); } }
+
+/* Before there are save actions, keep the title and recording controls together. */
+@container build (min-width: 600px) {
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) {
+        display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: var(--s2) var(--s3); align-items: center;
+    }
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) > .recbar-heading { margin: 0; }
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) .recbar-heading h2 { font-size: var(--fs-3); }
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) #btnPultBack { width: var(--ctl); padding-inline: 0; justify-content: center; }
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) #btnPultBack > span { display: none; }
+    .recbar:not(:has(.recbar-actions > button:not([hidden]))) > .recbar-row.sub { grid-column: 1 / -1; margin: 0; }
+}

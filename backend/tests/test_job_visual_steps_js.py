@@ -22,12 +22,16 @@ assert(html.includes('Нажать &lt;Продолжить>'));
 assert(html.includes('Выполняется'),'open timeline entry must not claim completion');
 assert(html.includes('step_0.jpg'),'actual recorded shot is visible');
 assert(!html.includes('step_1.jpg'),'missing screen must not be invented');
-assert(html.includes('Снимок не сохранён'));
+assert(!html.includes('Снимок не сохранён'));
+assert(!/data-job-step="1"/.test(html),'a step with no useful evidence is not a control');
+assert(html.includes('class="job-step-static"'),'empty step stays a plain timeline row');
+ctx.jobStepSelect('run',1);
+assert(!/data-job-step="1"/.test(ctx.jobVisualStepsHtml(job)),'programmatic selection of empty step does nothing');
 for(const resume of [{enabled:true,attempt_id:'attempt'}, {enabled:true,outcome:{coverage:'suffix'}}]) {
  const continued=ctx.jobVisualStepsHtml({...job,status:'passed',step_total:5,resume});
  assert(continued.includes('В этом продолжении: 2 шагов'));
  assert(!continued.includes('из 5 шагов начато'));
- assert(continued.includes('data-job-step="1"'),'original step indices are preserved');
+ assert(continued.includes('class="job-step-number">2.</span>'),'original step indices are preserved');
 }
 
 ctx.jobStepSelect('run',0);

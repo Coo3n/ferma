@@ -433,7 +433,7 @@ function statusWord(device) {
    рядом с именем: её ищут отдельно. */
 function tileLabels(box, device) {
     const bits = [];
-    if (device.group) bits.push(`<span class="m device-group" title="Группа телефонов"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>${esc(device.group)}</span>`);
+    if (device.group) bits.push(`<span class="m device-group" title="Группа: ${esc(device.group)}"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="device-group-name">${esc(device.group)}</span></span>`);
     const tags = device.tags || [];
     if (tags.length) {
         bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${

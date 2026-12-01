@@ -35,6 +35,48 @@ assert.equal(hole.hidden,true);assert.ok(parseFloat(hole.style.width)>=0);assert
 assert.ok(parseFloat(card.style.left)>=12);assert.ok(parseFloat(card.style.left)+card.offsetWidth<=ctx.innerWidth-12);
 assert.ok(parseFloat(card.style.top)>=12);assert.ok(parseFloat(card.style.top)+card.offsetHeight<=ctx.innerHeight-12);
 }]);
+
+tests.push(['AI owns help while scenario directory is hidden',()=>{
+const {ctx,nodes}=setup();ctx.S.view='scen';nodes.aiWiz=element();
+assert.equal(ctx.coachScreen(true),'ai');
+const task=element();ctx.document.querySelectorAll=sel=>sel==='#aiWiz [data-in="task"]'?[task]:[];
+assert.equal(ctx.coachFind(vm.runInContext('COACH_TOURS.ai()[0]',ctx)),task);
+nodes.aiWiz=element({closest:sel=>sel.includes('[hidden]')?{}:null});
+assert.equal(ctx.coachScreen(true),'scen');
+}]);
+tests.push(['main supporting routes have their own visible targets',()=>{
+const {ctx}=setup();
+for(const [route,selector] of [['gallery','#galSearch'],['schedule','#btnSchNew'],['apps','#btnApkAdd'],['start','#startTask']]){
+  ctx.S.view=route;assert.equal(ctx.coachScreen(true),route);
+  const target=element();ctx.document.querySelectorAll=s=>s===selector?[target]:[];
+  assert(vm.runInContext('COACH_TOURS[S.view]()',ctx).some(step=>ctx.coachFind(step)===target));
+}
+}]);
+tests.push(['empty known route never opens irrelevant welcome',()=>{
+const {ctx}=setup();let welcome=0;ctx.onbOpen=()=>welcome++;
+assert.equal(ctx.coachStart('accounts',true),false);ctx.coachHelp();
+assert.equal(welcome,0);assert.equal(vm.runInContext('COACH.key',ctx),'');
+}]);
+tests.push(['unrelated modal never highlights stale run action or opens welcome',()=>{
+const {ctx,nodes}=setup();let welcome=0;ctx.onbOpen=()=>welcome++;
+nodes.modal={classList:{contains:()=>true},contains:()=>false};nodes.rdGo=element();
+assert.equal(ctx.coachScreen(true),'');ctx.coachHelp();assert.equal(welcome,0);
+const select=element();nodes.rdScen=select;nodes.modal.contains=el=>el===select;
+assert.equal(ctx.coachScreen(true),'run');
+}]);
+tests.push(['disappearing final target closes rather than showing empty spotlight',()=>{
+const {ctx,nodes}=setup();let removed=0;nodes.coach={remove:()=>removed++};
+vm.runInContext("COACH.key='accounts';COACH.steps=[{sel:'.gone'}];COACH.i=0",ctx);
+ctx.coachShow();assert.equal(removed,1);assert.equal(vm.runInContext('COACH.key',ctx),'');
+}]);
+tests.push(['hidden and closed disclosure targets are skipped',()=>{
+const {ctx}=setup();
+for(const blocked of ['[hidden], [inert]','details:not([open])']) {
+  const target=element({closest:sel=>sel===blocked?{}:null});
+  ctx.document.querySelectorAll=()=>[target];assert.equal(ctx.coachFind({sel:'.hidden'}),null);
+}
+}]);
+
 let failed=0;for(const [name,test] of tests) {try{test();console.log('PASS',name)}catch(e){failed++;console.error('FAIL',name,e.message)}}process.exitCode=failed?1:0;
 
 """

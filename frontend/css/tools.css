@@ -50,14 +50,14 @@
 
 /* Phone info: a short overview, with technical facts disclosed on demand. */
 .sheet.device-info-sheet { width: 480px; max-width: calc(100vw - 32px); }
-.prompt-field { display: grid; gap: var(--s2); padding-block: var(--s2); }
+.prompt-field { display: grid; gap: var(--s2); }
 .prompt-field > label { font-size: var(--fs-3); color: var(--text); }
 .prompt-field > input { width: 100%; min-width: 0; }
 .prompt-field .field-hint { margin: 0; color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
-.sheet.wide.device-tools-sheet { width: 560px; }
+.sheet.wide.device-tools-sheet { width: 520px; }
 .device-tools-sheet .mbody { padding: var(--s4) var(--s5) var(--s5); }
 .device-tools-sheet .macts { display: none; }
-#devTools { display: grid; gap: var(--s5); min-width: 0; }
+#devTools { display: grid; gap: var(--s4); min-width: 0; }
 .dev-tools-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; }
 .dev-tools-context b { font-size: var(--fs-3); font-weight: 500; overflow-wrap: anywhere; }
 .dev-tools-context > .ic { color: var(--text2); }
@@ -71,14 +71,14 @@
 .dev-tool-field > label { color: var(--text); font-size: var(--fs-3); font-weight: 500; }
 .dev-tool-input { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .dev-tool-input > :is(input, select) { flex: 1; min-width: 0; width: 100%; }
-.dev-tool-input > button { flex: none; }
+.dev-tool-input > button { flex: none; width: 36px; min-height: 36px; padding: 0; justify-content: center; }
 .dev-tool-field > :is(input, select), .dev-tool-manual > input { width: 100%; min-width: 0; }
 .dev-tool-hint, .dev-tool-feedback { margin: 0; font-size: var(--fs-2); color: var(--text2); line-height: var(--lh); overflow-wrap: anywhere; }
 .dev-tool-feedback.bad, .dev-tool-hint.bad { color: var(--bad); }
 .dev-tool-manual > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: var(--ctl); color: var(--text2); font-size: var(--fs-2); cursor: pointer; list-style: none; }
 .dev-tool-manual > summary::-webkit-details-marker { display: none; }
 .dev-tool-manual > label { display: block; margin-block: var(--s3) var(--s2); font-size: var(--fs-2); }
-.dev-tool-primary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding-top: var(--s2); }
+.dev-tool-primary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding-top: 0; }
 .dev-tool-primary > button { min-height: 40px; max-width: 100%; white-space: normal; }
 .dev-tool-primary > .primary { flex: 0 1 auto; justify-content: center; }
 .dev-tool-primary > .ghost { color: var(--text2); }
@@ -110,14 +110,14 @@
 .device-info-status-badge.online { color: var(--accent-hi); background: var(--accent-dim); }
 .device-info-status-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .device-info-metrics { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin: 0; padding-block: var(--s3); border-block: 1px solid var(--line-soft); }
-.device-info-metrics > div { flex: 1 1 120px; }
+.device-info-metrics > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2); flex: 1 1 120px; }
 .device-info dt { color: var(--text2); font-size: var(--fs-2); }
 .device-info-metrics dt { display: flex; align-items: center; gap: var(--s2); }
 .device-info-metrics dt > .ic { color: var(--dim); }
 .device-info dd { margin: 0; overflow-wrap: anywhere; }
-.device-info-metrics dd { margin-top: var(--s1); font-size: var(--fs-5); font-weight: 600; font-variant-numeric: tabular-nums; }
+.device-info-metrics dd { margin-top: 0; font-size: var(--fs-4); font-weight: 600; font-variant-numeric: tabular-nums; }
 .device-info-metrics small { color: var(--text2); font-size: var(--fs-3); font-weight: 400; }
-.device-info-metrics > div > span { color: var(--accent-hi); font-size: var(--fs-1); }
+.device-info-metrics > div > span { flex-basis: 100%; color: var(--accent-hi); font-size: var(--fs-1); }
 .device-info-activity { display: grid; gap: var(--s3); margin: 0; }
 .device-info-activity > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
 .device-info-activity dd { font-size: var(--fs-3); }
@@ -187,3 +187,8 @@
     .dev-capability-signal > summary > b { grid-column: 1; }
     .dev-capability-signal > summary > .chev { grid-column: 2; grid-row: 1 / 3; }
 }
+
+/* Keep the device action on its own clear footer line. */
+.device-info-sheet .macts { gap: var(--s2); }
+.device-info-sheet .macts > .sp { display: none; }
+.device-info-sheet .macts > .primary { flex-basis: 100%; justify-content: center; }

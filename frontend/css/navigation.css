@@ -47,3 +47,12 @@
 #view-fleet > .section-head:has(.area-nav-inline) > h2,
 #view-jobs > .section-head:has(.area-nav-inline) > .jobs-heading { display: none; }
 #stJobs:empty { display: none; }
+
+/* Counters are compact inline content, not squeezed icon-only badges. */
+.navbtn .nav-counts .badge { display: inline-flex; align-items: center; gap: 4px; min-width: 24px; padding: 2px 6px; line-height: 1.2; }
+.navbtn .nav-counts .badge[hidden] { display: none; }
+.navbtn .nav-counts .badge .ic { flex: 0 0 12px; width: 12px; height: 12px; }
+#view-scen > .section-head:has(.area-nav-inline) > h2,
+#view-gallery > .section-head:has(.area-nav-inline) > h2,
+#view-schedule > .section-head:has(.area-nav-inline) > h2 { display: none; }
+#view-gallery > .section-head .area-nav-inline { flex: 0 0 auto; }

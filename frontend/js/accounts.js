@@ -702,6 +702,7 @@ async function accShowPw(id, btn) {
    подтверждается вторым нажатием. */
 function accPickPhone(id) {
     const item = ACC.items.find(a => a.id === id);
+    if (!item) return;
     if (ACC.drafts.get(id)?.platform && ACC.drafts.get(id).platform !== item.platform) {
         ACC.errors.set(id, t('accounts.save_platform_first'));
         accEditorFeedback();
@@ -711,19 +712,23 @@ function accPickPhone(id) {
     const devices = S.devices.filter(d => !S.hidden.has(d.serial));
     const taken = new Set(ACC.items
         .filter(a => a.id !== id && a.platform === item.platform && a.serial).map(a => a.serial));
-    $('mTitle').textContent = t('accounts.telefon_dlya', {login: item.login});
-    $('mBody').innerHTML = `<label class="bulk-row" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
-      <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p><div class="phone-pick acc-phone-pick">
-      ${item.serial ? `<button onclick="closeModal();accBind('${id}', '')"><span class="dot"></span><b>${t('accounts.otvyazat')}</b></button>` : ''}
+    $('mTitle').textContent = t('accounts.binding_section');
+    $('mBody').innerHTML = `<div class="acc-phone-dialog">
+      <div class="acc-phone-context"><strong>${esc(item.login)}</strong><span>Текущий телефон: <b>${esc(accDeviceName(item.serial) || t('accounts.ne_privyazan'))}</b></span></div>
+      <label class="acc-phone-search" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
+      <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p>
+      <div class="acc-phone-pick">
       ${devices.map(d => {
-        const dup = taken.has(d.serial);
+        const dup = taken.has(d.serial), current = d.serial === item.serial;
         const hint = [d.group, dup ? t('accounts.uzhe_est', {p: pname}) : ''].filter(Boolean).join(' · ');
-        return `<button data-phone-search="${esc([d.name, d.group].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${d.serial === item.serial}" class="${d.serial === item.serial ? 'on' : ''}${dup ? ' acc-dup' : ''}"
+        const state = d.online ? 'В сети' : 'Не в сети';
+        return `<button type="button" data-phone-search="${esc([d.name, d.group].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${current}" aria-label="${esc([d.name, state, hint, current ? 'Выбран' : ''].filter(Boolean).join('. '))}" class="${current ? 'on' : ''}${dup ? ' acc-dup' : ''}"
             onclick="accPickGo(this, '${id}', '${esc(d.serial)}', ${dup})">
-        <span class="dot ${d.online ? 'on' : ''}"></span><b>${esc(d.name)}</b>
-        <span class="acc-hint">${esc(hint)}</span></button>`;
-    }).join('')}</div>`;
-    $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>${devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`}`;
+        <span class="dot ${d.online ? 'on' : ''}" title="${state}" aria-hidden="true"></span>
+        <span class="acc-phone-copy"><b>${esc(d.name)}</b><span class="acc-hint">${esc(hint)}</span></span>
+        ${current ? '<span class="acc-phone-selected">Выбран</span>' : ''}</button>`;
+    }).join('')}</div></div>`;
+    $('mActs').innerHTML = `${item.serial ? `<button type="button" class="ghost acc-phone-unlink" onclick="closeModal();accBind('${id}', '')">${t('accounts.otvyazat')}</button>` : ''}<button onclick="closeModal()">${t('accounts.otmena')}</button>${devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`}`;
     openModal();
 }
 

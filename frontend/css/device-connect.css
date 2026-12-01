@@ -7,14 +7,14 @@
 .dc-usb-guide { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: var(--s4); }
 .dc-usb-illustration { width: 104px; height: 104px; object-fit: contain; }
 .dc-modes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); padding: var(--s1); background: var(--well); border-radius: var(--r2); }
-.dc-modes button { min-height: calc(var(--ctl) + var(--s1)); border-color: transparent; background: transparent; }
+.dc-modes button { justify-content: center; min-height: calc(var(--ctl) + var(--s1)); border-color: transparent; background: transparent; }
 .dc-modes button[aria-pressed="true"] { background: var(--panel3); color: var(--accent-hi); }
 .dc-instructions { display: grid; gap: var(--s3); padding: var(--s1) 0; list-style: none; }
 .dc-instructions li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s3); align-items: start; }
 .dc-step-number { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--accent-line); border-radius: 50%; color: var(--accent-hi); font-size: var(--fs-2); font-weight: 600; }
 .dc-instructions b { display: block; font-size: var(--fs-3); font-weight: 600; }
 .dc-instructions p { margin-top: var(--s1); color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
-.dc-usb-actions { margin-left: calc(104px + var(--s4)); }
+.dc-usb-actions { margin-left: calc(104px + var(--s4) + 28px + var(--s3)); }
 .dc-form { display: grid; gap: var(--s2); }
 .dc-form label { margin-top: var(--s2); font-size: var(--fs-2); color: var(--text2); }
 .dc-form input { width: 100%; min-width: 0; min-height: calc(var(--ctl) + var(--s1)); }

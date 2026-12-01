@@ -124,13 +124,13 @@ def test_comparison_rendering_is_phase_accurate_and_escaped():
   assert(html.includes('Среда проверена не полностью')&&html.includes('Язык приложения не измерен'));
   assert(html.includes('Цель отсутствует')&&html.includes('ожидания исчезновения'));
   assert(!html.includes('<script>')&&html.includes('&lt;script&gt;'));
-  assert(!html.includes('<img '));assert(html.includes('Снимок не сохранён'));
+  assert(!html.includes('<img '));assert(!html.includes('Снимок не сохранён'),'comparison facts do not need empty image placeholders');
   await show(job('cccccc'));requests[2].resolve(matched('cccccc',{detail_state:'limited',current_target:null,
     current:{status:'failed',layer:null,shot:null},baseline_step:{status:'ok',layer:null,shot:null}}));await settle();
   assert(panel.innerHTML.includes('Подходящий запуск найден, но подробности этого шага не сохранены'));
   assert(!panel.innerHTML.includes('Цель отсутствует'));
   await show(job('dddddd'));requests[3].resolve(unknown('dddddd','no_matching_inputs','<b>Входы отличаются</b>'));await settle();
-  assert(panel.innerHTML.includes('&lt;b&gt;Входы отличаются&lt;/b&gt;'));
+  assert.equal(panel.innerHTML,'','no comparable baseline creates no fake action');
   assert(!panel.innerHTML.includes('<button'));
   await show(job('eeeeee'));const unsafe=matched('eeeeee');unsafe.comparison.baseline.job_id='../sibling';
   requests[4].resolve(unsafe);await settle();assert(panel.innerHTML.includes('Не удалось загрузить сравнение'));

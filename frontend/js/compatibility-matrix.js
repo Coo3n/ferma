@@ -53,12 +53,17 @@ function compatibilityRowHtml(row, index) {
     const error = profile.last_error;
     const errorText = error?.code === 'offline' ? 'Последний замер: устройство было не в сети'
         : 'Последний замер не удался';
-    const profileHtml = profile.checked_at ? `<dl class="cm-facts">
-        <div><dt>Android / API</dt><dd>${compatibilityValue(values.android)} / ${compatibilityValue(values.api)}</dd></div>
-        <div><dt>Сборка</dt><dd>${compatibilityValue(values.build_type)}${values.build_tags?.length ? ' · ' + compatibilityValue(values.build_tags) : ''}</dd></div>
-        <div><dt>Обновление безопасности</dt><dd>${compatibilityValue(values.security_patch)}</dd></div></dl>
-        <span class="cm-note">Исторический снимок · ${esc(compatibilityDate(profile.checked_at))}</span>`
-        : '<span class="cm-note">Профиль ещё не измерен</span>';
+    const profileRows = [
+        ['Android / API', [values.android, values.api].filter(value => value != null && value !== '').join(' / ')],
+        ['Сборка', [values.build_type, ...(values.build_tags || [])].filter(Boolean).join(' · ')],
+        ['Обновление безопасности', values.security_patch],
+    ].filter(([, value]) => value != null && value !== '');
+    const profileHtml = profile.checked_at && profileRows.length
+        ? `<dl class="cm-facts">${profileRows.map(([label, value]) => `<div><dt>${label}</dt><dd>${compatibilityValue(value)}</dd></div>`).join('')}</dl><span class="cm-note">Исторический снимок · ${esc(compatibilityDate(profile.checked_at))}</span>` : '';
+    const environment = compatibilityEnvironmentHtml(row);
+    const versionReview = compatibilityVersionReviewHtml(row);
+    const canMeasure = !!(CM.package || row.environment?.combinations?.[0]?.package);
+    const extra = profileHtml || environment || versionReview || error || canMeasure;
     return `<article class="cm-device-row" role="listitem"><details class="cm-device-details"${CM.expandedRows.has(row.serial) ? ' open' : ''} ontoggle="compatibilityRememberDetails(${index},this.open)"><summary>
       <span class="cm-device-link">
         <span class="cm-device-icon" aria-hidden="true"><svg class="ic"><use href="#i-phone"/></svg></span>
@@ -68,13 +73,15 @@ function compatibilityRowHtml(row, index) {
         ${row.evidence ? `<span class="cm-note">${esc(compatibilityDate(row.evidence.finished_at, true))}</span>` : ''}
       </span><svg class="ic chev cm-chevron" aria-hidden="true"><use href="#i-down"/></svg>
       </summary><div class="cm-device-data">
-        <div class="cm-row-actions"><button type="button" class="sm cm-check" onclick="compatibilityRun(${index})"${row.online ? '' : ' disabled title="Подключите устройство для проверки"'}><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Проверить на этом телефоне</button><button type="button" class="sm ghost" onclick="compatibilityDevice(${index})">Об устройстве</button></div>
-        <p class="cm-note">${row.evidence ? row.tested_current ? 'Сохранённый результат текущей версии сценария: ' + (CM_STATES[row.state]?.[0] || 'недостаточно данных') + '.' : 'Результат предыдущей или неизвестной версии сценария.' : 'На этом телефоне пока нет сохранённого результата.'}</p>
-        ${compatibilityVersionReviewHtml(row)}
-        ${compatibilityEnvironmentHtml(row)}
-        <div class="cm-profile"><h4>Системный профиль</h4>${profileHtml}
-          ${error ? `<p class="cm-note">${errorText} · ${esc(compatibilityDate(error.checked_at))}</p>` : ''}</div>
-        <div class="cm-row-actions"><button type="button" class="sm" onclick="compatibilityMeasure(${index})"${row.online && !CM.measuring ? '' : ' disabled'}>Измерить среду</button><span class="cm-note">Версии и язык приложения</span></div>
+        <div class="cm-row-actions"><button type="button" class="sm primary cm-check" onclick="compatibilityRun(${index})"${row.online ? '' : ' disabled title="Подключите устройство для проверки"'}><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Проверить сценарий</button></div>
+        <p class="cm-note">${!row.online ? 'Подключите телефон, чтобы запустить проверку.' : row.evidence ? row.tested_current ? 'Сохранённый результат текущей версии сценария: ' + (CM_STATES[row.state]?.[0] || 'недостаточно данных') + '.' : 'Результат предыдущей или неизвестной версии. Проверьте сценарий заново.' : 'Проверка покажет, выполняется ли сценарий на этом телефоне.'}</p>
+        ${row.app_version_review?.state === 'changed' ? versionReview : ''}
+        ${error ? `<p class="cm-note cm-measure-error" role="alert">${errorText} · ${esc(compatibilityDate(error.checked_at))}</p>` : ''}
+        ${extra ? `<details class="cm-diagnostics"><summary>Данные устройства и замеры</summary><div class="cm-diagnostics-body">
+          ${row.app_version_review?.state === 'changed' ? '' : versionReview}${environment}
+          ${profileHtml ? `<div class="cm-profile"><h4>Системный профиль</h4>${profileHtml}</div>` : ''}
+          <div class="cm-row-actions"><button type="button" class="sm" onclick="compatibilityMeasure(${index})"${row.online && !CM.measuring ? '' : ' disabled'}>${error ? 'Повторить замер' : 'Измерить среду'}</button><button type="button" class="sm ghost" onclick="compatibilityDevice(${index})">Об устройстве</button></div>
+        </div></details>` : ''}
       </div></details>
     </article>`;
 }
@@ -152,7 +159,7 @@ async function loadCompatibilityMatrix(key) {
               ${[['all', 'Все устройства'], ['untested', 'Без проверки текущей версии'], ['clean', 'Чистый прогон'], ['failed', 'Сбой прогона'], ['partial', 'Неполный / с вмешательством'], ['needs_recheck', 'Сценарий изменился'], ['app_updated', 'Версия приложения изменилась'], ['unknown', 'Недостаточно данных']].map(([value, label]) => `<option value="${value}"${CM.filter === value ? ' selected' : ''}>${label}</option>`).join('')}
             </select></label><button type="button" class="sm" onclick="compatibilityRefresh()">Обновить</button></div>
           <div class="cm-tools"><details class="cm-tool"${CM.filtersOpen ? ' open' : ''} ontoggle="CM.filtersOpen=this.open"><summary id="cmFiltersSummary">Фильтры среды</summary><div class="cm-controls cm-dimensions">${compatibilityDimensionFilters(data.rows)}</div></details>
-          <details id="cmMeasureOptions" class="cm-tool"${CM.measureOpen ? ' open' : ''} ontoggle="CM.measureOpen=this.open"><summary>Измерить среду</summary><label class="cm-package" for="cmPackage">Приложение для замера<input id="cmPackage" type="text" placeholder="com.example.app" value="${esc(CM.package)}" oninput="CM.package=this.value.trim()" aria-describedby="cmPackageHelp"></label>
+          <details id="cmMeasureOptions" class="cm-tool"${CM.measureOpen ? ' open' : ''} ontoggle="CM.measureOpen=this.open"><summary>Измерить среду</summary><label class="cm-package" for="cmPackage">Приложение для замера<input id="cmPackage" type="text" placeholder="com.example.app" value="${esc(CM.package)}" oninput="CM.package=this.value.trim();compatibilityRenderRows()" aria-describedby="cmPackageHelp"></label>
           <p id="cmPackageHelp" class="cm-note">Без package — приложение из прогона. Замер только читает версии и язык. Раскройте строку нужного телефона.</p></details></div><p id="cmMeasureStatus" class="cm-note" role="status"></p>
           <p id="cmCount" class="cm-note" role="status"></p>
           <div id="cmRows" class="cm-device-list" role="list" aria-label="Проверки сценария по устройствам"></div>
@@ -183,7 +190,7 @@ function compatibilitySnapshotHtml(snapshot) {
 function compatibilityEnvironmentHtml(row) {
     const environment = row.environment || {}, combinations = environment.combinations || [], current = environment.current || {};
     const states = {verified: 'Измеренные поля совпадают', changed: 'Среда изменилась', unknown: 'Недостаточно замеров', stale: 'Текущий замер устарел'};
-    if (!combinations.length && !Object.keys(current).length) return '<p class="cm-note">Версия приложения и язык при запуске ещё не измерены.</p>';
+    if (!combinations.length && !Object.keys(current).length) return '';
     return `<details class="cm-environment"><summary>${combinations.length ? `Сочетания запусков: ${combinations.length}` : 'Текущая среда'}</summary>
       ${combinations.map(item => `<div class="cm-combination"><strong>${esc(item.package)}</strong><span class="cm-note">${esc(CM_STATES[item.run_state]?.[0] || 'Недостаточно данных')} · ${esc(compatibilityDate(item.finished_at, true))}</span><p>При запуске: ${compatibilitySnapshotHtml(item.tested)}</p><span class="cm-note">Замеры до/после: ${item.measurement_state === 'verified' ? 'поля совпали' : item.measurement_state === 'changed' ? 'обнаружены изменения' : 'неполные данные'}</span><p>Сейчас: ${compatibilitySnapshotHtml(current[item.package])}</p><strong>${esc(states[item.current_state] || states.unknown)}</strong></div>`).join('')}
       ${Object.entries(current).filter(([packageName]) => !combinations.some(item => item.package === packageName)).map(([packageName, snapshot]) => `<div class="cm-combination"><strong>${esc(packageName)}</strong><p>Текущий замер: ${compatibilitySnapshotHtml(snapshot)}</p><span class="cm-note">Нет связанного завершённого прогона</span></div>`).join('')}
@@ -223,10 +230,10 @@ async function compatibilityMeasure(index) {
 
 function compatibilityVersionReviewHtml(row) {
     const review = row.app_version_review;
-    if (!review?.apps?.length) return '';
+    if (!review?.apps?.length || review.state === 'unknown') return '';
     if (review.state === 'changed') {
         const version = value => `v${esc(value?.version_name ?? 'неизвестно')} (${esc(value?.version_code ?? 'неизвестно')})`;
-        return `<div class="cm-combination"><strong>Нужна повторная проверка</strong><p>Прошлый чистый прогон относится к другой версии приложения. Нажмите «Проверить на этом телефоне», чтобы открыть окно запуска.</p>
+        return `<div class="cm-combination"><strong>Нужна повторная проверка</strong><p>Прошлый чистый прогон относится к другой версии приложения. Нажмите «Проверить сценарий», чтобы открыть окно запуска.</p>
           ${review.apps.filter(app => app.state === 'changed').map(app => `<p>${esc(app.package)}: ${version(app.tested)} → ${version(app.current)}<br><span class="cm-note">Замер: ${esc(compatibilityDate(app.current?.observed_at, true))}</span></p>`).join('')}</div>`;
     }
     const note = review.state === 'same' ? 'Измеренные версии приложений совпадают с прошлым прогоном. Это не подтверждает работу сценария сейчас.'

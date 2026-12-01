@@ -124,7 +124,7 @@
         </button>
         <button class="navbtn" data-view="jobs" onclick="showView('jobs')">
             <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>
-            <span data-t="nav.results">Результаты</span>
+            <span data-t="nav.results">Запуски</span>
             <span class="nav-counts">
                 <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
                 <span class="badge b-failed" id="navDeviations" hidden title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="navDeviationsCount"></span></span>
@@ -199,6 +199,7 @@
     <section class="view loading" id="view-fleet" aria-label="Все телефоны" data-t-aria-label="fleet.vse_telefony">
         <div class="section-head fleet-heading"><h2 data-t="section.fleet">Телефоны</h2>
         <div class="fleet-controls">
+            <div class="fleet-search-control">
             <div class="find section-search">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-search"/>
@@ -210,7 +211,7 @@
             </div>
 
             <details class="recmore fleet-more">
-                <summary class="btn sm"><span data-t="fleet.view">Фильтры и вид</span><span id="fleetViewCount" class="tnum" hidden></span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+                <summary class="btn sm" aria-label="Фильтры и вид" title="Фильтры и вид"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span class="fleet-filter-label" data-t="fleet.view">Фильтры и вид</span><span id="fleetViewCount" class="tnum" hidden></span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
                 <div class="recmore-pop">
             <button class="sm" onclick="this.closest('details').open=false;fleetDiagnosticsOpen()" title="Проверить все подключённые телефоны"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z M9 12l2 2 4-4"/></svg>Диагностика всех</button>
                 <label for="groupFilter">Группа телефонов</label>
@@ -228,6 +229,7 @@
 
                 </div>
             </details>
+            </div>
 
             <span class="sp"></span>
 
@@ -808,7 +810,7 @@
         <div class="section-head compact-heading scen-heading">
             <h2 data-t="section.scen">Сценарии</h2>
             <div class="section-actions" id="scenActions">
-                <button class="sm ghost" onclick="recTipsOpen()" data-t="tips.link"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg>Советы</button>
+
                 <button class="sm primary" id="btnScenRecord" onclick="scenarioCreateOpen()" data-t="scen.create">
                     <svg class="ic" aria-hidden="true"><use href="#i-record"/></svg>
                     Создать сценарий
@@ -873,13 +875,13 @@
             <details class="dl-menu runs-more" data-runs-menu>
                 <summary class="btn sm" title="Запуск по таблице, экспорт и очистка"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span>Действия</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
                 <div class="runs-more-body">
-                    <button class="sm" onclick="this.closest('details').open=false;tpList()" aria-haspopup="dialog">Запустить с данными из таблицы</button>
+                    <button class="sm" onclick="this.closest('details').open=false;tpList()" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span>Запуски по таблице</span></button>
                     <a href="/api/jobs/export.csv" download onclick="this.closest('details').open=false">
                         <svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>
-                        <span><b data-t="jobs.dl_runs_t">Запуски</b><small data-t="jobs.dl_runs">Строка на запуск: сценарий, телефон, итог</small></span></a>
+                        <span><b>Скачать список запусков</b><small data-t="jobs.dl_runs">Строка на запуск: сценарий, телефон, итог</small></span></a>
                     <a href="/api/jobs/steps.csv" download onclick="this.closest('details').open=false">
                         <svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>
-                        <span><b data-t="jobs.dl_steps_t">Шаги</b><small data-t="jobs.dl_steps">Каждый шаг и ссылка на снимок при ошибке</small></span></a>
+                        <span><b>Скачать шаги запусков</b><small data-t="jobs.dl_steps">Каждый шаг и ссылка на снимок при ошибке</small></span></a>
             <button class="sm ghost" id="btnClearJobs" onclick="clearJobs()" data-t="jobs.ochistit_zavershennye">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-trash"/>
@@ -1032,7 +1034,7 @@
             document.querySelectorAll('.area-nav').forEach(function (nav) {
                 nav.hidden = nav.dataset.area !== area || view === 'start' || view === 'device';
                 var heading = document.querySelector('#view-' + view + ' > .section-head');
-                var inline = !nav.hidden && ['fleet', 'jobs'].includes(view) && heading;
+                var inline = !nav.hidden && ['fleet', 'jobs', 'scen', 'gallery', 'schedule'].includes(view) && heading;
                 nav.classList.toggle('area-nav-inline', !!inline);
                 if (inline) heading.prepend(nav);
                 else document.getElementById('main').prepend(nav);

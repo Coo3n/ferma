@@ -40,7 +40,7 @@
 .cm-device-details > summary:hover { background: var(--panel2); }
 .cm-device-details[open] > summary { background: var(--panel2); }
 .cm-device-details[open] .cm-chevron { transform: rotate(180deg); }
-.cm-device-data { display: grid; gap: var(--s3); padding: var(--s4); border-top: 1px solid var(--line-soft); background: var(--well); }
+.cm-device-data { display: grid; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--line-soft); background: var(--well); }
 .cm-profile h4 { margin: 0 0 var(--s2); font-size: var(--fs-2); font-weight: 600; }
 .cm-facts { display: grid; gap: var(--s2); margin: 0 0 var(--s2); }
 .cm-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); font-size: var(--fs-2); }
@@ -63,3 +63,8 @@
     .cm-controls label { flex-basis: 100%; }
     .cm-controls > button { align-self: start; }
 }
+
+.cm-diagnostics > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-2); padding-block: var(--s2); }
+.cm-diagnostics-body { display: grid; gap: var(--s3); padding-block: var(--s2); }
+.cm-device-data .cm-row-actions button { min-height: var(--ctl); white-space: normal; }
+.compatibility-matrix .cm-measure-error { color: var(--bad); }

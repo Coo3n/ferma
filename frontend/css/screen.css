@@ -955,3 +955,10 @@ button.pult-job:hover { background: var(--panel3); }
 }
 .pult-dock .pult-more .dk .dk-l { display: inline; }
 #btnPultRec.on .dk-l { display: none; }
+
+/* A long tag keeps its remove control visible and its full name available. */
+.pult-tag { max-width: 100%; min-width: 0; }
+.pult-tag-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pult-tag > .ic, .pult-tag-x { flex: 0 0 auto; }
+button.pult-tag-x { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; }
+button.pult-tag-x .ic { width: 12px; height: 12px; color: currentColor; }

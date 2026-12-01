@@ -20,7 +20,7 @@ function jobReplayHtml(id) {
     if (state.error) return `<p class="job-replay-error" role="alert">${esc(state.error)}</p><button type="button" class="sm secondary" onclick="jobReplayAnalyze('${esc(id)}')">Повторить разбор</button>`;
     const data = state.data;
     if (!data) return state.notice ? `<p role="status">${esc(state.notice)}</p>` : '';
-    if (data.state === 'unknown' && !data.checks.length) return `<details class="job-diagnostic-empty"><summary>Данных для разбора недостаточно</summary><p>${esc(data.message || t('jobs.replay_unknown'))}</p></details>`;
+    if (data.state === 'unknown' && !data.checks.length) return '';
     const title = data.state === 'unique' ? t('jobs.replay_unique')
         : data.state === 'absent' ? t('jobs.replay_absent')
         : data.state === 'ambiguous' ? t('jobs.replay_ambiguous') : t('jobs.replay_unknown');
@@ -36,11 +36,18 @@ function jobReplayHtml(id) {
       ${rows ? `<ul>${rows}</ul><p class="job-replay-limit">${esc(t('jobs.replay_limits'))}</p>` : ''}</details></section>`;
 }
 
+function jobDiagnosticsVisibility(panel) {
+    const group = panel?.closest?.('.job-failure-diagnostics');
+    const body = group?.querySelector?.('.job-failure-diagnostics-body');
+    if (body) group.hidden = !body.textContent.trim() && !body.querySelector('img');
+}
+
 function jobReplayPaint(id) {
     const panel = $('jobReplay');
     if (panel && S.job === id) {
         const open = panel.querySelector?.('details')?.open;
         setHTML(panel, jobReplayHtml(id));
+        jobDiagnosticsVisibility(panel);
         if (open && panel.querySelector?.('details')) panel.querySelector('details').open = true;
         if (jobReplayState.job === id && jobReplayState.error) {
             const group = panel.closest?.('.job-failure-diagnostics');
@@ -150,7 +157,7 @@ function jobComparisonHtml(id) {
     if (state.error) return `<p class="job-comparison-notice" role="alert">Не удалось загрузить сравнение</p><button type="button" class="sm secondary" onclick="jobComparisonLoad('${esc(id)}')">Повторить</button>`;
     const data = state.data;
     if (!data) return '';
-    if (data.state !== 'matched') return `<details class="job-diagnostic-empty"><summary>${data.state === 'no_comparable' ? 'Нет запуска для сравнения' : 'Сравнение недоступно'}</summary><p class="job-comparison-notice">${esc(data.message)}</p></details>`;
+    if (data.state !== 'matched') return '';
     const c = data.comparison, n = c.step.index + 1;
     const layers = {'selector': 'по селектору', 'tree-text': 'по тексту дерева', 'ocr': 'по распознанному тексту', 'template': 'по шаблону', 'point': 'по координатам'};
     const facts = [];
@@ -180,6 +187,7 @@ function jobComparisonHtml(id) {
     };
     const unknowns = [...new Set(c.unknown_environment.map(k => environmentLabels[k] || 'Часть среды не измерена'))];
     const image = (jobId, observation, phase) => {
+        if (!observation.shot) return '';
         const caption = `${phase} · шаг ${n}`;
         const url = `/api/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(observation.shot || '')}`;
         return `<figure><figcaption>${esc(caption)} <span>${observation.status === 'ok' ? 'Выполнен' : 'Сбой'}</span></figcaption>${observation.shot
@@ -192,7 +200,7 @@ function jobComparisonHtml(id) {
       <div class="job-comparison-body"><p class="job-comparison-step">${esc(c.step.label)}</p>
       ${unknowns.length ? `<p class="job-comparison-unknown">${unknowns.slice(0, 2).map(esc).join(' · ')}</p>` : ''}
       ${c.detail_state === 'limited' ? '<p>Подходящий запуск найден, но подробности этого шага не сохранены.</p>' : `<ul class="job-comparison-facts">${facts.slice(0, 3).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`}
-      <div class="job-comparison-frames">${image(id, c.current, 'При сбое')}${image(c.baseline.job_id, c.baseline_step, 'После успешного шага')}</div>
+      ${c.current.shot || c.baseline_step.shot ? `<div class="job-comparison-frames">${image(id, c.current, 'При сбое')}${image(c.baseline.job_id, c.baseline_step, 'После успешного шага')}</div>` : ''}
       <p class="job-comparison-limit">Снимки сделаны в разные моменты шага. Наблюдения не устанавливают причину сбоя.</p>
       <details class="job-comparison-basis"><summary>Что сопоставлено</summary><p>Принятые параметры и привязки совпадают. Это не подтверждает текущий вход в аккаунт или результат на платформе.</p><p>Сравниваются сохранённые входы и измеренная среда. Дерево экрана разобрано только для сбоя.</p>${unknowns.length > 2 ? `<p>${unknowns.slice(2).map(esc).join(' · ')}</p>` : ''}</details>
       <a class="job-comparison-report" href="${esc(report)}" target="_blank" rel="noopener">Открыть этот шаг успешного запуска</a></div></details>`;
@@ -203,6 +211,7 @@ function jobComparisonPaint(id) {
     if (panel && S.job === id) {
         const open = panel.querySelector?.('details')?.open;
         setHTML(panel, jobComparisonHtml(id));
+        jobDiagnosticsVisibility(panel);
         if (open && panel.querySelector?.('details')) panel.querySelector('details').open = true;
         if (jobComparisonState.job === id && jobComparisonState.error) {
             const group = panel.closest?.('.job-failure-diagnostics');
@@ -905,25 +914,22 @@ function teachLink(job) {
              style="color:var(--warn)">научить обходить</a>`;
 }
 
-// «Отчёт» — одна страница с кадрами шагов; «Скачать» — тот же файл, чтобы
-// отправить коллеге. Только у завершённой задачи: у идущей отчёта ещё нет.
+// Один отчёт с кадрами шагов — у заголовка завершённой задачи.
 function reportLinks(job) {
     if (!['passed', 'failed', 'cancelled'].includes(job.status)) return '';
     const u = `/api/jobs/${encodeURIComponent(job.id)}/report.html`;
-    return `<a href="${u}" target="_blank">${esc(t('jobs.otchet'))}</a>`
-        + `<a href="${u}?download=1">${esc(t('jobs.skachat_otchet'))}</a>`;
+    return `<a href="${u}" target="_blank">${esc(t('jobs.otchet'))}</a>`;
 }
 
 function renderArtifacts(job) {
     const box = $('jobArts');
     const отменяется = isCancelling(job.status);
 
-    const rl = reportLinks(job);
     const files = (job.artifacts || []).map(name => `<a href="/api/jobs/${job.id}/artifacts/${encodeURIComponent(name)}" target="_blank">${esc(name)}</a>`).join('');
-    const download = rl ? `<a class="btn sm" href="/api/jobs/${encodeURIComponent(job.id)}/report.html?download=1">${esc(t('jobs.skachat_otchet'))}</a>` : '';
-    box.hidden = !(отменяется || rl || files || job.status === 'failed');
+    const teach = teachLink(job);
+    box.hidden = !(отменяется || files || teach);
     box.style.display = box.hidden ? 'none' : 'flex';
-    setHTML(box, (files || teachLink(job) ? runMoreHtml(download + files + teachLink(job), t('runs.files')) : download)
+    setHTML(box, (files || teach ? runMoreHtml(files + teach, t('runs.files')) : '')
         + (отменяется ? cancellingNote() : '')
 );
 }
@@ -964,7 +970,12 @@ function jobAccountChecksHtml(step) {
       <p>Это наблюдение экрана в момент проверки. Оно не подтверждает серверную сессию.</p></div>`;
 }
 
+function jobStepHasEvidence(step) {
+    return !!(step && (step.shot || step.expected || Array.isArray(step.account_checks) && step.account_checks.length));
+}
+
 function jobStepEvidenceHtml(job, step, label) {
+    if (!jobStepHasEvidence(step)) return '';
     const url = name => `/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(name)}`;
     const image = (name, caption, failure = false) => {
         const tap = failure && Array.isArray(step.tap) && step.tap.length === 2 && step.tap.every(Number.isFinite)
@@ -973,7 +984,7 @@ function jobStepEvidenceHtml(job, step, label) {
     };
     const shots = (step.shot ? image(step.shot, step.status === 'failed' ? 'Экран при сбое' : 'Сохранённый экран шага', step.status === 'failed') : '')
         + (step.expected ? image(step.expected, 'Ожидаемый элемент') : '');
-    return `<div class="job-step-evidence" id="job-step-evidence-${step.i}">${jobAccountChecksHtml(step)}${shots || '<p class="job-step-no-shot">Снимок не сохранён. Доступны название и статус шага.</p>'}</div>`;
+    return `<div class="job-step-evidence" id="job-step-evidence-${step.i}">${jobAccountChecksHtml(step)}${shots}</div>`;
 }
 
 function jobOperationsHtml(job) {
@@ -1018,29 +1029,30 @@ function jobVisualStepsHtml(job) {
     const err = info ? `<div class="jerr job-failure-summary ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}${resume ? '' : repair}</div>` : '';
     const selectedStep = job.status === 'failed' ? timeline.find(step => step.i === jobStepView.index) : null;
     const selectedLabel = selectedStep && ((window.jobLabelWords ? jobLabelWords(selectedStep.label) : selectedStep.label) || 'Название шага не сохранено');
-    const hasEvidence = selectedStep && (selectedStep.shot || selectedStep.expected || selectedStep.account_checks?.length);
+    const hasEvidence = jobStepHasEvidence(selectedStep);
     const selectedEvidence = !selectedStep ? '' : hasEvidence
         ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>`
         : jobStepEvidenceHtml(job, selectedStep, selectedLabel);
-    const diagnosticContent = secondaryRepair + (!hasEvidence ? selectedEvidence : '') + comparison + replay
-        + (job.status === 'failed' ? jobErrorDetails(job) : '');
+    const technical = job.status === 'failed' ? jobErrorDetails(job) : '';
+    const diagnosticContent = secondaryRepair + comparison + replay + technical;
+    const hasDiagnostics = secondaryRepair || technical || (comparison && jobComparisonHtml(job.id)) || (replay && jobReplayHtml(job.id));
     const diagnosticError = (jobComparisonState.job === job.id && jobComparisonState.error)
         || (jobReplayState.job === job.id && jobReplayState.error);
     const diagnostics = diagnosticContent
-        ? `<details class="job-diagnostic-empty job-failure-diagnostics" data-job-detail="diagnostics" data-job-id="${esc(job.id)}"${diagnosticError ? ' open' : ''}><summary>Разбор сбоя</summary><div class="job-failure-diagnostics-body">${diagnosticContent}</div></details>` : '';
+        ? `<details class="job-diagnostic-empty job-failure-diagnostics" data-job-detail="diagnostics" data-job-id="${esc(job.id)}"${diagnosticError ? ' open' : ''}${hasDiagnostics ? '' : ' hidden'}><summary>Разбор сбоя</summary><div class="job-failure-diagnostics-body">${diagnosticContent}</div></details>` : '';
     const rows = timeline.map(step => {
         const label = (window.jobLabelWords ? jobLabelWords(step.label) : step.label) || 'Название шага не сохранено';
         const [status, word] = jobStepStatus(job, step);
-        const selected = step.i === jobStepView.index;
+        const selectable = jobStepHasEvidence(step);
+        const selected = selectable && step.i === jobStepView.index;
         const preview = step.shot ? `<img src="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(step.shot)}" alt="" loading="lazy" onerror="this.remove()">` : '';
         const time = step.secs != null ? `${step.secs} с` : '';
         return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}${step.shot ? '' : ' without-shot'}">
-          <button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">
+          ${selectable ? `<button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">` : '<div class="job-step-static">'}
             <span class="job-step-preview" aria-hidden="true"><svg class="ic"><use href="#i-${jobStepIcon(label)}"/></svg>${preview}</span>
             <span class="job-step-copy"><span class="job-step-label"><span class="job-step-number">${step.i + 1}.</span> ${esc(label)}</span>
               <span class="job-step-meta"><span class="job-step-status">${word}</span>${time ? `<span>${esc(time)}</span>` : ''}${step.n > 1 ? `<span>Проходов: ${step.n}</span>` : ''}</span></span>
-            <svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg>
-          </button>${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
+            ${selectable ? `<svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg></button>` : '</div>'}${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
     return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${resume ? `<div class="job-next-action">${resume}</div>` : ''}${hasEvidence ? selectedEvidence : ''}${diagnostics}
@@ -1049,7 +1061,8 @@ function jobVisualStepsHtml(job) {
 }
 
 function jobStepSelect(id, index) {
-    if (S.job !== id || jobStepView.job !== id || !jobStepView.data) return;
+    if (S.job !== id || jobStepView.job !== id || !jobStepView.data
+        || !jobStepHasEvidence((jobStepView.data.timeline || []).find(step => step.i === index))) return;
     jobStepView.index = index;
     jobStepView.manual = true;
     paintJobSteps(jobStepView.data);

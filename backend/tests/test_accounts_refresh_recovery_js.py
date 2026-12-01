@@ -78,7 +78,7 @@ ctx.A.items=[{id:'a',login:'alice',platform:'vk',serial:'missing-phone'}];
 ctx.accPickPhone('a');
 assert.ok(!/id="accPhoneEmpty"[^>]*hidden/.test(nodes.mBody.innerHTML),'initial empty picker must explain missing phones');
 assert.ok(nodes.mActs.innerHTML.includes("showView('fleet')"),'empty picker must offer a path to phones');
-assert.ok(nodes.mBody.innerHTML.includes("accBind('a', '')"),'missing phone must still be unbindable');
+assert.ok(nodes.mActs.innerHTML.includes("accBind('a', '')"),'missing phone must still be unbindable');
 ctx.S.devices=[{serial:'hidden',name:'Hidden'}];ctx.S.hidden.add('hidden');
 ctx.accPickPhone('a');
 assert.ok(!/id="accPhoneEmpty"[^>]*hidden/.test(nodes.mBody.innerHTML),'all-hidden devices remain an empty picker');

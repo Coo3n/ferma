@@ -65,7 +65,7 @@ function devToolsOpen(mode = 'app') {
             <option value="shell">Выполнить команду ADB</option>
             <option value="recover">Переподключить телефон</option>
           </select>
-          <p id="devDiagnosticHint" class="dev-tool-hint">Система, инструменты вмешательства, датчики, сеть и готовность Google Play Integrity. Только чтение.</p>
+          <p id="devDiagnosticHint" class="dev-tool-hint">Система, датчики и сеть. Настройки не меняются.</p>
         </div>
         <div id="devShellField" class="dev-tool-field" hidden>
           <label for="shellInput">Команда ADB</label>
@@ -247,7 +247,7 @@ async function devToolsAction(buttonId, feedbackId, action, done = '') {
 function devToolsDiagnosticChanged() {
     const kind = $('devDiagnosticKind').value;
     const copy = {
-        diagnostics: ['Проверить устройство', 'Система, инструменты вмешательства, датчики, сеть и готовность Google Play Integrity. Обычно до 20 секунд; настройки не меняются.'],
+        diagnostics: ['Проверить устройство', 'Система, датчики и сеть. До 20 секунд, без изменения настроек.'],
         diagnostic_history: ['Показать историю', 'Предыдущие проверки этого устройства. Доступны и без подключения телефона.'],
         capabilities: ['Получить профиль', 'Android, права ADB и признаки эмулятора. Только чтение, без запроса root.'],
         history: ['Показать историю', 'Последние 20 сохранённых событий. Доступны и без подключения телефона.'],

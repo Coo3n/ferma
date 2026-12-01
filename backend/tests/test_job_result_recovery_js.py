@@ -31,7 +31,8 @@ for(const kind of ['operation_uncertain','operation_unavailable']){
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(!html.includes('<img'),'missing evidence must never create imagery');
 assert(html.includes('editScenario')&&!html.includes('repair()'),'no tree offers the existing editor path');
-assert(html.indexOf('data-job-detail="diagnostics"')<html.indexOf('Снимок не сохранён'));
+assert(!html.includes('Снимок не сохранён'),'missing screens do not create repeated empty blocks');
+assert(!html.includes('jobStepSelect(')&&!html.includes('job-step-chevron'),'empty steps are not actions');
 assert(!/<details[^>]* open/.test(html),'empty saved evidence starts collapsed');
 ctx.jobResumeButton=j=>j.resume?.enabled?'<button onclick="continueRun()">Продолжить</button>':'';
 html=ctx.jobVisualStepsHtml({...job,resume:{enabled:true}});
@@ -43,13 +44,15 @@ assert.equal(html.split('data-job-detail="diagnostics"').length,2,'one managed d
 assert.equal(html.split('onclick="repair()"').length,2,'secondary action is not duplicated');
 vm.runInContext("jobComparisonState={job:'aaaaaa',data:{state:'no_comparable',message:'No retained baseline'}}",ctx);
 let diagnostic=ctx.jobComparisonHtml('aaaaaa');
-assert(diagnostic.includes('Нет запуска для сравнения'));
-assert(diagnostic.indexOf('<details')<diagnostic.indexOf('No retained baseline'));
+assert.equal(diagnostic,'','absent comparison has no fake expandable menu');
 vm.runInContext("jobComparisonState={job:'aaaaaa',error:true}",ctx);
 diagnostic=ctx.jobComparisonHtml('aaaaaa');
 assert(diagnostic.includes('role="alert"')&&diagnostic.includes('jobComparisonLoad'));
 assert(!diagnostic.includes('<details'),'failed request is not an empty comparison');
-const group={open:false};
+const body={textContent:'',querySelector:()=>null};
+const group={open:false,hidden:false,querySelector:()=>body};
+ctx.jobDiagnosticsVisibility({closest:()=>group});assert(group.hidden,'empty asynchronous mounts cannot create an empty panel');
+body.textContent='Network failed';ctx.jobDiagnosticsVisibility({closest:()=>group});assert(!group.hidden,'useful asynchronous content reveals panel');
 nodes.jobComparison={innerHTML:'',closest:selector=>selector==='.job-failure-diagnostics'?group:null};
 ctx.jobComparisonPaint('aaaaaa');assert(group.open,'async comparison errors reveal their parent immediately');
 group.open=false;
@@ -68,7 +71,8 @@ ctx.jobStatusWord=s=>s;ctx.api=async()=>job;ctx.syncJobLive=()=>{};ctx.paintJobS
   ctx.api=async()=>({...job,status});await ctx.refreshJobLog();
   const terminal=status!=='running';
   assert.equal(nodes.jobSummary.innerHTML.includes('/report.html"'),terminal,'report belongs beside terminal outcome');
-  assert(!nodes.jobArts.innerHTML.includes('/report.html"'),'footer cannot duplicate report');
+  assert(!nodes.jobArts.innerHTML.includes('/report.html'),'footer cannot duplicate report or its download');
+  assert(!ctx.reportLinks({...job,status}).includes('download=1'),'one report entry point');
   assert.equal(nodes.jobRepair.innerHTML,'','old external recovery slot stays empty');
   assert(nodes.jobSummary.innerHTML.includes('Результат не проверен'),'legacy green status cannot imply expected screen proof');
  }

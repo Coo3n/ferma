@@ -66,3 +66,10 @@
     .compact-heading > .runs-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .compact-heading > .runs-seg button { min-width: 0; padding-inline: 5px; font-size: var(--fs-2); justify-content: center; }
 }
+
+/* Toolbar actions keep the same visible affordance as other controls. */
+#view-jobs .jobs-actions > .dl-menu > summary,
+#view-jobs .jobs-actions > #btnCancelAll { background: var(--panel2); border: 1px solid var(--line); }
+#view-jobs .jobs-actions { gap: var(--s2); }
+#view-jobs .jobs-actions .runs-more-body > button { display: flex; align-items: center; gap: var(--s2); text-align: left; }
+#view-jobs .jobs-actions .runs-more-body .ic { flex: 0 0 16px; }

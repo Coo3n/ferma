@@ -1093,8 +1093,8 @@ button.held-shot:hover {
 
 /* Поиск и фильтры списка сценариев. */
 #scTools {
-    position: sticky; top: 0; z-index: 1; display: grid; gap: var(--s2);
-    padding: var(--s3) var(--s4); background: var(--bg); border-bottom: 1px solid var(--line-soft);
+    position: sticky; top: 0; z-index: 1; display: grid; gap: var(--s3);
+    padding: var(--s4); background: var(--bg); border-bottom: 1px solid var(--line-soft);
 }
 #scTools .seg { flex-wrap: wrap; }
 

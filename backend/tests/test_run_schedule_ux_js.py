@@ -14,9 +14,9 @@ const el=id=>nodes[id]||=( {id,value:'',textContent:'',innerHTML:'',disabled:fal
 for(const id of ['rdScen','rdGo','rdCheck','rdTrialRow','rdRepeat','rdFormError','schForm','schName','schScen','schGroup','schTag','schFrom','schTo','schRuns','schFormError','schPhones','schDays'])el(id);
 nodes.rdScen.value=nodes.schScen.value='demo';nodes.rdRepeat.value='1';
 nodes.schName.value='Смена';nodes.schFrom.value='10:00';nodes.schTo.value='14:00';nodes.schRuns.value='2';
-let kind='all',days=[{dataset:{day:'1'}}];
+let kind='all',days=[{dataset:{day:'1'}}],selectedPhones=[];
 nodes.schForm.querySelector=()=>({dataset:{kind}});
-nodes.schForm.querySelectorAll=sel=>sel.includes('sch-days')?days:[];
+nodes.schForm.querySelectorAll=sel=>sel.includes('sch-days')?days:sel.includes('schPhones')?selectedPhones:[];
 nodes.modal={classList:{contains:()=>true}};
 const c={console,window:{},store:{get:(k,d)=>d},S:{scenarios:[{key:'demo',name:'Demo'}],devices:[{serial:'a',name:'A',online:true}],hidden:new Set()},
  $:id=>nodes[id],t:k=>k,esc:String,setHTML:(e,s)=>e.innerHTML=s,setText:(e,s)=>e.textContent=s,
@@ -59,8 +59,12 @@ vm.runInContext("RD.picked=new Set(['a']);",c);
    if(which==='fraction')nodes.schRuns.value='1.5';
    if(which==='group')kind='group';
    if(which==='phones')kind='serials';
+   if(which==='manual-phones'){kind='serials';selectedPhones=[{value:'a'}];c.S.devices.push({serial:'b',name:'B',online:true});}
    const btn=el('schSave');await c.schSave(btn);
-   if(which==='valid')assert.equal(calls[0].url,'/api/schedules');
+   if(which==='valid'||which==='manual-phones'){
+     assert.equal(calls[0].url,'/api/schedules');
+     if(which==='manual-phones')assert.deepEqual(calls[0].data.target,{kind:'serials',value:['a']},'manual scope cannot broaden to all visible phones');
+   }
    else{
      assert.equal(calls.length,0,'invalid schedule sent to API');
      assert.ok(nodes.schFormError.textContent,'persistent explanation missing');
@@ -72,7 +76,7 @@ vm.runInContext("RD.picked=new Set(['a']);",c);
 
 
 @pytest.mark.parametrize('case', ['run-loading', 'run-retry', 'run-repeat-zero', 'run-repeat-fraction',
-                                 'name', 'days', 'time', 'runs', 'fraction', 'group', 'phones', 'valid', 'plan-clock'])
+                                 'name', 'days', 'time', 'runs', 'fraction', 'group', 'phones', 'valid', 'manual-phones', 'plan-clock'])
 def test_run_schedule_recovery(case):
     result = subprocess.run([require_node(), '-e', SCRIPT, case, str(ROOT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

@@ -87,8 +87,7 @@
 #view-accounts .acc-item:has([aria-current="true"]) { background-color: var(--accent-dim); border-color: var(--accent-line); }
 #view-accounts .acc-item:has([aria-current="true"]):hover { background-color: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
 #view-accounts .acc-check { display: grid; place-items: center; min-width: 40px; cursor: pointer; }
-#view-accounts .acc-item-open,
-#view-accounts .acc-item-open:hover {
+#view-accounts .acc-item-open {
     display: flex;
     align-items: center;
     flex: 1;
@@ -103,6 +102,7 @@
     text-align: left;
     font-weight: 400;
 }
+#view-accounts .acc-item-open:hover { background: transparent; }
 #view-accounts .acc-social {
     --social: var(--text2);
     display: inline-grid;
@@ -242,8 +242,29 @@
 #view-accounts :is(input, select, textarea):focus { box-shadow: none; }
 #view-accounts .acc-item-open:focus-visible { outline-offset: -2px; }
 #view-accounts [hidden] { display: none; }
+/* Phone binding is a compact list; unlink is an action, never a device. */
+.acc-phone-dialog { display: grid; gap: var(--s3); min-width: 0; }
+.acc-phone-context { display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.acc-phone-context > strong { font-weight: 600; }
+.acc-phone-context > span { color: var(--text2); font-size: var(--fs-2); }
+.acc-phone-context b { font-weight: 500; }
+.acc-phone-search { display: grid; gap: var(--s1); margin: 0; color: var(--text2); font-size: var(--fs-2); }
+.acc-phone-search input { width: 100%; min-width: 0; }
+.acc-phone-dialog #accPhoneEmpty { margin: 0; color: var(--text2); }
+.acc-phone-pick { display: grid; gap: var(--s1); max-height: 42vh; overflow-y: auto; padding: var(--s1); margin: calc(-1 * var(--s1)); }
+.acc-phone-pick button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--s2); width: 100%; min-height: 44px; padding: var(--s2) var(--s3); text-align: left; white-space: normal; }
 .acc-phone-pick button[hidden] { display: none; }
-.acc-phone-pick b { overflow-wrap: anywhere; min-width: 0; }
+.acc-phone-pick button.on { background: var(--accent-dim); border-color: var(--accent-line); }
+.acc-phone-pick button.armed { border-color: var(--warn); }
+.acc-phone-pick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acc-phone-pick .dot { margin-top: var(--s2); }
+.acc-phone-copy { display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.acc-phone-copy b { font-weight: 500; }
+.acc-phone-copy .acc-hint { color: var(--text2); font-size: var(--fs-1); }
+.acc-phone-copy .acc-hint:empty { display: none; }
+.acc-phone-pick .acc-dup .acc-hint { color: var(--warn); }
+.acc-phone-selected { color: var(--accent); font-size: var(--fs-1); padding-top: var(--s1); }
+.acc-phone-unlink { margin-right: auto; }
 #accImpResult, #accNewError { color: var(--bad); overflow-wrap: anywhere; }
 #view-accounts .acc-bulk-result { flex-basis: 100%; margin: 0; color: var(--text2); overflow-wrap: anywhere; }
 #view-accounts .acc-bulk-error { color: var(--bad); }

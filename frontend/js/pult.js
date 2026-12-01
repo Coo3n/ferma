@@ -117,9 +117,9 @@ function pultTagsRender(device) {
     const key = device.serial + '|' + tags.join('|');
     if (box.dataset.key === key) return;
     box.dataset.key = key;
-    box.innerHTML = tags.map(tg => `<span class="tagchip pult-tag"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>${esc(tg)}<button class="pult-tag-x"
+    box.innerHTML = tags.map(tg => `<span class="tagchip pult-tag"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><span class="pult-tag-name" title="${esc(tg)}">${esc(tg)}</span><button class="pult-tag-x"
             aria-label="${esc(t('pult.snyat_teg', {teg: tg}))}" title="${esc(t('pult.snyat_teg', {teg: tg}))}"
-            onclick="pultTagRemove(this.dataset.t)" data-t="${esc(tg)}">×</button></span>`).join('')
+            onclick="pultTagRemove(this.dataset.t)" data-t="${esc(tg)}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span>`).join('')
         + `<button class="sm pult-tag-add" onclick="pultTagAdd()" title="${esc(t('pult.teg_title'))}">
             <svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>${esc(tags.length ? t('pult.esche_teg') : t('pult.plus_teg'))}</button>`;
 }

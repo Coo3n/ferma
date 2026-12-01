@@ -139,7 +139,7 @@ function galleryCard(item, state) {
         <div class="gal-head"><b title="${esc(item.name)}">${esc(item.name)}</b>
           <span class="gal-sub"><span class="gal-plat">${esc(item.platform)}</span>${item.added ? '<span class="gal-added">В ваших сценариях</span>' : ''}</span></div></header>
       <p>${esc(item.description)}</p>
-      <footer><span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}">${item.editable ? '<svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>' : ''}<span>${esc(editLabel)}</span></span><span class="gal-card-actions">
+      <footer><span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}"><span>${esc(editLabel)}</span></span><span class="gal-card-actions">
         ${pending ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryAdd('${key}')">Проверить добавление</button>` : item.added ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryOpenMine('${key}')">Открыть</button>` : ''}
         <button type="button" class="gal-what${item.added || pending ? ' gal-about' : ''}" tabindex="${tab}" aria-haspopup="dialog" onclick="galleryToggle('${key}')">${item.added || pending ? 'О шаблоне' : esc(t('gallery.details'))}</button>${item.added && !pending ? `<button type="button" class="ghost gal-remove" tabindex="${tab}" title="Удалить из моих сценариев" aria-label="Удалить из моих сценариев: ${esc(item.name)}" onclick="galleryRemoveMine('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</span></footer>
     </article>`;

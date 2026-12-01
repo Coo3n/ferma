@@ -14,6 +14,35 @@ const COACH_OFF_KEY = 'farm.onb.off';       // общий с onboarding.js «б�
 const COACH = {key: '', steps: [], i: 0, opener: null, raf: 0, lastScreen: ''};
 
 const COACH_TOURS = {
+    start: () => [
+        {sel: '#startTask', title: t('coach.start_task_t'), text: t('coach.start_task')},
+        {sel: '#startContent .start-actions .primary', title: t('coach.start_next_t'), text: t('coach.start_next')},
+    ],
+    ai: () => [
+        {sel: '#aiWiz [data-in="task"]', title: t('coach.ai_task_t'), text: t('coach.ai_task')},
+        {sel: '#aiWiz [data-act="draft"]', title: t('coach.ai_draft_t'), text: t('coach.ai_draft')},
+        {sel: '#aiWiz [data-act="answer"]', title: t('coach.ai_answers_t'), text: t('coach.ai_answers')},
+        {sel: '#aiWiz .ai-steps > li', part: true, title: t('coach.ai_steps_t'), text: t('coach.ai_steps')},
+        {sel: '#aiWiz .ai-expected', part: true, title: t('coach.ai_expected_t'), text: t('coach.ai_expected')},
+        {sel: '#aiWiz .ai-stage-actions [data-act="stage"][data-i="2"]', title: t('coach.ai_check_t'), text: t('coach.ai_check')},
+        {sel: '#aiWiz .ai-phones .ai-ph', title: t('coach.ai_phone_t'), text: t('coach.ai_phone')},
+        {sel: '#aiWiz [data-act="run"]', title: t('coach.ai_run_t'), text: t('coach.ai_run')},
+        {sel: '#aiWiz .ai-expected-summary', part: true, title: t('coach.ai_result_t'), text: t('coach.ai_result')},
+        {sel: '#aiWiz [data-act="analyze"]', title: t('coach.ai_analyze_t'), text: t('coach.ai_analyze')},
+        {sel: '#aiWiz [data-act="farm"]', title: t('coach.ai_farm_t'), text: t('coach.ai_farm')},
+    ],
+    gallery: () => [
+        {sel: '#galSearch', title: t('coach.gallery_search_t'), text: t('coach.gallery_search')},
+        {sel: '#galList .gal-card:not(.gal-skel)', part: true, title: t('coach.gallery_card_t'), text: t('coach.gallery_card')},
+    ],
+    schedule: () => [
+        {sel: '#btnSchNew', title: t('coach.schedule_new_t'), text: t('coach.schedule_new')},
+        {sel: '#schList .sch-card', part: true, title: t('coach.schedule_card_t'), text: t('coach.schedule_card')},
+    ],
+    apps: () => [
+        {sel: ['#btnApkAdd', '#apkList .apk-empty button[onclick="apkPick()"]'], title: t('coach.apps_add_t'), text: t('coach.apps_add')},
+        {sel: '#apkList .apk-row', part: true, title: t('coach.apps_file_t'), text: t('coach.apps_file')},
+    ],
     fleet: () => [
         {sel: '#fleetStats', title: t('coach.fleet_kpi_t'), text: t('coach.fleet_kpi')},
         {sel: '#devSearch', title: t('coach.fleet_search_t'), text: t('coach.fleet_search')},
@@ -22,39 +51,39 @@ const COACH_TOURS = {
         {sel: '#runbar', title: t('coach.fleet_bar_t'), text: t('coach.fleet_bar')},
     ],
     pult: () => [
-        {sel: '#mirror .stage', title: t('coach.pult_screen_t'), text: t('coach.pult_screen')},
+        {sel: '#mirror .stage', part: true, title: t('coach.pult_screen_t'), text: t('coach.pult_screen')},
         {sel: '#pultDock', title: t('coach.pult_keys_t'), text: t('coach.pult_keys')},
-        {sel: '#pultApps', title: t('coach.pult_apps_t'), text: t('coach.pult_apps')},
+        {sel: '#pultApps button', title: t('coach.pult_apps_t'), text: t('coach.pult_apps')},
         {sel: '#pult #padText', title: t('coach.pult_text_t'), text: t('coach.pult_text')},
         {sel: '.pult-files', title: t('coach.pult_files_t'), text: t('coach.pult_files')},
         {sel: '#btnRecBegin', title: t('coach.pult_rec_t'), text: t('coach.pult_rec')},
     ],
     builder: () => [
         {sel: '#btnRecStart', title: t('coach.build_rec_t'), text: t('coach.build_rec')},
-        {sel: ['#recSteps', '#recScheme'], title: t('coach.build_steps_t'), text: t('coach.build_steps')},
+        {sel: ['#recSteps:has(.rs)', '#recScheme:has(.gr-node)'], part: true, title: t('coach.build_steps_t'), text: t('coach.build_steps')},
         {sel: '#recSteps .rs', title: t('coach.build_one_t'), text: t('coach.build_one')},
         {sel: 'button[onclick="recLibOpen()"]', title: t('coach.build_add_t'), text: t('coach.build_add')},
         {sel: '#btnRecRun', title: t('coach.build_check_t'), text: t('coach.build_check')},
         {sel: '#btnRecSave', title: t('coach.build_save_t'), text: t('coach.build_save')},
     ],
     scen: () => [
-        {sel: '#scList', title: t('coach.scen_list_t'), text: t('coach.scen_list')},
+        {sel: '#scList .sc', part: true, title: t('coach.scen_list_t'), text: t('coach.scen_list')},
         {sel: '#btnScenRecord', title: t('coach.scen_new_t'), text: t('coach.scen_new')},
-        {sel: '#scSteps', title: t('coach.scen_steps_t'), text: t('coach.scen_steps')},
+        {sel: ['#scContent .sc-what', '#scSteps'], part: true, title: t('coach.scen_steps_t'), text: t('coach.scen_steps')},
     ],
     jobs: () => [
-        {sel: '#jobList .rgroup', title: t('coach.jobs_group_t'), text: t('coach.jobs_group')},
-        {sel: '#jobList', part: true, title: t('coach.jobs_list_t'), text: t('coach.jobs_list')},
+        {sel: '#jobList .rgroup .rg-head', title: t('coach.jobs_group_t'), text: t('coach.jobs_group')},
+        {sel: '#jobList .job', part: true, title: t('coach.jobs_list_t'), text: t('coach.jobs_list')},
         {sel: '#btnCancelAll', title: t('coach.jobs_stop_t'), text: t('coach.jobs_stop')},
     ],
     deviations: () => [
-        {sel: '#dvnKinds', title: t('coach.dvn_kinds_t'), text: t('coach.dvn_kinds')},
-        {sel: '#dvnList', title: t('coach.dvn_list_t'), text: t('coach.dvn_list')},
+        {sel: '#dvnKinds summary', title: t('coach.dvn_kinds_t'), text: t('coach.dvn_kinds')},
+        {sel: '#dvnList .dvn', part: true, title: t('coach.dvn_list_t'), text: t('coach.dvn_list')},
     ],
     accounts: () => [
         {sel: '#btnAccAdd', title: t('coach.acc_add_t'), text: t('coach.acc_add')},
-        {sel: '#btnAccAutobind', title: t('coach.acc_bind_t'), text: t('coach.acc_bind')},
-        {sel: '#accList', part: true, title: t('coach.acc_list_t'), text: t('coach.acc_list')},
+        {sel: '#accDetail .acc-binding-button', title: t('coach.acc_bind_t'), text: t('coach.acc_bind')},
+        {sel: '#accList .acc-item-open', part: true, title: t('coach.acc_list_t'), text: t('coach.acc_list')},
     ],
     /* Подсказки для отдельных инструментов. */
     popups: () => [
@@ -64,7 +93,7 @@ const COACH_TOURS = {
     ],
     how: () => [
         {sel: '#recSteps .how-mode', title: t('coach.how_mode_t'), text: t('coach.how_mode')},
-        {sel: '#recSteps .how-list', title: t('coach.how_list_t'), text: t('coach.how_list')},
+        {sel: '#recSteps .how-list', part: true, title: t('coach.how_list_t'), text: t('coach.how_list')},
         {sel: '#recSteps .how-add .sm', title: t('coach.how_add_t'), text: t('coach.how_add')},
     ],
     scenpop: () => [
@@ -73,9 +102,9 @@ const COACH_TOURS = {
     ],
     run: () => [
         {sel: '#rdScen', title: t('coach.run_scen_t'), text: t('coach.run_scen')},
-        {sel: '#rdWho', title: t('coach.run_who_t'), text: t('coach.run_who')},
+        {sel: '#rdWho', part: true, title: t('coach.run_who_t'), text: t('coach.run_who')},
         {sel: '#rdTrialRow', title: t('coach.run_trial_t'), text: t('coach.run_trial')},
-        {sel: '#rdCheck', title: t('coach.run_check_t'), text: t('coach.run_check')},
+        {sel: '#rdCheck:not(:empty)', part: true, title: t('coach.run_check_t'), text: t('coach.run_check')},
         {sel: '#rdGo', title: t('coach.run_go_t'), text: t('coach.run_go')},
     ],
 };
@@ -108,7 +137,13 @@ function coachOff() {
 /* Какой экран сейчас перед человеком — ключ тура или ''. */
 function coachScreen(force) {
     const modal = $('modal');
-    if (modal && modal.classList.contains('on')) return $('rdGo') ? 'run' : '';
+    if (modal && modal.classList.contains('on')) {
+        return ['rdScen', 'rdWho', 'rdGo'].some(id => {
+            const el = $(id);
+            return el && modal.contains(el) && coachVisible(el);
+        }) ? 'run' : '';
+    }
+    if (S.view === 'scen' && coachVisible($('aiWiz'))) return 'ai';
     if (S.view === 'device') {
         if (!window.REC) return '';
         if (REC.on && !force) return '';   // идёт запись шагов — сами не мешаем, по «?» покажем
@@ -276,10 +311,14 @@ function coachClose() {
     COACH.opener = null;
 }
 
-/* «?» в шапке: тур текущего экрана; где своего нет — общий тур. */
+/* «?» opens only the current screen's visible targets. Never replace an
+   empty known tour or a modal with unrelated onboarding. */
 function coachHelp() {
     if (COACH.key) coachClose();
-    if (!coachStart(coachScreen(true), true) && window.onbOpen) onbOpen();
+    const key = coachScreen(true);
+    if (key) return coachStart(key, true);
+    if ($('modal')?.classList.contains('on')) return false;
+    if (window.onbOpen) onbOpen();
 }
 
 /* Из карточки тура — к общему знакомству со всей фермой. */

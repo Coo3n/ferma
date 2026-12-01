@@ -493,28 +493,45 @@
 .tile .metrics .link { grid-column: 3; grid-row: 1; }
 .tile .metrics .sn { grid-column: 1 / -1; }
 
-/* Labels stay consecutive; values occupy the same columns on every card. */
-.tile .labels, .tile .device-labels {
+/* Reserve three independent rows so account warnings never compete with
+   the group and tags. Every card keeps the same caption height. */
+.tile .labels {
+    display: grid;
+    grid-template-rows: 20px 44px;
+    gap: var(--s1);
+    height: calc(64px + var(--s1));
+    flex: 0 0 calc(64px + var(--s1));
+    min-width: 0;
+}
+.tile .labels .accflag {
+    grid-row: 1;
+    justify-self: start;
+    align-self: center;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tile .device-labels {
+    grid-row: 2;
+    display: grid;
+    grid-template-rows: 20px 20px;
+    gap: var(--s1);
+    min-width: 0;
+}
+.tile .device-labels .device-group {
+    grid-row: 1;
     display: flex;
     align-items: center;
     gap: var(--s1);
     min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
+    color: var(--text2);
+    font-size: var(--fs-1);
 }
-.tile .labels { height: 24px; flex: 0 0 24px; }
-.tile .device-labels { flex: 1; }
-.tile .labels .accflag { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.tile .device-labels .device-group {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1);
-    flex: 0 1 auto;
+.tile .device-group-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--text2);
-    font-size: var(--fs-1);
+    white-space: nowrap;
 }
 .tile .device-labels .ic { width: var(--icon-sm); height: var(--icon-sm); flex: 0 0 auto; }
 
@@ -561,8 +578,9 @@
 }
 
 .tile .device-labels .tags {
-    display: inline-flex;
-    flex: 0 1 auto;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
     gap: 4px;
     min-width: 0;
     overflow: hidden;
@@ -570,6 +588,7 @@
 
 .tile .device-labels .tagchip {
     flex: 0 1 auto;
+    white-space: nowrap;
     font-size: var(--fs-1);
     line-height: calc(var(--s5) - var(--s1));
     min-width: 0;
@@ -583,6 +602,7 @@
 }
 
 .tile .device-labels .tagmore {
+    flex: 0 0 auto;
     color: var(--dim);
 }
 
@@ -993,6 +1013,53 @@ body > header > .icon .ic, body > header .farm-tools > summary .ic { width: 18px
 .fleet-listbar > .sect { display: flex; align-items: center; gap: var(--s4); }
 
 /* Small density keeps its existing compact state indicators. */
-.tiles[data-density="s"] .tile .labels { height: 14px; flex-basis: 14px; }
+.tiles[data-density="s"] .tile .labels { height: 14px; flex-basis: 14px; grid-template-rows: 14px; }
 .tiles[data-density="s"] .tile .device-labels { display: none; }
 .tiles[data-density="s"] .tile .labels:has(.accflag[hidden]) { display: none; }
+
+/* Search and its filters are one control, matching the scenario library. */
+#view-fleet .fleet-search-control {
+    display: flex;
+    align-items: stretch;
+    flex: 1 1 280px;
+    min-width: 0;
+    max-width: 460px;
+    border: 1px solid var(--line);
+    border-radius: var(--r2);
+    background: var(--panel2);
+}
+#view-fleet .fleet-search-control:focus-within {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent-dim);
+    outline-offset: 1px;
+}
+#view-fleet .fleet-search-control .find {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+}
+#view-fleet .fleet-search-control .fleet-more { flex: 0 0 auto; }
+#view-fleet .fleet-search-control .fleet-more > summary {
+    height: 100%;
+    min-height: 36px;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0 var(--r2) var(--r2) 0;
+    background: transparent;
+    padding-inline: var(--s3);
+}
+#view-fleet .fleet-filter-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+@media (max-width: 600px) {
+    #view-fleet .fleet-search-control { flex-basis: 100%; max-width: none; }
+}

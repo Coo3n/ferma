@@ -363,8 +363,7 @@ function schEdit(id, scenarioKey) {
       </details>
       <p class="sch-error" id="schFormError" role="alert" hidden></p>
     </div>`;
-    $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
-      <button class="primary" id="schSave" onclick="schSave(this)">${s ? 'Сохранить' : 'Добавить расписание'}</button>`;
+    $('mActs').innerHTML = `<button class="primary" id="schSave" onclick="schSave(this)">${s ? 'Сохранить' : 'Добавить расписание'}</button>`;
     SCH.formParams = {scenario: cur.scenario, values: cur.params || {}};
     schParamsRender();
     schScopeRender();

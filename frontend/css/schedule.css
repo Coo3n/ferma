@@ -372,29 +372,23 @@
     .sch-next small { flex-basis: 100%; }
 }
 .sch-form [aria-invalid="true"] { border-color: var(--bad); }
-#modal:has(#schForm) .sheet { width: 900px; }
-.sch-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4) var(--s5); }
+#modal:has(#schForm) .sheet { width: 600px; max-width: calc(100vw - 32px); }
+.sch-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .sch-form-section { min-width: 0; }
+.sch-form-section + .sch-form-section { border-top: 1px solid var(--line-soft); padding-top: var(--s4); }
 .sch-form-section h3 { margin: 0 0 var(--s3); color: var(--text); font-size: var(--fs-3); font-weight: 600; }
 .sch-form-section .bulk-row { margin-top: 0; margin-bottom: var(--s3); }
+.sch-form-section .bulk-row:last-child { margin-bottom: 0; }
 .sch-form-section select { width: 100%; }
-.sch-form-timing { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s5); border-top: 1px solid var(--line); padding-top: var(--s4); }
-.sch-form-timing h3 { grid-column: 1 / -1; }
-.sch-form-timing .sch-hint { grid-column: 1; grid-row: 3; margin-top: 0; }
-.sch-form-timing .sch-inline { grid-column: 2; grid-row: 2 / 4; }
-.sch-form .sch-phones { grid-template-columns: minmax(0, 1fr); max-height: 260px; }
+.sch-form-target > .bulk-row { display: grid; gap: var(--s2); }
+.sch-form-timing .sch-hint { margin-top: 0; margin-bottom: var(--s3); }
+.sch-form .sch-phones { grid-template-columns: minmax(0, 1fr); max-height: 220px; }
 .sch-form .sch-params:not(:empty) { margin: var(--s3) 0 0; background: transparent; padding: var(--s3) 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
-.sch-form > .sch-scope, .sch-form > .sch-explainer, .sch-form > .sch-error { grid-column: 1 / -1; margin: 0; }
+.sch-form > .sch-scope, .sch-form > .sch-explainer, .sch-form > .sch-error { margin: 0; }
 .sch-form .sch-kind { display: flex; width: 100%; }
 .sch-form .sch-kind button { flex: 1; justify-content: center; }
-@media (max-width: 720px) {
-    .sch-form { grid-template-columns: minmax(0, 1fr); }
-    .sch-form-section + .sch-form-section { border-top: 1px solid var(--line); padding-top: var(--s4); }
-    .sch-form-timing { display: block; }
-    .sch-form-timing .sch-inline { margin-top: var(--s3); }
-    .sch-form .sch-days { flex-wrap: wrap; }
-    .sch-inline { gap: var(--s2); }
-}
+.sch-form .sch-days { flex-wrap: wrap; }
+@media (max-width: 540px) { .sch-inline { gap: var(--s2); } }
 
 /* Native time inputs must fit their grid tracks instead of widening the sheet. */
 .sch-inline > label, .sch-inline input { min-width: 0; }

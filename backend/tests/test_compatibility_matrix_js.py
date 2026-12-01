@@ -31,6 +31,22 @@ assert.equal(c.compatibilityFilterRows([dimensionRow],'','all',{android:'15',lan
 assert.equal(c.compatibilityFilterRows([dimensionRow],'com.first.app','all').length,1);
 assert.ok(c.compatibilityEnvironmentHtml(dimensionRow).includes('Нет') === false);
 assert.ok(c.compatibilityEnvironmentHtml(dimensionRow).includes('Недостаточно замеров'));
+const untested={serial:'new',name:'New phone',online:true,state:'untested',tested_current:false,profile:{},environment:{combinations:[],current:{}}};
+let compact=c.compatibilityRowHtml(untested,0);
+assert(compact.includes('Проверить сценарий'));
+assert.equal((compact.match(/<button /g)||[]).length,1,'no-result state has one useful next action');
+assert.equal((compact.match(/<details/g)||[]).length,1,'no empty diagnostic accordion inside the device row');
+assert.equal((compact.match(/<p /g)||[]).length,1,'no-result state has one short explanation');
+assert(!compact.includes('Профиль ещё не измерен')&&!compact.includes('ещё не измерены'));
+assert(!c.compatibilityRowHtml({...untested,profile:{checked_at:100,values:{android:null,api:null,security_patch:null}}},0).includes('cm-diagnostics'),'all-unknown profile is not useful diagnostic content');
+compact=c.compatibilityRowHtml({...untested,online:false},0);
+assert(compact.includes(' disabled')&&compact.includes('Подключите телефон'));
+compact=c.compatibilityRowHtml({...untested,profile:{last_error:{code:'offline',checked_at:100}}},0);
+assert(compact.includes('role="alert"')&&compact.includes('Повторить замер'),'measurement errors remain visible and actionable');
+vm.runInContext("CM.package='com.example.app'",c);
+assert(c.compatibilityRowHtml(untested,0).includes('compatibilityMeasure(0)'),'explicit measurement setup retains measurement action');
+vm.runInContext("CM.package=''",c);
+
 (async()=>{
  assert.ok(c.compatibilityMatrixHtml('a').includes('Проверки на телефонах'));
  const warning=c.compatibilityRowHtml(updated,0);
@@ -49,7 +65,8 @@ assert.ok(c.compatibilityEnvironmentHtml(dimensionRow).includes('Недоста�
  const html=c.compatibilityRowHtml(row,0);
  assert.ok(html.includes('&lt;img'));
  assert.ok(!html.includes('<img'));
- assert.ok(html.includes('Неизвестно'));
+ assert.ok(!html.includes('Обновление безопасности'),'unknown profile fields do not add empty rows');
+ assert.ok(html.includes('14 / 34')&&html.includes('userdebug'),'measured profile values remain visible');
  assert.ok(html.includes('Исторический снимок'));
  assert.equal(c.compatibilityFilterRows(data.rows,'userdebug','all').length,2);
  assert.equal(c.compatibilityFilterRows(data.rows,'','untested')[0].serial,'b');
