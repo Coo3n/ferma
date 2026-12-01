@@ -45,8 +45,10 @@ def get(serial: str, force: bool = False):
             _failed_until[serial] = time.time() + 3600
             return None
         try:
+            # connect() waits for the UI server's /ping response. deviceInfo is
+            # not a health probe: Android 17 can reject its display-context RPC
+            # while hierarchy, selectors and app control continue to work.
             d = u2.connect(serial)
-            d.info  # проверка живости
             _clients[serial] = d
             _failed_until.pop(serial, None)
             log.info("uiautomator2 подключён: %s", serial)

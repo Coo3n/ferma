@@ -237,6 +237,19 @@ function aiKeyFromName() {
     return `ai_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+function aiTitleFromTask(task) {
+    const text = String(task || '').trim();
+    // Sentence punctuation ends a title only at a boundary, not inside a package or URL.
+    const first = (text.split(/[.!?](?=\s|$)|[\n,;]/, 1)[0].trim() || text).replace(/\s+/g, ' ');
+    const points = Array.from(first);
+    if (points.length <= 44) return first;
+    let cut = points.slice(0, 43).join('');
+    if (!/\s/.test(points[43]) && !/\s$/.test(cut) && cut.includes(' ')) {
+        cut = cut.slice(0, cut.lastIndexOf(' '));
+    }
+    return cut.trimEnd() + '…';
+}
+
 /* ------------------------------------------------------------------- состояние */
 
 const W = {
@@ -960,10 +973,7 @@ async function aiDraft(withAnswers) {
             W.dirty = true; W.findings = null; W.reviewMsg = ''; W.analysis = null; W.runs = []; W.run = null;
             W.editSeq++;
             if (!W.name) {
-              // название — по первому предложению и по границе слова, а не «…зайди в разде»
-              const first = task.split(/[.!?\n,;]/)[0].trim();
-              const cut = first.length > 44 ? first.slice(0, 44).replace(/\s+\S*$/, '') + '…' : first;
-              W.name = cut || task.slice(0, 40);
+              W.name = aiTitleFromTask(task);
             }
             W.stage = 1;
             aiLive('Шаги составлены');
