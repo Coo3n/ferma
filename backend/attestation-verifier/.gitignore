@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+upstream/.git/
+upstream/.gradle/
+upstream/.kotlin/
+upstream/build/

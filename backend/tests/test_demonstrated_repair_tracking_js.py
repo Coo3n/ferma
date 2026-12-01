@@ -19,7 +19,7 @@ const nodes={};
 const node=id=>({id,value:'',hidden:true,disabled:false,innerHTML:'',textContent:'',setAttribute(){},removeAttribute(){}});
 for(const id of ['mTitle','mBody','mActs','rdScen','rdGo','rdRepeat','rdFormError','rdTrialRow'])nodes[id]=node(id);
 nodes.modal={classList:{contains:()=>visible}};
-const c={window:{},S:{scenarios:[{key:'copy',name:'Copy',params:{}}],devices:[{serial:'phone',online:true}],selected:new Set(),hidden:new Set()},
+const c={window:{},setTimeout,clearTimeout,S:{scenarios:[{key:'copy',name:'Copy',params:{}}],devices:[{serial:'phone',online:true}],selected:new Set(),hidden:new Set()},
  FLEET:{},$:id=>nodes[id],t:x=>x,esc:String,store:{get:(k,d)=>d,set(){}},
  modalSheet(){},openModal(){visible=true},closeModal(){visible=false},showRuns:b=>runs.push(b),toast:(...a)=>toasts.push(a),
  paramsRead:()=>values,post:()=>new Promise(r=>resolve=r)};

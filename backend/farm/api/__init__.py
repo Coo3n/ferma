@@ -3,6 +3,8 @@ from fastapi import APIRouter
 
 from . import backup, schedule, device_capabilities, task_packages, task_assets, failure_clusters, compatibility_matrix
 from . import vlm as vlm_api
+from . import device_diagnostics
+from . import fleet_diagnostics
 from . import scenario_comparison, queue_forecast, show_once, repair_rollout, diagnostic_followups
 from . import (accounts, apks, budget, bulk, detours, deviations, devices, files, gallery, jobs, network, recorder,
                notifications, phrases, scenarios, screen, system)
@@ -15,6 +17,8 @@ router.include_router(bulk.router)
 router.include_router(apks.router)
 router.include_router(devices.router)
 router.include_router(device_capabilities.router)
+router.include_router(device_diagnostics.router)
+router.include_router(fleet_diagnostics.router)
 router.include_router(diagnostic_followups.router)
 router.include_router(devices.tags_router)
 router.include_router(network.router)

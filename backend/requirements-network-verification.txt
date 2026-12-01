@@ -1,0 +1,2 @@
+# Optional, local GeoIP lookup. Supply your own licensed City .mmdb database.
+maxminddb>=3.0,<4

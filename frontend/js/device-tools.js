@@ -5,7 +5,7 @@
 
 const LOGCAT_LINES = 300;
 
-function devToolsOpen() {
+function devToolsOpen(mode = 'app') {
     if (!S.active) {
         toast('сначала откройте телефон', 'bad');
         return;
@@ -56,20 +56,22 @@ function devToolsOpen() {
         <div class="dev-tool-field">
           <label for="devDiagnosticKind">Что нужно сделать</label>
           <select id="devDiagnosticKind" onchange="devToolsDiagnosticChanged()">
-            <option value="capabilities">Профиль окружения</option>
+            <option value="diagnostics">Проверка устройства</option>
+            <option value="diagnostic_history">История проверок устройства</option>
+            <option value="capabilities">Профиль окружения ADB</option>
             <option value="history">История профиля</option>
             <option value="logcat">Получить журнал телефона</option>
             <option value="hierarchy">Получить разметку экрана</option>
             <option value="shell">Выполнить команду ADB</option>
             <option value="recover">Переподключить телефон</option>
           </select>
-          <p id="devDiagnosticHint" class="dev-tool-hint">Android, права ADB и признаки эмулятора. Только чтение, без запроса root.</p>
+          <p id="devDiagnosticHint" class="dev-tool-hint">Система, инструменты вмешательства, датчики, сеть и готовность Google Play Integrity. Только чтение.</p>
         </div>
         <div id="devShellField" class="dev-tool-field" hidden>
           <label for="shellInput">Команда ADB</label>
           <input type="text" id="shellInput" placeholder="dumpsys battery" autocomplete="off" spellcheck="false" oninput="devToolsControls()">
         </div>
-        <div class="dev-tool-primary"><button id="devDiagnosticRun" class="primary" type="submit">Получить профиль</button></div>
+        <div class="dev-tool-primary"><button id="devDiagnosticRun" class="primary" type="submit">Проверить устройство</button></div>
         <p id="devDiagnosticStatus" class="dev-tool-feedback" role="status" hidden></p>
         <section id="devOutput" class="dev-tool-output" hidden>
           <div class="dev-tool-output-head"><b>Результат</b><button type="button" class="sm ghost" onclick="clearDevOut()">Очистить</button></div>
@@ -83,6 +85,7 @@ function devToolsOpen() {
     modalSheet('wide', 'device-tools-sheet');
     openModal();
     loadPackages();
+    if (mode === 'diagnostics') devToolsMode('diagnostics');
 }
 
 function devToolsMode(mode) {
@@ -244,6 +247,8 @@ async function devToolsAction(buttonId, feedbackId, action, done = '') {
 function devToolsDiagnosticChanged() {
     const kind = $('devDiagnosticKind').value;
     const copy = {
+        diagnostics: ['Проверить устройство', 'Система, инструменты вмешательства, датчики, сеть и готовность Google Play Integrity. Обычно до 20 секунд; настройки не меняются.'],
+        diagnostic_history: ['Показать историю', 'Предыдущие проверки этого устройства. Доступны и без подключения телефона.'],
         capabilities: ['Получить профиль', 'Android, права ADB и признаки эмулятора. Только чтение, без запроса root.'],
         history: ['Показать историю', 'Последние 20 сохранённых событий. Доступны и без подключения телефона.'],
         logcat: ['Получить журнал', `Последние ${LOGCAT_LINES} строк системного журнала.`],
@@ -262,7 +267,7 @@ function devToolsDiagnosticChanged() {
 
 function devToolsDiagnostic() {
     const kind = $('devDiagnosticKind').value;
-    const action = {capabilities: showCapabilities, history: showCapabilityHistory, logcat: showLogcat, hierarchy: dumpUi, shell: runShell, recover: devToolsRecover}[kind];
+    const action = {diagnostics: showDeviceDiagnostics, diagnostic_history: showDeviceDiagnosticHistory, capabilities: showCapabilities, history: showCapabilityHistory, logcat: showLogcat, hierarchy: dumpUi, shell: runShell, recover: devToolsRecover}[kind];
     if (action) return devToolsAction('devDiagnosticRun', 'devDiagnosticStatus', action);
 }
 

@@ -1,0 +1,2 @@
+# Optional server dependency for Google authenticated decode; never needed on device.
+google-auth[requests]>=2.40.0,<3

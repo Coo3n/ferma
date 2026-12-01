@@ -24,6 +24,8 @@
     <link rel="stylesheet" href="css/task-package-list.css">
     <link rel="stylesheet" href="css/task-package-draft.css">
     <link rel="stylesheet" href="css/diagnostic-followups.css">
+    <link rel="stylesheet" href="css/device-diagnostics.css">
+    <link rel="stylesheet" href="css/fleet-diagnostics.css">
     <link rel="stylesheet" href="css/queue-forecast.css">
     <link rel="stylesheet" href="css/scenario-comparison.css">
     <link rel="stylesheet" href="css/failure-clusters.css">
@@ -230,6 +232,7 @@
 
             <span class="sp"></span>
 
+            <button class="sm" onclick="fleetDiagnosticsOpen()" title="Проверить все подключённые телефоны"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z M9 12l2 2 4-4"/></svg>Диагностика всех</button>
             <button class="sm" id="fleetConnectBtn" onclick="deviceConnectOpen()"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="connect.title">Подключить телефон</span></button>
         </div>
 
@@ -433,6 +436,7 @@
                                     </svg>
                                     <span data-t="device.kod_stsenariya">Код сценария</span>
                                 </button>
+                        <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
                                                         <button class="sm ghost" onclick="devToolsOpen()"
                                 title="Приложения, ссылки, подключение и консоль" data-t="device.upravlenie" data-t-title="device.prilozheniya_ssylki_pochinka_konsol">
                             <svg class="ic" aria-hidden="true">
@@ -783,6 +787,7 @@
                     </section>
                 </div>
                 <div class="pult-foot">
+                    <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
                     <button class="sm ghost" onclick="devToolsOpen()" title="Ссылка, подключение и консоль" data-t="pult.upravlenie" data-t-title="pult.ssylka_pochinka_svyazi_konsol">
                         <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Приложения и ссылки</button>
                     <span class="sp"></span>
@@ -1105,6 +1110,9 @@
 <script src="js/apppick.js"></script>
 <script src="js/apklib.js"></script>
 <script src="js/device-tools.js"></script>
+<script src="js/device-diagnostics.js"></script>
+<script src="js/device-verification.js"></script>
+<script src="js/fleet-diagnostics.js"></script>
 <script src="js/draft.js"></script>
 <script src="js/recorder.js"></script>
 <script src="js/vpick.js"></script>
