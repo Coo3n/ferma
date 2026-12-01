@@ -79,9 +79,12 @@ def refresh(row):
     with runner._lock:
         for key, evidence in row['jobs'].items():
             job = runner.get(key)
-            if job is None or evidence.get('terminal'):
+            # The runner publishes status and finished_at before final timeline
+            # evidence. Re-read bounded live jobs instead of freezing a partial
+            # terminal snapshot; retain the last evidence if a job was pruned.
+            if job is None:
                 continue
-            terminal = job.status in ('passed', 'failed', 'cancelled')
+            terminal = job.status in ('passed', 'failed', 'cancelled') and job.finished_at is not None
             resume = bool(getattr(job, '_resume_source', None))
             coverage = 'suffix' if resume and getattr(job, '_resume_attempt', None) else 'full'
             resume_confirmed = (resume and getattr(job, '_resume_result', None) == 'confirmed'

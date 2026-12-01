@@ -105,3 +105,57 @@ def test_resume_suffix_is_not_full_success(monkeypatch, suffix, confirmed):
     assert evidence['confirmed'] is confirmed
     assert evidence['suffix_confirmed'] is suffix
     assert evidence['coverage']==('suffix' if suffix else 'full')
+
+
+def test_terminal_status_before_finished_timeline_is_refreshed(monkeypatch):
+    key = start()
+    started = j._rows[key]['started_at']
+    # Runner publishes PASSED, then finished_at, then final timeline evidence.
+    # Use the actual expected_outcome predicate, not a preconfirmed mock.
+    job = SimpleNamespace(created_at=started + 1, status='passed', finished_at=None,
+        operator_actions=[], error=None, _expected_outcome={'state':'not_confirmed', 'scope':'screen', 'step_index':0},
+        _expected_wait_returned=True, _execution_returned=True, timeline=[{'i':0, 'status':'running'}],
+        start_step=0, stop_step=None, review_flags=[])
+    monkeypatch.setattr(j.runner, 'get', lambda _: job)
+    event(key, 'submitted', job_id='finishing')
+    row = j.current(key)
+    assert row['jobs']['finishing']['terminal'] is False
+    assert row['first_confirmed_seconds'] is None
+
+    job.finished_at = started + 2
+    assert j.current(key)['jobs']['finishing']['confirmed'] is False
+    job.timeline[0]['status'] = 'ok'
+    row = j.current(key)
+    assert row['jobs']['finishing']['confirmed'] is True
+    assert row['first_confirmed_seconds'] == 2
+    # The server may prune the run after its evidence was observed.
+    monkeypatch.setattr(j.runner, 'get', lambda _: None)
+    assert j.current(key)['jobs']['finishing']['confirmed'] is True
+    assert j.current(key)['first_confirmed_seconds'] == 2
+
+
+@pytest.mark.parametrize('suffix', [False, True])
+def test_late_resume_evidence_is_refreshed(monkeypatch, suffix):
+    key = start()
+    started = j._rows[key]['started_at']
+    job = SimpleNamespace(created_at=started + 1, status='passed', finished_at=started + 2,
+        operator_actions=[], error=None, _resume_source='source',
+        _resume_attempt='child' if suffix else None, _resume_result=None)
+    monkeypatch.setattr(j.runner, 'get', lambda _: job)
+    event(key, 'submitted', job_id='resume_job')
+    assert j.current(key)['jobs']['resume_job']['confirmed'] is False
+    job._resume_result = 'confirmed'
+    row = j.current(key)
+    assert row['jobs']['resume_job']['confirmed'] is (not suffix)
+    assert row['jobs']['resume_job']['suffix_confirmed'] is suffix
+    assert row['first_confirmed_seconds'] == (None if suffix else 2)
+
+
+def test_repeated_recovery_receipt_keeps_one_submitted_job(monkeypatch):
+    key = start()
+    job = SimpleNamespace(created_at=j._rows[key]['started_at'] + 1, status='running',
+        finished_at=None, operator_actions=[], error=None)
+    monkeypatch.setattr(j.runner, 'get', lambda _: job)
+    event(key, 'submitted', job_id='recovered')
+    event(key, 'submitted', job_id='recovered')
+    assert j.export()['summary'][0]['submitted_jobs'] == 1

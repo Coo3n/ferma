@@ -31,6 +31,17 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  await assert.rejects(ctx.aiCall('POST','/run',{}));
  failNetwork=true;await assert.rejects(ctx.aiCall('POST','/run',{}));await flush();
  assert.equal(sent.filter(r=>r.body?.kind==='submitted').length,1);
+ // A lost original POST response can be recovered through a GET receipt.
+ ctx.journeyObserveResponse('/api/run/commands/receipt-1',
+   {ok:true,command_id:'receipt-1',batch:'batch-1',jobs:[{id:'recovered1',batch:'batch-1'}]});
+ await flush();
+ assert.equal(sent.filter(r=>r.body?.kind==='submitted'&&r.body.job_id==='recovered1').length,1,
+   'recovered accepted run was absent from journey');
+ const count=sent.filter(r=>r.body?.kind==='submitted').length;
+ ctx.journeyObserveResponse('/api/run/commands/',{jobs:[{id:'invalid-path'}]});
+ ctx.journeyObserveResponse('/api/run/commands/receipt-1/extra',{jobs:[{id:'invalid-path'}]});
+ ctx.journeyObserveResponse('/api/jobs/recovered1',{id:'recovered1'});
+ await flush();assert.equal(sent.filter(r=>r.body?.kind==='submitted').length,count);
  // Metrics errors must never turn an accepted trial into a UI failure/retry.
  failNetwork=false;response={ok:true,status:200,body:{job_id:'trial2'}};
  ctx.journeyObserveResponse=()=>{throw Error('metrics failure')};

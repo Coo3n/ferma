@@ -27,7 +27,7 @@
     }, true);
     document.addEventListener('change', e => {if(e.isTrusted)record('change');}, true);
     window.journeyObserveResponse = (path, body) => {
-        if (typeof path !== 'string' || !/^\/api\/(run|ai\/run|show-once\/[^/]+\/run|jobs\/[^/]+\/resume)$/.test(path)) return;
+        if (typeof path !== 'string' || !/^\/api\/(run(?:\/commands\/[^/]+)?|ai\/run|show-once\/[^/]+\/run|jobs\/[^/]+\/resume)$/.test(path)) return;
         const ids = new Set([body?.job_id, ...(Array.isArray(body?.jobs) ? body.jobs.map(j=>j.id) : [])]);
         for (const value of ids) if(typeof value==='string')record('submitted',value);
     };
