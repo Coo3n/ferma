@@ -178,3 +178,26 @@ def test_late_submission_failure_does_not_report_into_replacement_dialog():
  assert.ok(gets.at(-1).url.endsWith(id));gets.at(-1).resolve(receipt(id));await recovery;
  assert.deepEqual(a.shown,['batch-one']);console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
 ''')
+
+
+def test_trial_handoff_keeps_revision_and_blocks_scenario_replacement():
+    run_js(r'''
+(async()=>{const a=make();a.c.openRunDialog({scenario:'demo',serials:['a'],expected_revision:'a'.repeat(64)});
+ assert(a.nodes.rdScen.disabled,'tested scenario can be silently replaced');
+ const first=a.c.rdGo();await tick();assert.equal(requests[0].data.expected_revision,'a'.repeat(64));
+ requests[0].resolve(receipt(requests[0].data.command_id));await first;
+ a.c.S.scenarios.push({key:'other',name:'Other',params:{}});
+ a.c.openRunDialog({scenario:'demo',serials:['a'],expected_revision:'a'.repeat(64)});
+ a.nodes.rdScen.value='other';a.c.rdScenarioChanged();await a.c.rdGo();
+ assert.equal(requests.length,1,'different scenario reused original evidence');assert(!a.nodes.rdFormError.hidden);
+ console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+
+def test_revision_rejection_receipt_can_be_cleared_without_enqueuing():
+    run_js(r'''
+(async()=>{const a=make();a.open();const first=a.c.rdGo();await tick();requests[0].reject(fail(409));await first;
+ const check=a.c.rdGo();await tick();gets[0].reject(Object.assign(Error(JSON.stringify({code:'run_command_rejected'})),{status:409}));await check;
+ assert.equal(a.c.rdPendingCommand(),null);assert.equal(requests.length,1);
+ console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')

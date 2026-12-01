@@ -25,7 +25,7 @@ from datetime import date
 from pathlib import Path
 
 from .. import accounts, config, control, deviations as dv, obstacle, scenarios, stepflow, execution, versions
-from .. import compatibility_environment
+from .. import compatibility_environment, expected_outcome
 from ..explain import explain
 from ..context import (BudgetReached, Cancelled, Finished, DeviceContext, HOLD_DECISIONS, HOLD_DROP, HOLD_GO, HOLD_SKIP,
                        HOLD_RETRY, HOLD_WORDS, StepFailed, normalize_target)
@@ -128,6 +128,16 @@ class Job:
     _decided: threading.Event = field(default_factory=threading.Event, repr=False)
     _state_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
+    _expected_outcome: dict | None = field(default=None, init=False, repr=False)
+    _expected_wait_returned: bool = field(default=False, init=False, repr=False)
+    _execution_returned: bool = field(default=False, init=False, repr=False)
+
+    def __post_init__(self):
+        # Only the accepted immutable execution snapshot can define an expectation.
+        if getattr(self._scenario, "execution_recipe", None) is not None:
+            self._expected_outcome = expected_outcome.capture(
+                self._scenario, verified_line_map(self._scenario))
+
     @property
     def duration(self) -> float:
         if self.started_at is None:
@@ -195,6 +205,7 @@ class Job:
             "repairable": self.status == HELD and self.held_kind not in ("blind", "lost")
                           and hold_repairable(self.scenario_key, self.step_index, self._scenario),
         }
+        d["expected_outcome"] = expected_outcome.for_job(self)
         d["time_by_reason"] = self.time_report()
         if self.error:
             d["error_info"] = explain(self.error, kind=self.failure_kind)
@@ -351,6 +362,7 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
                   "operations": [dict(op) for op in job.operations],
                   "device": job.device_name, "status": job.status,
                   "error": job.error,
+                  "expected_outcome": expected_outcome.for_job(job),
                   "time_by_reason": job.time_report(),
                   "error_info": explain(job.error, kind=job.failure_kind) if job.error else None,
                   "serial": job.serial, "finished_at": job.finished_at,
@@ -856,6 +868,7 @@ def _execute(job: Job) -> None:
             account_bindings=job.account_bindings,
             account_platforms=job.account_platforms,
         )
+        ctx.wait_for = expected_outcome.observe_wait(job, ctx.wait_for)
         ctx.operation_note = job.operations.append
         ctx._execution_scenarios = getattr(sc, "execution_scenarios", None)
         ctx.check_cancel()  # Validate accepted accounts before any device operation.
@@ -889,6 +902,7 @@ def _execute(job: Job) -> None:
                     module.run(ctx)
             else:
                 module.run(ctx)
+            job._execution_returned = True
         except Finished as e:
             # An exhausted budget is a successful stop, not a full execution.
             # A final nested call may already cover every outer timeline index.
@@ -1090,7 +1104,7 @@ class Runner:
     # ---------------------------------------------------------------- проба
     def submit_trial(self, scenario_key: str, serials: list[str], params: dict | None = None,
                      repeat: int = 1, trial_serial: str | None = None,
-                     batch: str | None = None) -> tuple[list[Job], Trial]:
+                     batch: str | None = None, *, _scenario=None) -> tuple[list[Job], Trial]:
         """Пробный запуск: одна задача на `trial_serial`, остальные — после неё.
 
         Все телефоны проверяются сразу (как в submit): неизвестный телефон
@@ -1107,7 +1121,7 @@ class Runner:
         with self._lock:
             bindings = accounts.snapshot_bindings(serials)
             jobs = self.submit(scenario_key, [first], params, 1, batch=batch,
-                               _account_bindings=bindings)
+                               _account_bindings=bindings, _scenario=_scenario)
             job = jobs[0]
             trial = Trial(batch=job.batch, job_id=job.id, serial=first, device_name=job.device_name,
                           rest=[s for s in serials if s != first], scenario_key=scenario_key,

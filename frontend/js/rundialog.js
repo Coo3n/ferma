@@ -278,6 +278,10 @@ function rdFlowSummary() {
 
 function openRunDialog(opts) {
     opts = opts || {};
+    if (opts.expected_revision !== undefined && (!opts.scenario
+        || typeof opts.expected_revision !== 'string' || !/^[0-9a-f]{64}$/.test(opts.expected_revision))) {
+        return toast('Проверенная версия неизвестна. Повторите проверку сценария.', 'bad');
+    }
     const pending = rdPendingCommand();
     if (pending && !Array.isArray(opts.accountTargets) && !opts.dataMode
         && (!S.scenarios.length || opts.mode === 'groups' || pending.source)) return rdOpenCommandRecovery(pending);
@@ -325,10 +329,11 @@ function openRunDialog(opts) {
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
             `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
+      ${opts.expected_revision ? '<p class="rd-need">Проверенная версия. Изменения потребуют новой проверки.</p>' : ''}
       <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
-            ${RD.mode === 'accounts' || RD.dataMode ? 'hidden' : ''}>Запустить с разными данными</button></div>
+            ${RD.mode === 'accounts' || RD.dataMode || opts.expected_revision ? 'hidden' : ''}>Запустить с разными данными</button></div>
         ${RD.flow ? `<details id="rdFlowPresets" class="rd-flow-options"><summary>${esc(t('runflow.presets'))}</summary>` : ''}
         <div id="rdPresets" class="rd-presets" hidden></div>
         ${RD.flow ? '</details>' : ''}
@@ -361,6 +366,9 @@ function openRunDialog(opts) {
     // The callback belongs to this DOM owner, never the next opened dialog.
     sel._rdOnAccepted = typeof opts.onAccepted === 'function' ? opts.onAccepted : null;
     sel._rdAccepted = false;
+    sel._rdTested = opts.expected_revision ? Object.freeze({scenario: key, revision: opts.expected_revision}) : null;
+    sel.disabled = !!sel._rdTested;
+    if (sel._rdTested) sel.title = 'Выбрана проверенная версия. Для другого сценария закройте окно и выполните новую проверку.';
     sel._rdAccountTargets = RD.mode === 'accounts' ? tpDraftAccountTargets(opts.accountTargets) : null;
     sel.value = S.scenarios.some(s => s.key === key) ? key : S.scenarios[0].key;
     openModal();
@@ -384,7 +392,7 @@ function rdScenarioChanged() {
 }
 
 function rdOpenTable() {
-    if (RD.submitting) return;
+    if (RD.submitting || $('rdScen')?._rdTested) return;
     const owner=$('rdScen');
     if (RD.mode === 'accounts' && (!owner?._rdAccountTargets || !$('modal')?.classList.contains('on'))) return;
     const sc=rdScenario();if(!sc)return;
@@ -1127,7 +1135,7 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
         if (error.status === 404 && !pending.source && !select._rdRecoveryOnly) {
             select._rdRetryCommand = pending.command_id;
             select._rdCommandMessage = 'Сервер пока не нашёл команду. Проверьте параметры и нажмите запуск для повторной отправки с тем же ID. Новая команда не создаётся.';
-        } else if (error.status === 400 && rdCommandErrorCode(error) === 'run_command_rejected') {
+        } else if ([400, 409].includes(error.status) && rdCommandErrorCode(error) === 'run_command_rejected') {
             // The server retains a rejected receipt only when no job was queued.
             await rdCommandClear(pending.command_id);
             select._rdCommandId = null;
@@ -1157,6 +1165,12 @@ async function rdGo() {
     if (pending && (!$('rdScen')._rdRetryCommand || $('rdScen')._rdRetryCommand !== pending.command_id)) return rdRecoverCommand(pending);
     const sc = rdScenario();
     if (!sc || $('rdScen')?._rdRecoveryOnly) return;
+    const tested = $('rdScen')._rdTested;
+    if (tested && tested.scenario !== sc.key) {
+        const error = $('rdFormError');
+        if (error) { error.hidden = false; error.textContent = 'Выбран другой сценарий. Закройте окно и проверьте его перед запуском.'; }
+        return;
+    }
     if (!rdPresetReady()) return;
     if (RD.checkKey !== rdSelectionKey()) {
         rdRefresh();
@@ -1201,7 +1215,8 @@ async function rdGo() {
     const view = S.view;
     const isCurrent = () => $('rdScen') === select && $('modal').classList.contains('on') && S.view === view;
     const submitted = JSON.parse(JSON.stringify({scenario:sc.key, serials, params, repeat,
-        ...(trial ? {trial_serial:trial.first} : {})}));
+        ...(trial ? {trial_serial:trial.first} : {}),
+        ...(tested ? {expected_revision:tested.revision} : {})}));
     let callbackCommandId = null;
     const acceptReceipt = async (res, recovered = false) => {
         if (isCurrent()) {

@@ -177,8 +177,24 @@ def _submit_run(payload: dict):
     if not isinstance(serials, list) or not all(isinstance(s, str) and s.strip() for s in serials):
         raise HTTPException(400, "нужен список телефонов")
     batch = _batch_of(payload)
+    frozen = None
+    if "expected_revision" in payload:
+        expected = payload["expected_revision"]
+        if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise HTTPException(400, "неверная проверенная версия сценария")
+        sc = scenarios.get(key)
+        if sc is None:
+            raise HTTPException(409, "Проверенный сценарий больше недоступен. Повторите проверку.")
+        try:
+            # freeze copies code and assets under the existing saver lock.
+            # Compare the copy, then enqueue that same object (including trial fanout).
+            frozen = execution.freeze(sc)
+        except (ValueError, OSError):
+            raise HTTPException(409, "Сценарий изменился или недоступен. Повторите проверку.") from None
+        if getattr(frozen, "execution_revision", "") != expected:
+            raise HTTPException(409, "Сценарий изменился после проверки. Проверьте новую версию перед запуском.")
     if (payload.get("trial") or payload.get("trial_serial")) and len(set(serials)) > 1:
-        return _run_trial(key, serials, payload, batch)
+        return _run_trial(key, serials, payload, batch, frozen)
     try:
         jobs = runner.submit(key, serials, payload.get("params"),
                              payload.get("repeat", 1),
@@ -187,14 +203,15 @@ def _submit_run(payload: dict):
                                         if payload.get("stop_step") is not None else None),
                              speed=float(payload.get("speed") or 1.0),
                              batch=batch,
-                             step_shots=bool(payload.get("step_shots")))
+                             step_shots=bool(payload.get("step_shots")),
+                             **({"_scenario": frozen} if frozen is not None else {}))
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "jobs": [j.to_dict() for j in jobs],
             "batch": jobs[0].batch if jobs else ""}
 
 
-def _run_trial(key: str, serials: list, payload: dict, batch: str | None) -> dict:
+def _run_trial(key: str, serials: list, payload: dict, batch: str | None, frozen=None) -> dict:
     """Сначала один телефон, остальные сервер запустит сам, если проба пройдёт.
 
     Проверка шагов (start_step/stop_step/speed) — дело конструктора и с
@@ -208,7 +225,8 @@ def _run_trial(key: str, serials: list, payload: dict, batch: str | None) -> dic
     try:
         jobs, trial = runner.submit_trial(key, serials, payload.get("params"),
                                           payload.get("repeat", 1),
-                                          trial_serial=trial_serial, batch=batch)
+                                          trial_serial=trial_serial, batch=batch,
+                                          **({"_scenario": frozen} if frozen is not None else {}))
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "jobs": [runner.job_dict(j) for j in jobs], "batch": trial.batch,

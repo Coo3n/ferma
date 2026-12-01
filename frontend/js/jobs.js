@@ -1093,6 +1093,20 @@ function syncJobLive(job) {
     jobLiveFor = ключ;
 }
 
+/* Screen evidence belongs to the accepted run, never to its green status. */
+function jobExpectedOutcomeHtml(job) {
+    const outcome = job.expected_outcome?.scope === 'screen' ? job.expected_outcome : {};
+    const labels = {
+        confirmed: 'Ожидаемый текст найден',
+        not_confirmed: isActive(job.status) ? 'Ожидаемый текст ещё не проверен' : 'Экранный результат не подтверждён',
+        not_requested: 'Проверка результата не задана',
+        unknown: 'Результат не проверен',
+    };
+    const state = Object.hasOwn(labels, outcome.state) ? outcome.state : 'unknown';
+    const details = outcome.text ? `Ожидалось на экране: «${outcome.text}» · ${outcome.package || ''}` : '';
+    return `<p class="job-screen-outcome"${details ? ` title="${esc(details)}"` : ''}><svg class="ic" aria-hidden="true"><use href="#i-${state === 'confirmed' ? 'check' : 'search'}"/></svg>${esc(labels[state])}</p>`;
+}
+
 async function refreshJobLog() {
     if (!S.job) return;
     const wanted = S.job;
@@ -1110,7 +1124,7 @@ async function refreshJobLog() {
     const summary = $('jobSummary');
     if (summary) {
         summary.hidden = false;
-        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : reportLinks(job) ? `<a class="btn sm job-summary-report" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : ''}</div><p>${esc(job.device_name || job.serial)} <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span></p>`);
+        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : reportLinks(job) ? `<a class="btn sm job-summary-report" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : ''}</div><p>${esc(job.device_name || job.serial)} <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span></p>${jobExpectedOutcomeHtml(job)}`);
     }
     syncJobLive(job);
 

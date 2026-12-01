@@ -43,6 +43,7 @@ ctx.jobStatusWord=s=>s;ctx.api=async()=>job;ctx.syncJobLive=()=>{};ctx.paintJobS
   assert.equal(nodes.jobSummary.innerHTML.includes('/report.html"'),terminal,'report belongs beside terminal outcome');
   assert(!nodes.jobArts.innerHTML.includes('/report.html"'),'footer cannot duplicate report');
   assert.equal(nodes.jobRepair.innerHTML,'','old external recovery slot stays empty');
+  assert(nodes.jobSummary.innerHTML.includes('Результат не проверен'),'legacy green status cannot imply expected screen proof');
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
 '''

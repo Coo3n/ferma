@@ -126,6 +126,19 @@ def _layer_text(s: dict) -> str:
     return txt
 
 
+def _expected_outcome_html(outcome) -> str:
+    outcome = outcome if isinstance(outcome, dict) else {}
+    labels = {"confirmed": "Ожидаемый экран подтверждён",
+              "not_confirmed": "Ожидаемый экран не подтверждён",
+              "not_requested": "Ожидаемый экран не задан",
+              "unknown": "Недостаточно данных для подтверждения экрана"}
+    label = labels.get(outcome.get("state"), labels["unknown"])
+    detail = (f'<p>{_e(outcome.get("text"))} · {_e(outcome.get("package"))}</p>'
+              if outcome.get("text") else "")
+    return ('<div class="card"><b>' + label + '</b>' + detail
+            + '<p class="muted">Проверка экрана не подтверждает результат операции на сервере.</p></div>')
+
+
 def _operations_html(operations) -> str:
     if not isinstance(operations, list) or not operations:
         return ""
@@ -186,6 +199,7 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
         _time_by_reason(report.get("time_by_reason")),
         '</div>',
     ]
+    parts.append(_expected_outcome_html(report.get("expected_outcome")))
     parts.append(_operations_html(report.get("operations")))
     flags = report.get("review_flags") or []
     if flags:
