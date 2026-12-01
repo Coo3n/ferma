@@ -1,0 +1,30 @@
+/* Scoped to the accepted-package list; existing detail and draft UI are untouched. */
+.tp-package-list {display:grid;gap:var(--s3);min-width:0}
+.tp-package-list-filters {display:flex;flex-wrap:wrap;gap:var(--s2)}
+.tp-package-list-filters button {min-height:44px;white-space:normal}
+.tp-package-list-filters button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:var(--panel)}
+.tp-package-list-items {list-style:none;padding:0;margin:0;display:grid;gap:var(--s3);min-width:0}
+.tp-package-list-card {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s4);padding:var(--s4);border:1px solid var(--line);border-radius:var(--r2);min-width:0}
+.tp-package-list-heading {grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--s1) var(--s3);min-width:0}
+.tp-package-list-heading strong {font-size:var(--fs-3);font-weight:600;line-height:1.4;overflow-wrap:anywhere;min-width:0}
+.tp-package-list-status {font-size:var(--fs-2);line-height:1.5;color:var(--dim)}
+.tp-package-list-card[data-state=attention] .tp-package-list-status,
+.tp-package-list-card[data-state=blocked] .tp-package-list-status,
+.tp-package-list-attention {color:var(--warn,#e8bd6b)}
+.tp-package-list-card[data-state=ready] .tp-package-list-status {color:var(--accent)}
+.tp-package-list-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);font-size:var(--fs-1);line-height:1.5;color:var(--dim);margin:0;overflow-wrap:anywhere}
+.tp-package-list-counts {display:flex;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s3);margin:0;min-width:0;font-size:var(--fs-1);line-height:1.5}
+.tp-package-list-counts>div {display:flex;gap:var(--s1);min-width:0}
+.tp-package-list-counts dt {color:var(--dim)}
+.tp-package-list-counts dd {margin:0;font-variant-numeric:tabular-nums;font-weight:600}
+.tp-package-list .tp-package-list-open {justify-self:end;align-self:end;justify-content:center;min-height:44px;max-width:100%;padding:var(--s2) var(--s3);border:1px solid var(--line-hover);border-radius:var(--r2);background:var(--panel2);color:var(--text);font-weight:550;white-space:normal;text-align:center}
+.tp-package-list .tp-package-list-open:hover:not(:disabled) {background:var(--panel3);border-color:var(--dim)}
+.tp-package-list-empty {font-size:var(--fs-2);line-height:1.5;color:var(--dim);margin:0;padding:var(--s3) 0}
+.tp-package-list button:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:560px){
+ .tp-package-list-card {grid-template-columns:minmax(0,1fr);padding:var(--s3);gap:var(--s2)}
+ .tp-package-list-counts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3)}
+ .tp-package-list-counts>div {justify-content:space-between;align-items:baseline}
+ .tp-package-list-counts dt {overflow-wrap:anywhere}
+ .tp-package-list .tp-package-list-open {justify-self:stretch;margin-top:var(--s1)}
+}

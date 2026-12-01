@@ -30,11 +30,11 @@ const c={window:{},S:{scenarios:[{key:'demo',name:'Demo',params:{text:{default:'
  document:{activeElement:null},t:k=>k,esc:String,store:{get:(k,d)=>d,set(){}},toast(){},
  openModal(){},modalSheet(){},paramsFormHtml:()=>'<input value="Filled text">',paramsRead:()=>formValues,
  setHTML:(el,html)=>el.innerHTML=html,disableWithReason:(el,off)=>{if(el)el.disabled=off},
- setTimeout:()=>1,clearTimeout(){},tpOpen:key=>tables.push(key),
+ setTimeout:()=>1,clearTimeout(){},tpOpen:(key,options)=>tables.push({key,options}),
  post:async(url,data)=>{requests.push({url,data:JSON.parse(JSON.stringify(data))});
    return {counts:{ready:data.serials.length},devices:Object.fromEntries(data.serials.map(s=>[s,{status:'ready'}]))}},
 };
-vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+vm.createContext(c);vm.runInContext(fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'task-package-draft.js'),'utf8'),c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
 async function check(want){await c.rdPreflight();assert.deepEqual(requests.at(-1),{url:'/api/run/preflight',data:{scenario:'demo',serials:want}})}
 """
 
@@ -78,10 +78,11 @@ def test_run_recipient_disclosure_keeps_explicit_scope():
  c.rdSetWho('group');await check(['a']);
  c.rdSetWho('tag');await check(['a']);
  const params=nodes.rdParams.innerHTML;
- c.rdOpenTable();assert.equal(tables.length,0,'filled form must not be discarded on the first click');
- assert.equal(nodes.rdTableConfirm.hidden,false);
- c.rdCancelTable();assert.equal(nodes.rdParams.innerHTML,params);await check(['a']);
- c.rdOpenTable();c.rdOpenTable(true);assert.deepEqual(tables,['demo']);
+ node('rd_text').value='true';nodes.rdRepeat.value='2';
+ c.rdOpenTable();assert.equal(tables.length,1,'table handoff should preserve the form in one transition');
+ assert.equal(tables[0].key,'demo');assert.deepEqual(Array.from(tables[0].options.handoff.serials),['a']);
+ assert.equal(tables[0].options.handoff.values.text,'true');assert.equal(tables[0].options.handoff.repeat,2);
+ assert.equal(nodes.rdParams.innerHTML,params);
  assert.ok(requests.every(r=>r.url==='/api/run/preflight'),'test must never dispatch devices');
 """)
 

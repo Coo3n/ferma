@@ -283,11 +283,7 @@ function openRunDialog(opts) {
       <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
-            aria-expanded="false" aria-controls="rdTableConfirm">Разные данные для каждого телефона</button></div>
-        <div id="rdTableConfirm" class="rd-table-confirm" hidden>
-          <p>Откроется пакет заданий из таблицы. Заполненные параметры и выбор телефонов из этого окна не перенесутся — задайте их в таблице.</p>
-          <div><button type="button" class="sm" onclick="rdCancelTable()">Остаться здесь</button>
-            <button type="button" id="rdTableContinue" class="sm" onclick="rdOpenTable(true)">Перейти к таблице</button></div></div>
+            >Разные данные для каждого телефона</button></div>
         <div id="rdPresets" class="rd-presets" hidden></div>
         <div id="rdParams" oninput="rdReadinessChanged()" onchange="rdReadinessChanged()"></div>
       </section>
@@ -318,7 +314,7 @@ function rdScenarioChanged() {
     const sc = rdScenario();
     if (!sc) return;
     store.set(RD_LAST_KEY, sc.key);
-    if ($('rdParameters')) $('rdParameters').hidden = !Object.keys(sc.params || {}).length;
+    if ($('rdParameters')) $('rdParameters').hidden = false;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
     $('rdParams').innerHTML = paramsFormHtml(sc, preset, 'rd_');
     RD.parameterSet = ''; RD.parameterSetReview = false; RD.parameterSetEditor = false;
@@ -327,23 +323,25 @@ function rdScenarioChanged() {
     rdRefresh();
 }
 
-function rdOpenTable(confirmed = false) {
+function rdOpenTable() {
     if (RD.submitting) return;
-    if (!confirmed) {
-        $('rdTableConfirm').hidden = false;
-        $('rdTableLink').setAttribute('aria-expanded', 'true');
-        $('rdTableContinue').focus();
-        return;
+    const sc=rdScenario();if(!sc)return;
+    try {
+        const serials=RD.who==='phones'?[...RD.picked]:rdTargets();
+        const values=Object.create(null);
+        for(const name of Object.keys(sc.params || {})) {
+            const field=$('rd_'+name);
+            if(!field)throw Error('Поле «'+name+'» недоступно. Откройте сценарий заново.');
+            values[name]=field.value;
+        }
+        const handoff={scenario:sc.key,serials,devices:serials.map(serial=>({serial,name:S.devices.find(d=>d.serial===serial)?.name || serial})),
+            values,schema:sc.params || {},repeat:Number($('rdRepeat')?.value || 1)};
+        tpDraftBuild(handoff); // Validate capacity/schema before leaving this form.
+        clearTimeout(RD.timer);++RD.seq;
+        tpOpen(sc.key,{handoff});
+    } catch(error) {
+        const node=$('rdFormError');if(node){node.textContent=error.message;node.hidden=false;}
     }
-    clearTimeout(RD.timer);
-    ++RD.seq;
-    tpOpen(rdScenario()?.key);
-}
-
-function rdCancelTable() {
-    $('rdTableConfirm').hidden = true;
-    $('rdTableLink').setAttribute('aria-expanded', 'false');
-    $('rdTableLink').focus();
 }
 
 function rdToggleRecipients() {

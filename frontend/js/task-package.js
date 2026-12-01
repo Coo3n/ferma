@@ -22,18 +22,20 @@ function tpPendingClear(item) {
 function tpCurrent(state) {
     return !!state.root && TP === state && $('tpRoot') === state.root && $('modal').classList.contains('on');
 }
-function tpOpen(scenario) {
+function tpOpen(scenario,options={}) {
     tpAutoStop(TP);
+    const pending=tpPendingRead();
+    const prepared=typeof tpDraftPrepare==='function'?tpDraftPrepare(TP,scenario,options,pending):{};
     const key = scenario || S.scenarios[0]?.key || '';
     TP = window.TP = {scenario:key,csv:'',csvFileName:'',csvFileEdited:false,csvReading:'',sourceOpen:true,delimiter:',',mapping:{},preview:null,trial:'',rollout_mode:'all',wave_selection:'csv',wavePlan:null,
-        package:null,resultFilter:'all',error:'',busy:false,seq:0,commands:{},readiness:null,root:null,pending:tpPendingRead(),
+        package:null,resultFilter:'all',error:'',busy:false,seq:0,commands:{},readiness:null,root:null,pending,grid:null,view:pending?'create':options.entry || 'create',
         requirements:{min_api:'',emulator_policy:'unspecified',apps:[]},requirementsOpen:false,
-        assets:[],assetCatalog:[],assetsSupported:null,assetLoading:false,assetError:'',uploadProgress:'',assetLibraryOpen:false,assetsOpen:false};
-    $('mTitle').textContent = TP.pending?'Восстановление пакета':'Новый пакет';
+        assets:[],assetCatalog:[],assetsSupported:null,assetLoading:false,assetError:'',uploadProgress:'',assetLibraryOpen:false,assetsOpen:false,...prepared};
+    $('mTitle').textContent = TP.pending?'Восстановление пакета':TP.grid?'Данные для телефонов':'Новый пакет';
     $('mBody').innerHTML = '<div id="tpRoot" class="tp"></div>';
     TP.root = $('tpRoot');
     modalSheet('wide'); openModal(); tpRender();
-    if(!TP.pending)tpLoadAssets(TP);
+    if(!TP.pending && !TP.draftChoice)tpLoadAssets(TP);
 }
 // One visible dialog owns observation. Diagnostic requests never dispatch work.
 function tpAutoVisible(state) {
@@ -168,13 +170,14 @@ function tpRender() {
     const state = TP;
     if (!state || !tpCurrent(state) || state.view==='list') return;
     if(state.pending) return tpRecoveryRender(state);
+    if(state.draftChoice && typeof tpDraftChoiceRender==='function')return tpDraftChoiceRender(state);
     const disabled = state.busy ? ' disabled' : '';
     if (state.package) return tpRenderPackage(state);
     const sc = S.scenarios.find(s => s.key === state.scenario), preview = state.preview;
     const fields = [{value:'serial',label:'Телефон · serial'}, {value:'account_id',label:'Аккаунт · ID'},
         ...Object.entries(sc?.params || {}).map(([name,spec]) => ({value:'param:'+name,label:spec?.label || name})),
         ...(state.assetsSupported ? tpFileParams(sc).map(([name,spec])=>({value:'file:'+name,label:'Файл → '+(spec?.label || name)})) : [])];
-    const source = `<details id="tpSourceOptions" class="tp-source-options"${!preview?.valid || state.sourceOpen || state.error?' open':''} ontoggle="tpSourceToggle(this)"><summary><span>${preview?.valid?'Таблица и настройки':'Добавьте таблицу'}</span><span id="tpCsvSource" role="status">${esc(tpCsvSource(state))}${preview?.valid?` · ${esc(sc?.name || state.scenario)}`:''}</span></summary><div class="tp-source-content">
+    const source = state.grid?tpDraftGridHtml(state):`<details id="tpSourceOptions" class="tp-source-options"${!preview?.valid || state.sourceOpen || state.error?' open':''} ontoggle="tpSourceToggle(this)"><summary><span>${preview?.valid?'Таблица и настройки':'Добавьте таблицу'}</span><span id="tpCsvSource" role="status">${esc(tpCsvSource(state))}${preview?.valid?` · ${esc(sc?.name || state.scenario)}`:''}</span></summary><div class="tp-source-content">
       <div class="tp-inputs"><label>Сценарий<select id="tpScenario" onchange="tpChange('scenario',this.value)"${disabled}>${S.scenarios.map(s=>`<option value="${esc(s.key)}"${s.key===state.scenario?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
       <label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label></div>
       <div class="tp-csv-file"><span>Таблица CSV</span><div class="tp-csv-picker"><button type="button" onclick="$('tpCsvFile').click()"${disabled}>${state.csvFileName?'Заменить CSV':'Выбрать CSV'}</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Таблица CSV" onchange="tpFile(this.files[0])"${disabled} hidden></div><p class="tp-readiness-meta">Проверим автоматически. Запуск — отдельной кнопкой.</p></div>
@@ -184,14 +187,14 @@ function tpRender() {
       </div></details>`;
     const launchOptions = preview?.valid?`<div class="tp-launch-options"><label>Порядок запуска<select onchange="tpRollout(this.value)"${disabled}><option value="all"${state.rollout_mode!=='waves'?' selected':''}>Проба → все оставшиеся</option><option value="waves"${state.rollout_mode==='waves'?' selected':''}>Поэтапно: 1 → 5 → остаток</option></select><span class="tp-readiness-meta">Каждый этап — вручную. Продолжение — после этапа без ошибок и вмешательства.</span></label>
       ${state.rollout_mode==='waves'?`<div class="tp-wave-choice"><label class="tp-readiness-consent"><input id="tpWaveSelection" type="checkbox" onchange="tpWaveSelection(this.checked)"${state.wave_selection==='representative'?' checked':''}${disabled} aria-describedby="tpWaveOrderHelp"><span>Подобрать разные измеренные окружения для первой волны</span></label><p id="tpWaveOrderHelp" class="tp-readiness-meta">${state.wave_selection==='representative'?'Строки могут запускаться раньше их места в CSV. Для зависимых заданий оставьте порядок CSV. Выбранная проба не меняется.':'По умолчанию первые пять оставшихся строк идут в порядке CSV.'}</p></div>`:''}</div>`:'';
-    state.root.innerHTML = `<ol class="tp-flow" aria-label="Как устроен пакет"><li><strong><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Данные</strong><span>Строки CSV</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Сценарий</strong><span>Один для всех строк</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Телефоны</strong><span>Из колонки serial</span></li></ol>
-      <p class="tp-note-text">Одна строка — одно задание. Сначала проба, затем остальные.</p>
+    state.root.innerHTML = `${state.grid?'':`<ol class="tp-flow" aria-label="Как устроен пакет"><li><strong><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Данные</strong><span>Строки CSV</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Сценарий</strong><span>Один для всех строк</span></li><li><strong><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Телефоны</strong><span>Из колонки serial</span></li></ol>
+      <p class="tp-note-text">Одна строка — одно задание. Сначала проба, затем остальные.</p>`}${!state.grid && typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}
       <p id="tpError" class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>
       ${preview?.valid?source:''}
       <div id="tpPreview" tabindex="-1" aria-label="Результат проверки таблицы">${preview ? tpPreviewHtml(preview,state,launchOptions) : ''}</div>
       ${!preview?.valid?source:''}
       ${tpAssetsHtml(state,sc)}`;
-    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${state.busy || !state.csv.trim()?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Выполнить пробу','tpAccept'):''}`;
+    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${state.busy || !state.csv.trim() || (state.grid && (!state.grid.rows.length || tpDraftSchemaIssue(state)))?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Выполнить пробу','tpAccept'):''}`;
 }
 // Uploaded bytes are immutable. Selection belongs to this dialog; filenames
 // must be unique here, and the server is authoritative for matching/validation.
@@ -229,7 +232,7 @@ async function tpLoadAssets(state=TP) {
             if(e.status===404){state.assetsSupported=false;state.assetError='';}
             else state.assetError=e.message;
         }
-    }finally {if(tpCurrent(state)){state.assetLoading=false;if(!state.busy && !state.package && !state.pending)tpRender();}}
+    }finally {if(tpCurrent(state)){state.assetLoading=false;if(!state.busy && !state.package && !state.pending){if(state.grid)tpDraftPaint(state);else tpRender();}}}
 }
 function tpAssetsToggle(element) {
     if(TP && tpCurrent(TP) && element===$('tpAssetsOptions'))TP.assetsOpen=element.open;
@@ -288,6 +291,7 @@ async function tpUploadAssets(fileList) {
     finally {if(tpCurrent(state)){state.busy=false;state.uploadProgress='';tpRender();}}
 }
 function tpPreviewPayload(state) {
+    if(state.grid)tpDraftSync(state);
     return {scenario:state.scenario,csv:state.csv,delimiter:state.delimiter,mapping:state.mapping,
         ...(state.assets?.length?{assets:Object.fromEntries(state.assets.map(a=>[a.name,a.id]))}:{})};
 }
@@ -305,7 +309,7 @@ function tpPreviewHtml(preview,state,launchOptions='') {
     const hasFiles=(preview.rows || []).some(row=>row.files?.length);
     return `${preview.errors?.length ? `<p class="tp-error">${esc(tpErrorText(preview.errors))}</p>`:''}
       ${preview.valid?tpWavePlanHtml(state):''}
-      <div class="tp-table" tabindex="0" role="region" aria-label="Задания из таблицы"><table><caption>Задания · ${(preview.rows || []).length}</caption><thead><tr><th>Проба</th><th>Строка</th><th>Телефон</th>${hasFiles?'<th>Файл на телефон</th>':''}<th>Параметры</th><th>Проверка</th></tr></thead><tbody>${(preview.rows || []).map(row=>`<tr><td><input type="radio" name="tpTrial" aria-label="Проба: строка ${esc(row.line)}" value="${esc(row.row_id)}"${state.trial===row.row_id?' checked':''}${state.busy || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"></td><td>${esc(row.line)}</td><td>${esc(row.serial || '—')}</td>${hasFiles?`<td>${tpRowFiles(row,true)}</td>`:''}<td><code>${esc(JSON.stringify(row.params_preview || {}))}</code></td><td class="${row.errors?.length?'tp-error':''}">${esc(row.errors?.length?tpErrorText(row.errors):row.warnings?.length?row.warnings.join(' · '):'Данные корректны')}</td></tr>`).join('')}</tbody></table></div>
+      ${state.grid?'':`<div class="tp-table" tabindex="0" role="region" aria-label="Задания из таблицы"><table><caption>Задания · ${(preview.rows || []).length}</caption><thead><tr><th>Проба</th><th>Строка</th><th>Телефон</th>${hasFiles?'<th>Файл на телефон</th>':''}<th>Параметры</th><th>Проверка</th></tr></thead><tbody>${(preview.rows || []).map(row=>`<tr><td><input type="radio" name="tpTrial" aria-label="Проба: строка ${esc(row.line)}" value="${esc(row.row_id)}"${state.trial===row.row_id?' checked':''}${state.busy || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"></td><td>${esc(row.line)}</td><td>${esc(row.serial || '—')}</td>${hasFiles?`<td>${tpRowFiles(row,true)}</td>`:''}<td><code>${esc(JSON.stringify(row.params_preview || {}))}</code></td><td class="${row.errors?.length?'tp-error':''}">${esc(row.errors?.length?tpErrorText(row.errors):row.warnings?.length?row.warnings.join(' · '):'Данные корректны')}</td></tr>`).join('')}</tbody></table></div>`}
       ${preview.valid?launchOptions:''}
       ${preview.valid?`<p class="tp-note">Выберите строку для пробы и проверьте телефоны. Проверка ничего не запускает.</p>${tpReadinessHtml(state,'accept')}`:''}`;
 }
@@ -315,7 +319,7 @@ function tpRollout(value) {
 }
 function tpTrial(value) {
     if(!TP || TP.busy || TP.pending || !TP.preview?.rows?.some(r=>r.row_id===value && !r.errors?.length))return;
-    TP.trial=value;TP.commands={};TP.wavePlan=null;tpRender();tpLoadWavePlan();
+    TP.trial=value;TP.commands={};TP.wavePlan=null;if(TP.grid)tpDraftPaint(TP);else tpRender();tpLoadWavePlan();
 }
 function tpWaveSelection(value) {
     if(!TP || TP.busy || TP.pending || TP.rollout_mode!=='waves')return;
@@ -415,7 +419,7 @@ async function tpFile(file) {
     try {
         const text=await file.text();
         if(!tpCurrent(state)||seq!==state.seq)return;
-        state.busy=false;state.csvReading='';state.mapping={};tpChange('csv',text,false);
+        state.busy=false;state.csvReading='';state.mapping={};state.grid=null;tpChange('csv',text,false);
         state.csvFileName=file.name || 'CSV';state.csvFileEdited=false;tpRender();
         if(!text.trim()){state.error='Файл пуст. Выберите таблицу с заданиями.';tpRender();return;}
         // Preview only: accepting the trial remains a separate explicit action.
@@ -426,6 +430,11 @@ async function tpFile(file) {
 async function tpPreview() {
     const state=TP;
     if(!state || state.busy || state.pending || !state.csv.trim())return;
+    if(state.grid){
+        const issue=tpDraftSchemaIssue(state);
+        if(issue || !state.grid.rows.length){state.error=issue || 'Выберите телефоны в окне запуска.';tpRender();return;}
+        tpDraftSync(state);
+    }
     const seq=++state.seq; state.busy=true;state.error='';state.commands={};state.readiness=null;state.wavePlan=null;state.preview=null;state.trial='';tpRender();
     try {
         const data=await post('/api/task-packages/preview',tpPreviewPayload(state));
@@ -449,7 +458,7 @@ async function tpPreview() {
         // Only this explicit transition resets the source form's scroll position.
         if(state.preview?.valid && !state.error){
             $('mBody').scrollTop=0;
-            $('tpPreview')?.focus({preventScroll:true});
+            (state.grid?$('tpDraftTable'):$('tpPreview'))?.focus({preventScroll:true});
         }
     }}
 }
@@ -767,6 +776,7 @@ async function tpCommand(action) {
     if(state.pending) return tpResume();
     const pending={action,package_id:pkg?.package_id || '',payload};
     try {tpPendingSave(pending);} catch(e){state.error=e.message;tpRender();return;}
+    if(typeof tpDraftRememberCommand==='function')tpDraftRememberCommand(state,pending);
     state.pending=pending;
     return tpSend(state,pending);
 }
@@ -827,6 +837,7 @@ async function tpSend(state,pending) {
         const data=await post(url,pending.payload);accepted=true;
         const result=await api(`/api/task-packages/${encodeURIComponent(data.package_id)}`);
         tpPendingClear(pending);
+        if(typeof tpDraftAccepted==='function')tpDraftAccepted(state,pending);
         if(!tpCurrent(state))return;
         tpHydratePackage(state,result);state.pending=null;state.commands={};state.review=null;state.reviewError='';
     }catch(e){
@@ -1033,20 +1044,42 @@ async function tpRefresh() {
     catch(e){if(tpCurrent(state)){if(state.auto)state.auto.error=e.message;else state.error=e.message;}}
     finally {if(tpCurrent(state)){state.busy=false;tpRender();}}
 }
-async function tpShow(id) {
-    tpOpen();const state=TP;if(state.pending)return;state.busy=true;tpRender();
-    try {const data=await api(`/api/task-packages/${encodeURIComponent(id)}`);if(tpCurrent(state))tpHydratePackage(state,data);}
-    catch(e){if(tpCurrent(state))state.error=e.message;}
-    finally {if(tpCurrent(state)){state.busy=false;tpRender();}}
+async function tpShow(id,context='results') {
+    tpOpen(null,{entry:'detail'});const state=TP;if(state.pending)return;state.busy=true;tpRender();
+    let target='';
+    try {
+        const data=await api(`/api/task-packages/${encodeURIComponent(id)}`);if(!tpCurrent(state))return;
+        tpHydratePackage(state,data);
+        if(context==='attention') {
+            const hasAttention=(data.rows || []).some(tpNeedsAttention);
+            state.resultFilter=hasAttention?'attention':'all';
+            // Snapshot/trial blockers can contain only untouched rows; keep those visible.
+            if(!hasAttention)state.resultDetailsOpen=true;
+            target=hasAttention?'attention':'details';
+        }else if(context==='continuation') {
+            target=data.can_start?'continuation':'details';
+            if(!data.can_start)state.resultDetailsOpen=true;
+        }
+    }catch(e){if(tpCurrent(state))state.error=e.message;}
+    finally {if(tpCurrent(state)){
+        state.busy=false;tpRender();
+        const focus=target==='attention'?$('tpFilter-attention'):target==='continuation'?$('mActs')?.querySelector('[data-tp-launch="start"]'):target==='details'?$('tpResultDetails')?.querySelector('summary'):null;
+        focus?.focus();
+    }}
 }
 async function tpList() {
-    tpOpen();const state=TP;if(state.pending)return;state.busy=true;state.view='list';
+    tpOpen(null,{entry:'list'});const state=TP;if(state.pending)return;state.busy=true;state.view='list';
     $('mTitle').textContent='Пакеты заданий';
     state.root.innerHTML='<p role="status">Загружаю пакеты…</p>';$('mActs').innerHTML='';
     try {
         const list=await api('/api/task-packages');if(!tpCurrent(state))return;
-        if (!list.length) { state.busy=false;state.view='create';$('mTitle').textContent='Новый пакет';tpRender();return; }
-        state.root.innerHTML=`<p class="tp-note-text">Откройте пакет, чтобы посмотреть результаты или продолжить запуск.</p><div class="tp-packages">${list.map(p=>`<button class="tp-package-item" data-package="${esc(p.package_id)}" onclick="tpShow(this.dataset.package)"><span class="tp-package-content"><strong class="tp-package-title">${esc(S.scenarios.find(s=>s.key===p.scenario)?.name || p.scenario)}</strong><span class="tp-package-details"><span>Заданий: ${esc(p.total)}</span><span>Проба: ${esc(tpStatus(p.trial_status))}</span></span></span><span class="tp-package-open" aria-hidden="true">Открыть</span></button>`).join('')}</div>`;
+        if (!list.length) {
+            const resume=typeof tpDraftResumeLink==='function'?tpDraftResumeLink():'';
+            if(resume){state.root.innerHTML=resume+'<p class="tp-readiness-meta">Принятых пакетов пока нет.</p>';return;}
+            state.busy=false;state.view='create';$('mTitle').textContent='Новый пакет';tpRender();return;
+        }
+        state.packageList=list;state.packageListFilter='all';
+        state.root.innerHTML=`${typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}<div id="tpPackageList">${tpPackageListMarkup(list,'all',S.scenarios)}</div>`;
     }catch(e){if(tpCurrent(state))state.root.innerHTML=`<p role="alert" class="tp-error">${esc(e.message)}</p><button onclick="tpList()">Повторить</button>`;}
     finally {if(tpCurrent(state) && state.view==='list'){state.busy=false;$('mActs').innerHTML='<button class="primary" onclick="tpOpen()">Новый пакет</button>';}}
 }

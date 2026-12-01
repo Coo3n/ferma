@@ -14,7 +14,9 @@ nodes.tpPreview={focus(options){focused={id:'tpPreview',options};}};
 const c={window:{},console,S:{scenarios:[{key:'demo',name:'Demo',params:{message:{type:'string'}}}],devices:[]},
  $:id=>nodes[id],esc:String,modalSheet(){},openModal(){},sessionStorage:{getItem:()=>null},
  api:async()=>[],post:(url,data)=>new Promise((resolve,reject)=>{calls.push({url,data});pending.push({resolve,reject});})};
-vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+vm.createContext(c);
+vm.runInContext(fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'task-package-list.js'),'utf8'),c);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
 const tick=()=>new Promise(setImmediate);
 const preview={preview_id:'p',preview_revision:'r',valid:true,headers:['serial','message'],rows:[{row_id:'one',line:2,serial:'A',params_preview:{message:'hello'},errors:[]}]};
 async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.window.TP;}
