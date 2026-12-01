@@ -15,15 +15,15 @@ function api(path,options={}){
  const reply=route(call);if(reply!==undefined)return reply;
  return Promise.resolve(path==='/api/network'?{port:5555,targets:[]}:path==='/api/devices'?[]:scan([]));
 }
-const c={api,t:k=>k,document:{activeElement:null},
+const c={api,t:k=>k,esc:s=>String(s),document:{activeElement:null},
  $:id=>id==='deviceConnect'?panel:id==='modal'?{classList:{contains:()=>on}}:null,
  closeModal:()=>on=false,openDevice:s=>{assert(c.S.devices.some(d=>d.serial===s),'device record must exist before opening the pult');opened.push(s)},pollDevices:()=>{},S:{devices:[]}};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectMode,dcOpenDevice};`,c);
+ this.render=dcRender;dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectMode,dcOpenDevice,dcNetworkPath,dcResultHtml};`,c);
 const {DC,...f}=c.f;
 function reset(mode='usb'){
- panel={};on=true;calls=[];route=()=>undefined;opened=[];c.S.devices=[];
- Object.assign(DC,{session:DC.session+1,req:0,mode,address:'192.0.2.1:5555',label:'Test phone',
+ panel={contains:()=>false};on=true;calls=[];route=()=>undefined;opened=[];c.S.devices=[];
+ Object.assign(DC,{session:DC.session+1,req:0,mode,networkPath:'configured',address:'192.0.2.1:5555',label:'Test phone',
    scan:null,devices:[],targets:[],target:null,error:'',busy:false,port:5555});
 }
 (async()=>{
@@ -60,6 +60,33 @@ function reset(mode='usb'){
  route=r=>r.method==='POST'?Promise.reject(Error('invalid address')):undefined;
  await f.dcSubmit();assert.equal(DC.address,'192.0.2.1:5555');assert.equal(DC.label,'Test phone');assert.equal(DC.error,'invalid address');
  assert(calls.some(r=>r.method==='POST'&&r.path==='/api/network/192.0.2.1%3A5555/connect'),'saved target retry must use existing connect route');
+
+ // First-time preparation never saves/connects, and observes all ADB serial forms.
+ reset('network');await f.dcNetworkPath('first');assert.equal(calls.length,0);
+ c.render();assert(panel.innerHTML.includes('id="dcSetupPath"'));assert(panel.innerHTML.includes('connect.wifi_scan'));
+ assert(!panel.innerHTML.includes('<form'),'first preparation must not expose target submission');
+ assert(!panel.innerHTML.includes('192.168.1.50:5555'),'first preparation must not suggest legacy port');
+ await f.dcSubmit();assert.equal(calls.length,0,'preparation must not submit a saved target');
+ const serials=['usb1','emulator-5554','adb-phone._adb-tls-connect._tcp'];
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan(serials.map(serial=>({serial,state:'device'})))):
+   r.path==='/api/devices'?Promise.resolve(serials.map(serial=>({serial,online:serial!=='usb1'}))):undefined;
+ await f.dcScan();assert.deepEqual(calls.map(r=>r.path),['/api/connection/status','/api/devices']);
+ const html=f.dcResultHtml();for(const serial of serials)assert(html.includes(serial));
+ assert(!f.dcReady('usb1'));assert(f.dcReady(serials[2]));
+ assert.equal((html.match(/connect.open/g)||[]).length,2);
+ route=()=>undefined;await f.dcScan();assert(f.dcResultHtml().includes('connect.wifi_empty_hint'));
+ route=r=>r.path==='/api/connection/status'?Promise.resolve({scan_ok:false,devices:[],message:'timeout'}):undefined;
+ await f.dcScan();assert(f.dcResultHtml().includes('timeout'));assert(!f.dcResultHtml().includes('connect.wifi_empty_hint'));
+ // A response from preparation cannot populate the configured-address branch.
+ reset('network');await f.dcNetworkPath('first');const firstReply=later();
+ route=r=>r.path==='/api/connection/status'?firstReply.promise:undefined;
+ const firstScan=f.dcScan();await f.dcNetworkPath('configured');
+ firstReply.resolve(scan([{serial:'old',state:'device'}]));await firstScan;
+ assert.equal(DC.scan,null);assert.equal(DC.networkPath,'configured');
+ c.render();assert(panel.innerHTML.includes('<form'));assert(!panel.innerHTML.includes('dc-wifi-guide'));
+ // Configured targets still only show the exact address, not every observed device.
+ DC.scan=scan([{serial:'emulator-5554',state:'device'}]);
+ assert(!f.dcResultHtml().includes('emulator-5554'));
 
  reset();let held=later();route=r=>r.path==='/api/connection/status'?held.promise:undefined;
  let pending=f.dcScan();on=false;held.resolve(scan([{serial:'old',state:'device'}]));await pending;

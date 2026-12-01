@@ -49,3 +49,9 @@
 @media (pointer: coarse) {
     .device-connect .dc-actions button { min-height: 44px; padding-block: var(--s2); }
 }
+
+.dc-network-path, .dc-wifi-guide { display: grid; gap: var(--s3); min-width: 0; }
+.dc-network-path label { color: var(--text2); font-size: var(--fs-2); }
+.dc-network-path select { width: 100%; min-width: 0; min-height: 44px; }
+.dc-wifi-steps { padding-left: 1.5em; display: grid; gap: var(--s3); line-height: 1.5; font-size: var(--fs-2); }
+.dc-wifi-guide a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 3px; }
