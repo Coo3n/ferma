@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,6 +68,43 @@ def _parse_guard(raw, source: str) -> Guard:
 
 _cache: dict[str, tuple[float, list]] = {}
 
+# One uvicorn worker: serialize the entire read/modify/write, including moves.
+# This does not synchronize external editors or multiple server processes.
+storage_lock = threading.RLock()
+
+
+def read_list(path: Path) -> list:
+    """For mutations: only a missing file is empty; never overwrite unreadable data."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return []
+    if not isinstance(data, list):
+        raise ValueError(f"{path.name}: ожидается список")
+    return data
+
+
+def write_list(path: Path, data: list) -> None:
+    """Publish one complete JSON file; failed staging leaves the original intact."""
+    with storage_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            # Private, unique temporary file in the same filesystem as its target.
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                             dir=path.parent, prefix=f".{path.name}.",
+                                             suffix=".tmp", delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump(data, stream, ensure_ascii=False, indent=1)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            temporary = None  # The commit succeeded; no fallible cleanup remains.
+            _cache.pop(str(path), None)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
 
 def _load_file(path: Path) -> list:
     try:
@@ -93,11 +133,12 @@ def _load_file(path: Path) -> list:
 
 def load(package: str = "") -> list:
     """global.json плюс <package>.json, если пакет задан."""
-    root = Path(config.GUARDS_DIR)
-    found = list(_load_file(root / "global.json"))
-    if package:
-        found += _load_file(root / f"{package}.json")
-    return found
+    with storage_lock:
+        root = Path(config.GUARDS_DIR)
+        found = list(_load_file(root / "global.json"))
+        if package:
+            found += _load_file(root / f"{package}.json")
+        return found
 
 
 # Сценарии, где правила окон выключены человеком («этому сценарию не
@@ -110,22 +151,22 @@ def _off_path() -> Path:
 
 
 def scenarios_off() -> set:
-    try:
-        data = json.loads(_off_path().read_text("utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return set()
-    return {k for k in data if isinstance(k, str)} if isinstance(data, list) else set()
+    with storage_lock:
+        try:
+            data = json.loads(_off_path().read_text("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return set()
+        return {k for k in data if isinstance(k, str)} if isinstance(data, list) else set()
 
 
 def set_scenario_off(key: str, off: bool) -> None:
-    keys = scenarios_off()
-    if off:
-        keys.add(key)
-    else:
-        keys.discard(key)
-    path = _off_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(sorted(keys), ensure_ascii=False), "utf-8")
+    with storage_lock:
+        keys = {k for k in read_list(_off_path()) if isinstance(k, str)}
+        if off:
+            keys.add(key)
+        else:
+            keys.discard(key)
+        write_list(_off_path(), sorted(keys))
 
 
 class GuardEngine:

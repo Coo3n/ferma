@@ -74,40 +74,26 @@ def create_detour(payload: dict = Body(...)):
     except saver.SaveError as e:
         raise HTTPException(400, str(e))
 
-    # Правило дописывается к существующим: в одном приложении преград много.
-    правила = []
-    if path.exists():
-        try:
-            правила = json.loads(path.read_text("utf-8")) or []
-        except (OSError, json.JSONDecodeError):
-            правила = []
-    правила.append({
-        "name": key,
-        "when": {"any": [when]},
-        "action": {"run": key},
-        "max_fires": int(payload.get("max_fires") or 2),
-    })
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(правила, ensure_ascii=False, indent=1), "utf-8")
-    guards._cache.pop(str(path), None)   # горячая перезагрузка ждёт смены mtime
+    # Share the same read/modify/write lock as manual rules and moves.
+    with guards.storage_lock:
+        rules = _read_rules(path)
+        rules.append({
+            "name": key,
+            "when": {"any": [when]},
+            "action": {"run": key},
+            "max_fires": int(payload.get("max_fires") or 2),
+        })
+        _write_rules(path, rules)
 
     return {"key": key, "rules": str(path)}
 
 
 def _read_rules(path: Path) -> list:
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text("utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    return data if isinstance(data, list) else []
+    return guards.read_list(path)
 
 
 def _write_rules(path: Path, rules: list) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(rules, ensure_ascii=False, indent=1), "utf-8")
-    guards._cache.pop(str(path), None)   # горячая перезагрузка ждёт смены mtime
+    guards.write_list(path, rules)
 
 
 @router.post("/rules")
@@ -116,43 +102,45 @@ def add_rule(payload: dict = Body(...)):
     «Не сейчас» — нажать её», «— клавиша Назад», «— запустить команду».
 
     package пустой — для всех приложений (global.json)."""
-    package = payload.get("package") or ""
-    path = _rules_path(package)
-    rules = _read_rules(path)
-    base = str(payload.get("name") or "окно").strip()[:60] or "окно"
-    names = {r.get("name") for r in rules if isinstance(r, dict)}
-    name, n = base, 2
-    while name in names:
-        name, n = f"{base} ({n})", n + 1
-    raw = {"name": name, "when": {"any": payload.get("when") or []},
-           "action": payload.get("action") or {},
-           "max_fires": int(payload.get("max_fires") or guards.DEFAULT_MAX_FIRES)}
-    # Маленькая картинка окна для списка правил — человеку легче узнать окно
-    # по виду, чем по «элемент post header…». Стражи её не читают.
-    img = payload.get("img")
-    if isinstance(img, str) and img.startswith("data:image/") and len(img) < 60_000:
-        raw["img"] = img
-    try:
-        guards._parse_guard(raw, path.stem)
-    except guards.GuardError as e:
-        raise HTTPException(400, str(e))
-    run = raw["action"].get("run")
-    if run and not re.match(r"^[a-z][a-z0-9_]{0,47}$", run):
-        raise HTTPException(400, f"неизвестный сценарий «{run}»")
-    rules.append(raw)
-    _write_rules(path, rules)
-    return {"ok": True, "name": name, "source": path.stem}
+    with guards.storage_lock:
+        package = payload.get("package") or ""
+        path = _rules_path(package)
+        rules = _read_rules(path)
+        base = str(payload.get("name") or "окно").strip()[:60] or "окно"
+        names = {r.get("name") for r in rules if isinstance(r, dict)}
+        name, n = base, 2
+        while name in names:
+            name, n = f"{base} ({n})", n + 1
+        raw = {"name": name, "when": {"any": payload.get("when") or []},
+               "action": payload.get("action") or {},
+               "max_fires": int(payload.get("max_fires") or guards.DEFAULT_MAX_FIRES)}
+        # Маленькая картинка окна для списка правил — человеку легче узнать окно
+        # по виду, чем по «элемент post header…». Стражи её не читают.
+        img = payload.get("img")
+        if isinstance(img, str) and img.startswith("data:image/") and len(img) < 60_000:
+            raw["img"] = img
+        try:
+            guards._parse_guard(raw, path.stem)
+        except guards.GuardError as e:
+            raise HTTPException(400, str(e))
+        run = raw["action"].get("run")
+        if run and not re.match(r"^[a-z][a-z0-9_]{0,47}$", run):
+            raise HTTPException(400, f"неизвестный сценарий «{run}»")
+        rules.append(raw)
+        _write_rules(path, rules)
+        return {"ok": True, "name": name, "source": path.stem}
 
 
 @router.delete("/rules")
 def delete_rule(name: str, package: str = ""):
-    path = _rules_path(package)
-    rules = _read_rules(path)
-    left = [r for r in rules if not (isinstance(r, dict) and r.get("name") == name)]
-    if len(left) == len(rules):
-        raise HTTPException(404, f"правила «{name}» нет")
-    _write_rules(path, left)
-    return {"ok": True}
+    with guards.storage_lock:
+        path = _rules_path(package)
+        rules = _read_rules(path)
+        left = [r for r in rules if not (isinstance(r, dict) and r.get("name") == name)]
+        if len(left) == len(rules):
+            raise HTTPException(404, f"правила «{name}» нет")
+        _write_rules(path, left)
+        return {"ok": True}
 
 
 @router.get("/scenario/{key}")
@@ -187,32 +175,48 @@ def scenario_rules_toggle(key: str, payload: dict = Body(...)):
 @router.put("/rules")
 def edit_rule(payload: dict = Body(...)):
     """Изменить правило: действие и/или где действует (перенос между файлами)."""
-    name = payload.get("name") or ""
-    src = _rules_path(payload.get("package") or "")
-    rules = _read_rules(src)
-    found = next((r for r in rules if isinstance(r, dict) and r.get("name") == name), None)
-    if found is None:
-        raise HTTPException(404, f"правила «{name}» нет")
-    new = dict(found)
-    if "action" in payload:
-        new["action"] = payload["action"]
-    try:
-        guards._parse_guard(new, src.stem)
-    except guards.GuardError as e:
-        raise HTTPException(400, str(e))
-    target_pkg = payload.get("to_package", payload.get("package") or "")
-    dst = _rules_path(target_pkg)
-    if dst == src:
-        _write_rules(src, [new if r is found else r for r in rules])
-    else:
-        _write_rules(src, [r for r in rules if r is not found])
-        dst_rules = _read_rules(dst)
-        names = {r.get("name") for r in dst_rules if isinstance(r, dict)}
-        base, n = new["name"], 2
-        while new["name"] in names:
-            new["name"], n = f"{base} ({n})", n + 1
-        _write_rules(dst, dst_rules + [new])
-    return {"ok": True, "name": new["name"]}
+    with guards.storage_lock:
+        name = payload.get("name") or ""
+        src = _rules_path(payload.get("package") or "")
+        rules = _read_rules(src)
+        found = next((r for r in rules if isinstance(r, dict) and r.get("name") == name), None)
+        if found is None:
+            raise HTTPException(404, f"правила «{name}» нет")
+        new = dict(found)
+        if "action" in payload:
+            new["action"] = payload["action"]
+        try:
+            guards._parse_guard(new, src.stem)
+        except guards.GuardError as e:
+            raise HTTPException(400, str(e))
+        target_pkg = payload.get("to_package", payload.get("package") or "")
+        dst = _rules_path(target_pkg)
+        if dst == src:
+            _write_rules(src, [new if r is found else r for r in rules])
+        else:
+            dst_existed = dst.exists()
+            dst_rules = _read_rules(dst)
+            names = {r.get("name") for r in dst_rules if isinstance(r, dict)}
+            base, n = new["name"], 2
+            while new["name"] in names:
+                new["name"], n = f"{base} ({n})", n + 1
+            # Keep source until destination is published. A process crash between
+            # these two replaces can leave a duplicate, never an absent rule.
+            _write_rules(dst, dst_rules + [new])
+            try:
+                _write_rules(src, [r for r in rules if r is not found])
+            except OSError:
+                try:
+                    if dst_existed:
+                        _write_rules(dst, dst_rules)
+                    else:
+                        dst.unlink()
+                        guards._cache.pop(str(dst), None)
+                except OSError as rollback_error:
+                    raise OSError("Перенос не завершён: исходное правило сохранено, "
+                                  "но копию в назначении не удалось удалить") from rollback_error
+                raise
+        return {"ok": True, "name": new["name"]}
 
 
 def scan_obstacles(package: str = "") -> list:
@@ -284,10 +288,11 @@ def ignore_obstacle(payload: dict = Body(...)):
     слепок = next((o for o in scan_obstacles("") if o.get("job") == job
                    and o.get("file") == file), None)
     sig = obstacle.signature(слепок) if слепок else ""
-    keys = _ignored() | {sig or f"{job}/{file}"}
-    path = Path(config.GUARDS_DIR) / IGNORED_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(sorted(keys), ensure_ascii=False), "utf-8")
+    with guards.storage_lock:
+        path = Path(config.GUARDS_DIR) / IGNORED_FILE
+        keys = {x for x in guards.read_list(path) if isinstance(x, str)}
+        keys.add(sig or f"{job}/{file}")
+        guards.write_list(path, sorted(keys))
     return {"ok": True}
 
 
