@@ -74,13 +74,15 @@ function deviationAge(at) {
 function deviationActions(item) {
     const out = [];
     const secondary = [];
+    const repairPrimary = deviationRepairMode(item) === 'fail';
     /* Запуск ещё ждёт — «Показать, как быть» в полосе решения делает то же
        и вдобавок продолжает запуск; вторая кнопка обучения была бы дублем. */
-    if (item.obstacle_file && item.job_id && !(item.kind === 'hold' && stillHeld(item))) {
-        out.push(`<button class="sm accent" onclick="teachDeviation('${item.id}')">Научить закрывать это окно</button>`);
+    const canTeach = item.obstacle_file && item.job_id && !(item.kind === 'hold' && stillHeld(item));
+    if (canTeach) {
+        (repairPrimary ? secondary : out).push(`<button class="sm accent" onclick="teachDeviation('${item.id}')">Научить закрывать это окно</button>`);
     }
     if (item.job_id) {
-        out.push(`<button class="sm" onclick="deviationToJob('${item.id}')">${esc(t('inbox.open_run'))}</button>`);
+        (repairPrimary || canTeach ? secondary : out).push(`<button class="sm" onclick="deviationToJob('${item.id}')">${esc(t('inbox.open_run'))}</button>`);
     }
     if (item.scenario_key) {
         secondary.push(`<button class="sm" onclick="deviationToScenario('${item.id}')">${esc(t('repair.open_editor'))}</button>`);

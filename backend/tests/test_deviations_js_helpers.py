@@ -20,7 +20,7 @@ vm.createContext(ctx);
 vm.runInContext('let modalReturn = null;', ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8')
-    + ';this.h={deviationShotUrl,parseMiss,missPoint,deviationShotBody,deviationRepairMode,deviationRepairFail,deviationRepairHold,deviationRepairButton,holdActions,repointModalReturn,deviationCard,setModalReturn:v=>{modalReturn=v},getModalReturn:()=>modalReturn}', ctx);
+    + ';this.h={deviationShotUrl,parseMiss,missPoint,deviationShotBody,deviationRepairMode,deviationRepairFail,deviationRepairHold,deviationRepairButton,deviationActions,holdActions,repointModalReturn,deviationCard,setModalReturn:v=>{modalReturn=v},getModalReturn:()=>modalReturn}', ctx);
 const h = ctx.h;
 
 assert.strictEqual(h.deviationShotUrl({job_id: 'a/b', shot: 'x y.png'}),
@@ -74,6 +74,14 @@ const failCard = h.deviationCard(fail);
 assert(failCard.includes('Починить шаг'));
 assert(!failCard.includes('a"b')); assert(failCard.includes('a&quot;b'));
 assert(!h.deviationCard({...fail, step_index: -1}).includes('Починить шаг'));
+const repairActions=h.deviationActions({...fail, obstacle_file:'obstacle.jpg', seen:true});
+assert(repairActions.indexOf('deviationToJob(')>repairActions.indexOf('<details'),
+    'run link must be secondary when repair is available');
+assert(repairActions.indexOf('teachDeviation(')>repairActions.indexOf('<details'),
+    'training must not compete with the main repair action');
+const inspectActions=h.deviationActions({...fail, shot:'', obstacle_file:'', seen:true});
+assert(inspectActions.indexOf('deviationToJob(')<inspectActions.indexOf('<details'),
+    'run link stays visible when repair is unavailable');
 
 // --- клик: fail
 let got = null;
