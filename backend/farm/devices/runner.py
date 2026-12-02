@@ -884,14 +884,14 @@ def _execute(job: Job) -> None:
         job.finished_at = time.time()
         return
     # ждём освобождения устройства (например, оно отвалилось и переподключается)
-    deadline = time.time() + 120
+    deadline = time.monotonic() + 120
     while not registry.acquire(job.serial, job.id):
         if job._cancel.is_set():
             close_unstarted_resume('cancelled-before-device-acquire')
             job.status = CANCELLED
             job.finished_at = time.time()
             return
-        if time.time() > deadline:
+        if time.monotonic() > deadline:
             close_unstarted_resume('device-unavailable-before-start')
             job.status = FAILED
             job.error = "устройство недоступно 2 минуты"

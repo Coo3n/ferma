@@ -287,7 +287,7 @@ def test_batch_attempt_stopped_before_execute_is_not_recovered(flow, monkeypatch
     elif stop == 'timeout':
         monkeypatch.setattr(registry, 'acquire', lambda *args: False)
         ticks = iter([100, 221])
-        monkeypatch.setattr(R.time, 'time', lambda: next(ticks, 222))
+        monkeypatch.setattr(R.time, 'monotonic', lambda: next(ticks, 222))
     else:
         def acquire(*args):
             job._cancel.set()

@@ -84,3 +84,26 @@ def test_уходящий_воркер_не_теряет_задачу(monkeypatc
             break
         time.sleep(0.02)
     assert ran == ["w1"]
+
+
+@pytest.mark.parametrize('wall_shift', [-3600, 3600])
+def test_device_acquire_timeout_is_bounded_despite_wall_clock_jump(monkeypatch, wall_shift):
+    """Clock correction must neither stall the FIFO lane nor fail it early."""
+    elapsed = 0.0
+
+    def sleep(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        assert elapsed <= 121, 'wall-clock rollback extended the device wait beyond its 120-second budget'
+
+    monkeypatch.setattr(R.registry, 'get', lambda _: SimpleNamespace(rest=''))
+    monkeypatch.setattr(R.registry, 'acquire', lambda *_: False)
+    monkeypatch.setattr(R.time, 'monotonic', lambda: elapsed)
+    monkeypatch.setattr(R.time, 'time', lambda: 10_000 + elapsed + (wall_shift if elapsed else 0))
+    monkeypatch.setattr(R.time, 'sleep', sleep)
+    job = _job('clock-jump', R.QUEUED)
+    R._execute(job)
+    assert 120 <= elapsed <= 121, 'wall-clock advance must not consume the monotonic wait budget'
+    assert job.status == R.FAILED
+    assert job.started_at is None
+    assert job.error == 'устройство недоступно 2 минуты'
