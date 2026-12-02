@@ -131,7 +131,7 @@ async function dcSubmit() {
     finally { if (current()) { DC.busy = false; dcRender(); } }
 }
 
-function dcOpenDevice(serial) {
+function dcAdoptDevice(serial) {
     if (DC.busy || !dcReady(serial) || !$('modal').classList.contains('on') || !$('deviceConnect')) return;
     // Carry the observed record into the pult, including a reconnected phone.
     // Preserve a background poll that replaced the list during/after this scan.
@@ -141,8 +141,33 @@ function dcOpenDevice(serial) {
     } else if (S.devices === DC.registrySnapshot) {
         S.devices = S.devices.map(device => device.serial === serial ? observed : device);
     }
+    return true;
+}
+
+function dcOpenDevice(serial) {
+    if (!dcAdoptDevice(serial)) return;
     closeModal();
     openDevice(serial);
+    if (typeof pollDevices === 'function') pollDevices();
+}
+
+function dcCanStartTask(serial) {
+    const current = S.devices.find(device => device.serial === serial);
+    // A newer background poll owns the registry. Otherwise the verified scan
+    // is the record dcAdoptDevice will hand to the wizard.
+    const device = current && S.devices !== DC.registrySnapshot
+        ? current : DC.devices.find(item => item.serial === serial);
+    return S.devicesLoaded === true && S.scenariosLoaded === true
+        && !S.devicesError && !S.scenariosError && Array.isArray(S.scenarios)
+        && S.scenarios.length === 0 && typeof startTaskOpen === 'function'
+        && device?.online === true && device.enabled !== false && !S.hidden?.has(serial);
+}
+
+function dcStartTask(serial) {
+    if (!dcCanStartTask(serial)) return dcOpenDevice(serial);
+    if (!dcAdoptDevice(serial)) return;
+    closeModal();
+    startTaskOpen('fleet', serial);
     if (typeof pollDevices === 'function') pollDevices();
 }
 
@@ -157,7 +182,9 @@ function dcDeviceHtml(device) {
     return `<li class="dc-device"><div><b>${esc(known?.name || device.model || device.serial)}</b>
       <small>${esc(device.serial)}</small><p class="dc-state${ready ? ' ready' : ''}">${esc(title)}</p>
       ${hint ? `<p class="dc-note">${esc(hint)}</p>` : ''}</div>
-      ${ready ? `<button type="button" class="sm primary" onclick="dcOpenDevice(${esc(JSON.stringify(device.serial))})">${esc(t('connect.open'))}</button>` : ''}</li>`;
+      ${ready ? (dcCanStartTask(device.serial)
+          ? `<button type="button" class="sm primary" onclick="dcStartTask(${esc(JSON.stringify(device.serial))})">${typeof startHasDraft === 'function' && startHasDraft() ? 'Продолжить черновик' : esc(t('start.step_describe'))}</button>`
+          : `<button type="button" class="sm primary" onclick="dcOpenDevice(${esc(JSON.stringify(device.serial))})">${esc(t('connect.open'))}</button>`) : ''}</li>`;
 }
 
 function dcResultHtml() {

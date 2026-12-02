@@ -18,19 +18,23 @@ function startHasDraft() {
     if (typeof aiInputDraftRestore === 'function') aiInputDraftRestore();
     return typeof aiHasDraft === 'function' && aiHasDraft();
 }
-function startTaskOpen(origin = 'start') {
+function startTaskOpen(origin = 'start', preferredSerial = '') {
     if (origin === 'fleet' && !fleetFirstTaskEligible()) return;
     const state = startState();
     if (state === 'connect') return deviceConnectOpen();
     if (state === 'loading' || state.endsWith('_error')) return;
+    const resumeDraft = startHasDraft();
     showView('scen');
     const phones = S.devices.filter(d => d.online && d.enabled !== false && !S.hidden.has(d.serial));
     const selected = phones.filter(d => S.selected?.has(d.serial));
     const candidates = selected.length ? selected : phones;
+    const preferred = phones.find(d => d.serial === preferredSerial);
     let opened = false;
     try {
-        opened = aiOpen({task: startTask, serial: candidates.length === 1 ? candidates[0].serial : '',
-            returnView: origin === 'fleet' ? 'fleet' : 'start'});
+        const options = {serial: preferred?.serial || (candidates.length === 1 ? candidates[0].serial : ''),
+            returnView: origin === 'fleet' ? 'fleet' : 'start'};
+        if (!resumeDraft) options.task = startTask;
+        opened = aiOpen(options);
     } catch (error) {
         if (typeof toast === 'function') toast(error.message || 'Не удалось открыть мастер сценария.', 'bad');
     }

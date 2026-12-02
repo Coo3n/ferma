@@ -17,12 +17,13 @@ function api(path,options={}){
 }
 const c={api,t:k=>k,esc:s=>String(s),document:{activeElement:null},
  $:id=>id==='deviceConnect'?panel:id==='modal'?{classList:{contains:()=>on}}:null,
- closeModal:()=>on=false,openDevice:s=>{assert(c.S.devices.some(d=>d.serial===s),'device record must exist before opening the pult');opened.push(s)},pollDevices:()=>{},S:{devices:[]}};
+ closeModal:()=>on=false,openDevice:s=>{assert(c.S.devices.some(d=>d.serial===s),'device record must exist before opening the pult');opened.push(s)},pollDevices:()=>{},S:{devices:[]},
+ startTaskOpen:(origin,serial)=>opened.push(['task',origin,serial]),startHasDraft:()=>false};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- this.render=dcRender;dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectMode,dcOpenDevice,dcNetworkPath,dcResultHtml};`,c);
+ this.render=dcRender;dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectMode,dcOpenDevice,dcStartTask,dcNetworkPath,dcResultHtml};`,c);
 const {DC,...f}=c.f;
 function reset(mode='usb'){
- panel={contains:()=>false};on=true;calls=[];route=()=>undefined;opened=[];c.S.devices=[];
+ panel={contains:()=>false};on=true;calls=[];route=()=>undefined;opened=[];c.S.devices=[];c.S.hidden=new Set();c.startHasDraft=()=>false;
  Object.assign(DC,{session:DC.session+1,req:0,mode,networkPath:'configured',address:'192.0.2.1:5555',label:'Test phone',
    scan:null,devices:[],targets:[],target:null,error:'',busy:false,port:5555});
 }
@@ -36,6 +37,35 @@ function reset(mode='usb'){
  route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device',model:'Phone'}])):
    r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,state:'device'}]):undefined;
  await f.dcScan();assert(f.dcReady('usb1'));f.dcOpenDevice('usb1');assert.deepEqual(opened,['usb1']);
+
+ // The first ready phone can go straight to describing a task; no pult detour.
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device',model:'Phone'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,name:'First phone'}]):undefined;
+ await f.dcScan();assert(f.dcResultHtml().includes('start.step_describe'));
+ f.dcStartTask('usb1');assert.deepEqual(opened,[['task','fleet','usb1']]);
+ assert(c.S.devices.some(d=>d.serial==='usb1'&&d.online),'wizard needs the observed phone');
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;c.S.hidden.add('usb1');
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
+ await f.dcScan();assert(!f.dcResultHtml().includes('start.step_describe'),'hidden phone must not offer a dead task route');
+ assert(f.dcResultHtml().includes('connect.open'));
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:false}]):undefined;
+ await f.dcScan();assert(!f.dcResultHtml().includes('start.step_describe'),'disabled phone must not offer a dead task route');
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
+ await f.dcScan();c.S.devices=[{serial:'usb1',online:false,enabled:true}];
+ assert(!f.dcResultHtml().includes('start.step_describe'),'newer offline poll must not offer a dead task route');
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
+ await f.dcScan();c.startHasDraft=()=>true;
+ assert(f.dcResultHtml().includes('Продолжить черновик'),'existing AI draft should be resumed, not replaced by a new task');
+ f.dcStartTask('usb1');assert.deepEqual(opened,[['task','fleet','usb1']]);
+ delete c.S.scenarios;delete c.S.scenariosLoaded;delete c.S.devicesLoaded;
 
  // Reconnecting a known phone must open with the newly observed registry record.
  reset();c.S.devices=[{serial:'usb1',online:false,name:'Old record'}];

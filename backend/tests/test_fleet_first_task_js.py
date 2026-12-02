@@ -45,6 +45,15 @@ assert.equal(calls.at(-1)[1].serial,'phone-1');
 assert.equal(calls.at(-1)[1].returnView,'fleet','closing the wizard must return to the phone home');
 assert.equal(saved.has('farm.start.task.v1'),false);
 
+ctx.S.view='fleet';ctx.S.devices.push({serial:'phone-2',online:true,enabled:true});
+ctx.startTaskInput('Проверить экран');ctx.startTaskOpen('fleet','phone-1');
+assert.equal(calls.at(-1)[1].serial,'phone-1','newly connected phone should be selected with other phones online');
+ctx.S.devices.pop();
+ctx.S.view='fleet';ctx.aiHasDraft=()=>true;ctx.startTaskInput('Старое поле');
+ctx.startTaskOpen('fleet','phone-1');
+assert.equal(calls.at(-1)[1].task,undefined,'continuing an AI draft must not pass a stale new task');
+ctx.aiHasDraft=()=>false;
+
 ctx.S.view='fleet';ctx.startTaskInput('Сохранить при ошибке');
 ctx.aiOpen=()=>{throw Error('wizard unavailable')};
 ctx.startTaskOpen('fleet');
