@@ -405,6 +405,8 @@
   "accounts.privyazano": "Привязка сохранена",
   "accounts.proksi": "Прокси",
   "accounts.proksi_neob": "Например, 1.2.3.4:8080",
+  "accounts.proxy_saved": "Прокси сохранён",
+  "accounts.proxy_usage_hint": "Применяется только шагом сценария, как системный HTTP-прокси host:port без логина и пароля. Использование приложением не проверяется.",
   "accounts.pusto_text": "Добавьте один аккаунт или загрузите список. Телефоны можно назначить позже.",
   "accounts.pusto_title": "Аккаунтов пока нет",
   "accounts.razdano": "{p}: назначено {n}",

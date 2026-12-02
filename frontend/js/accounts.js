@@ -189,7 +189,7 @@ function accRowHtml(a, index) {
         ${ACC.sel.has(a.id) ? 'checked' : ''}></label>
       <button class="acc-item-open" data-open="${a.id}" tabindex="${reachable ? 0 : -1}" aria-current="${a.id === ACC.active}" onclick="accOpen('${a.id}', true)">
         ${accSocialIcon(a.platform)}
-        <span class="acc-identity"><strong>${esc(a.login)}</strong><span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ' <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">Прокси задан</span>' : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
+        <span class="acc-identity"><strong>${esc(a.login)}</strong><span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ` <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">${t('accounts.proxy_saved')}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
 </span>
         <span class="acc-row-facts"><span class="acc-status acc-status--${a.status}">${esc(ACC_STATUS[a.status] || a.status)}</span>
         ${a.serial ? `<span class="acc-row-phone" title="${esc(phone)}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(phone)}</span>` : ''}</span>
@@ -295,7 +295,7 @@ function renderAccDetail(force = false) {
     const extraOpen = ACC.expanded.has(item.id) || ['platform', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
     const input = (key, type = 'text') => `<input id="accEdit-${key}" name="${key}" data-edit="${key}" type="${type}"
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
-        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint"' : ''}>`;
+        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint accProxyUsageHint"' : ''}>`;
     box.innerHTML = `<form class="acc-editor" onsubmit="event.preventDefault();accSaveDetail()" novalidate>
       <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
       <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
@@ -322,7 +322,7 @@ function renderAccDetail(force = false) {
           <label>${t('accounts.phone_number')}${input('phone')}</label>
           <div class="acc-password-field acc-full"><label for="accEdit-proxy">${t('accounts.proksi')}</label><div class="acc-password-input">
             ${input('proxy', 'password')}<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
-            <small id="accProxyHint"></small><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
+            <small id="accProxyHint"></small><small id="accProxyUsageHint">${t('accounts.proxy_usage_hint')}</small><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
           <label class="acc-full">${t('accounts.zametka')}<textarea name="note" data-edit="note" rows="2">${esc(a.note || '')}</textarea></label>
           </div>
         </details>
@@ -371,7 +371,7 @@ function accProxyFeedback() {
     const item = ACC.items.find(a => a.id === ACC.active), draft = ACC.drafts.get(ACC.active);
     const clearing = draft?.proxy === '';
     $('accEdit-proxy').placeholder = !clearing && item?.has_proxy ? 'Сохранённый прокси скрыт' : '';
-    setText($('accProxyHint'), clearing ? 'Прокси будет удалён после сохранения.'
+    setText($('accProxyHint'), clearing ? 'Сохранённый прокси будет удалён. Настройка телефона не изменится.'
         : item?.has_proxy ? 'Оставьте поле пустым, чтобы сохранить прокси. Для удаления используйте «Удалить прокси».'
         : 'Введите прокси, если он нужен для аккаунта.');
     $('btnAccClearProxy').hidden = clearing || !(item?.has_proxy || draft?.proxy);
@@ -1072,7 +1072,8 @@ function accAdd() {
       <label class="bulk-row">${t('accounts.platforma')} <select id="accNewPlatform">${accPlatformOptions()}</select></label>
       <label class="bulk-row">${t('accounts.login')} <input id="accNewLogin" name="login" autocomplete="off" spellcheck="false" required aria-describedby="accNewError" oninput="this.removeAttribute('aria-invalid');$('accNewError').hidden=true"></label>
       <label class="bulk-row">${t('accounts.parol')} <input id="accNewPassword" type="password" autocomplete="new-password"></label>
-      <label class="bulk-row">${t('accounts.proksi')} <input id="accNewProxy" placeholder="${t('accounts.proksi_neob')}"></label>
+      <label class="bulk-row">${t('accounts.proksi')} <input id="accNewProxy" placeholder="${t('accounts.proksi_neob')}" aria-describedby="accNewProxyHint"></label>
+      <p><small id="accNewProxyHint">${t('accounts.proxy_usage_hint')}</small></p>
       <p id="accNewState" role="status" hidden></p>
       <p id="accNewError" class="acc-edit-error" role="alert" hidden></p></form>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>
