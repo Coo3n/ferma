@@ -175,3 +175,32 @@
 }
 
 @media (max-width:600px) { .dd-group-content { padding-left:8px; padding-right:8px; } }
+
+/* A service decision is an observation next to the phone's earlier measurements. */
+.dd-outcomes { padding:0 0 22px; border-bottom:1px solid var(--line); }
+.dd-outcomes-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.dd-outcomes-head h3,.dd-history>h3 { margin:0; font-size:var(--fs-3); line-height:1.4; }
+.dd-outcomes-head p,.dd-outcomes-head>span { margin:4px 0 0; color:var(--text2); font-size:var(--fs-2); }
+.dd-outcome-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto; align-items:end; gap:10px; margin:18px 0 0; }
+.dd-outcome-form label { display:grid; gap:6px; min-width:0; color:var(--text2); font-size:var(--fs-2); }
+.dd-outcome-form :is(select,input) { width:100%; min-width:0; min-height:38px; }
+.dd-outcome-form button { min-height:38px; white-space:nowrap; }
+.dd-outcome-list { list-style:none; margin:18px 0 0; padding:0; border-top:1px solid var(--line); }
+.dd-outcome-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:12px 0; border-bottom:1px solid var(--line-soft); font-size:var(--fs-2); }
+.dd-outcome-row time { color:var(--text2); font-variant-numeric:tabular-nums; }
+.dd-outcome-row small { grid-column:1 / -1; color:var(--text2); font-size:var(--fs-2); line-height:1.45; }
+.dd-outcome-state { font-weight:600; }
+.dd-outcome-allow { color:var(--accent); }
+.dd-outcome-challenge { color:var(--warn); }
+.dd-outcome-deny { color:var(--bad); }
+.dd-outcome-status,.dd-outcome-caveat,.dd-outcome-error { margin:12px 0 0; color:var(--text2); font-size:var(--fs-2); line-height:1.45; }
+.dd-outcome-error { color:var(--bad); }
+.dd-outcome-caveat { max-width:68ch; }
+.dd-history { margin-top:22px; }
+.dd-history>h3 { margin-bottom:8px; }
+@media (max-width:600px) {
+ .dd-outcomes-head { display:block; }
+ .dd-outcome-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .dd-outcome-form button { grid-column:1 / -1; justify-self:start; }
+ .dd-outcome-row { grid-template-columns:minmax(0,1fr); }
+}

@@ -111,7 +111,7 @@ function ddViewCurrent(view){return DD_VIEW===view && view?.serial===S.active &&
 function deviceDiagnosticsOpen(){
     if(!S.active){toast('Сначала откройте телефон','bad');return;}
     const device=(S.devices||[]).find(d=>d.serial===S.active);
-    const view=DD_VIEW={serial:S.active,name:device?.name||'Телефон',root:null,tab:'overview',report:null,items:[],busy:false,loading:true,error:'',retryAction:'history',sequence:0,labResult:null,labNotice:'',labError:''};
+    const view=DD_VIEW={serial:S.active,name:device?.name||'Телефон',root:null,tab:'overview',report:null,items:[],busy:false,loading:true,error:'',retryAction:'history',sequence:0,labResult:null,labNotice:'',labError:'',outcomeReport:null,outcomeLoading:false,outcomeBusy:false,outcomeError:'',outcomeSequence:0,outcomeDraft:{outcome:'allow',decided_at:ddOutcomeLocalNow()}};
     $('mTitle').textContent='Диагностика устройства';$('mBody').innerHTML='<div id="ddRoot"></div>';$('mActs').innerHTML='';
     view.root=$('ddRoot');modalSheet('wide','device-diagnostics-sheet');openModal();ddViewRender(view);return ddViewHistory(view);
 }
@@ -125,13 +125,67 @@ function ddLabHtml(view){
       ${view.labResult?`<div class="dd-lab-result"><h4>Сохранённые измерения Device Lab</h4><p class="dd-context">${esc(view.labResult.notice)}</p>${(view.labResult.checks||[]).map(ddCheckHtml).join('')}</div>`:''}
       <p class="dd-footnote">Для свежей сессии с серверной проверкой откройте вкладку «Сессия». Google Play Integrity требует Cloud-настройки. Отладочная сборка сама видна средствам диагностики.</p></section>`;
 }
+function ddOutcomeLocalNow(){
+    const now=new Date();return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+function ddOutcomeCount(n,one,few,many){
+    const value=Number(n);if(!Number.isFinite(value)||value<0)return '';
+    const last=value%10,lastTwo=value%100;
+    return `${value} ${last===1&&lastTwo!==11?one:last>=2&&last<=4&&!(lastTwo>=12&&lastTwo<=14)?few:many}`;
+}
+function ddOutcomeHtml(view){
+    const facts=Array.isArray(view.outcomeReport?.facts)?view.outcomeReport.facts:[];
+    const draft=view.outcomeDraft||{outcome:'allow',decided_at:ddOutcomeLocalNow()};
+    const labels={allow:'Допущен',challenge:'Запрошена проверка',deny:'Отклонён'};
+    const rows=facts.slice(0,10).map(fact=>{
+        const label=Object.hasOwn(labels,fact.outcome)?labels[fact.outcome]:'Неизвестный исход';
+        const matched=fact.match_status==='fresh_prior_snapshot'&&fact.diagnostic;
+        const summary=matched?fact.diagnostic.summary||{}:{};
+        const counts=matched?[ddOutcomeCount(summary.measured,'измерение','измерения','измерений'),ddOutcomeCount(summary.attention,'замечание','замечания','замечаний'),ddOutcomeCount(summary.unknown,'без данных','без данных','без данных')].filter(Boolean).join(' · '):'';
+        const age=Number(fact.diagnostic?.age_seconds);
+        const detail=matched?`Замер до решения${Number.isFinite(age)?` за ${Math.max(0,Math.round(age/60))} мин`:''}${counts?` · ${counts}`:''}`:'Нет замера до решения за последние 24 часа';
+        return `<li class="dd-outcome-row"><span class="dd-outcome-state dd-outcome-${Object.hasOwn(labels,fact.outcome)?fact.outcome:'unknown'}">Указано: ${esc(label)}</span><time>${esc(devCapabilityTime(fact.decided_at))}</time><small>${esc(detail)}</small></li>`;
+    }).join('');
+    return `<section class="dd-outcomes" aria-labelledby="ddOutcomesTitle"><div class="dd-outcomes-head"><div><h3 id="ddOutcomesTitle">Исходы вашего сервиса</h3><p>Укажите полученный ответ. Ферма не проверяет его подлинность.</p></div></div>
+      <form class="dd-outcome-form" onsubmit="ddOutcomeSave(event)"><label>Исход<select name="outcome" required>${Object.entries(labels).map(([id,label])=>`<option value="${id}"${draft.outcome===id?' selected':''}>${label}</option>`).join('')}</select></label><label>Когда получен<input name="decided_at" type="datetime-local" value="${esc(draft.decided_at)}" required></label><button type="submit" class="sm" ${view.outcomeBusy?'disabled':''}>${view.outcomeBusy?'Сохраняю…':'Записать исход'}</button></form>
+      ${view.outcomeLoading?'<p class="dd-outcome-status" role="status">Загружаю решения…</p>':''}${view.outcomeError?`<p class="dd-outcome-error" role="alert">${esc(view.outcomeError)}</p>`:''}
+      ${rows?`<ul class="dd-outcome-list">${rows}</ul>`:!view.outcomeLoading?'<p class="dd-outcome-status">Решений пока нет.</p>':''}
+      <p class="dd-outcome-caveat">Причина решения не установлена. Близкий по времени замер показывает состояние телефона, но не объясняет ответ сервиса.</p></section>`;
+}
+async function ddOutcomeLoad(view){
+    if(!ddViewCurrent(view))return;
+    const seq=++view.outcomeSequence;view.outcomeLoading=true;view.outcomeError='';ddViewRender(view);
+    try{
+        const data=await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/service-outcomes');
+        if(ddViewCurrent(view)&&seq===view.outcomeSequence)view.outcomeReport=data;
+    }catch(error){if(ddViewCurrent(view)&&seq===view.outcomeSequence)view.outcomeError=error.message||'Решения недоступны.';}
+    finally{if(seq===view.outcomeSequence){view.outcomeLoading=false;if(ddViewCurrent(view))ddViewRender(view);}}
+}
+async function ddOutcomeSave(event){
+    event.preventDefault();
+    const view=DD_VIEW,form=event.currentTarget;
+    if(!ddViewCurrent(view)||view.outcomeBusy||!form.reportValidity())return;
+    const outcome=form.elements.outcome.value,raw=form.elements.decided_at.value;
+    view.outcomeDraft={outcome,decided_at:raw};
+    const date=new Date(raw);
+    if(!['allow','challenge','deny'].includes(outcome)||!raw||!Number.isFinite(date.getTime())){
+        view.outcomeError='Укажите исход и точное время решения.';ddViewRender(view);return;
+    }
+    ++view.outcomeSequence;view.outcomeBusy=true;view.outcomeError='';ddViewRender(view);
+    try{
+        await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/service-outcomes',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:[{outcome,decided_at:date.toISOString()}]})});
+        if(ddViewCurrent(view)){view.outcomeDraft={outcome:'allow',decided_at:ddOutcomeLocalNow()};await ddOutcomeLoad(view);}
+    }catch(error){if(ddViewCurrent(view))view.outcomeError=error.message||'Исход не сохранён.';}
+    finally{view.outcomeBusy=false;if(ddViewCurrent(view))ddViewRender(view);}
+}
 function ddViewRender(view){
     if(!ddViewCurrent(view))return;
     const report=view.report;
     let content='';
     if(view.tab==='session')content=ddVerificationHtml(view);
     else if(view.tab==='lab')content=ddLabHtml(view);
-    else if(view.tab==='history')content=view.items.length?`<div class="dd-history">${view.items.map((item,index)=>`<details class="dd-history-event"><summary><span>${ddIcon('history')} ${esc(devCapabilityTime(item.checked_at))}</span><b>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Замер не получен'}</b></summary>${item.report?ddReportHtml({...item.report,history:{changes:item.changes||[]}},index,true):'<p>Это не результат успешной проверки. Предыдущие измерения сохранены отдельно.</p>'}</details>`).join('')}</div>`:!view.loading?'<div class="dd-empty"><h3>История пока пуста</h3><p>После первого замера здесь появятся результаты этого телефона.</p></div>':'';
+    else if(view.tab==='history')content=ddOutcomeHtml(view)+(view.items.length?`<div class="dd-history"><h3>Замеры телефона</h3>${view.items.map((item,index)=>`<details class="dd-history-event"><summary><span>${ddIcon('history')} ${esc(devCapabilityTime(item.checked_at))}</span><b>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Замер не получен'}</b></summary>${item.report?ddReportHtml({...item.report,history:{changes:item.changes||[]}},index,true):'<p>Это не результат успешной проверки. Предыдущие измерения сохранены отдельно.</p>'}</details>`).join('')}</div>`:!view.loading?'<div class="dd-empty"><h3>Замеров пока нет</h3><p>После первого замера здесь появятся результаты этого телефона.</p></div>':'');
     else content=report?ddReportHtml(report,0,!report.history?.saved):!view.loading?`<div class="dd-empty">${ddIcon('system')}<h3>Проверок пока нет</h3><p>Нажмите «Проверить окружение» — соберём данные Android, оборудования и сети без установки приложений.</p></div>`:'';
     view.root.innerHTML=`<div class="dd-device-header"><div class="dd-device-identity"><span class="dd-device-symbol">${ddIcon('phone')}</span><div><strong>${esc(view.name)}</strong><p>Окружение и подлинность данных</p></div></div><button type="button" class="primary" onclick="ddViewRun()" ${view.busy||view.loading?'disabled':''}>${ddIcon('refresh')}${view.busy?'Выполняется…':'Проверить окружение'}</button></div>
       <div class="dd-view-tabs" role="tablist" aria-label="Раздел диагностики" onkeydown="ddViewTabKey(event)">${Object.entries(DD_TABS).map(([id,[label,icon]])=>`<button type="button" class="${view.tab===id?'is-active':''}" role="tab" id="ddTab-${id}" aria-controls="devCapabilityReport" aria-selected="${view.tab===id}" tabindex="${view.tab===id?0:-1}" onclick="ddViewTab('${id}')">${ddIcon(icon)}${label}</button>`).join('')}</div>
@@ -148,7 +202,7 @@ async function ddViewHistory(view){
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.error=error.message||'История недоступна.';}
     finally{if(ddViewCurrent(view)&&seq===view.sequence){view.loading=false;ddViewRender(view);if(view.tab==='session'&&!view.verificationLoaded)ddVerificationLoad(view);}}
 }
-function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name))return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);}
+function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name))return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history')ddOutcomeLoad(view);}
 function ddViewTabKey(event){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=Object.keys(DD_TABS),i=tabs.indexOf(DD_VIEW?.tab);ddViewTab(tabs[event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length]);}
 function ddViewRetry(){const view=DD_VIEW;if(ddViewCurrent(view)&&!view.busy)return view.retryAction==='run'?ddViewRun():ddViewHistory(view);}
 async function ddViewRun(){
