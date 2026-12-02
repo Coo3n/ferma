@@ -74,13 +74,15 @@ function jobBatchResumePaint(state) {
     const resultRows = (receipt?.items || []).map(row => `<li>${esc(state.names.get(row.source_job_id) || row.source_job_id)} · ${row.attempt.state === 'unknown'
         ? 'результат неизвестен — действий не повторяем' : row.attempt.state === 'failed'
         ? 'продолжение остановилось' : 'команда принята, результат проверяется'}</li>`).join('');
+    const rerunPlan = !state.pending && typeof rerunFailedPlan === 'function'
+        ? rerunFailedPlan(state.excluded.map(({job}) => job)) : null;
     state.panel.innerHTML = `${state.busy ? `<p role="status">${state.pending ? 'Проверяем отправленную команду…' : state.total ? `Проверено ${state.checked} из ${state.total} телефонов…` : 'Готовлю проверку телефонов…'}</p>` : ''}
       ${state.error ? `<p role="alert">${esc(state.error)}</p>` : ''}
       ${receipt ? `<p role="status"><b>Команда принята.</b> Телефонов: ${count}. Результат появится в журнале запусков.</p><ul class="job-batch-resume-rows">${resultRows}</ul>`
         : state.pending ? `<p>Команда уже отправлялась. Телефонов: ${count}. Проверка не создаст новые попытки.</p>`
         : state.rows.length ? `<p><b>Продолжим только оставшиеся шаги.</b> Телефонов: ${count}.</p><ul class="job-batch-resume-rows">${rows}</ul><p class="dim">Экран проверен; внешний результат ещё не подтверждён.</p>` : ''}
       ${!state.pending && excluded ? `<details class="job-batch-resume-excluded"${!state.rows.length && !state.busy ? ' open' : ''}><summary>Продолжение недоступно: ${state.excluded.length}</summary><ul>${excluded}</ul>
-        ${!state.busy ? `<button type="button" class="sm" onclick="jobBatchResumeRerunExcluded()">Повторить весь сценарий на этих телефонах</button>` : ''}</details>` : ''}`;
+        ${!state.busy && rerunPlan ? `<button type="button" class="sm" onclick="jobBatchResumeRerunExcluded()">Повторить весь сценарий · ${rerunPlan.serials.length}</button>` : ''}</details>` : ''}`;
     $('mActs').innerHTML = '<span class="sp"></span>'
         + (receipt ? `<button type="button" class="primary" onclick="closeModal();showRuns()">Открыть запуски</button>`
             : state.pending ? `<button type="button" class="primary" onclick="jobBatchResumeSubmit()" ${state.busy ? 'disabled' : ''}>Проверить отправленную команду</button>`
@@ -109,7 +111,11 @@ async function jobBatchResumeOpen(batch) {
         const failed = (Array.isArray(jobs) ? jobs : []).filter(job => job.status === 'failed' && !job.task_package_id);
         const candidates = jobBatchResumeCandidates(failed);
         const candidateIds = new Set(candidates.map(job => job.id));
-        state.excluded = failed.filter(job => !candidateIds.has(job.id)).map(job => ({job, reason:'сценарий требует полного запуска'}));
+        state.excluded = failed.filter(job => !candidateIds.has(job.id)).map(job => ({job,
+            reason:['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)
+                ? 'результат действия неизвестен — проверьте его вручную'
+                : job.resume?.enabled ? 'проверьте экран и состояние предыдущей попытки'
+                : 'сценарий требует полного запуска'}));
         state.total = candidates.length;
         for (let at = 0; at < candidates.length; at += 4) {
             const chunk = await Promise.all(candidates.slice(at, at + 4).map(async job => {
@@ -130,16 +136,17 @@ async function jobBatchResumeOpen(batch) {
             }
             jobBatchResumePaint(state);
         }
-        if (!state.rows.length) state.error = 'Безопасное продолжение сейчас недоступно. Можно повторить весь сценарий на этих телефонах.';
+        if (!state.rows.length) state.error = 'Безопасное продолжение сейчас недоступно. Проверьте причины перед повтором.';
     } catch (error) { if (jobBatchResumeCurrent(state)) state.error = String(error.message || error); }
     finally { state.busy = false; jobBatchResumePaint(state); }
 }
 function jobBatchResumeRerunExcluded() {
     const state = jobBatchResumeState;
     if (!state || !jobBatchResumeCurrent(state) || state.busy || state.pending || !state.excluded.length) return;
-    const serials = [...new Set(state.excluded.map(({job}) => job.serial))];
+    const plan = rerunFailedPlan(state.excluded.map(({job}) => job));
+    if (!plan) return;
     closeModal();
-    rerunFailed(state.batch, serials);
+    rerunFailed(state.batch, plan.serials);
 }
 async function jobBatchResumeSubmit() {
     const state = jobBatchResumeState;

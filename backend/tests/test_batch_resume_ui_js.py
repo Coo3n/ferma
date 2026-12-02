@@ -24,6 +24,17 @@ assert(eligible.includes('jobBatchResumeOpen'),'group continuation not discovera
 assert(!eligible.includes('rerunFailed('),'safe group unexpectedly offers whole rerun as main action');
 const fallback=c.rerunFailedButton('batch',[{...failed,resume:{enabled:false}}]);
 assert(fallback.includes('rerunFailed('),'ineligible job lost the honest whole-scenario fallback');
+const uncertain={...failed,resume:{enabled:false},error_info:{kind:'operation_uncertain'}};
+assert.equal(c.rerunFailedPlan([uncertain]),null,'unknown operation offered a full rerun');
+assert.equal(c.rerunFailedButton('batch',[uncertain]),'','unknown operation rendered a retry button');
+assert.equal(c.rerunFailedPlan([uncertain,{...failed,id:'b'}]),null,
+ 'another failed source on the same phone bypassed the unknown-result gate');
+assert.deepEqual([...c.rerunFailedPlan([uncertain,{...failed,id:'c',serial:'three',resume:{enabled:false}}]).serials],['three'],
+ 'an unknown effect on one phone blocked a distinct safe phone');
+assert.equal(c.rerunFailedPlan([failed]),null,
+ 'guarded source offered a full rerun after its continuation receipt could be lost');
+assert.equal(c.rerunFailedPlan([{...failed,id:'b',resume:{enabled:true,attempt_id:'attempt'}}]),null,
+ 'failed suffix attempt offered a full rerun');
 const repeated=[failed,{...failed,id:'b',serial:'one'},{...failed,id:'c',serial:'three'}];
 assert.deepEqual(c.jobBatchResumeCandidates(repeated).map(j=>j.id),['c'],
  'two attempts on one phone hid a safe continuation on another phone');
@@ -100,6 +111,34 @@ vm.createContext(c);vm.runInContext(fn('rerunFailedPlan')+'\n'+fn('rerunFailed')
 '''
     source = ROOT / 'frontend/js/jobs.js'
     result = subprocess.run([require_node(), '-e', script, str(source)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_excluded_unknown_result_has_no_full_rerun_action():
+    script = r'''
+const assert=require('assert'),fs=require('fs'),vm=require('vm');
+const root=process.argv[1],resume=fs.readFileSync(root+'/frontend/js/resume-ui.js','utf8');
+const jobs=fs.readFileSync(root+'/frontend/js/jobs.js','utf8');
+const at=jobs.indexOf('function rerunFailedPlan(');
+const plan=jobs.slice(at,jobs.indexOf('\n}',at)+2);
+const nodes={modal:{classList:{contains:()=>true}},mActs:{innerHTML:''},jobBatchResumePanel:{innerHTML:''}};
+const c={Set,Map,console,$:id=>nodes[id],esc:v=>String(v),rerunFailed(){throw Error('rerun dispatched')},closeModal(){}};
+vm.createContext(c);vm.runInContext(resume+'\n'+plan,c);
+const unsafe={id:'a',serial:'one',device_name:'Телефон 1',status:'failed',error_info:{kind:'operation_uncertain'}};
+const state={batch:'b',panel:nodes.jobBatchResumePanel,busy:false,rows:[],excluded:[{job:unsafe,reason:'результат неизвестен'}],names:new Map(),pending:null,result:null,error:'',locked:false};
+c.state=state;vm.runInContext('jobBatchResumeState = state',c);
+c.jobBatchResumePaint(state);
+assert(!nodes.jobBatchResumePanel.innerHTML.includes('jobBatchResumeRerunExcluded'),
+ 'unknown result offered a whole-scenario fallback');
+const safe={id:'b',serial:'two',device_name:'Телефон 2',status:'failed',scenario_key:'scenario'};
+state.excluded.push({job:safe,reason:'suffix not supported'});
+c.jobBatchResumePaint(state);
+assert(nodes.jobBatchResumePanel.innerHTML.includes('Повторить весь сценарий · 1'));
+let rerunSerials=null;c.rerunFailed=(_batch,serials)=>rerunSerials=serials;
+c.jobBatchResumeRerunExcluded();
+assert.deepEqual([...rerunSerials],['two'],'fallback included phone with unknown effect');
+'''
+    result = subprocess.run([require_node(), '-e', script, str(ROOT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

@@ -365,6 +365,8 @@ class ResumeService:
             prepared.append((source_id, data, identity, checkpoint))
         if len({source_id for source_id, _, _, _ in prepared}) != len(prepared):
             raise ResumeError('Исходный запуск повторяется в группе.')
+        if len({data['serial'] for _, data, _, _ in prepared}) != len(prepared):
+            raise ResumeError('Один телефон нельзя продолжать по нескольким исходным запускам в одной группе.')
         scenarios = []
         receipts = None
         fresh = False
@@ -448,6 +450,8 @@ class ResumeService:
         source_id = job._resume_source
         attempt = job._resume_attempt
         if attempt and not self.store.begin_attempt(attempt):
+            if job._cancel.is_set():
+                raise Cancelled('Отменено до отправки действия.')
             raise ResumeError('Попытка уже запущена или её состояние неизвестно.')
         dispatched = False
         try:

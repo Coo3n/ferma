@@ -221,6 +221,100 @@ def test_batch_resume_api_accepts_once_and_replays_receipt(flow, monkeypatch):
     assert queue.qsize() == 2
 
 
+def test_batch_rejects_distinct_failed_sources_on_one_phone(flow):
+    from dataclasses import replace
+    service, original, runner, state, env, q = flow
+    first = fail_original(flow)
+    state['text'] = 'A'
+    second = replace(original, id='123456abcdef')
+    service.prepare(second)
+    service.store.record_action(second.id, 0, 'confirmed', 'first-check-confirmed')
+    service.store.record_action(second.id, 1, 'not_dispatched', 'before-second-tap')
+    second_cp = service.store.save_checkpoint(second.id, 1, 'f' * 64)
+    items = [
+        {'source_job_id': original.id, 'preview_revision': first['preview_revision']},
+        {'source_job_id': second.id, 'preview_revision': second_cp},
+    ]
+    with pytest.raises(ResumeError, match='телефон'):
+        service.accept_batch(runner, {'items': items, 'command_id': 'same-phone'})
+    assert q.empty()
+    assert service.store.command_receipt('same-phone') is None
+
+
+def test_cancelled_queued_batch_attempt_is_not_recovered(flow):
+    import queue
+    from farm.devices import runner as R
+    service, runner, q, items = eligible_group(flow)
+    receipts = service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})['items']
+    cancelled = receipts[0]['attempt_id']
+    assert runner.cancel(cancelled)
+    assert service.store.attempt(cancelled)['state'] == 'failed'
+    restarted_runner = R.Runner()
+    restarted_queue = queue.Queue()
+    restarted_runner._queue_for = lambda serial: restarted_queue
+    recovered = resume.ResumeService(service.root).recover_delivery(restarted_runner)
+    assert cancelled not in recovered
+    assert recovered == [receipts[1]['attempt_id']]
+
+
+def test_cancel_before_resume_begin_reports_cancellation(flow):
+    from farm.context import Cancelled
+    from farm.devices import runner as R
+    service, runner, q, items = eligible_group(flow)
+    receipt = service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})['items'][0]
+    job = runner.get(receipt['attempt_id'])
+    job.status = R.RUNNING  # Worker passed queue lookup but has not begun the attempt.
+    assert runner.cancel(job.id)
+    with pytest.raises(Cancelled):
+        service.execute(job, lambda i: None)
+    assert service.store.attempt(job.id)['state'] == 'failed'
+
+
+@pytest.mark.parametrize('stop', ['rest', 'cancel_waiting', 'timeout', 'cancel_after_acquire'])
+def test_batch_attempt_stopped_before_execute_is_not_recovered(flow, monkeypatch, stop):
+    from types import SimpleNamespace
+    from farm.devices.registry import registry
+    from farm.devices import runner as R
+    service, runner, q, items = eligible_group(flow)
+    receipt = service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})['items'][0]
+    job = runner.get(receipt['attempt_id'])
+    if stop == 'rest':
+        monkeypatch.setattr(registry, 'get', lambda serial:
+                            SimpleNamespace(rest='maintenance'))
+    elif stop == 'cancel_waiting':
+        job._cancel.set()
+        monkeypatch.setattr(registry, 'acquire', lambda *args: False)
+    elif stop == 'timeout':
+        monkeypatch.setattr(registry, 'acquire', lambda *args: False)
+        ticks = iter([100, 221])
+        monkeypatch.setattr(R.time, 'time', lambda: next(ticks, 222))
+    else:
+        def acquire(*args):
+            job._cancel.set()
+            return True
+        monkeypatch.setattr(registry, 'acquire', acquire)
+    R._execute(job)
+    assert service.store.attempt(job.id)['state'] == 'failed'
+    pending = resume.ResumeService(service.root).store.recover_delivery()
+    assert job.id not in [row['attempt_id'] for row in pending]
+
+
+def test_batch_setup_failure_before_resume_begin_is_not_recovered(flow, monkeypatch, tmp_path):
+    from farm import config
+    from farm.devices import runner as R
+    service, runner, q, items = eligible_group(flow)
+    receipt = service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})['items'][0]
+    job = runner.get(receipt['attempt_id'])
+    monkeypatch.setattr(config, 'ARTIFACTS_DIR', tmp_path / 'artifacts')
+    monkeypatch.setattr(R, '_step_labels', lambda sc: (_ for _ in ()).throw(RuntimeError('setup failed')))
+    monkeypatch.setattr(R, '_record_failure', lambda *args: None)
+    R._execute(job)
+    assert job.status == R.FAILED
+    assert service.store.attempt(job.id)['state'] == 'failed'
+    pending = resume.ResumeService(service.root).store.recover_delivery()
+    assert job.id not in [row['attempt_id'] for row in pending]
+
+
 @pytest.mark.parametrize('bad_items', ['wrong-type', 'duplicate', 'stale'])
 def test_batch_resume_api_rejects_bad_group_without_dispatch(flow, monkeypatch, bad_items):
     import json

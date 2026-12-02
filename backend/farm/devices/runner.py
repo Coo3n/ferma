@@ -823,8 +823,15 @@ def _package_done(job: Job) -> None:
 
 
 def _execute(job: Job) -> None:
+    def close_unstarted_resume(reason: str) -> None:
+        # A queued batch claim is recoverable after restart. Once this worker
+        # decides the job is terminal, it must not remain eligible for delivery.
+        if job._resume_attempt and job._resume_service is not None:
+            job._resume_service.store.fail_claimed(job._resume_attempt, reason)
+
     dev = registry.get(job.serial)
     if dev is not None and dev.rest:
+        close_unstarted_resume('device-rest-before-start')
         job.status = FAILED
         job.error = f"телефон отдыхает: {dev.rest}"
         job.add_line(job.error)
@@ -834,10 +841,12 @@ def _execute(job: Job) -> None:
     deadline = time.time() + 120
     while not registry.acquire(job.serial, job.id):
         if job._cancel.is_set():
+            close_unstarted_resume('cancelled-before-device-acquire')
             job.status = CANCELLED
             job.finished_at = time.time()
             return
         if time.time() > deadline:
+            close_unstarted_resume('device-unavailable-before-start')
             job.status = FAILED
             job.error = "устройство недоступно 2 минуты"
             job.add_line(job.error)
@@ -848,6 +857,7 @@ def _execute(job: Job) -> None:
     # Отмена могла прийти ровно в тот круг, где устройство освободилось:
     # заняли — значит надо отпустить, а не начинать отменённый сценарий.
     if job._cancel.is_set():
+        close_unstarted_resume('cancelled-before-start')
         job.status = CANCELLED
         job.finished_at = time.time()
         job.add_line("отменено до старта")
@@ -953,10 +963,12 @@ def _execute(job: Job) -> None:
             job.add_line(f"готово за {job.duration:.1f} с")
 
     except Cancelled as e:
+        close_unstarted_resume('cancelled-before-resume-execution')
         job.status = CANCELLED
         job.error = str(e)
         job.add_line("отменено")
     except (Exception, SystemExit) as e:  # noqa: BLE001 — sys.exit in a script must not kill its worker
+        close_unstarted_resume('failed-before-resume-execution')
         job.status = FAILED
         job.failure_kind = ("resume_guarded" if guarded_resume else
                             getattr(e, "failure_kind", "") if isinstance(e, StepFailed) else "")
@@ -1293,6 +1305,10 @@ class Runner:
             with job._state_lock:
                 if job.status in DONE or job._cancel.is_set():
                     return False
+                if job._resume_attempt and job._resume_service is not None:
+                    # Durable before acknowledging cancellation. If a worker
+                    # already began, the one-shot running state is untouched.
+                    job._resume_service.store.fail_claimed(job._resume_attempt, 'operator-cancelled')
                 job._cancel.set()
                 # Будим и остановленную на решении человека задачу.
                 job._decided.set()

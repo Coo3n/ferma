@@ -548,8 +548,15 @@ function jobErrorDetails(job) {
 function rerunFailedPlan(jobs) {
     const failed = (jobs || []).filter(j => j.status === 'failed' && !j.task_package_id);
     if (!failed.length) return null;
-    return {scenario: failed[0].scenario_key, params: failed[0].params || {},
-        serials: [...new Set(failed.map(j => j.serial))]};
+    // Unknown external effects must never get a one-click full rerun, even
+    // when another failed job on the same phone looks repeatable.
+    const blocked = new Set(failed.filter(j => j.resume?.enabled
+        || ['operation_uncertain', 'operation_unavailable'].includes(j.error_info?.kind))
+        .map(j => j.serial));
+    const repeatable = failed.filter(j => !blocked.has(j.serial));
+    if (!repeatable.length) return null;
+    return {scenario: repeatable[0].scenario_key, params: repeatable[0].params || {},
+        serials: [...new Set(repeatable.map(j => j.serial))]};
 }
 
 function rerunFailedButton(batch, jobs) {
@@ -558,11 +565,12 @@ function rerunFailedButton(batch, jobs) {
     const plan = rerunFailedPlan(jobs);
     /* Пока решается пробный запуск, у полосы проверки свои кнопки. */
     const trial = (jobs || []).map(j => j.trial).find(Boolean);
-    if (!batch || !plan || (window.rdTrialPending && rdTrialPending(trial))) return '';
+    if (!batch || (window.rdTrialPending && rdTrialPending(trial))) return '';
     const resumable = typeof jobBatchResumeCandidates === 'function' ? jobBatchResumeCandidates(jobs) : [];
     if (resumable.length) return `<button class="sm rg-retry" type="button" data-batch="${esc(batch)}"
       title="Проверить экраны и выполнить только оставшиеся шаги на подходящих телефонах"
       onclick="event.stopPropagation();jobBatchResumeOpen(this.dataset.batch)">Продолжить оставшиеся шаги · ${resumable.length}</button>`;
+    if (!plan) return '';
     return `<button class="sm rg-retry" title="Повторить весь сценарий только на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
       <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Повторить сценарий · ${plan.serials.length} тел. со сбоем</button>`;
 }
