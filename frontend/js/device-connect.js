@@ -164,8 +164,14 @@ function dcCanStartTask(serial) {
 }
 
 function dcStartTask(serial) {
-    if (!dcCanStartTask(serial)) return dcOpenDevice(serial);
-    if (!dcAdoptDevice(serial)) return;
+    if (!$('modal')?.classList.contains('on') || !$('deviceConnect') || DC.busy) return;
+    if (!dcCanStartTask(serial) || !dcReady(serial) || !dcAdoptDevice(serial)) {
+        // The button may outlive a background device/scenario refresh. Keep
+        // its original meaning instead of silently opening another screen.
+        DC.error = 'Состояние фермы изменилось. Проверьте подключение и выберите действие снова.';
+        dcRender();
+        return;
+    }
     closeModal();
     startTaskOpen('fleet', serial);
     if (typeof pollDevices === 'function') pollDevices();

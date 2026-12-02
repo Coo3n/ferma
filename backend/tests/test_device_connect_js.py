@@ -59,6 +59,17 @@ function reset(mode='usb'){
    r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
  await f.dcScan();c.S.devices=[{serial:'usb1',online:false,enabled:true}];
  assert(!f.dcResultHtml().includes('start.step_describe'),'newer offline poll must not offer a dead task route');
+ f.dcStartTask('usb1');
+ assert.deepEqual(opened,[],'stale task button must not silently open the pult');
+ assert(on && DC.error && f.dcResultHtml().includes(DC.error),'modal should explain changed readiness');
+ reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
+ await f.dcScan();c.S.scenariosError=true;
+ f.dcStartTask('usb1');
+ assert.deepEqual(opened,[],'stale task button must not switch to a different action when scenarios fail');
+ assert(on && DC.error,'scenario error should leave connection modal actionable');
+ c.S.scenariosError=false;
  reset();c.S.scenarios=[];c.S.scenariosLoaded=true;c.S.devicesLoaded=true;
  route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'device'}])):
    r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true,enabled:true}]):undefined;
