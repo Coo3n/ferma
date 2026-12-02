@@ -17,6 +17,181 @@ function jobResumeButton(job) {
         || job.resume.outcome?.coverage === 'suffix') return '';
     return `<p><button class="sm" type="button" data-job="${esc(job.id)}" onclick="jobResumeOpen(this.dataset.job)">Продолжить оставшиеся шаги</button></p>`;
 }
+function jobBatchResumeCandidates(jobs) {
+    const failed = (jobs || []).filter(job => job.status === 'failed' && !job.task_package_id);
+    const serialCounts = new Map();
+    for (const job of failed) serialCounts.set(job.serial, (serialCounts.get(job.serial) || 0) + 1);
+    // Two failed jobs on one phone can describe different screens. Exclude
+    // that phone from suffix continuation; a full rerun stays explicit.
+    return failed.filter(job => typeof job.serial === 'string' && job.serial
+        && serialCounts.get(job.serial) === 1 && job.resume?.enabled && !job.resume.attempt_id
+        && job.resume.outcome?.coverage !== 'suffix'
+        && !['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind));
+}
+
+/* A group continuation is one durable command. A lost reply can only be
+   checked with the same identity; it must never become another run request. */
+let jobBatchResumeState = null;
+const jobBatchResumeInflight = new Set();
+function jobBatchResumeKey(batch) { return 'farm.resume.batch-command.v1.' + batch; }
+function jobBatchResumePending(batch) {
+    const raw = localStorage.getItem(jobBatchResumeKey(batch));
+    if (!raw) return null;
+    let command;
+    try { command = JSON.parse(raw); }
+    catch (_) { throw Error('Сохранённая команда повреждена. Проверьте журнал перед новым запуском.'); }
+    const items = command?.items;
+    if (typeof command?.command_id !== 'string' || !command.command_id || !Array.isArray(items) || !items.length
+        || items.some(item => typeof item?.source_job_id !== 'string' || !item.source_job_id
+            || typeof item.preview_revision !== 'string' || !item.preview_revision)
+        || new Set(items.map(item => item.source_job_id)).size !== items.length)
+        throw Error('Сохранённая команда повреждена. Проверьте журнал перед новым запуском.');
+    if (command.receipt && !jobBatchResumeReceiptValid(command.receipt, command))
+        throw Error('Сохранённая квитанция повреждена. Проверьте журнал перед новым запуском.');
+    return command;
+}
+function jobBatchResumeCurrent(state) {
+    return jobBatchResumeState === state && $('modal')?.classList.contains('on')
+        && $('jobBatchResumePanel') === state.panel;
+}
+function jobBatchResumeReceiptValid(result, pending) {
+    if (!result || !Array.isArray(result.items) || result.items.length !== pending.items.length) return false;
+    const expected = new Map(pending.items.map(item => [item.source_job_id, item.preview_revision]));
+    const seen = new Set(), attempts = new Set();
+    return result.items.every(row => row && typeof row.attempt_id === 'string' && row.attempt_id
+        && typeof row.source_job_id === 'string' && expected.has(row.source_job_id)
+        && expected.get(row.source_job_id) === row.checkpoint_id && !seen.has(row.source_job_id)
+        && !attempts.has(row.attempt_id) && seen.add(row.source_job_id) && attempts.add(row.attempt_id)
+        && ['claimed', 'running', 'confirmed', 'failed', 'unknown'].includes(row.attempt?.state));
+}
+function jobBatchResumePaint(state) {
+    if (!jobBatchResumeCurrent(state)) return;
+    const count = state.pending?.items.length || state.rows.length;
+    const receipt = state.result;
+    const rows = state.rows.map(({job, preview}) => `<li><b>${esc(job.device_name || job.serial)}</b>
+      <span>С шага ${preview.boundary + 1} · осталось ${preview.remaining_steps.length}</span></li>`).join('');
+    const excluded = state.excluded.map(({job, reason}) => `<li>${esc(job.device_name || job.serial)}${reason ? ` · ${esc(reason)}` : ''}</li>`).join('');
+    const resultRows = (receipt?.items || []).map(row => `<li>${esc(state.names.get(row.source_job_id) || row.source_job_id)} · ${row.attempt.state === 'unknown'
+        ? 'результат неизвестен — действий не повторяем' : row.attempt.state === 'failed'
+        ? 'продолжение остановилось' : 'команда принята, результат проверяется'}</li>`).join('');
+    state.panel.innerHTML = `${state.busy ? `<p role="status">${state.pending ? 'Проверяем отправленную команду…' : state.total ? `Проверено ${state.checked} из ${state.total} телефонов…` : 'Готовлю проверку телефонов…'}</p>` : ''}
+      ${state.error ? `<p role="alert">${esc(state.error)}</p>` : ''}
+      ${receipt ? `<p role="status"><b>Команда принята.</b> Телефонов: ${count}. Результат появится в журнале запусков.</p><ul class="job-batch-resume-rows">${resultRows}</ul>`
+        : state.pending ? `<p>Команда уже отправлялась. Телефонов: ${count}. Проверка не создаст новые попытки.</p>`
+        : state.rows.length ? `<p><b>Продолжим только оставшиеся шаги.</b> Телефонов: ${count}.</p><ul class="job-batch-resume-rows">${rows}</ul><p class="dim">Экран проверен; внешний результат ещё не подтверждён.</p>` : ''}
+      ${!state.pending && excluded ? `<details class="job-batch-resume-excluded"${!state.rows.length && !state.busy ? ' open' : ''}><summary>Продолжение недоступно: ${state.excluded.length}</summary><ul>${excluded}</ul>
+        ${!state.busy ? `<button type="button" class="sm" onclick="jobBatchResumeRerunExcluded()">Повторить весь сценарий на этих телефонах</button>` : ''}</details>` : ''}`;
+    $('mActs').innerHTML = '<span class="sp"></span>'
+        + (receipt ? `<button type="button" class="primary" onclick="closeModal();showRuns()">Открыть запуски</button>`
+            : state.pending ? `<button type="button" class="primary" onclick="jobBatchResumeSubmit()" ${state.busy ? 'disabled' : ''}>Проверить отправленную команду</button>`
+            : state.rows.length ? `<button type="button" class="primary" onclick="jobBatchResumeSubmit()" ${state.busy ? 'disabled' : ''}>Выполнить оставшиеся шаги · ${count}</button>`
+            : state.error && !state.busy && !state.locked ? '<button type="button" class="sm" onclick="jobBatchResumeOpen(jobBatchResumeState.batch)">Проверить телефоны снова</button>' : '');
+}
+async function jobBatchResumeOpen(batch) {
+    const state = {batch, panel:null, busy:false, checked:0, total:0, rows:[], excluded:[], names:new Map(),
+        pending:null, result:null, error:'', locked:false};
+    jobBatchResumeState = state;
+    $('mTitle').textContent = 'Продолжить после сбоя';
+    $('mBody').innerHTML = '<div id="jobBatchResumePanel" aria-live="polite"></div>';
+    state.panel = $('jobBatchResumePanel');
+    modalSheet(); openModal();
+    try {
+        state.pending = jobBatchResumePending(batch);
+        state.result = state.pending?.receipt || null;
+        state.names = new Map(Object.entries(state.pending?.names || {}));
+    } catch (error) { state.error = error.message; state.locked = true; }
+    jobBatchResumePaint(state);
+    if (state.pending || state.locked) return;
+    state.busy = true; jobBatchResumePaint(state);
+    try {
+        const jobs = await api(`/api/jobs?limit=1000&batch=${encodeURIComponent(batch)}`);
+        if (!jobBatchResumeCurrent(state)) return;
+        const failed = (Array.isArray(jobs) ? jobs : []).filter(job => job.status === 'failed' && !job.task_package_id);
+        const candidates = jobBatchResumeCandidates(failed);
+        const candidateIds = new Set(candidates.map(job => job.id));
+        state.excluded = failed.filter(job => !candidateIds.has(job.id)).map(job => ({job, reason:'сценарий требует полного запуска'}));
+        state.total = candidates.length;
+        for (let at = 0; at < candidates.length; at += 4) {
+            const chunk = await Promise.all(candidates.slice(at, at + 4).map(async job => {
+                try {
+                    const preview = await post(`/api/jobs/${encodeURIComponent(job.id)}/resume-preview`, {});
+                    return {job, preview};
+                } catch (error) { return {job, reason:String(error.message || error)}; }
+            }));
+            if (!jobBatchResumeCurrent(state)) return;
+            for (const item of chunk) {
+                state.checked++;
+                if (item.preview && jobResumeValid(item.preview, item.job.id) && item.preview.eligible) {
+                    state.rows.push(item);
+                    state.names.set(item.job.id, item.job.device_name || item.job.serial);
+                } else {
+                    state.excluded.push({job:item.job, reason:item.reason || item.preview?.reason || 'экран не совпал'});
+                }
+            }
+            jobBatchResumePaint(state);
+        }
+        if (!state.rows.length) state.error = 'Безопасное продолжение сейчас недоступно. Можно повторить весь сценарий на этих телефонах.';
+    } catch (error) { if (jobBatchResumeCurrent(state)) state.error = String(error.message || error); }
+    finally { state.busy = false; jobBatchResumePaint(state); }
+}
+function jobBatchResumeRerunExcluded() {
+    const state = jobBatchResumeState;
+    if (!state || !jobBatchResumeCurrent(state) || state.busy || state.pending || !state.excluded.length) return;
+    const serials = [...new Set(state.excluded.map(({job}) => job.serial))];
+    closeModal();
+    rerunFailed(state.batch, serials);
+}
+async function jobBatchResumeSubmit() {
+    const state = jobBatchResumeState;
+    if (!state || !jobBatchResumeCurrent(state) || state.busy || state.locked
+        || state.result || jobBatchResumeInflight.has(state.batch)) return;
+    if (!navigator.locks?.request) {
+        state.error = 'Браузер не поддерживает защиту от повторной отправки. Продолжение заблокировано.';
+        jobBatchResumePaint(state); return;
+    }
+    jobBatchResumeInflight.add(state.batch);
+    try {
+        await navigator.locks.request('farm.resume.batch.' + state.batch, async () => {
+            if (!jobBatchResumeCurrent(state)) return;
+            let pending = jobBatchResumePending(state.batch);
+            if (!pending) {
+                if (!state.rows.length || state.busy) return;
+                pending = {command_id:crypto.randomUUID(), items:state.rows.map(({job, preview}) =>
+                    ({source_job_id:job.id, preview_revision:preview.preview_revision})),
+                    names:Object.fromEntries(state.names)};
+                localStorage.setItem(jobBatchResumeKey(state.batch), JSON.stringify(pending));
+                pending = jobBatchResumePending(state.batch);
+            }
+            state.pending = pending;
+            if (pending.receipt) { state.result = pending.receipt; jobBatchResumePaint(state); return; }
+            state.busy = true; state.error = ''; jobBatchResumePaint(state);
+            try {
+                const result = await post('/api/jobs/resume-batch', {items:pending.items, command_id:pending.command_id});
+                if (!jobBatchResumeReceiptValid(result, pending))
+                    throw Error('Ответ не подтверждает группу. Проверьте отправленную команду ещё раз.');
+                try { localStorage.setItem(jobBatchResumeKey(state.batch), JSON.stringify({...pending, receipt:result})); }
+                catch (_) { /* Original command remains available for recovery. */ }
+                if (!jobBatchResumeCurrent(state)) return;
+                state.result = result;
+                if (typeof pollJobs === 'function') pollJobs();
+            } catch (error) {
+                if (error.command_consumed === false) {
+                    try {
+                        if (jobBatchResumePending(state.batch)?.command_id === pending.command_id)
+                            localStorage.removeItem(jobBatchResumeKey(state.batch));
+                    } catch (_) { /* Keep the uncertain command when storage cannot be checked. */ }
+                    state.pending = null; state.rows = [];
+                }
+                if (jobBatchResumeCurrent(state)) state.error = String(error.message || error);
+            } finally { state.busy = false; jobBatchResumePaint(state); }
+        });
+    } catch (error) {
+        if (jobBatchResumeCurrent(state)) {
+            state.error = 'Продолжение заблокировано: ' + String(error.message || error);
+            jobBatchResumePaint(state);
+        }
+    } finally { jobBatchResumeInflight.delete(state.batch); }
+}
 function jobResumeCurrent(state) {
     return jobResumeState === state && $('modal')?.classList.contains('on')
         && $('jobResumePanel') === state.panel;

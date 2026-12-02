@@ -397,6 +397,21 @@ def batch_report(batch: str, download: int = 0):
         media_type="text/html; charset=utf-8", headers=headers)
 
 
+@router.post("/resume-batch")
+def resume_batch(payload: dict = Body(...)):
+    """Accept one durable command for several already previewed continuations."""
+    from ..resume import service, ResumeError
+    try:
+        return service.accept_batch(runner, payload)
+    except (ResumeError, ValueError) as exc:
+        from fastapi.responses import JSONResponse
+        try:
+            consumed = service.store.command_receipt(payload.get('command_id')) is not None
+        except Exception:
+            consumed = None
+        return JSONResponse({'detail': str(exc), 'command_consumed': consumed}, status_code=409)
+
+
 @router.post("/{job_id}/resume-preview")
 def resume_preview(job_id: str):
     from ..resume import service

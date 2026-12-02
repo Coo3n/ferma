@@ -559,20 +559,25 @@ function rerunFailedButton(batch, jobs) {
     /* Пока решается пробный запуск, у полосы проверки свои кнопки. */
     const trial = (jobs || []).map(j => j.trial).find(Boolean);
     if (!batch || !plan || (window.rdTrialPending && rdTrialPending(trial))) return '';
+    const resumable = typeof jobBatchResumeCandidates === 'function' ? jobBatchResumeCandidates(jobs) : [];
+    if (resumable.length) return `<button class="sm rg-retry" type="button" data-batch="${esc(batch)}"
+      title="Проверить экраны и выполнить только оставшиеся шаги на подходящих телефонах"
+      onclick="event.stopPropagation();jobBatchResumeOpen(this.dataset.batch)">Продолжить оставшиеся шаги · ${resumable.length}</button>`;
     return `<button class="sm rg-retry" title="Повторить весь сценарий только на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
       <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Повторить сценарий · ${plan.serials.length} тел. со сбоем</button>`;
 }
 
 /* Через окно запуска, а не напрямую: сводка готовности покажет, если
    сбой был из-за аккаунта или телефон выпал из сети. */
-async function rerunFailed(batch) {
+async function rerunFailed(batch, onlySerials = null) {
     let jobs;
     try {
         jobs = await api(`/api/jobs?limit=${BATCH_LIMIT}&batch=${encodeURIComponent(batch)}`);
     } catch (e) {
         return toast(e.message, 'bad');
     }
-    const plan = rerunFailedPlan(jobs);
+    const scoped = Array.isArray(onlySerials) ? jobs.filter(job => onlySerials.includes(job.serial)) : jobs;
+    const plan = rerunFailedPlan(scoped);
     if (!plan) return toast(t('jobs.upavshih_net'));
     if (!S.scenarios.some(s => s.key === plan.scenario)) return toast(t('jobs.stsenariya_bolshe_net'), 'bad');
     const online = new Set(S.devices.filter(d => d.online).map(d => d.serial));
@@ -705,7 +710,7 @@ function runGroupHtml(g) {
     ${window.rdTrialBarHtml ? rdTrialBarHtml(g.jobs) : ''}
     <div class="rg-body" id="rg-${esc(g.batch)}"${open ? '' : ' hidden'}>${open ? `<div class="rg-acts" role="group" aria-label="Действия со всей группой">
         <a class="btn sm ghost" href="/api/batches/${encodeURIComponent(g.batch)}/report.html" target="_blank">Общий отчёт</a>
-        ${rerunFailedButton(g.batch, g.jobs)}
+        ${S.runBatch === g.batch ? '' : rerunFailedButton(g.batch, g.jobs)}
       </div><div class="rg-rows" role="group" aria-label="Телефоны запуска">${g.jobs.map(job => jobCard(job, true)).join('')}</div>` : ''}</div>
   </section>`;
 }

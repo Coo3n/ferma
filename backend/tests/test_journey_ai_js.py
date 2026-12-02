@@ -42,6 +42,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  ctx.journeyObserveResponse('/api/run/commands/receipt-1/extra',{jobs:[{id:'invalid-path'}]});
  ctx.journeyObserveResponse('/api/jobs/recovered1',{id:'recovered1'});
  await flush();assert.equal(sent.filter(r=>r.body?.kind==='submitted').length,count);
+ // A batch receipt records every accepted suffix attempt, never the source jobs.
+ ctx.journeyObserveResponse('/api/jobs/resume-batch',{items:[
+   {source_job_id:'failed1',attempt_id:'suffix1'},
+   {source_job_id:'failed2',attempt_id:'suffix2'}]});
+ await flush();
+ const batchIds=sent.filter(r=>r.body?.kind==='submitted').slice(count).map(r=>r.body.job_id);
+ assert.deepEqual(batchIds,['suffix1','suffix2']);
+ ctx.journeyObserveResponse('/api/jobs/resume-batch/extra',{items:[{attempt_id:'not-accepted'}]});
+ await flush();assert.equal(sent.filter(r=>r.body?.kind==='submitted').length,count+2);
  // Metrics errors must never turn an accepted trial into a UI failure/retry.
  failNetwork=false;response={ok:true,status:200,body:{job_id:'trial2'}};
  ctx.journeyObserveResponse=()=>{throw Error('metrics failure')};

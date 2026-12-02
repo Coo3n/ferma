@@ -40,8 +40,11 @@
     }, true);
     document.addEventListener('change', e => {if(e.isTrusted)record('change');}, true);
     window.journeyObserveResponse = (path, body) => {
-        if (typeof path !== 'string' || !/^\/api\/(run(?:\/commands\/[^/]+)?|ai\/run|show-once\/[^/]+\/run|jobs\/[^/]+\/resume)$/.test(path)) return;
-        const ids = new Set([body?.job_id, ...(Array.isArray(body?.jobs) ? body.jobs.map(j=>j.id) : [])]);
+        if (typeof path !== 'string' || !/^\/api\/(run(?:\/commands\/[^/]+)?|ai\/run|show-once\/[^/]+\/run|jobs\/(?:[^/]+\/resume|resume-batch))$/.test(path)) return;
+        const ids = new Set([body?.job_id,
+            ...(Array.isArray(body?.jobs) ? body.jobs.map(j=>j.id) : []),
+            ...(path === '/api/jobs/resume-batch' && Array.isArray(body?.items)
+                ? body.items.map(item => item.attempt_id) : [])]);
         for (const value of ids) if(typeof value==='string')record('submitted',value);
     };
     window.addEventListener('pagehide', () => {

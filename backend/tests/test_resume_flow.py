@@ -206,6 +206,69 @@ def test_batch_acceptance_queue_failure_is_terminal_before_dispatch(flow, monkey
     assert all(runner.get(r['attempt_id']) is None for r in receipts)
 
 
+def test_batch_resume_api_accepts_once_and_replays_receipt(flow, monkeypatch):
+    from farm.api import jobs as api
+    service, runner, queue, items = eligible_group(flow)
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(api, 'runner', runner)
+    assert any(route.path == '/api/jobs/resume-batch' and 'POST' in route.methods
+               for route in api.router.routes)
+    payload = {'items': items, 'command_id': 'batch-api-command'}
+    first = api.resume_batch(payload)
+    assert len(first['items']) == 2
+    assert queue.qsize() == 2
+    assert api.resume_batch(payload) == first
+    assert queue.qsize() == 2
+
+
+@pytest.mark.parametrize('bad_items', ['wrong-type', 'duplicate', 'stale'])
+def test_batch_resume_api_rejects_bad_group_without_dispatch(flow, monkeypatch, bad_items):
+    import json
+    from farm.api import jobs as api
+    service, runner, queue, items = eligible_group(flow)
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(api, 'runner', runner)
+    if bad_items == 'wrong-type':
+        items = 'not-a-list'
+    elif bad_items == 'duplicate':
+        items = [items[0], items[0]]
+    else:
+        items = [{**items[0], 'preview_revision': 'stale'}, items[1]]
+    response = api.resume_batch({'items': items, 'command_id': 'bad-batch'})
+    assert response.status_code == 409
+    assert json.loads(response.body)['command_consumed'] is False
+    assert queue.empty()
+
+
+def test_batch_resume_api_reports_consumed_command_on_conflict(flow, monkeypatch):
+    import json
+    from farm.api import jobs as api
+    service, runner, queue, items = eligible_group(flow)
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(api, 'runner', runner)
+    api.resume_batch({'items': items, 'command_id': 'batch-api-command'})
+    response = api.resume_batch({'items': list(reversed(items)), 'command_id': 'batch-api-command'})
+    assert response.status_code == 409
+    assert json.loads(response.body)['command_consumed'] is True
+    assert queue.qsize() == 2
+
+
+def test_batch_resume_api_does_not_guess_when_receipt_is_unreadable(flow, monkeypatch):
+    import json
+    from farm.api import jobs as api
+    service, runner, queue, items = eligible_group(flow)
+    monkeypatch.setattr(resume, 'service', service)
+    monkeypatch.setattr(api, 'runner', runner)
+    def unavailable(*_args, **_kwargs):
+        raise ResumeError('Хранилище продолжений недоступно.')
+    monkeypatch.setattr(service, 'accept_batch', unavailable)
+    monkeypatch.setattr(service.store, 'command_receipt', unavailable)
+    response = api.resume_batch({'items': items, 'command_id': 'unknown-command'})
+    assert response.status_code == 409
+    assert json.loads(response.body)['command_consumed'] is None
+    assert queue.empty()
+
+
 def test_queue_rollback_blocks_worker_before_any_resume_action(flow, monkeypatch):
     import threading
     from types import SimpleNamespace
