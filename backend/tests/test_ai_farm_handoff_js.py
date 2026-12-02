@@ -14,17 +14,21 @@ const ctx={t:k=>k,esc:String,$:()=>node,window:{},clearTimeout(){},
  S:{scenarios:[{key:'A'}],devices:[{serial:'p',name:'Probe',online:true},{serial:'q',name:'Other',online:true}]},loadScenarios:()=>reload(),openRunDialog:o=>opened.push(o)};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone};`,ctx);
+ aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone,aiTrialRecoveryPanel};`,ctx);
 const {W,aiFarmReadiness:ready,aiOpenFarmRun:open,aiRunPanel:panel}=ctx.f;
 function reset(){opened=[];reads=[];recipe=async()=>({revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'});reload=async()=>{};ctx.S.scenariosError=false;ctx.S.scenarios=[{key:'A'}];
  Object.assign(W,{open:true,saved:true,dirty:false,key:'A',version:'vA',serial:'p',session:1,
- editSeq:0,req:{},busy:{},expectedForm:null,returnView:null,
+ editSeq:0,req:{},busy:{},expectedForm:null,returnView:null,recoveredJob:null,recoveryMsg:'',
  steps:[{kind:'key',args:{name:'home'}}],run:{run_id:'r',job_id:'abc123',execution_revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:'passed',version:'vA',serial:'p',
  is_current:true,partial_run:false,review_required:false,operator_actions:[],review_flags:[],
  timeline:[{i:0,status:'ok',degraded:false}]}});
 }
 async function main(){
  reset();assert(ready().ready);assert.equal(ready().outcome,'unset');
+ ctx.localStorage={getItem:()=>null};W.recoveredJob='abc123';W.recoveryMsg='Проверка отправлена на выбранный телефон.';
+ assert(!ctx.f.aiTrialRecoveryPanel().includes(W.recoveryMsg),'finished trial repeats the receipt above its result');
+ W.run.status='queued';assert(ctx.f.aiTrialRecoveryPanel().includes(W.recoveryMsg),'pending trial keeps its recovery link');
+ delete ctx.localStorage;reset();
  let screen=ctx.f.aiStage2()[0];
  assert(screen.indexOf('data-act="farm"')<screen.indexOf('class="ai-tl"'),'handoff precedes completed step details');
  assert(screen.indexOf('data-act="farm"')<screen.indexOf('data-ai-disclosure="repeat-trial"'),'successful result comes before phone picker');

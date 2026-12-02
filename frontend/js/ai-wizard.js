@@ -503,12 +503,14 @@ function aiRememberTrial(body, remove = false) {
 
 function aiTrialRecoveryPanel() {
     const pending = aiPendingTrials();
+    const finishedCurrent = W.recoveredJob && W.run?.job_id === W.recoveredJob
+        && !aiIsActive(W.run.status) && W.run.status !== 'queued';
     return (pending.length ? `<section class="ai-card" aria-label="Восстановление проверок">
       <h3>Проверки без подтверждённого ответа</h3>
       <p class="ai-note">Проверка могла начаться. Восстановление использует прежнюю команду и не создаёт дубликат принятого запуска.</p>
       ${pending.map(r => `<div class="ai-row"><span>${esc(r.scenario_key)} · ${esc(r.serial)} · версия ${esc(r.version)}</span>
         <button data-act="recover-trial" data-id="${esc(r.command_id)}" ${W.busy.run ? 'disabled' : ''}>Восстановить проверку</button></div>`).join('')}
-      </section>` : '') + (W.recoveryMsg ? `<div class="ai-card" role="status">${esc(W.recoveryMsg)}
+      </section>` : '') + (W.recoveryMsg && !finishedCurrent ? `<div class="ai-card" role="status">${esc(W.recoveryMsg)}
         ${W.recoveredJob ? `<button data-act="trial-job" data-id="${esc(W.recoveredJob)}">Открыть запуск</button>` : ''}</div>` : '');
 }
 
@@ -521,7 +523,8 @@ function aiApplyTrialReply(body, r, recovered = false) {
     }
     aiRememberTrial(body, true);
     W.recoveredJob = r.job_id;
-    W.recoveryMsg = 'Проверка принята: ' + body.scenario_key + ' · ' + body.serial + '.';
+    W.recoveryMsg = recovered ? 'Проверка восстановлена. Следите за результатом ниже.'
+        : 'Проверка отправлена на выбранный телефон.';
     if (W.key === body.scenario_key && W.serial === body.serial) {
         W.run = {run_id: r.run_id, job_id: r.job_id, status: 'queued', version: body.version,
             serial: body.serial, timeline: [], is_current: W.version === body.version && !W.dirty};
@@ -992,14 +995,13 @@ function aiRunPanel() {
     const off = r.phone_state === 'offline';
     const farm = aiFarmReadiness();
     return `<div class="ai-card" aria-label="Ход проверки">
-      <h3>Ход <span class="ai-chip" data-kind="${r.status === 'passed' ? 'ok' : r.status === 'failed' ? 'bad' : ''}">${esc(AI_STATUS[r.status] || r.status)}</span></h3>
+      <h3>Пробный запуск <span class="ai-chip" data-kind="${r.status === 'passed' ? 'ok' : r.status === 'failed' ? 'bad' : ''}">${esc(AI_STATUS[r.status] || r.status)}</span></h3>
       ${off ? '<p class="ai-msg" data-kind="bad" role="alert">Телефон не в сети. Проверьте кабель и запустите снова.</p>' : ''}
       ${r.error ? `<p class="ai-msg" data-kind="bad">${esc(r.error)}</p>` : ''}
       ${r.status === 'held' ? '<p class="ai-msg" data-kind="warn">Ферма ждёт решения. Остановите или решите в «Запусках».</p>' : ''}
       ${farm.ready ? `<p class="ai-note">${farm.outcome === 'found'
         ? 'Ожидаемый текст найден на проверенном телефоне. Результат на других телефонах ещё не проверен.'
-        : 'Шаги выполнены. Ожидаемый результат не задан и отдельно не подтверждён.'}</p>
-        <p class="ai-note">Далее — выбор телефонов и проверка готовности перед запуском.</p>` : ''}
+        : 'Шаги выполнены. Ожидаемый результат не задан и отдельно не подтверждён.'}</p>` : ''}
       ${farm.ready ? `${aiErr(W.runMsg)}<div class="ai-row"><button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны'}</button></div><details class="ai-disclosure" data-ai-disclosure="trial-evidence"><summary data-focus="trial-evidence">Ход проверки</summary>` : ''}
       <p class="ai-note">Шаг ${r.step_index == null ? '—' : Number(r.step_index) + 1} из ${total || '—'}${r.is_current === false ? ' · старая версия' : ''}</p>
       ${tl.length ? `<ol class="ai-tl">${tl.map((x, k) => {
@@ -1019,7 +1021,7 @@ function aiRunPanel() {
       <div class="ai-row">
 
         ${active ? '<button class="danger" data-act="stop">Остановить</button>' : ''}
-        ${!active ? '<button data-act="stage" data-i="3">Улучшения</button>' : ''}
+        ${!active && !farm.ready ? '<button data-act="stage" data-i="3">Улучшения</button>' : ''}
       </div></div>`;
 }
 
