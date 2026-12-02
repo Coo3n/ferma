@@ -11,7 +11,7 @@
    Где видно: подвал конструктора (popSideHtml), страница сценария
    (popScenarioLoad), карточка «ждёт решения» («Это мешающее окно»). */
 
-const POP = {edit: null, scenRequest: 0, scenEpoch: 0};
+const POP = {edit: null, scenRequest: 0, scenEpoch: 0, rulesOpen: new Set()};
 
 /* ------------------------------------------------ слова для человека */
 
@@ -66,6 +66,23 @@ function popRunnable() {
 }
 
 /* ------------------------------------------------------ строка правила */
+
+function popRulesToggle(details) {
+    if (!details.isConnected) return;
+    const key = details.dataset.popRules;
+    if (details.open) POP.rulesOpen.add(key);
+    else POP.rulesOpen.delete(key);
+}
+
+function popRulesHtml(rules, key) {
+    if (!rules.length) return '';
+    const scopes = [...new Set(rules.map(popWhere))];
+    return `<details class="pop-rules-disclosure" data-pop-rules="${esc(key)}"${POP.rulesOpen.has(key) ? ' open' : ''}
+      ontoggle="popRulesToggle(this)">
+      <summary>${esc(t('pop.rules_count', {n: rules.length}))}<small>${scopes.map(esc).join(' · ')}</small></summary>
+      <ol class="pop-rules">${rules.map(popRuleRow).join('')}</ol>
+    </details>`;
+}
 
 function popRuleRow(r) {
     const id = `${r.source}\u0000${r.name}`;
@@ -215,10 +232,10 @@ function popSideHtml(карта, package_) {
     };
     return `<div class="pop">
       <div class="pop-head">
-        <div><b>${esc(t('pop.zagolovok'))}</b><p>${esc(t('pop.ob_etom'))}</p></div>
+        <div><p>${esc(t('pop.ob_etom'))}</p></div>
         <button type="button" class="sm primary" onclick="popNew('${esc(package_ || '')}')">${recIcon('plus')}${esc(t('pop.novoe'))}</button>
       </div>
-      ${POP.rules.length ? `<ol class="pop-rules">${POP.rules.map(popRuleRow).join('')}</ol>`
+      ${POP.rules.length ? popRulesHtml(POP.rules, `editor:${typeof REC !== 'undefined' ? REC.edit?.key || '' : ''}:${package_ || ''}`)
         : `<p class="pop-empty">${esc(t('pop.pusto'))}</p>`}
       ${gaps.length ? `<h5 class="pop-sub">${esc(t('pop.vstrechalis'))}</h5><ul class="pop-rules">${gaps.map(gapRow).join('')}</ul>` : ''}
     </div>`;
@@ -252,11 +269,12 @@ async function popScenarioLoad(key) {
     setHTML(box, `<div class="pop pop-scen">
       <div class="pop-head">
         <div><b>${esc(t('pop.zagolovok'))}</b>
+          <p>${esc(t('pop.ob_etom'))}</p>
           <p>${esc(info.off ? t('pop.vyklyucheny') : t('pop.v_etom', {n: POP.rules.length}))}</p></div>
         <button type="button" class="live-switch sm ${info.off ? '' : 'on'}" role="switch" aria-checked="${!info.off}"
           onclick="popScenarioToggle('${esc(key)}', ${!info.off})"><span class="sw" aria-hidden="true"></span>${esc(t('pop.zakryvat_sami'))}</button>
       </div>
-      ${!info.off && POP.rules.length ? `<ol class="pop-rules">${POP.rules.map(popRuleRow).join('')}</ol>` : ''}
+      ${popRulesHtml(POP.rules, `scenario:${key}`)}
     </div>`);
 }
 

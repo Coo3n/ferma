@@ -167,7 +167,7 @@ def test_binding_changes_during_wait_are_terminal(rig, monkeypatch):
 def test_private_step_does_not_save_automatic_screenshot(monkeypatch, tmp_path):
     from farm.devices import runner
     monkeypatch.setattr(runner.control, 'screenshot', lambda *a, **k: pytest.fail('private screenshot'))
-    job = SimpleNamespace(step_shots=True)
+    job = SimpleNamespace(step_shots=True, _resume_service=None, _resume_source='')
     runner._step_shot(job, {'status': 'ok', 'private_screen': True})
 
 

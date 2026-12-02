@@ -133,7 +133,7 @@ function recStepControlsSync() {
     const save = $('btnRecSave'), localCheck = $('btnRecRun'), transferCheck = $('btnShowOnce');
     // Start/stop and adding steps are the useful actions before a recording exists.
     if (save) save.hidden = empty || REC.on;
-    if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach;
+    if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach || !!REC.runOpen;
     if (transferCheck) transferCheck.hidden = empty || REC.on || !!REC.teach
         || typeof showOnceSource !== 'function' || !showOnceSource(REC.steps);
     const start = $('btnRecStart');

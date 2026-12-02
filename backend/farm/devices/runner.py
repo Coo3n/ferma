@@ -13,6 +13,7 @@ import hashlib
 import json
 import shutil
 import logging
+import math
 import queue
 import re
 import threading
@@ -155,8 +156,14 @@ class Job:
     _expected_outcome: dict | None = field(default=None, init=False, repr=False)
     _expected_wait_returned: bool = field(default=False, init=False, repr=False)
     _execution_returned: bool = field(default=False, init=False, repr=False)
+    origin: str = ""
+    _retry_generation: int = field(default=0, init=False, repr=False)
+    _retry_scopes: dict = field(default_factory=dict, init=False, repr=False)
+    _retry_progress: dict | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
+        if getattr(self._scenario, "execution_origin", "") == "recorder_draft":
+            self.origin = "recorder_draft"
         # Only the accepted immutable execution snapshot can define an expectation.
         if getattr(self._scenario, "execution_recipe", None) is not None:
             self._expected_outcome = expected_outcome.capture(
@@ -184,6 +191,8 @@ class Job:
     def to_dict(self, with_log: bool = False) -> dict:
         d = {
             "id": self.id,
+            "origin": self.origin,
+            "retry_progress": _retry_public(self),
             "resume": ({"enabled": True, "source_job_id": self._resume_source,
                         "attempt_id": self._resume_attempt, "result": self._resume_result,
                         "scope": "screen", "outcome": {
@@ -232,10 +241,12 @@ class Job:
             "step_label": self.step_label,
             # Можно ли починить остановку кликом по скрину. Читает рецепт с
             # диска, поэтому только у задач, которые сейчас ждут.
-            "repairable": self.status == HELD and self.held_kind not in ("blind", "lost")
+            "repairable": self.origin != "recorder_draft" and self.status == HELD and self.held_kind not in ("blind", "lost")
                           and hold_repairable(self.scenario_key, self.step_index, self._scenario),
         }
         d["expected_outcome"] = expected_outcome.for_job(self)
+        if self.origin == "recorder_draft":
+            d["scenario_available"] = False
         d["time_by_reason"] = self.time_report()
         if self.error:
             d["error_info"] = explain(self.error, kind=self.failure_kind)
@@ -334,8 +345,54 @@ def _capture_ai_final_shot(job: Job, art_dir: Path) -> None:
         job.add_line(f"финальный снимок недоступен ({type(e).__name__})")
 
 
+def _retry_observer(job: Job):
+    """Bind synchronous context scopes to this exact job and step visit."""
+    def observe(event: str, token: object, state: dict) -> None:
+        with job._state_lock:
+            if event == "end":
+                job._retry_scopes.pop(token, None)
+                if job._retry_progress and job._retry_progress["token"] is token:
+                    job._retry_progress = None
+                return
+            if event == "start":
+                job._retry_scopes[token] = (job._retry_generation, job.step_index)
+            owner = job._retry_scopes.get(token)
+            if owner != (job._retry_generation, job.step_index):
+                return
+            if job.status != RUNNING or job._cancel.is_set():
+                return
+            attempt, total, phase = state.get("attempt"), state.get("max_attempts"), state.get("phase")
+            if (type(attempt) is not int or type(total) is not int or not 1 <= attempt <= total
+                    or phase not in ("running", "waiting")):
+                return
+            progress = {"token": token, "generation": owner[0], "step_index": owner[1],
+                        "attempt": attempt, "max_attempts": total, "phase": phase}
+            if phase == "waiting":
+                deadline = state.get("wait_deadline")
+                if not isinstance(deadline, (float, int)) or not math.isfinite(deadline):
+                    return
+                progress["wait_deadline"] = deadline
+            job._retry_progress = progress
+    return observe
+
+
+def _retry_public(job: Job) -> dict | None:
+    with job._state_lock:
+        state = job._retry_progress
+        if (job.status != RUNNING or job._cancel.is_set() or not state
+                or state["generation"] != job._retry_generation or state["step_index"] != job.step_index):
+            return None
+        out = {key: state[key] for key in ("step_index", "attempt", "max_attempts", "phase")}
+        if state["phase"] == "waiting":
+            out["wait_remaining_seconds"] = round(max(0.0, state["wait_deadline"] - time.monotonic()), 3)
+        return out
+
+
 def _open_step(job: Job, index: int, labels: list) -> None:
     """Шаг `index` начался: закрыть предыдущий как выполненный, открыть новый."""
+    with job._state_lock:
+        job._retry_generation += 1
+        job._retry_progress = None
     now = time.time()
     if job.timeline and job.timeline[-1].get("t0") and "open" in job.timeline[-1]:
         last = job.timeline[-1]
@@ -429,7 +486,7 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
             _step_shot(job, last)
     job.timeline.sort(key=lambda t: t["i"])   # после повторов — снова по порядку шагов
     try:
-        report = {"job": job.id, "scenario": job.scenario_name,
+        report = {"job": job.id, "scenario": job.scenario_name, "origin": job.origin,
                   "execution_revision": getattr(job._scenario, "execution_revision", ""),
                   "execution_bundle_revision": getattr(job._scenario, "execution_bundle_revision", ""),
                   "execution_dependencies": getattr(job._scenario, "execution_dependencies", {}),
@@ -1001,6 +1058,9 @@ def _execute(job: Job) -> None:
             account_platforms=job.account_platforms,
         )
         ctx.wait_for = expected_outcome.observe_wait(job, ctx.wait_for)
+        guards_enabled = getattr(sc, "execution_guards_enabled", None)
+        if type(guards_enabled) is bool:
+            ctx._guards_enabled_override = guards_enabled
         ctx.operation_note = job.operations.append
         ctx._execution_scenarios = getattr(sc, "execution_scenarios", None)
         ctx.check_cancel()  # Validate accepted accounts before any device operation.
@@ -1023,6 +1083,7 @@ def _execute(job: Job) -> None:
             job.add_line(f"запуск с шага {job.start_step + 1}: предыдущие пропущены, "
                          f"экран должен быть в нужном состоянии")
         ctx.step_mark = lambda st: _mark_step(job, st)
+        ctx.retry_note = _retry_observer(job)
         ctx.layer_note = lambda hit: _note_layer(job, hit)
         ctx.account_check_note = lambda record: _note_account_check(job, record)
         try:
@@ -1087,6 +1148,9 @@ def _execute(job: Job) -> None:
             idx = -1
         _record_failure(job, art_dir, idx, getattr(e, "miss", "") or "")
     finally:
+        with job._state_lock:
+            job._retry_progress = None
+            job._retry_scopes.clear()
         compatibility_environment.seal_run_environment(job)
         if job.capture_final_shot_before_release:
             _capture_ai_final_shot(job, art_dir)

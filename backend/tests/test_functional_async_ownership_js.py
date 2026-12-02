@@ -93,13 +93,13 @@ assert.equal(storage.get(recDraftKey()),'second draft','old save removed the nex
 ''')
 
 
-def test_current_recorder_validation_save_and_run_still_complete():
+def test_current_recorder_validation_and_draft_run_still_complete():
     run_js(['recorder.js', 'blocks.js', 'steptools.js'], r'''
 REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];REC.edit={key:'first',meta:{name:'First'}};REC.runOpen=true;node('runFrom').value='0';
 blockEmptyCheck=()=>true;stRenderIssues=()=>{};stRunPaint=()=>{};stRunRenderStatus=()=>{};stRunPoll=()=>{};stSyncButtons=()=>{};loadScenarios=async()=>{};
 const calls=[];post=async(url,data)=>{calls.push({url,data});return url==='/api/recorder/validate'?{ok:true,errors:[],warnings:[]}:runReceipt(data)};
-await recRunGo();assert.deepEqual(calls.map(x=>x.url),['/api/recorder/validate','/api/recorder/save','/api/run']);
-assert.equal(calls[2].data.scenario,'first');assert.deepEqual(calls[2].data.serials,['phone-a']);assert.equal(REC.run.id,'accepted');
+await recRunGo();assert.deepEqual(calls.map(x=>x.url),['/api/recorder/validate','/api/run']);
+assert.equal(calls[1].data.draft_recipe.meta.name,'First');assert.ok(!('scenario' in calls[1].data));assert.deepEqual(calls[1].data.serials,['phone-a']);assert.equal(REC.run.id,'accepted');
 ''')
 
 

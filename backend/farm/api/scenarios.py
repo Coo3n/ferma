@@ -170,6 +170,8 @@ def run_scenario(payload: dict = Body(...)):
 
 
 def _submit_run(payload: dict):
+    if 'draft_recipe' in payload:
+        return _submit_draft(payload)
     key = payload.get("scenario")
     serials = payload.get("serials") or []
     if not key:
@@ -213,6 +215,36 @@ def _submit_run(payload: dict):
         raise HTTPException(400, str(e))
     return {"ok": True, "jobs": [j.to_dict() for j in jobs],
             "batch": jobs[0].batch if jobs else ""}
+
+
+def _submit_draft(payload: dict):
+    """Same receipt/admission boundary as saved runs; only the scenario source differs."""
+    from ..recorder import trial
+    serials = payload.get('serials')
+    if (not payload.get('command_id') or not isinstance(serials, list) or len(serials) != 1
+            or not isinstance(serials[0], str) or not serials[0].strip()
+            or any(key in payload for key in ('scenario', 'expected_revision', 'trial', 'trial_serial', 'params'))
+            or ('repeat' in payload and (type(payload['repeat']) is not int or payload['repeat'] != 1))):
+        raise HTTPException(400, 'Проверка черновика — один запуск на одном телефоне с command_id.')
+    frozen = None
+    try:
+        frozen = trial.freeze_draft(payload['draft_recipe'], payload.get('source_scenario'))
+        jobs = runner.submit(frozen.key, serials, start_step=int(payload.get('start_step') or 0),
+            stop_step=int(payload['stop_step']) if payload.get('stop_step') is not None else None,
+            speed=float(payload.get('speed') or 1.0), batch=_batch_of(payload),
+            step_shots=bool(payload.get('step_shots')), _scenario=frozen)
+        return {'ok': True, 'jobs': [job.to_dict() for job in jobs], 'batch': jobs[0].batch}
+    except QueueCapacityError as exc:
+        raise HTTPException(429, exc.detail()) from None
+    except (ValueError, TypeError, SyntaxError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    finally:
+        # A lost response can follow publication. Such jobs must retain their
+        # assets; only an unowned snapshot can be released on this path.
+        if frozen is not None:
+            with runner._lock:
+                if not any(job._scenario is frozen for job in runner.jobs.values()):
+                    trial.release(frozen)
 
 
 def _run_trial(key: str, serials: list, payload: dict, batch: str | None, frozen=None) -> dict:

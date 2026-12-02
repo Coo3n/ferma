@@ -25,7 +25,7 @@ const ctx={console,assert,nodes,node,timers,storage,Date,Set,Map,
   clearTimeout:id=>timers.delete(id),
   document:{hidden:false,addEventListener(){},querySelector(){return null},querySelectorAll(){return []}},
   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-  $:node,t:k=>k,esc:String,toast(){},closeModal(){},openModal(){},setText(){},
+  $:node,t:k=>k,esc:String,toast(){},closeModal(){},openModal(){},setText(){},disableWithReason(el,off){if(el)el.disabled=off},
   S:{active:'phone-a',view:'device',devices:[]}};
 ctx.window=ctx;vm.createContext(ctx);
 """

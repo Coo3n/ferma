@@ -8,6 +8,7 @@ const AUTOSCROLL_SLACK = 40;
 const JOB_FILTER = {query: '', status: ''};
 const JOB_PENDING = new Set();
 let jobsRequest = 0;
+let jobLogRequest = 0;
 let jobReplayState = {job: null, seq: 0, busy: false, data: null, error: ''};
 let jobLocalAiState = {job: null, busy: false, result: null, error: ''};
 
@@ -548,6 +549,8 @@ function jobWhyHtml(job) {
 function jobFailureInfo(job) {
     const info = job.error_info || {};
     if (info.kind === 'not_found' || /цель не найдена ни одним слоем/.test(job.error || '')) {
+        if (job.origin === 'recorder_draft') return {title: t('job.target_missing'),
+            hint: 'Исправьте шаг в черновике и запустите проверку снова.'};
         const canRepair = job.scenario_key && Number.isInteger(job.step_index) && job.step_index >= 0
             && ['99_failure.jpg', 'failure_hierarchy.xml', 'failure_size.json'].every(name => (job.artifacts || []).includes(name));
         return {title: t('job.target_missing'), hint: canRepair ? t('job.target_missing_hint') : t('job.target_missing_no_snapshot')};
@@ -566,7 +569,8 @@ function jobErrorDetails(job) {
 /* «Перезапустить упавшие»: тот же сценарий с теми же параметрами, только на
    телефонах, где задача этого запуска упала. Повтор — по одному разу. */
 function rerunFailedPlan(jobs) {
-    const failed = (jobs || []).filter(j => j.status === 'failed' && !j.task_package_id);
+    const failed = (jobs || []).filter(j => j.status === 'failed' && !j.task_package_id
+        && j.origin !== 'recorder_draft' && j.scenario_available !== false);
     if (!failed.length) return null;
     // Unknown external effects must never get a one-click full rerun, even
     // when another failed job on the same phone looks repeatable.
@@ -808,7 +812,8 @@ function renderBatchBar(jobs) {
 /* «Починить шаг» у упавшей задачи — та же кнопка, что на карточке
    «Проблем»: падение уже лежит там отклонением со скрином и шагом. */
 function jobRepairHtml(job) {
-    if (job.status !== 'failed' || !window.deviationRepairButton
+    if (job.origin === 'recorder_draft' || job.scenario_available === false
+        || job.status !== 'failed' || !window.deviationRepairButton
         || ['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return '';
     /* A JPEG alone cannot repair a target: the picker also needs the tree
        and original screen size. Old/cleaned runs used to offer a dead end. */
@@ -956,7 +961,8 @@ function heldChoiceHtml(job, opts) {
 function jobCanRepair(job) {
     /* repairable считает сервер по рецепту (runner.hold_repairable): только он
        знает, во что рендерится шаг. */
-    return !!(job && job.repairable && job.held_kind !== 'blind' && job.scenario_key
+    return !!(job && job.origin !== 'recorder_draft' && job.scenario_available !== false
+        && job.repairable && job.held_kind !== 'blind' && job.scenario_key
         && Number.isInteger(job.step_index) && job.step_index >= 0);
 }
 
@@ -1033,6 +1039,26 @@ function renderArtifacts(job) {
 /* The run owns its recorded timeline. Do not borrow today's recipe or live
    phone frames: either would misrepresent what happened in this run. */
 let jobStepView = {job: null, index: null, manual: false, data: null};
+
+function jobRetryProgress(job) {
+    const p = job.retry_progress;
+    if (job.status !== 'running' || !p || !Number.isInteger(p.step_index) || p.step_index < -1
+        || p.step_index !== job.step_index || !Number.isSafeInteger(p.attempt) || p.attempt < 1
+        || !Number.isSafeInteger(p.max_attempts) || p.max_attempts < 2 || p.max_attempts < p.attempt
+        || !['running', 'waiting'].includes(p.phase)) return null;
+    if (p.phase === 'waiting' && (!Number.isFinite(p.wait_remaining_seconds)
+        || p.wait_remaining_seconds < 0 || p.attempt >= p.max_attempts)) return null;
+    return p;
+}
+
+function jobRetryHtml(job) {
+    const p = jobRetryProgress(job);
+    if (!p) return '';
+    const remaining = p.phase === 'waiting' ? Math.ceil(p.wait_remaining_seconds) : null;
+    const wait = remaining === null ? '' : remaining > 0
+        ? ` · До следующей попытки: около ${remaining} с` : ' · Ожидаем следующую попытку';
+    return `<span class="job-retry-progress">Попытка ${p.attempt} из ${p.max_attempts}${wait}</span>`;
+}
 
 function jobStepStatus(job, step) {
     if (step.i === job.step_index) {
@@ -1115,7 +1141,8 @@ function jobVisualStepsHtml(job) {
             || timeline.find(step => step.i === job.step_index) || timeline[timeline.length - 1];
         jobStepView.index = current ? current.i : null;
     }
-    const notes = [job.start_step ? `Запуск с шага ${job.start_step + 1}` : '',
+    const notes = [job.origin === 'recorder_draft' ? 'Проверка черновика · без сохранения' : '',
+        job.start_step ? `Запуск с шага ${job.start_step + 1}` : '',
         job.speed && job.speed < 1 ? `Замедление ×${job.speed}` : '',
         assisted ? t('jobs.assisted', {n: assisted}) : ''].filter(Boolean);
     const replay = job.status === 'failed' && !['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(job.error_info?.kind)
@@ -1159,13 +1186,13 @@ function jobVisualStepsHtml(job) {
           ${selectable ? `<button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">` : '<div class="job-step-static">'}
             <span class="job-step-preview" aria-hidden="true"><svg class="ic"><use href="#i-${jobStepIcon(label)}"/></svg>${preview}</span>
             <span class="job-step-copy"><span class="job-step-label"><span class="job-step-number">${step.i + 1}.</span> ${esc(label)}</span>
-              <span class="job-step-meta"><span class="job-step-status">${word}</span>${time ? `<span>${esc(time)}</span>` : ''}${step.n > 1 ? `<span>Проходов: ${step.n}</span>` : ''}</span></span>
+              <span class="job-step-meta"><span class="job-step-status">${word}</span>${time ? `<span>${esc(time)}</span>` : ''}${step.n > 1 ? `<span>Проходов: ${step.n}</span>` : ''}${step.i === job.step_index ? jobRetryHtml(job) : ''}</span></span>
             ${selectable ? `<svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg></button>` : '</div>'}${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
     return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${failureCard || err}${job.status === 'failed' ? '' : resume ? `<div class="job-next-action">${resume}</div>` : ''}${selectedEvidence}${diagnostics}
       <div class="job-steps-heading"><h4>Ход выполнения</h4>${job.resume?.attempt_id || job.resume?.outcome?.coverage === 'suffix' ? `<span>В этом продолжении: ${timeline.length} шагов</span>` : job.step_total ? `<span>${timeline.length} из ${job.step_total} шагов начато</span>` : ''}</div>
-      ${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}</div>`;
+      ${jobRetryProgress(job) && !timeline.some(step => step.i === job.step_index) ? `<p class="jnote">${jobRetryHtml(job)}</p>` : ''}${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}</div>`;
 }
 
 function jobStepSelect(id, index) {
@@ -1287,18 +1314,21 @@ function jobExpectedOutcomeHtml(job) {
 
 async function refreshJobLog() {
     if (!S.job) return;
-    const wanted = S.job;
+    const wanted = S.job, request = ++jobLogRequest;
     let job;
     try {
         job = await api('/api/jobs/' + wanted);
     } catch (e) {
-        if (S.job === wanted) {
+        if (S.job === wanted && request === jobLogRequest) {
+            if (jobStepView.data?.id === wanted && jobStepView.data.retry_progress) {
+                paintJobSteps({...jobStepView.data, retry_progress: null});
+            }
             $('jobLogEmpty').innerHTML = emptyBig({art:'job', title:t('common.load_error'), text:t('common.load_error_hint'),
                 action:{label:t('common.retry'), icon:'refresh', onClick:'refreshJobLog()'}});
         }
         return;
     }
-    if (S.job !== wanted) return;   // пока ждали ответ, выбрали другую задачу
+    if (S.job !== wanted || request !== jobLogRequest) return;
     const summary = $('jobSummary');
     if (summary) {
         summary.hidden = false;
@@ -1342,6 +1372,7 @@ async function refreshJobLog() {
 }
 
 function resetJobView() {
+    jobLogRequest++;
     jobComparisonReset();
     jobReplayReset();
     jobLocalAiState = {job: null, busy: false, result: null, error: ''};

@@ -854,6 +854,7 @@ function recRunOpen() {
     }
     REC.runOpen = true;
     stRunBuild();
+    if (typeof recStepControlsSync === 'function') recStepControlsSync();
 }
 
 /* «Проверить» в тулбаре: идущую проверку просто показываем, а если панель
@@ -877,6 +878,7 @@ function recRunQuick() {
 
 function recRunClose() {
     REC.runOpen = false;
+    if (typeof recStepControlsSync === 'function') recStepControlsSync();
     const box = $('recRun');
     if (box) {
         box.hidden = true;
@@ -893,9 +895,10 @@ function stRunBuild() {
     /* Одна строка, без отдельного заголовка: панель занимала треть списка,
        а нужна ради одной кнопки и пары настроек. */
     box.innerHTML = `
+    <div id="runStatus" role="status" aria-live="polite"></div>
     <div class="run-ctl">
       <button class="primary" id="btnRunGo" onclick="recRunGo()"
-              title="Правки сохранятся перед запуском">
+              title="Проверить текущие шаги без сохранения сценария">
         ${recIcon('play')} Запустить на телефоне</button>
       <span class="run-opt"><span class="run-lbl">с шага</span>
         <select id="runFrom" aria-label="Начать с шага" onchange="stRunNote()"></select></span>
@@ -914,8 +917,7 @@ function stRunBuild() {
       <button class="sm ghost" onclick="recRunClose()" aria-label="Закрыть панель">${recIcon('x')}</button>
     </div>
     <div class="run-note" id="runNote" hidden></div>
-    <div id="runIssues"></div>
-    <div id="runStatus" role="status" aria-live="polite"></div>`;
+    <div id="runIssues"></div>`;
     stRunSyncOptions();
     stRunRenderStatus();
     stRenderIssues();
@@ -1123,7 +1125,7 @@ async function stRunRecoverCommand(pending) {
 }
 
 async function recRunGo() {
-    /* runStarting — пока идут проверка и сохранение: второй клик в это
+    /* runStarting — пока идут проверка и отправка: второй клик в это
        время ставил на телефон вторую проверку следом за первой. */
     if ((REC.run && REC.run.active) || REC.runStarting) {
         toast('проверка ещё идёт', 'bad');
@@ -1164,8 +1166,9 @@ async function recRunStart() {
         if (check) toast('в сценарии есть ошибки — запуск отменён', 'bad');
         return;
     }
-    if (!(await stEnsureSaved())) return;
-    if (!current()) return;
+    const draftRecipe = JSON.parse(JSON.stringify(recPayload(REC.edit?.meta || {
+        name: 'Проверка черновика', command: !!REC.command, watch_popups: true, human: true,
+    })));
     const edit = REC.edit, teach = REC.teach, serial = S.active, request = REC.editRequest;
     const hSig = stHist.lastSig;
     const ownsRun = () => REC.edit === edit && REC.teach === teach
@@ -1183,7 +1186,8 @@ async function recRunStart() {
         if (reservation.pending) return await stRunRecoverCommand(reservation.pending);
         commandId = reservation.commandId;
         REC.runPending = {command_id: commandId, source: 'builder'};
-        result = await post('/api/run', {scenario: edit.key, serials: [serial],
+        result = await post('/api/run', {draft_recipe: draftRecipe, serials: [serial],
+            ...(edit?.key ? {source_scenario: edit.key} : {}),
             start_step: from, stop_step: only ? from + 1 : null, speed: speed,
             step_shots: shots, command_id: commandId});
         if (!rdCommandReceipt(result, commandId)) {
@@ -1222,8 +1226,13 @@ function stRunPoll() {
     run.timer = setTimeout(async () => {
         if (REC.run !== run) return;
         try {
-            run.job = await api('/api/jobs/' + run.id);
+            const job = await api('/api/jobs/' + run.id);
+            if (REC.run !== run) return;
+            run.job = job;
         } catch (e) {
+            if (REC.run !== run) return;
+            run.job = {...run.job, retry_progress: null};
+            stRunRenderStatus();
             stRunPoll();
             return;
         }
@@ -1317,7 +1326,7 @@ function stRunRenderStatus() {
        курсором, и нажатие, попавшее между mousedown и mouseup, терялось. */
     setHTML(box, `${stale}<div class="runprog ${run.active ? 'on' : job.status}">
       <div class="runprog-bar"><i style="width:${pct}%"></i></div>
-      <div class="runprog-row">${head}</div>${stRunChips(run)}</div>`);
+      <div class="runprog-row">${head}</div>${typeof jobRetryHtml === 'function' ? jobRetryHtml(job) : ''}${stRunChips(run)}</div>`);
     /* Одна главная кнопка на панель: когда в итоге уже есть «Повторить…» или
        «Следующий шаг», «Запустить на телефоне» становится обычной. */
     const go = $('btnRunGo');

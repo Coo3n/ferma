@@ -1414,7 +1414,9 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
 
 /* ---------------- «Окна-помехи»: правило — строка с миниатюрой окна */
 .pop { padding: var(--s3) var(--s4) var(--s4); gap: var(--s3); }
-.pop-head { align-items: center; }
+.pop-head { align-items: center; flex-wrap: wrap; }
+.pop-head > div { flex: 1 1 240px; min-width: 0; }
+.pop-head > button { flex: none; max-width: 100%; white-space: normal; }
 .pop-head b { display: block; font-size: var(--fs-3); }
 .pop-head p { margin: 2px 0 0; color: var(--dim); font-size: var(--fs-2); }
 .pop-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -1448,6 +1450,21 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
 .pop-run { max-width: 240px; }
 .pop-form { display: grid; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line-soft); }
 .pop-scen { padding: 0; }
+.pop-rules-disclosure > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s3); cursor: pointer; padding-block: var(--s2); color: var(--text); font-size: var(--fs-2); }
+.pop-rules-disclosure > summary small { grid-column: 1; grid-row: 2; color: var(--text2); overflow-wrap: anywhere; }
+.pop .pop-rules-disclosure > summary::after { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.pop-rules-disclosure[open] > summary { margin-bottom: var(--s2); }
+.pop-rules-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r1); }
+@media (max-width: 640px) {
+    .pop-rules-disclosure .pop-line { display: grid; grid-template-columns: 64px minmax(0, 1fr) 30px 30px; gap: var(--s1) var(--s2); }
+    .pop-rules-disclosure .pop-thumb { grid-column: 1; grid-row: 1 / 3; }
+    .pop-rules-disclosure .pop-tx { grid-column: 2; grid-row: 1; }
+    .pop-rules-disclosure .pop-where { grid-column: 2 / 5; grid-row: 2; justify-self: start; margin: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .pop-rules-disclosure .pop-ic { grid-column: 3; grid-row: 1; }
+    .pop-rules-disclosure .pop-ic.danger { grid-column: 4; }
+    .pop-rules-disclosure .pop-edit { padding: var(--s3); }
+    .pop-rules-disclosure .pop-act { white-space: normal; }
+}
 .pop-rules > .pop-rule { display: block; padding: 0; min-height: 0; }
 /* Макет кнопки вместо снимка: светлая плашка с надписью, как на телефоне. */
 .pop-thumb.mock { display: grid; place-items: center; width: 64px; padding: 4px; overflow: hidden;

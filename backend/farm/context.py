@@ -10,6 +10,7 @@ import contextlib
 import inspect
 import json
 import logging
+import math
 import random
 import time
 from pathlib import Path
@@ -384,6 +385,9 @@ class DeviceContext(OperationsMixin):
         self.speed = 1.0
         # Колбэк отметки статуса текущего шага («retried», «skipped»): даёт runner.
         self.step_mark: Callable[[str], None] | None = None
+        # Runtime-only observations; no payload/error text or resume semantics.
+        self.retry_note: Callable[[str, object, dict], None] | None = None
+        self._retry_stack: list[dict] = []
         # Каким слоем резолвера найдена цель текущего шага (для отчёта о запуске).
         self.layer_note: Callable[[Any], None] | None = None
         self.settle = True
@@ -395,6 +399,9 @@ class DeviceContext(OperationsMixin):
         self._watch_frame = None
         self._stack: list[str] = []   # цепочка вызванных блоков, см. run()
         self._guards = guards.GuardEngine()
+        # Draft acceptance may freeze the source scenario's guard toggle.
+        # None keeps ordinary scenarios' existing live policy lookup.
+        self._guards_enabled_override: bool | None = None
 
     # ------------------------------------------------------------------ базовое
     def log(self, message: str) -> None:
@@ -2275,8 +2282,11 @@ class DeviceContext(OperationsMixin):
 
     def _rescue(self) -> bool:
         """Шаг промахнулся — дать стражам закрыть перехватчик. True, если был толк."""
+        enabled = getattr(self, "_guards_enabled_override", None)
+        if enabled is False:
+            return False
         key = getattr(self, "scenario_key", "") or ""
-        if key and key in guards.scenarios_off():
+        if enabled is None and key and key in guards.scenarios_off():
             return False   # человек выключил правила окон для этого сценария
         try:
             return bool(self._guards.try_all(self))
@@ -2285,6 +2295,54 @@ class DeviceContext(OperationsMixin):
         except Exception as e:  # noqa: BLE001 — стражи не должны ронять сценарий
             self.log(f"стражи упали: {e}")
             return False
+
+    def _emit_retry(self, event: str, frame: dict) -> None:
+        if self.retry_note is not None:
+            state = {key: value for key, value in frame.items() if key != "token"}
+            try:
+                self.retry_note(event, frame["token"], state)
+            except Exception:  # Telemetry must not turn a completed action into a retry.
+                log.warning("retry progress observer failed", exc_info=True)
+
+    @contextlib.contextmanager
+    def _retry_scope(self, total: int):
+        frame = {"token": object(), "attempt": 1, "max_attempts": total, "phase": "running"}
+        self._retry_stack.append(frame)
+        self._emit_retry("start", frame)
+        try:
+            yield frame
+        finally:
+            self._emit_retry("end", frame)
+            self._retry_stack.pop()
+            if self._retry_stack:
+                self._emit_retry("update", self._retry_stack[-1])
+
+    def _retry_running(self, frame: dict, attempt: int) -> None:
+        frame.update(attempt=attempt, phase="running")
+        frame.pop("wait_deadline", None)
+        self._emit_retry("update", frame)
+
+    def _retry_wait(self, frame: dict, delay: float, *, scale_speed: bool) -> None:
+        # attempt historically uses speed-scaled sleep; retry uses raw delay.
+        seconds = float(delay)
+        if scale_speed and self.speed and self.speed < 1:
+            seconds /= self.speed
+        if not math.isfinite(seconds):
+            raise ValueError("retry delay must be finite")
+        if seconds < 0 and not scale_speed:
+            raise ValueError("sleep length must be non-negative")
+        if seconds <= 0:
+            return
+        end = time.monotonic() + seconds
+        frame.update(phase="waiting", wait_deadline=end)
+        self._emit_retry("update", frame)
+        with self.spend("sleep"):
+            while True:
+                self.check_cancel()
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(.2, remaining))
 
     def attempt(self, fn: Callable[[], Any], retries: int = 0,
                 optional: bool = False, what: str = "шаг", delay: float = 1.0):
@@ -2295,39 +2353,41 @@ class DeviceContext(OperationsMixin):
         (HELD) работают как обычно, потому что fn — обычный вызов ctx.
         """
         total = max(1, int(retries) + 1)
-        last: Exception | None = None
-        for i in range(1, total + 1):
-            self.check_cancel()
-            # Глубину «необязательности» вложенный обязательный шаг не наследует:
-            # иначе его провал тихо превратился бы в «пропущено».
-            saved_depth = self._optional_depth
-            self._optional_depth = saved_depth + 1 if optional else 0
-            try:
-                return fn()
-            except (Cancelled, AccountScreenCheckFailed):
-                raise
-            except Exception as e:  # noqa: BLE001
-                last = e
-                if i < total:
-                    self.log(f"{what}: попытка {i}/{total} не удалась ({e}), повторяю")
-                    if self.step_mark:
-                        self.step_mark("retried")
-                    self.sleep(delay)
-            finally:
-                self._optional_depth = saved_depth
-        if optional:
-            self.log(f"{what}: необязательный шаг пропущен ({last})")
-            shot = ""
-            try:
-                путь = self.screenshot("skipped")
-                shot = Path(путь).name if self.artifacts_dir else ""
-            except Exception:  # noqa: BLE001 — кадр пропуска не должен ронять сценарий
-                pass
-            self._report_skipped(what, last, shot)
-            if self.step_mark:
-                self.step_mark("skipped")
-            return None
-        raise last
+        with self._retry_scope(total) as frame:
+            last: Exception | None = None
+            for i in range(1, total + 1):
+                self.check_cancel()
+                self._retry_running(frame, i)
+                # Глубину «необязательности» вложенный обязательный шаг не наследует:
+                # иначе его провал тихо превратился бы в «пропущено».
+                saved_depth = self._optional_depth
+                self._optional_depth = saved_depth + 1 if optional else 0
+                try:
+                    return fn()
+                except (Cancelled, AccountScreenCheckFailed):
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    last = e
+                    if i < total:
+                        self.log(f"{what}: попытка {i}/{total} не удалась ({e}), повторяю")
+                        if self.step_mark:
+                            self.step_mark("retried")
+                        self._retry_wait(frame, delay, scale_speed=True)
+                finally:
+                    self._optional_depth = saved_depth
+            if optional:
+                self.log(f"{what}: необязательный шаг пропущен ({last})")
+                shot = ""
+                try:
+                    путь = self.screenshot("skipped")
+                    shot = Path(путь).name if self.artifacts_dir else ""
+                except Exception:  # noqa: BLE001 — кадр пропуска не должен ронять сценарий
+                    pass
+                self._report_skipped(what, last, shot)
+                if self.step_mark:
+                    self.step_mark("skipped")
+                return None
+            raise last
 
     def optional(self, fn: Callable[[], Any], what: str = "шаг", retries: int = 0):
         """Необязательный шаг: не нашёл — записал отклонение и пошёл дальше.
@@ -2363,15 +2423,18 @@ class DeviceContext(OperationsMixin):
 
     def retry(self, fn: Callable[[], Any], attempts: int = 3, delay: float = 1.0, what: str = "действие"):
         """Повторить нестабильное действие."""
-        last = None
-        for i in range(1, attempts + 1):
-            self.check_cancel()
-            try:
-                return fn()
-            except (Cancelled, AccountScreenCheckFailed):
-                raise
-            except Exception as e:  # noqa: BLE001
-                last = e
-                self.log(f"{what}: попытка {i}/{attempts} не удалась ({e})")
-                time.sleep(delay)
-        raise StepFailed(f"{what}: не удалось за {attempts} попыток — {last}")
+        with self._retry_scope(attempts) as frame:
+            last = None
+            for i in range(1, attempts + 1):
+                self.check_cancel()
+                self._retry_running(frame, i)
+                try:
+                    return fn()
+                except (Cancelled, AccountScreenCheckFailed):
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    last = e
+                    self.log(f"{what}: попытка {i}/{attempts} не удалась ({e})")
+                    if i < attempts:
+                        self._retry_wait(frame, delay, scale_speed=False)
+            raise StepFailed(f"{what}: не удалось за {attempts} попыток — {last}")
