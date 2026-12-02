@@ -26,7 +26,7 @@ function scenarioCreateChoose(method) {
    только если что-то правда изменилось. */
 let scSig = '';
 const scRecipeCache = new Map();
-const SC_DETAIL = {key: null, tab: 'content'};
+const SC_DETAIL = {key: null, tab: 'content', mobileOpen: false};
 
 function scRenderTrialRecovery() {
     const box = $('scList');
@@ -79,7 +79,7 @@ async function loadScenarios(reload) {
     document.querySelectorAll('[data-count="scen"]').forEach(el => setText(el, S.scenarios.length ? String(S.scenarios.length) : ''));
 
     if (S.scenario && !S.scenarios.some(s => s.key === S.scenario)) S.scenario = null;
-    if (!S.scenario && S.scenarios.length) pickScenario(scOrdered(S.scenarios)[0].key);
+    if (!S.scenario && S.scenarios.length) pickScenario(scOrdered(S.scenarios)[0].key, false);
     else renderParams();
     renderRunbar();
 }
@@ -255,9 +255,10 @@ function deleteScenario(key, onDeleted) {
         }, true);
 }
 
-function pickScenario(key) {
+function pickScenario(key, openDetail = true) {
     S.scenario = key;
-    renderParams();
+    if (openDetail) SC_DETAIL.mobileOpen = true;
+    renderParams(openDetail);
     const cards = document.querySelectorAll('#scList .sc');
     cards.forEach(el => {
         el.classList.remove('on');
@@ -268,6 +269,14 @@ function pickScenario(key) {
         cards[index].classList.add('on');
         cards[index].setAttribute('aria-pressed', 'true');
     }
+}
+
+function scShowList() {
+    SC_DETAIL.mobileOpen = false;
+    $('view-scen').classList.remove('sc-detail-open');
+    const target = document.querySelector('#scList .sc.on') || $('scQ')
+        || document.querySelector('#scList .sc');
+    target?.focus({preventScroll: true});
 }
 
 function paramField(name, spec, value) {
@@ -363,9 +372,11 @@ function scRunBarHtml(key, editable, recorded = false) {
     </div>`;
 }
 
-function renderParams() {
+function renderParams(focusDetail = false) {
     const scenario = S.scenarios.find(s => s.key === S.scenario);
     const box = $('scParams');
+    if (!scenario) SC_DETAIL.mobileOpen = false;
+    $('view-scen')?.classList.toggle('sc-detail-open', SC_DETAIL.mobileOpen);
     if (!scenario) {
         setHTML(box, '');
         for (const id of ['scSteps', 'scPopups']) {
@@ -384,7 +395,8 @@ function renderParams() {
     const compatibility = typeof compatibilityMatrixHtml === 'function' ? compatibilityMatrixHtml(scenario.key) : '';
     if (SC_DETAIL.key !== scenario.key) { SC_DETAIL.key = scenario.key; SC_DETAIL.tab = 'content'; }
     const settings = scTemplateInfo(scenario);
-    setHTML(box, `<div class="sc-detail-head"><div><div class="sc-heading"><h3>${esc(scenario.name)}</h3></div>${scMeta(scenario)}</div>${scRunBarHtml(scenario.key, scenario.editable, scenario.recorded)}</div>
+    setHTML(box, `<button type="button" class="sm ghost sc-list-back" onclick="scShowList()"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>К списку сценариев</button>
+      <div class="sc-detail-head"><div><div class="sc-heading"><h3>${esc(scenario.name)}</h3></div>${scMeta(scenario)}</div>${scRunBarHtml(scenario.key, scenario.editable, scenario.recorded)}</div>
       <div class="sc-detail-nav" role="group" aria-label="Сведения о сценарии">
         <button type="button" data-sc-tab="content" aria-pressed="${SC_DETAIL.tab === 'content'}" onclick="scSetDetailTab('content')">Содержание${scenario.steps != null ? `<span>${scenario.steps}</span>` : ''}</button>
         ${settings ? `<button type="button" data-sc-tab="params" aria-pressed="${SC_DETAIL.tab === 'params'}" onclick="scSetDetailTab('params')">Параметры<span>${paramSpecs(scenario).length}</span></button>` : ''}
@@ -394,6 +406,10 @@ function renderParams() {
       ${settings ? `<section id="scSettings" class="sc-settings"${SC_DETAIL.tab === 'params' ? '' : ' hidden'}>${settings}</section>` : ''}${compatibility}`);
     scSetDetailTab(SC_DETAIL.tab);
     renderScenarioSteps(scenario);
+    if (focusDetail && S.view === 'scen' && window.matchMedia('(max-width: 900px)').matches) {
+        box.closest('.sc-detail').scrollTop = 0;
+        box.querySelector('.sc-list-back').focus({preventScroll: true});
+    }
 }
 
 function scSetDetailTab(tab) {

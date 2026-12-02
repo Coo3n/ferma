@@ -174,6 +174,11 @@ def record_completed(job):
             record['compatibility_environment'] = environment
         if not _valid(record):
             return False
+        # Attempt history is independent of the latest-result projection: older
+        # deliveries and repeated callbacks still need deduplication there.
+        # Its failure must not invalidate successfully retained latest evidence.
+        from . import run_attempt_ledger
+        run_attempt_ledger.record_completed(record)
         with _lock:
             saved, storage_status, recovery_after = _load()
             if record['finished_at'] <= recovery_after:

@@ -50,5 +50,6 @@ def _block_verification_isolated(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _device_run_evidence_isolated(tmp_path, monkeypatch):
-    from farm import device_run_evidence
+    from farm import device_run_evidence, run_attempt_ledger
     monkeypatch.setattr(device_run_evidence, "_path", lambda: tmp_path / "device_run_evidence.json")
+    monkeypatch.setattr(run_attempt_ledger, "_path", lambda: tmp_path / "run_attempt_ledger.json")

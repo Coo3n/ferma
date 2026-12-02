@@ -26,9 +26,14 @@
 /* Shortcuts remain available without competing with search and templates. */
 .gal-hint { display: none; }
 #view-accounts .acc-list-empty p { max-width: 48ch; }
+.sc-list-back { display: none; }
 @media (max-width: 900px) {
-    #view-scen > .split { grid-template-rows: minmax(120px, 28vh) minmax(0, 1fr); overflow: hidden; }
+    #view-scen > .split { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
     #view-scen > .split > * { max-height: none; overflow: auto; }
+    #view-scen:not(.sc-detail-open) .sc-detail,
+    #view-scen.sc-detail-open #scList { display: none; }
+    #view-scen .sc-detail { border-top: 0; }
+    .sc-list-back { display: inline-flex; min-height: 44px; margin-bottom: var(--s3); }
 }
 @media (max-width: 640px) {
     .view > .section-head, #view-jobs > .section-head { padding: var(--s3) var(--s4); }

@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException
 
 from .. import compatibility_matrix as matrix, execution, scenarios, device_run_evidence
+from .. import run_attempt_ledger, run_repeatability
 from ..capability_history import history_store, HistoryError
 from ..devices import registry
 from ..devices.runner import runner
@@ -29,8 +30,11 @@ def scenario_compatibility(key: str):
         jobs = [job.to_dict(with_log=True) for job in runner.jobs.values()
                 if job.scenario_key == key and job.status in ('passed', 'failed', 'cancelled')]
     records, storage_status = device_run_evidence.load()
-    return matrix.build_matrix(scenario, revision, devices, jobs, profiles,
-                               durable_records=records, storage_status=storage_status)
+    result = matrix.build_matrix(scenario, revision, devices, jobs, profiles,
+                                 durable_records=records, storage_status=storage_status)
+    attempts = run_attempt_ledger.read(scenario_key=key, bundle_revision=revision)
+    result['rows'] = run_repeatability.attach(result['rows'], key, revision, attempts)
+    return result
 
 
 # Deliberate user action only; GET and refresh/poll never measure devices.
