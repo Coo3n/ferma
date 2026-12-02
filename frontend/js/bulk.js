@@ -581,7 +581,7 @@ function bulkMenu() {
       <input type="search" id="bulkSearch" autocomplete="off" placeholder="Например, ввести текст"
         oninput="bulkFind(this.value)" onkeydown="bulkSearchKey(event)"></label>
     <p class="bulk-search-status" id="bulkSearchStatus" role="status" aria-live="polite" hidden></p>
-    <p class="bulk-search-empty" id="bulkSearchEmpty" hidden>Ничего не найдено. Попробуйте другое название или откройте библиотеку сценариев.</p>
+    <p class="bulk-search-empty" id="bulkSearchEmpty" hidden>Ничего не найдено. Попробуйте другое слово.</p>
     <section class="bulk-action-section">
     <h3 class="bulk-sect">На экране телефона</h3>
     <div class="bulk-grid">
@@ -617,10 +617,6 @@ function bulkMenu() {
         esc(`openRunDialog({scenario:${JSON.stringify(sc.key)}})`), 'play', sc.name || sc.key,
         sc.command ? 'команда · проверить и запустить' : 'сценарий · проверить и запустить', '', sc.description || '')).join('')}</div>
     </section>
-    <div class="bulk-catalog-links">
-      ${saved.length ? '<button class="sm" onclick="openRunDialog()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Сценарии и команды</button>' : ''}
-      <button class="sm" onclick="closeModal();showView('gallery')"><svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg>Библиотека сценариев</button>
-    </div>
     </div>
     <div class="bulk-current" id="bulkCurrent" hidden>
       <b id="bulkCurrentTitle"></b>

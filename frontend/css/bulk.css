@@ -1735,9 +1735,6 @@ button.rd-ph[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(i
 .bulk-search input { width: 100%; min-width: 0; min-height: calc(var(--ctl) + var(--s1)); }
 .bulk-search-status, .bulk-search-empty { margin: 0 0 var(--s3); color: var(--text2); }
 .bulk-search-empty { padding-block: var(--s4); }
-.bulk-catalog-links { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; border-top: 1px solid var(--line-soft); margin-top: var(--s4); padding-top: var(--s3); }
-.bulk-catalog-links > button { justify-content: flex-start; color: var(--text2); background: transparent; }
-.bulk-catalog-links > button:hover { border-color: var(--line-hover); }
 
 /* Existing Android evidence, inside the ordinary run dialog. */
 .rd-readiness { min-width: 0; margin-top: var(--s3); }
