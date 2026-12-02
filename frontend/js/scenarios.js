@@ -197,15 +197,15 @@ function scenarioStructure(scenario) {
     return `<div class="meta">${esc(bits.join(' · '))}</div>`;
 }
 
-/* Третья строка: итог последних прогонов и непокрытые преграды по пакету
-   приложения. uncovered === null значит «пакет не задан в параметрах» —
+/* Третья строка: сколько запусков завершились без сбоя, а не сколько доказали
+   итоговый экран. uncovered === null значит «пакет не задан в параметрах» —
    тогда бейдж тревог просто не показываем, а не гадаем на нуле. */
 function scenarioHealth(scenario) {
     const done = scenario.passed + scenario.failed;
     const bits = [];
     if (done) {
-        const tone = scenario.failed ? (scenario.passed ? 'warn' : 'bad') : 'ok';
-        bits.push(`<span class="hp ${tone}">✓ ${scenario.passed}/${done}</span>`);
+        const tone = scenario.failed ? (scenario.passed ? 'warn' : 'bad') : '';
+        bits.push(`<span class="hp${tone ? ' ' + tone : ''}">Без сбоя: ${scenario.passed} из ${done} запусков</span>`);
     }
     if (scenario.uncovered) {
         bits.push(`<span class="hp bad">⚠ ${scenario.uncovered} ${
@@ -344,7 +344,7 @@ function scMeta(sc) {
         bits.push(`<span>нужен аккаунт: <b>${sc.needs_accounts.map(p => PLATFORM_NAMES[p] || p).join(', ')}</b></span>`);
     }
     if (sc.passed || sc.failed) {
-        bits.push(`<span>запуски: <b class="ok">${sc.passed} ок</b>`
+        bits.push(`<span>Без сбоя: ${sc.passed} из ${sc.passed + sc.failed} запусков`
             + (sc.failed ? ` · <b class="bad">${sc.failed} сбой</b>` : '') + '</span>');
     } else {
         bits.push('<span>ещё не запускался</span>');

@@ -19,6 +19,22 @@ assert.equal(vm.runInContext('scTemplateInfo({params:{}})',ctx),'','no empty set
 """)
 
 
+def test_scenario_run_count_does_not_claim_confirmed_outcome():
+    run_js("scenarios.js", r"""
+const sc={passed:3,failed:1,uncovered:0,needs_accounts:[]};
+ctx.sc=sc;
+const card=vm.runInContext('scenarioHealth(sc)',ctx);
+const detail=vm.runInContext('scMeta(sc)',ctx);
+assert(card.includes('Без сбоя: 3 из 4 запусков'));
+assert(detail.includes('Без сбоя: 3 из 4 запусков'));
+assert(!card.includes('✓')&&!card.includes('hp ok'),'passing steps must not resemble confirmed screen proof');
+assert(!detail.includes('class="ok"')&&!detail.includes('3 ок'),'detail must not imply final-result success');
+sc.failed=0;
+const allPassed=vm.runInContext('scenarioHealth(sc)',ctx);
+assert(!allPassed.includes('hp ok'),'even all passed runs have no screen-proof aggregate');
+""")
+
+
 def test_apk_loaded_library_uses_one_upload_entry_and_disclosed_maintenance():
     run_js("apklib.js", r"""
 nodes.apkList={innerHTML:'',classList:{toggle:()=>{}}};
