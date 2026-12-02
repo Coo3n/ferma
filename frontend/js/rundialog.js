@@ -29,6 +29,7 @@ const RD_RUNNABLE = new Set(['ready', 'busy', 'login']);
 
 const RD = window.RD = {mode: 'devices', who: 'phones', picked: new Set(), query: '',
     group: '', tag: '', check: null, checkKey: null, submitting: false, timer: null, seq: 0,
+    suggestion: null, suggestSeq: 0, suggestBusy: false, suggestChecking: false,
     recipientEditor: true, flowStartStep: 0,
     autobindRequests: new Set(), parameterSet: '', parameterSetReview: false,
     parameterSetSchema: '', parameterSetEditor: false, parameterSetName: ''};
@@ -46,7 +47,12 @@ function rdOnline(list) {
 }
 
 function rdTargets() {
-    if (RD.who === 'phones') return rdOnline(S.devices.filter(d => RD.picked.has(d.serial)));
+    if (RD.who === 'phones') {
+        const selected = rdOnline(S.devices.filter(d => RD.picked.has(d.serial)));
+        if (RD.suggestion && RD.suggestion.serials.length === selected.length
+            && RD.suggestion.serials.every(serial => selected.includes(serial))) return RD.suggestion.serials.slice();
+        return selected;
+    }
     if (RD.who === 'group') return rdOnline(S.devices.filter(d => d.group === RD.group));
     if (RD.who === 'tag') return rdOnline(S.devices.filter(d => (d.tags || []).includes(RD.tag)));
     return rdOnline(S.devices);
@@ -304,6 +310,9 @@ function openRunDialog(opts) {
         return toast(t('schedule.scenario_missing', {name: opts.scenario}), 'bad');
     }
     RD.mode = Array.isArray(opts.accountTargets) ? 'accounts' : opts.mode || 'devices';
+    rdSuggestionInvalidate();
+    RD.suggestBusy = false;
+    RD.suggestChecking = false;
     RD.dataMode = opts.dataMode === true;
     RD.flow = RD.mode === 'devices' && !RD.dataMode;
     RD.flowStep = 0;
@@ -405,6 +414,7 @@ function openRunDialog(opts) {
 function rdScenarioChanged() {
     const sc = rdScenario();
     if (!sc) return;
+    rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('scenario');
     store.set(RD_LAST_KEY, sc.key);
     if ($('rdParameters')) $('rdParameters').hidden = (RD.mode === 'accounts' || RD.dataMode) && !Object.keys(sc.params || {}).length;
@@ -475,6 +485,8 @@ function rdRenderWho() {
     root.innerHTML = `<div class="rd-recipient-summary">
         <div class="rd-recipient-copy"><h3>${targets.length ? `${esc(scope)} · ${targets.length}` : 'Выберите телефоны'}</h3>
           ${targets.length ? `<p>${esc(names)}${targets.length > 3 ? ` и ещё ${targets.length - 3}` : ''}</p>` : ''}
+          ${RD.suggestion && RD.suggestion.key === rdSelectionKey()
+            ? `<small>Предложены телефоны · ${esc(RD.suggestion.message)}</small>` : ''}
           ${targets.length === 1 && rdOnline(S.devices).length === 1 ? '<small>Единственный телефон в сети</small>' : ''}
           ${unavailable ? `<small>Недоступны: ${unavailable}. ${matchedSelection ? 'Проверьте принятый состав.' : 'Они не запустятся.'}</small>` : ''}</div>
         ${targets.length ? `<button type="button" id="rdRecipientsToggle" class="sm" onclick="rdToggleRecipients()"
@@ -507,6 +519,11 @@ function rdPickerHtml() {
     const shown = online.filter(d => !q || [d.name, d.group, ...(d.tags || [])]
         .some(v => String(v || '').toLowerCase().includes(q)));
     return `<div class="rd-pick">
+      ${RD.mode === 'devices' && !RD.dataMode && shown.length > 1 ? `<details class="rd-suggest"><summary>Подобрать телефоны</summary>
+        <div class="rd-suggest-controls"><label for="rdSuggestCount">Сколько нужно
+          <input id="rdSuggestCount" type="number" min="1" max="${Math.min(200, shown.length)}" value="${Math.min(3, shown.length)}"></label>
+          <button type="button" class="sm" onclick="rdSuggest()">Показать предложение</button></div>
+        <p>Среди найденных телефонов сначала свободные и готовые. Запуск остаётся за вами.</p></details>` : ''}
       <div class="rd-pick-bar">
         <input type="search" id="rdPickQ" placeholder="${esc(t('run.poisk_telefona'))}" value="${esc(RD.query)}"
                aria-label="${esc(t('run.poisk_telefona'))}" oninput="rdPickQuery(this.value)">
@@ -523,6 +540,7 @@ function rdPickerHtml() {
 
 function rdPick(serial) {
     if (RD.submitting) return;
+    rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     if (RD.picked.has(serial)) RD.picked.delete(serial);
     else RD.picked.add(serial);
@@ -543,6 +561,7 @@ function rdPickQuery(value) {
 
 function rdPickShown(on) {
     if (RD.submitting) return;
+    rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     const q = RD.query.trim().toLowerCase();
     S.devices.filter(d => d.online && !S.hidden.has(d.serial) && (!q || [d.name, d.group, ...(d.tags || [])]
@@ -556,6 +575,7 @@ function rdSetWho(who) {
     if (RD.submitting || !['phones', 'group', 'tag', 'all'].includes(who)
         || (who === 'group' && !rdGroups().length) || (who === 'tag' && !rdTags().length)) return;
     if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
+    rdSuggestionInvalidate();
     if (who === 'all') {
         // Фиксируем именно эти телефоны: подключившиеся позже не входят в запуск.
         RD.picked = new Set(rdOnline(S.devices));
@@ -569,10 +589,109 @@ function rdSetWho(who) {
 
 function rdSetScope(field, value) {
     if (RD.submitting || !['group', 'tag'].includes(field)) return;
+    rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     RD[field] = value;
     rdRenderWho();
     rdRefresh();
+}
+
+function rdSuggestionInvalidate() {
+    RD.suggestSeq++;
+    RD.suggestion = null;
+    RD.suggestBusy = false;
+}
+
+function rdSuggestionCandidates() {
+    const q = RD.query.trim().toLowerCase();
+    return rdOnline(S.devices.filter(d => d.online && !S.hidden.has(d.serial)
+        && (!q || [d.name, d.group, ...(d.tags || [])]
+            .some(value => String(value || '').toLowerCase().includes(q)))));
+}
+
+async function rdSuggest() {
+    if (RD.mode !== 'devices' || RD.dataMode || RD.submitting || RD.suggestBusy) return;
+    const owner = $('rdScen'), sc = rdScenario(), candidates = rdSuggestionCandidates();
+    const count = Number($('rdSuggestCount')?.value);
+    const error = $('rdFlowChoiceError');
+    if (!sc || !Number.isInteger(count) || count < 1 || count > candidates.length || candidates.length > 200) {
+        if (error) { error.hidden = false; error.textContent = candidates.length > 200
+            ? 'Для подбора не более 200 телефонов. Сузьте поиск.' : 'Укажите нужное число телефонов.'; }
+        return;
+    }
+    const generation = ++RD.suggestSeq;
+    RD.suggestBusy = generation;
+    try {
+        const proposal = await post('/api/run/recommend', {scenario: sc.key, serials: candidates, count});
+        if (generation !== RD.suggestSeq || $('rdScen') !== owner || !$('modal')?.classList.contains('on')
+            || rdScenario()?.key !== sc.key || JSON.stringify(rdSuggestionCandidates()) !== JSON.stringify(candidates)) return;
+        const serials = proposal?.serials;
+        if (!Array.isArray(serials) || !serials.length || serials.length > count
+            || new Set(serials).size !== serials.length || serials.some(serial => !candidates.includes(serial))
+            || !serials.every(serial => (proposal.devices || []).some(row => row.serial === serial && RD_RUNNABLE.has(row.status)))) {
+            if (error) { error.hidden = false; error.textContent = 'Сейчас нет подходящих телефонов. Выберите вручную.'; }
+            return;
+        }
+        if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
+        RD.who = 'phones';
+        RD.picked = new Set(serials);
+        RD.recipientEditor = false;
+        const chosen = (proposal.devices || []).filter(row => serials.includes(row.serial));
+        const waiting = chosen.filter(row => ['busy', 'queued'].includes(row.queue_state)).length;
+        const login = chosen.filter(row => row.status === 'login').length;
+        RD.suggestion = {serials, statuses: Object.fromEntries((proposal.devices || []).map(row => [row.serial, row.status])),
+            message: [waiting ? `В очереди: ${waiting}.` : '', login ? `Нужен вход: ${login}.` : '',
+                proposal.message || 'Длительность нового запуска пока неизвестна.'].filter(Boolean).join(' ')};
+        RD.suggestion.key = rdSelectionKey();
+        if (error) error.hidden = true;
+        rdRenderWho();
+        rdRefresh();
+    } catch (e) {
+        if (generation === RD.suggestSeq && $('rdScen') === owner && error) {
+            error.hidden = false; error.textContent = e.message;
+        }
+    } finally {
+        if (RD.suggestBusy === generation) RD.suggestBusy = false;
+    }
+}
+
+async function rdSuggestionFresh(serials, owner) {
+    const suggestion = RD.suggestion;
+    if (!suggestion || suggestion.key !== rdSelectionKey()) return true;
+    if (RD.suggestChecking) return false;
+    const key = rdSelectionKey(), scenario = rdScenario()?.key, readiness = rdReadinessFor();
+    RD.suggestChecking = true;
+    try {
+        const fresh = await post('/api/run/preflight', {scenario, serials});
+        if ($('rdScen') !== owner || !$('modal')?.classList.contains('on')
+            || RD.suggestion !== suggestion || rdSelectionKey() !== key) return false;
+        const currentReadiness = rdReadinessFor();
+        if (!currentReadiness || currentReadiness !== readiness || currentReadiness.loading
+            || (currentReadiness.hasErrors && !currentReadiness.acknowledged)) {
+            const error = $('rdFormError');
+            if (error) { error.hidden = false; error.textContent = 'Проверка телефонов изменилась. Просмотрите предупреждения и подтвердите запуск заново.'; }
+            return false;
+        }
+        const changed = serials.some(serial => fresh?.devices?.[serial]?.status !== suggestion.statuses[serial]);
+        RD.check = fresh;
+        RD.checkKey = key;
+        if (changed) {
+            rdSuggestionInvalidate();
+            rdRenderCheck();
+            const error = $('rdFormError');
+            if (error) { error.hidden = false; error.textContent = 'Изменилась готовность телефонов. Проверьте выбор и подтвердите запуск заново.'; }
+            return false;
+        }
+        return true;
+    } catch (e) {
+        if ($('rdScen') === owner) {
+            const error = $('rdFormError');
+            if (error) { error.hidden = false; error.textContent = 'Не удалось повторно проверить телефоны: ' + e.message; }
+        }
+        return false;
+    } finally {
+        RD.suggestChecking = false;
+    }
 }
 
 /* ------------------------------------------------- сводка готовности */
@@ -1187,7 +1306,7 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
 
 async function rdGo() {
     if (RD.mode === 'accounts' || RD.dataMode) return;
-    if (RD.submitting || $('rdScen')?._rdAccepted) return;
+    if (RD.submitting || RD.suggestChecking || $('rdScen')?._rdAccepted) return;
     const pending = rdUnconfirmedCommand();
     if (pending && (!$('rdScen')._rdRetryCommand || $('rdScen')._rdRetryCommand !== pending.command_id)) return rdRecoverCommand(pending);
     const sc = rdScenario();
@@ -1233,6 +1352,8 @@ async function rdGo() {
         rdRenderCheck();
         return;
     }
+    if (RD.suggestion?.key === rdSelectionKey()
+        && !await rdSuggestionFresh(serials, $('rdScen'))) return;
     RD.submitting = true;
     go.disabled = true;   // двойной клик давал два пакета по 40 задач
     go.textContent = 'Запускаю…';

@@ -11,6 +11,7 @@ from fastapi.responses import PlainTextResponse
 
 from .. import block_catalog, config, execution, guards, obstacle, scenarios, steps_text
 from ..run_commands import CommandError, RunCommands, command_id, uncertain
+from ..run_recommend import recommend
 from ..devices.runner import runner
 from ..recorder import save as saver
 from .detours import scan_obstacles
@@ -266,6 +267,18 @@ def run_preflight(scenario: str = Body(...), serials: list[str] = Body(...)):
     except (OSError, ValueError, SyntaxError, RecursionError) as e:
         raise HTTPException(400, "Не удалось проверить сценарий и его блоки: " + str(e)) from None
     return scenarios.preflight(sc, serials, platforms=platforms)
+
+
+@router.post("/api/run/recommend")
+def run_recommend(scenario: str = Body(...), serials: list[str] = Body(...), count: int = Body(...)):
+    """Suggest a manual recipient set; never queues jobs or changes bindings."""
+    if not isinstance(scenario, str) or not scenario or not isinstance(serials, list) or not serials \
+            or len(serials) > 200 or any(not isinstance(s, str) or not s.strip() for s in serials) \
+            or not isinstance(count, int) or isinstance(count, bool) or count < 1 or count > 200:
+        raise HTTPException(400, "Укажите от 1 до 200 телефонов и нужное количество.")
+    from . import queue_forecast as queue_api
+    check = run_preflight(scenario, serials)
+    return recommend(serials, check, queue_api.queue_forecast(), count)
 
 
 @router.delete("/api/scenarios/{key}")

@@ -87,6 +87,39 @@ def test_run_recipient_disclosure_keeps_explicit_scope():
 """)
 
 
+def test_suggested_phones_need_explicit_confirmation_and_ignore_stale_result():
+    run_js(r"""
+ c.S.selected.clear();c.S.active='';c.openRunDialog({scenario:'demo'});
+ node('rdSuggestCount').value='2';
+ let finish;
+ c.post=(url,data)=>{requests.push({url,data:JSON.parse(JSON.stringify(data))});
+   if(url==='/api/run/recommend')return new Promise(resolve=>finish=resolve);
+   return Promise.resolve({counts:{},devices:{}})};
+ const first=c.rdSuggest();
+ assert.deepEqual(requests.at(-1),{url:'/api/run/recommend',data:{scenario:'demo',serials:['a','b','c'],count:2}});
+ assert.deepEqual(Array.from(c.rdTargets()),[],'recommendation must not submit or select until response');
+ finish({serials:['b','a'],devices:[{serial:'b',status:'ready',queue_seconds:null},{serial:'a',status:'ready',queue_seconds:null}],new_run_eta:null});
+ await first;
+ assert.deepEqual(Array.from(c.rdTargets()),['b','a']);
+ assert(nodes.rdWho.innerHTML.includes('Предложены телефоны'));
+ assert(nodes.rdWho.innerHTML.includes('Длительность нового запуска пока неизвестна'));
+ assert(requests.every(r=>r.url!='/api/run'),'suggestion must never dispatch a job');
+ c.rdToggleRecipients();c.rdPick('c');
+ assert.equal(c.window.RD.suggestion,null,'manual change must remove suggestion authority');
+
+ c.rdPickShown(false);node('rdSuggestCount').value='1';
+ const stale=c.rdSuggest();c.rdPick('a');
+ finish({serials:['b'],devices:[{serial:'b',status:'ready'}],new_run_eta:null});await stale;
+ assert.deepEqual(Array.from(c.rdTargets()),['a'],'late suggestion must not replace manual selection');
+ c.openRunDialog({scenario:'demo',dataMode:true,serials:[]});
+ assert(!nodes.rdWho.innerHTML.includes('Подобрать телефоны'),'CSV preparation must not show an inert suggestion');
+ c.openRunDialog({scenario:'demo',serials:[]});c.window.RD.query='North';node('rdSuggestCount').value='2';
+ const filtered=c.rdSuggest();
+ assert.deepEqual(requests.at(-1).data.serials,['a','b'],'picker search must scope the recommendation');
+ finish({serials:['a','b'],devices:[{serial:'a',status:'ready'},{serial:'b',status:'ready'}]});await filtered;
+ """)
+
+
 def test_trial_handoff_keeps_screen_proof_distinct_from_steps_only():
     run_js(r"""
  node('rdFlowSummary');
@@ -98,6 +131,30 @@ def test_trial_handoff_keeps_screen_proof_distinct_from_steps_only():
  c.rdFlowSummary();assert(nodes.rdFlowSummary.innerHTML.includes('Итоговый экран подтверждён'));
  assert(requests.length===0,'opening a recipient dialog must not dispatch devices');
 """)
+
+
+def test_suggested_phones_get_fresh_preflight_before_dispatch():
+    run_js(r"""
+ c.S.selected.clear();c.S.active='';c.openRunDialog({scenario:'demo',serials:['a']});
+ node('rdFormError');
+ c.window.RD.suggestion={serials:['a'],statuses:{a:'ready'},key:c.rdSelectionKey()};
+ const readiness={loading:false};c.rdReadinessFor=()=>readiness;
+ c.post=async(url,data)=>{requests.push({url,data});return {devices:{a:{status:'ready'}},counts:{ready:1}}};
+ assert.equal(await c.rdSuggestionFresh(['a'],nodes.rdScen),true);
+ assert.equal(requests.at(-1).url,'/api/run/preflight');
+ c.post=async(url,data)=>{requests.push({url,data});return {devices:{a:{status:'busy'}},counts:{busy:1}}};
+ assert.equal(await c.rdSuggestionFresh(['a'],nodes.rdScen),false);
+ assert.equal(c.window.RD.suggestion,null);
+ assert(nodes.rdFormError.textContent.includes('Изменилась готовность'));
+ c.window.RD.suggestion={serials:['a'],statuses:{a:'ready'},key:c.rdSelectionKey()};
+ let finish;c.post=(url,data)=>{requests.push({url,data});return new Promise(resolve=>finish=resolve)};
+ const warningChanged=c.rdSuggestionFresh(['a'],nodes.rdScen);
+ readiness.hasErrors=true;readiness.acknowledged=false;
+ finish({devices:{a:{status:'ready'}},counts:{ready:1}});
+ assert.equal(await warningChanged,false,'new unacknowledged warnings must block dispatch');
+ assert(nodes.rdFormError.textContent.includes('Проверка телефонов изменилась'));
+ assert(requests.every(row=>row.url!='/api/run'));
+ """)
 
 
 def test_pinned_trial_without_parameters_opens_phone_choice_directly():

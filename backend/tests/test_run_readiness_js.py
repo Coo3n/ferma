@@ -42,11 +42,22 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  assert.ok(nodes.rdReadiness.innerHTML.includes('Уверенность'));
  assert.ok(nodes.rdReadiness.innerHTML.includes('<strong>Телефон Альфа</strong>'));
  assert.ok(nodes.rdReadiness.innerHTML.includes('data-tp-key="device:a"'),'label replaced identity');
- const launch=c.rdGo();await new Promise(setImmediate);assert.equal(requests.at(-1).url,'/api/run');
+ c.window.RD.suggestion={serials:['a','b'],statuses:{a:'ready',b:'ready'},key:c.rdSelectionKey()};
+ const launch=c.rdGo();await new Promise(setImmediate);
+ assert.deepEqual(requests.at(-1),{url:'/api/run/preflight',data:{scenario:'demo',serials:['a','b']}},
+   'suggested selection must be checked again after the user confirms');
+ resolve(preflight(['a','b']));await new Promise(setImmediate);assert.equal(requests.at(-1).url,'/api/run');
  assert.deepEqual(requests.at(-1).data,{scenario:'demo',serials:['a','b'],params:{text:'original'},repeat:1,trial_serial:'a',command_id:'ordinary-1'});
  resolve({ok:true,batch:'batch',jobs:[{id:'job',batch:'batch'}]});await launch;assert.equal(accepted,1);assert.equal(closed,0);
 
- await ready();values.text='changed';c.rdReadinessChanged();assert.equal(nodes.rdGo.disabled,true,'changed params kept old authority');
+ await ready();
+ c.window.RD.suggestion={serials:['a','b'],statuses:{a:'ready',b:'ready'},key:c.rdSelectionKey()};
+ const beforeSuggestedRun=requests.filter(r=>r.url==='/api/run').length;
+ const blockedSuggestion=c.rdGo();assert.equal(requests.at(-1).url,'/api/run/preflight');
+ resolve({devices:{a:{status:'ready'},b:{status:'busy'}},counts:{ready:1,busy:1}});await blockedSuggestion;
+ assert.equal(requests.filter(r=>r.url==='/api/run').length,beforeSuggestedRun,'changed readiness must not dispatch');
+ assert.ok(nodes.rdFormError.textContent.includes('Изменилась готовность'));
+ values.text='changed';c.rdReadinessChanged();assert.equal(nodes.rdGo.disabled,true,'changed params kept old authority');
  let scan=tick();const before=requests.length;await c.rdGo();assert.equal(requests.length,before,'pending scan dispatched run');
  values.text='newer';c.rdReadinessChanged();resolve({devices:{a:measured(),b:measured()}});await scan;
  assert.ok(!nodes.rdReadiness.innerHTML.includes('Android 14'),'stale param response restored facts');

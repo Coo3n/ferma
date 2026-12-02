@@ -10,5 +10,11 @@
 .rd-flow-summary strong { font-size: var(--fs-3); }
 .rd-flow-summary span, .rd-flow-note { color: var(--text2); }
 .rd-flow-proof { margin: var(--s2) 0 0; padding-top: var(--s2); border-top: 1px solid var(--line-soft); color: var(--text2); font-size: var(--fs-2); }
+.rd-suggest { border: 1px solid var(--line-soft); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--panel); }
+.rd-suggest > summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.rd-suggest-controls { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.rd-suggest-controls label { display: grid; gap: var(--s1); color: var(--text2); font-size: var(--fs-2); }
+.rd-suggest-controls input { width: 7rem; max-width: 100%; }
+.rd-suggest p { margin: var(--s2) 0 0; color: var(--text2); font-size: var(--fs-2); }
 .rd-flow-note { font-size: var(--fs-2); line-height: var(--lh); margin-top: var(--s5); max-width: 70ch; }
 @media (max-width: 600px) { .rd-flow-progress { gap: var(--s2); font-size: var(--fs-2); } }
