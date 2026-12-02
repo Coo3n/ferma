@@ -14,7 +14,8 @@ function jobResumePending(id) {
 }
 function jobResumeButton(job) {
     if (job.status !== 'failed' || !job.resume?.enabled || job.resume.attempt_id
-        || job.resume.outcome?.coverage === 'suffix') return '';
+        || job.resume.outcome?.coverage === 'suffix'
+        || ['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return '';
     return `<p><button class="sm" type="button" data-job="${esc(job.id)}" onclick="jobResumeOpen(this.dataset.job)">Продолжить оставшиеся шаги</button></p>`;
 }
 function jobBatchResumeCandidates(jobs) {

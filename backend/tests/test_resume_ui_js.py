@@ -20,6 +20,9 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ct
 const wait=text=>({kind:'wait',any:[`text="${text}", packageName="com.example.app"`]}),tap={kind:'tap',args:{x:1,y:2}},steps=[wait('Home'),tap,wait('Done')];
 assert(ctx.recResumeSupported(steps,{}));
 assert(ctx.jobResumeButton({id:'source',status:'failed',resume:{enabled:true}}).includes('jobResumeOpen'));
+for(const kind of ['operation_uncertain','operation_unavailable'])
+ assert.equal(ctx.jobResumeButton({id:'source',status:'failed',resume:{enabled:true},error_info:{kind}}),'',
+   'unknown external outcome cannot offer continuation');
 for(const resume of [{enabled:true,attempt_id:'child'}, {enabled:true,outcome:{coverage:'suffix'}}]) {
  assert.equal(ctx.jobResumeButton({id:'child',status:'failed',resume}),'','consumed continuation cannot offer another continuation');
 }

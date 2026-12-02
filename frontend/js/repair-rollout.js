@@ -25,17 +25,42 @@ function repairRolloutMemoryAlive(memory) {
 }
 function repairRolloutMemoryReady(memory) {
     if (!repairRolloutMemoryAlive(memory)) return false;
-    if (JSON.stringify(repairRolloutGroupContext(memory.context.groupId)) === JSON.stringify(memory.context)) return true;
+    const current = memory.context.source === 'job'
+        ? repairRolloutJobContext(memory.context.jobId, memory.context.deviationId)
+        : repairRolloutGroupContext(memory.context.groupId);
+    if (JSON.stringify(current) === JSON.stringify(memory.context)) return true;
     memory.loading = false; memory.busy = false; memory.stale = true;
-    memory.error = 'Группа обновилась. Закройте окно и выберите нужную группу снова.';
+    memory.error = memory.context.source === 'job'
+        ? 'Запуск изменился. Откройте его снова и проверьте актуальные данные.'
+        : 'Группа обновилась. Закройте окно и выберите нужную группу снова.';
     repairRolloutMemoryPaint(memory);
     return false;
 }
+function repairRolloutJobContext(jobId, deviationId) {
+    const job = (S.jobs || []).find(item => item.id === jobId);
+    const deviation = (S.deviations || []).find(item => item.id === deviationId);
+    if (S.job !== jobId || job?.status !== 'failed' || !deviation || deviation.job_id !== jobId
+        || deviation.kind !== 'fail' || !deviation.shot || !deviation.scenario_key
+        || !Number.isInteger(deviation.step_index) || deviation.step_index < 0
+        || job.scenario_key !== deviation.scenario_key || job.task_package_id
+        || ['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return null;
+    return {source:'job', jobId, deviationId, scenarioKey:job.scenario_key,
+        scenarioName:job.scenario_name, stepIndex:deviation.step_index,
+        revision:job.execution_revision, bundle:job.execution_bundle_revision,
+        chosen:{representative:jobId, job_ids:[jobId]}};
+}
+async function repairRolloutStartForJob(jobId, deviationId) {
+    const context = repairRolloutJobContext(jobId, deviationId);
+    if (!context) return toast('Данные сбоя изменились. Откройте запуск снова.', 'bad');
+    return repairRolloutStartContext(context);
+}
 async function repairRolloutStart(groupId) {
-    const context = repairRolloutGroupContext(groupId);
+    return repairRolloutStartContext(repairRolloutGroupContext(groupId));
+}
+async function repairRolloutStartContext(context) {
     if (!context) return;
     if (!Number.isInteger(context.stepIndex)) return toast('Сохранённый шаг неизвестен.', 'bad');
-    if (repairRolloutMemoryAlive(RRO_MEMORY) && RRO_MEMORY.context.groupId === groupId
+    if (repairRolloutMemoryAlive(RRO_MEMORY) && JSON.stringify(RRO_MEMORY.context) === JSON.stringify(context)
         && (RRO_MEMORY.loading || RRO_MEMORY.busy)) return;
     const memory = RRO_MEMORY = {context, seq:++RRO.seq, suggestions:[], loading:true, busy:false, error:'', stale:false};
     repairRolloutMemoryPaint(memory);
@@ -74,9 +99,8 @@ function repairRolloutMemoryPaint(memory) {
       <details class="rro-memory-details"><summary>Где применимо исправление</summary><p>Совпали версия сценария, шаг, параметры, приложение и сохранённый экран. Прошлая проба подтверждает выполнение на телефоне; результат публикации или отправки на стороне сервиса здесь не проверен.</p></details>
       ${memory.truncated ? '<p class="rro-memory-note">Показаны совпадения из проверенной части истории.</p>' : ''}` : ''}
       ${memory.error ? `<p class="rro-memory-error" role="alert">${esc(memory.error)}</p>` : ''}</div>`;
-    $('mActs').innerHTML = '<button onclick="closeModal()">Закрыть</button>'
-        + (!memory.stale ? `<button type="button" onclick="repairRolloutManual()" ${memory.busy ? 'disabled' : ''}>Выбрать цель вручную</button>` : '')
-        + (memory.error && !memory.suggestions.length && !memory.stale ? `<button type="button" class="primary" onclick="repairRolloutStart(RRO_MEMORY.context.groupId)">Повторить поиск</button>` : '');
+    $('mActs').innerHTML = (!memory.stale ? `<button type="button" onclick="repairRolloutManual()" ${memory.busy ? 'disabled' : ''}>Выбрать цель вручную</button>` : '')
+        + (memory.error && !memory.suggestions.length && !memory.stale ? `<button type="button" class="primary" onclick="repairRolloutStartContext(RRO_MEMORY.context)">Повторить поиск</button>` : '');
     memory.panel = $('rroMemory');
     modalSheet('wide', 'repair-rollout-sheet'); openModal();
 }
@@ -85,6 +109,7 @@ async function repairRolloutManual() {
     if (!repairRolloutMemoryReady(memory) || memory.busy) return;
     const {context} = memory, jobId = context.chosen.representative;
     RRO_MEMORY = null; ++RRO.seq;
+    if (context.source === 'job') return deviationRepairFail(context.deviationId);
     await repairOpen({mode:'fail', scenarioKey:context.scenarioKey, stepIndex:context.stepIndex,
         jobId, dumpUrl:'/api/repair-rollouts/snapshot/' + encodeURIComponent(jobId),
         title:'Одна правка для совместимых случаев', rolloutGroup:context.chosen});
@@ -163,8 +188,7 @@ function repairRolloutPaint() {
       ${c.state === 'cancelled' ? `<p>Кандидат отменён.${c.copy ? ' Копия сохранена в сценариях. Уже начатую пробу это не останавливает.' : ''}</p>` : ''}
       ${c.receipt ? `<p>${esc(t('rro.selection_saved'))}</p><button class="primary" onclick="repairRolloutLaunch(true)" ${RRO.busy?'disabled':''}>${esc(t('rro.open_group'))}</button>` : ''}
       <p id="rroError" role="alert">${esc(RRO.error)}</p></div>`;
-    $('mActs').innerHTML = '<button onclick="closeModal()">Закрыть</button>'
-      + (!closed ? `<button onclick="repairRolloutAction('cancel')" ${RRO.busy?'disabled':''}>${esc(t('rro.cancel'))}</button>${clean ? `<button class="primary" onclick="repairRolloutApply()" ${!RRO.selected.size || RRO.busy?'disabled':''}>${esc(t('rro.prepare_selected', {n: RRO.selected.size}))}</button>` : ''}` : '');
+    $('mActs').innerHTML = !closed ? `<button onclick="repairRolloutAction('cancel')" ${RRO.busy?'disabled':''}>${esc(t('rro.cancel'))}</button>${clean ? `<button class="primary" onclick="repairRolloutApply()" ${!RRO.selected.size || RRO.busy?'disabled':''}>${esc(t('rro.prepare_selected', {n: RRO.selected.size}))}</button>` : ''}` : '';
     modalSheet('wide', 'repair-rollout-sheet'); openModal();
 }
 function repairRolloutSelect(id, checked) {

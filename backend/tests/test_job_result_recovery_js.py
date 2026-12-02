@@ -9,7 +9,7 @@ def test_failed_result_recovery_and_terminal_report():
     script = r'''
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
 const nodes={};
-const ctx={document:{},S:{job:'aaaaaa',deviations:[{job_id:'aaaaaa',kind:'fail'}]},
+const ctx={document:{},S:{job:'aaaaaa',deviations:[{id:'dev-a',job_id:'aaaaaa',kind:'fail',shot:'99_failure.jpg',step_index:1}]},
  $:id=>nodes[id]??={innerHTML:'',style:{}},t:k=>k,esc:v=>String(v??'').replace(/</g,'&lt;'),
  setHTML:(n,h)=>n.innerHTML=h,setText:(n,h)=>n.textContent=h,
  deviationRepairButton:()=>'<button class="sm accent" onclick="repair()">Repair</button>'};
@@ -28,6 +28,12 @@ assert(repair>html.indexOf('class="jerr') && repair<evidence,'cause and recovery
 assert(evidence<html.indexOf('id="jobComparison"'),'saved evidence precedes analysis');
 assert.equal(html.split('id="job-step-evidence-1"').length,2,'selected evidence has one owner');
 assert.equal(html.split('onclick="repair()"').length,2,'one recovery action');
+ctx.repairRolloutStartForJob=()=>{};
+html=ctx.jobVisualStepsHtml(job);
+assert(html.includes('repairRolloutStartForJob(&#39;') || html.includes('repairRolloutStartForJob('),
+  'single failed run enters checked repair memory');
+assert(!html.includes('onclick="repair()"'),'one primary repair action, not duplicated manual repair');
+delete ctx.repairRolloutStartForJob;
 for(const kind of ['operation_uncertain','operation_unavailable']){
  html=ctx.jobVisualStepsHtml({...job,error_info:{kind,title:'Unknown',hint:'Reconcile'}});
  assert(!html.includes('repair()')&&!html.includes('id="jobReplay"'),'external uncertainty cannot offer screen repair');

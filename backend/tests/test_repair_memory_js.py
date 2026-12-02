@@ -31,8 +31,12 @@ function harness() {
  const nodes={mBody:body,mTitle:{},mActs:{},modal:{classList:{contains:()=>shown}}};
  const ctx={console,Set,JSON,Date,encodeURIComponent,$:id=>panels[id]||nodes[id],
   esc:x=>String(x??''), t:k=>k,
+  S:{job:'failed_a',jobs:[{id:'failed_a',status:'failed',scenario_key:'scenario_a',scenario_name:'Сценарий a',
+    execution_revision:'rev',execution_bundle_revision:'bundle'}],deviations:[{id:'deviation_a',job_id:'failed_a',kind:'fail',
+    scenario_key:'scenario_a',step_index:1,shot:'99_failure.jpg'}]},
   store:{get:()=>'',set:(...args)=>saved.push(args)}, modalSheet:()=>{},
   openModal:()=>{shown=true;opens++}, toast:(...args)=>toasts.push(args),
+  deviationRepairFail:id=>repairs.push({manual:id}),
   repairOpen:async options=>{repairs.push(options);body.innerHTML='<div id="picker"></div>';shown=true},
   loadScenarios:async()=>{}, openRunDialog:options=>launches.push(options),
   FAILURE_CLUSTERS:{selected:'a',error:'',data:{groups:[group('a'),group('b')]}},
@@ -71,6 +75,7 @@ assert.equal(h.requests[0].options,undefined,'history lookup must be read-only')
 assert.equal(h.repairs.length,0);
 h.requests[0].resolve({suggestions:[suggestion()],truncated:true}); await pending;
 assert(h.body.innerHTML.includes('trial_a'),'show the source trial');
+assert(!h.nodes.mActs.innerHTML.includes('Закрыть'),'modal already has a close icon');
 assert(h.body.innerHTML.includes('Сценарий a') && h.body.innerHTML.includes('шаг 2'),'show the scope');
 assert(h.body.innerHTML.includes('проверенной части истории'),'do not claim a complete scan');
 assert.equal(h.requests.length,1,'listing must not create a candidate');
@@ -89,6 +94,44 @@ assert(h.body.innerHTML.includes('Создать копию для пробы'))
 assert.equal(h.saved[0][1],'fresh');
 assert.equal(h.requests.length,2,'reuse must not automatically stage/probe/apply/launch/run');
 assert.equal(h.launches.length,0,'reuse must not open a run dialog');
+''')
+
+
+def test_single_failed_run_reuses_verified_memory_or_opens_manual_repair():
+    run_js(r'''
+const h=harness(), pending=h.ctx.repairRolloutStartForJob('failed_a','deviation_a');
+assert.equal(h.requests.length,1);
+assert.equal(h.requests[0].url,'/api/repair-rollouts/suggestions/failed_a');
+assert.equal(h.requests[0].options,undefined,'single run lookup is read-only');
+h.requests[0].resolve({suggestions:[suggestion()]});await pending;
+assert(h.body.innerHTML.includes('Проба без ошибок'));
+const reuse=h.ctx.repairRolloutReuse(0);
+assert.deepEqual(JSON.parse(h.requests[1].options.body),{representative:'failed_a',job_ids:['failed_a']});
+h.requests[1].resolve(candidate());await reuse;
+assert.equal(h.state('RRO.data.trial.state'),'unverified','reuse prepares another trial, never runs it');
+assert.equal(h.launches.length,0);
+const empty=harness(), find=empty.ctx.repairRolloutStartForJob('failed_a','deviation_a');
+empty.requests[0].resolve({suggestions:[]});await find;
+assert.deepEqual(empty.repairs,[{manual:'deviation_a'}]);
+const failed=harness(), search=failed.ctx.repairRolloutStartForJob('failed_a','deviation_a');
+reject(failed.requests[0],503,'Журнал недоступен');await search;
+assert(failed.nodes.mActs.innerHTML.includes('Выбрать цель вручную'));
+await failed.ctx.repairRolloutManual();
+assert.deepEqual(failed.repairs,[{manual:'deviation_a'}],'lookup failure still offers manual repair');
+''')
+
+
+def test_single_run_memory_rejects_changed_scope_and_external_uncertainty():
+    run_js(r'''
+const h=harness(), pending=h.ctx.repairRolloutStartForJob('failed_a','deviation_a');
+h.requests[0].resolve({suggestions:[suggestion()]});await pending;
+h.ctx.S.jobs[0].execution_revision='changed';
+await h.ctx.repairRolloutReuse(0);
+assert.equal(h.requests.length,1,'changed source revision blocks reuse before POST');
+const unknown=harness();unknown.ctx.S.jobs[0].error_info={kind:'operation_uncertain'};
+await unknown.ctx.repairRolloutStartForJob('failed_a','deviation_a');
+assert.equal(unknown.requests.length,0);
+assert.equal(unknown.repairs.length,0,'unknown external outcome cannot offer repair');
 ''')
 
 

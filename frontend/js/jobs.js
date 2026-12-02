@@ -813,6 +813,12 @@ function jobRepairHtml(job) {
         }
         return '';
     }
+    if (typeof window.repairRolloutStartForJob === 'function' && !job.task_package_id
+        && item.id && item.shot && Number.isInteger(item.step_index) && item.step_index >= 0) {
+        return `<div class="dvn-repair"><button type="button" class="sm accent" data-job="${esc(job.id)}"
+          data-deviation="${esc(item.id)}" onclick="repairRolloutStartForJob(this.dataset.job,this.dataset.deviation)">
+          <svg class="ic" aria-hidden="true"><use href="#i-wrench"/></svg>Исправить сбой</button></div>`;
+    }
     return deviationRepairButton(item);
 }
 
