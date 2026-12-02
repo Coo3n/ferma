@@ -85,6 +85,29 @@ assert.equal(opened,2);
 """)
 
 
+def test_header_announces_only_the_priority_status():
+    run_js(r"""
+const nav={attrs:{},setAttribute(key,value){this.attrs[key]=value;}};
+nodes.navRunsButton=nav;
+ctx.setText=(node,value)=>{node.textContent=String(value);};
+ctx.setHTML=(node,value)=>{node.innerHTML=value;};
+let state={jobs:{running:2,queued:1,held:0},deviations_unseen:0};
+ctx.api=async()=>state;
+async function check() {
+  await ctx.pollStatus();
+  assert.equal(nodes.navJobs.hidden,false);
+  assert.equal(nodes.navDeviations.hidden,true);
+  assert.equal(nav.attrs['aria-label'],'Запуски. Активных запусков: 3');
+  state={jobs:{running:2,queued:1,held:0},deviations_unseen:4};
+  await ctx.pollStatus();
+  assert.equal(nodes.navJobs.hidden,true);
+  assert.equal(nodes.navDeviations.hidden,false);
+  assert.equal(nav.attrs['aria-label'],'Запуски. Требуют внимания: 4');
+}
+check().catch(error=>{console.error(error);process.exitCode=1;});
+""")
+
+
 def test_hash_canonicalization_does_not_push_history_during_back_navigation():
     run_js(r"""
 for (const hash of ['#device/192.168.1.20%3A5555','#unknown']) {

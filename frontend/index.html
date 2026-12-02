@@ -123,10 +123,10 @@
             <svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg>
             <span data-t="nav.task">Сценарии</span>
         </button>
-        <button class="navbtn" data-view="jobs" onclick="showView('jobs')">
+        <button class="navbtn" id="navRunsButton" data-view="jobs" onclick="showView('jobs')" aria-label="Запуски">
             <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>
             <span data-t="nav.results">Запуски</span>
-            <span class="nav-counts">
+            <span class="nav-counts" aria-hidden="true">
                 <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
                 <span class="badge b-failed" id="navDeviations" hidden title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="navDeviationsCount"></span></span>
             </span>
@@ -378,8 +378,11 @@
                              значит мигнуть «не записывается» на загрузке. -->
                         <span class="stat sm" id="recState" hidden data-t="device.obnovlyayu_ekran">Обновляем экран…</span>
 
-
-                        <span class="sp"></span>
+                        <button class="sm" onclick="recLibOpen()"
+                                title="Добавить шаг вручную" data-t-title="device.dobavit_shag_vruchnuyu">
+                            <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>
+                            <span data-t="device.dobavit_shag">Добавить шаг</span>
+                        </button>
 
                         <button class="sm" id="btnRecRun" hidden onclick="recRunQuick()"
                                 title="Проверить на этом телефоне" data-t="device.proverit" data-t-title="device.prognat_na_etom_telefone">
@@ -388,36 +391,25 @@
                             </svg>
                             Проверить
                         </button>
-                    </div>
-
-                    <div class="recbar-row sub">
-                        <!-- Второй ряд — только то, что жмут при правке:
-                             добавить шаг и отмена. Проверка экрана, развилка,
-                             код, изменения и настройки записи нужны редко и
-                             ушли в «Ещё»: двадцать кнопок в два ряда читались
-                             как приборная панель, а не как редактор. -->
-                        <button class="sm" onclick="recLibOpen()"
-                                title="Добавить шаг вручную" data-t-title="device.dobavit_shag_vruchnuyu">
-                            <svg class="ic" aria-hidden="true">
-                                <use href="#i-plus"/>
-                            </svg>
-                            <span data-t="device.dobavit_shag">Добавить шаг</span>
-                        </button>
+                        <span class="sp"></span>
+                        <details class="recmore" id="recMore">
+                            <summary class="btn sm ghost">Инструменты</summary>
+                            <div class="recmore-pop" onclick="if(event.target.closest('button'))$('recMore').open=false">
+                                <p class="recmore-heading">Правка шагов</p>
                         <button class="sm ghost" id="btnRecUndo" onclick="recUndo()"
-                                title="Отменить (Ctrl/⌘+Z)" aria-label="Отменить" disabled data-t-title="device.otmenit_ctrl_z" data-t-aria-label="device.otmenit">
+                                title="Отменить (Ctrl/⌘+Z)" disabled data-t-title="device.otmenit_ctrl_z">
                             <svg class="ic" aria-hidden="true">
                                 <use href="#i-undo"/>
                             </svg>
+                            <span>Отменить шаг</span>
                         </button>
                         <button class="sm ghost" id="btnRecRedo" onclick="recRedo()"
-                                title="Вернуть (Ctrl/⌘+Y или Ctrl/⌘+Shift+Z)" aria-label="Вернуть" disabled data-t-title="device.vernut_ctrl_y_ili" data-t-aria-label="device.vernut">
+                                title="Вернуть (Ctrl/⌘+Y или Ctrl/⌘+Shift+Z)" disabled data-t-title="device.vernut_ctrl_y_ili">
                             <svg class="ic" aria-hidden="true">
                                 <use href="#i-redo"/>
                             </svg>
+                            <span>Вернуть шаг</span>
                         </button>
-                        <details class="recmore" id="recMore">
-                            <summary class="btn sm ghost">Настройки записи</summary>
-                            <div class="recmore-pop" onclick="if(event.target.closest('button'))$('recMore').open=false">
                                 <p class="recmore-heading">Сценарий</p>
                                 <button class="sm ghost" id="btnRecBranch" onclick="recBranchHere()"
                                         title="Выполнить блок, если найден нужный экран" data-t-title="device.esli_na_ekrane_to">
@@ -440,14 +432,20 @@
                                     </svg>
                                     <span data-t="device.kod_stsenariya">Код сценария</span>
                                 </button>
-                        <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
-                                                        <button class="sm ghost" onclick="devToolsOpen()"
+                                <p class="recmore-heading">Телефон</p>
+                                <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
+                                <button class="sm ghost" onclick="devToolsOpen()"
                                 title="Приложения, ссылки, подключение и консоль" data-t="device.upravlenie" data-t-title="device.prilozheniya_ssylki_pochinka_konsol">
                             <svg class="ic" aria-hidden="true">
                                 <use href="#i-sliders"/>
                             </svg>
                             Приложения и ссылки
                         </button>
+                                <button class="sm ghost" id="btnMirror" onclick="mirrorToggle()"
+                                        aria-pressed="true" title="Свернуть экран" data-t-title="device.svernut_ekran">
+                                    <svg class="ic" aria-hidden="true"><use href="#i-panel"/></svg>
+                                    <span data-t="device.skryt_ekran">Скрыть экран</span>
+                                </button>
                                 <hr><p class="recmore-heading">Во время записи</p>
                                 <label class="kb"
                                        title="Паузы между действиями станут шагами «Подождать»" data-t-title="device.pauzy_mezhdu_deystviyami_stanut">
@@ -461,37 +459,6 @@
                                 </label>
                             </div>
                         </details>
-
-                        <!-- Масштаб холста: развилка на пять веток шире любой
-                             панели, и без «вписать» её концы уходили за край. -->
-                        <span class="recbar-sep" aria-hidden="true"></span>
-
-                        <!-- «Схема» скрыта: список — единственный вид (см. recSetView('list') в
-                             recOpen), граф путал операторов, а переключатель обещал выбор,
-                             которого нет. Код схемы оставлен: вернуть — убрать hidden. -->
-                        <div class="chips" id="recViewToggle" role="group" hidden>
-                            <button class="chip on" data-view="list" aria-pressed="true"
-                                    onclick="recSetView('list')" data-t="device.spisok">Список
-                            </button>
-                            <button class="chip" data-view="scheme" aria-pressed="false"
-                                    onclick="recSetView('scheme')" data-t="device.shema">Схема
-                            </button>
-                        </div>
-
-                        <span class="sp"></span>
-
-                        <!-- Вход в диалог устройства: запуск приложения,
-                             ссылка, adb shell, дампы, «Починить». -->
-
-
-                        <button class="sm ghost" id="btnMirror" onclick="mirrorToggle()"
-                                aria-pressed="true"
-                                title="Свернуть экран" data-t-title="device.svernut_ekran">
-                            <svg class="ic" aria-hidden="true">
-                                <use href="#i-panel"/>
-                            </svg>
-                            <span data-t="device.skryt_ekran">Скрыть экран</span>
-                        </button>
                     </div>
                     <!-- Задача на этом устройстве стоит и ждёт решения: тот же
                          decisionBar, что на «Задачах» (jobs.js) — «открыть

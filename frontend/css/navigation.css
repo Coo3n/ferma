@@ -52,6 +52,21 @@
 .navbtn .nav-counts .badge { display: inline-flex; align-items: center; gap: 4px; min-width: 24px; padding: 2px 6px; line-height: 1.2; }
 .navbtn .nav-counts .badge[hidden] { display: none; }
 .navbtn .nav-counts .badge .ic { flex: 0 0 12px; width: 12px; height: 12px; }
+/* Настройки и справка — одинаковые, удобные для касания цели в шапке. */
+body > header > .icon,
+body > header .farm-tools > summary.icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r2);
+}
+body > header > .icon .ic,
+body > header .farm-tools > summary .ic { width: 18px; height: 18px; }
 #view-scen > .section-head:has(.area-nav-inline) > h2,
 #view-gallery > .section-head:has(.area-nav-inline) > h2,
 #view-schedule > .section-head:has(.area-nav-inline) > h2 { display: none; }

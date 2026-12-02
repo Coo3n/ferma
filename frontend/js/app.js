@@ -157,6 +157,9 @@ async function pollStatus() {
         dvnBadge.hidden = !waiting;
         dvnBadge.title = 'Требуют внимания: ' + waiting;
         setText($('navDeviationsCount'), waiting);
+        $('navRunsButton').setAttribute('aria-label', waiting
+            ? 'Запуски. Требуют внимания: ' + waiting
+            : active ? 'Запуски. Активных запусков: ' + active : 'Запуски');
         document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
     } catch (e) {
         S.startStatus = null;
