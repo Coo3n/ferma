@@ -336,6 +336,113 @@ class ResumeService:
             runner._queue_for(job.serial).put(job.id)
         return {**result, 'attempt': self.store.attempt(receipt['attempt_id'])}
 
+    def accept_batch(self, runner, payload):
+        """Internal batch handoff. No public route until the recovery contract is proven."""
+        if not isinstance(payload, dict) or set(payload) != {'items', 'command_id'}:
+            raise ResumeError('Требуются только items и command_id.')
+        items = payload['items']
+        if not isinstance(items, list) or not 1 <= len(items) <= 100:
+            raise ResumeError('Нужна непустая группа запусков (не более 100).')
+        if any(not isinstance(item, dict) or set(item) != {'source_job_id', 'preview_revision'}
+               for item in items):
+            raise ResumeError('Некорректный элемент группы продолжения.')
+        command_id = payload['command_id']
+        prior = self.store.command_receipt(command_id)
+        if prior is not None:
+            if (not isinstance(prior, list) or
+                    [(r['source_job_id'], r['checkpoint_id']) for r in prior] !=
+                    [(item['source_job_id'], item['preview_revision']) for item in items]):
+                raise ResumeError('Команда уже использована для другого запроса.')
+            return {'items': [{**receipt, 'attempt': self.store.attempt(receipt['attempt_id'])}
+                              for receipt in prior]}
+        prepared = []
+        for item in items:
+            source_id = item['source_job_id']
+            data, identity = self.load(source_id)
+            checkpoint = self.store.checkpoint(source_id)
+            if checkpoint is None or checkpoint['id'] != item['preview_revision']:
+                raise ResumeError('Проверка устарела или относится к другому запуску.')
+            prepared.append((source_id, data, identity, checkpoint))
+        if len({source_id for source_id, _, _, _ in prepared}) != len(prepared):
+            raise ResumeError('Исходный запуск повторяется в группе.')
+        scenarios = []
+        receipts = None
+        fresh = False
+        try:
+            for source_id, data, _, _ in prepared:
+                self._device_ready(data['serial'])
+                scenarios.append(self.bundles.restore(source_id, data['bundle']))
+            receipts, fresh = self.store.claim_many([
+                {'checkpoint_id': cp['id'], 'identity': identity}
+                for _, _, identity, cp in prepared], command_id)
+            if not fresh:
+                return {'items': [{**receipt, 'attempt': self.store.attempt(receipt['attempt_id'])}
+                                  for receipt in receipts]}
+            from .devices.runner import Job
+            jobs = []
+            for receipt, (source_id, data, _, _), sc in zip(receipts, prepared, scenarios):
+                job = Job(id=receipt['attempt_id'], scenario_key=data['scenario_key'],
+                          scenario_name=data['scenario_name'], serial=data['serial'],
+                          device_name=data['device_name'], params=copy.deepcopy(data['params']),
+                          account_bindings=copy.deepcopy(data['bindings']), account_platforms=[],
+                          speed=data['speed'], _scenario=sc)
+                job._resume_source, job._resume_service = source_id, self
+                job._resume_attempt, job._resume_boundary = receipt['attempt_id'], receipt['boundary']
+                jobs.append(job)
+            response = {'items': [{**receipt, 'attempt': self.store.attempt(receipt['attempt_id'])}
+                                  for receipt in receipts]}
+            runner.submit_resume_rows(jobs, lambda: [self.store.fail_claimed(job.id, 'queue-unavailable')
+                                                      for job in jobs])
+            scenarios = []  # Jobs own their scenarios after full enqueue.
+            return response
+        except Exception:
+            if fresh:
+                for receipt in receipts:
+                    self.store.fail_claimed(receipt['attempt_id'], 'batch-delivery-failed')
+            raise
+        finally:
+            for sc in scenarios:
+                sc.execution_scenarios.release()
+
+    def recover_delivery(self, runner):
+        """At exclusive startup, deliver only batch claims never begun by workers."""
+        from .devices.runner import Job
+        pending = self.store.recover_delivery()
+        jobs = []
+        for receipt in pending:
+            source_id = receipt['source_job_id']
+            sc = None
+            try:
+                data, _ = self.load(source_id)
+                checkpoint = self.store.checkpoint(source_id)
+                if (checkpoint is None or checkpoint['id'] != receipt['checkpoint_id']
+                        or checkpoint['boundary'] != receipt['boundary']):
+                    raise ResumeError('Checkpoint изменился после принятия группы.')
+                sc = self.bundles.restore(source_id, data['bundle'])
+                job = Job(id=receipt['attempt_id'], scenario_key=data['scenario_key'],
+                          scenario_name=data['scenario_name'], serial=data['serial'],
+                          device_name=data['device_name'], params=copy.deepcopy(data['params']),
+                          account_bindings=copy.deepcopy(data['bindings']), account_platforms=[],
+                          speed=data['speed'], _scenario=sc)
+                job._resume_source, job._resume_service = source_id, self
+                job._resume_attempt, job._resume_boundary = receipt['attempt_id'], receipt['boundary']
+                jobs.append(job)
+            except Exception:
+                if sc is not None:
+                    sc.execution_scenarios.release()
+                self.store.fail_claimed(receipt['attempt_id'], 'archive-unavailable-at-startup')
+        if not jobs:
+            return []
+        try:
+            runner.submit_resume_rows(jobs, lambda: [self.store.fail_claimed(job.id, 'queue-unavailable-at-startup')
+                                                      for job in jobs])
+        except Exception:
+            for job in jobs:
+                self.store.fail_claimed(job.id, 'queue-unavailable-at-startup')
+                job._scenario.execution_scenarios.release()
+            raise
+        return [job.id for job in jobs]
+
     def execute(self, job, mark):
         from .context import Cancelled
         source_id = job._resume_source

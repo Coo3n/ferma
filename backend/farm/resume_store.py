@@ -12,6 +12,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -43,6 +44,7 @@ _STATES = {'not_dispatched', 'dispatch_claimed', 'unknown', 'confirmed'}
 _TRANSITIONS = {'not_dispatched': {'dispatch_claimed'},
                 'dispatch_claimed': {'unknown', 'confirmed'},
                 'unknown': {'confirmed'}, 'confirmed': set()}
+log = logging.getLogger(__name__)
 
 
 def _encoded(value):
@@ -230,6 +232,48 @@ class ResumeStore:
             db.execute('INSERT INTO commands VALUES(?,?,?)', (command_id, fingerprint, _encoded(response)))
             return response, True
 
+    def claim_many(self, items, command_id):
+        """Claim an ordered, nonempty checkpoint group in one durable transaction.
+
+        Return (receipts, newly_claimed). A command replay is a receipt only:
+        callers must never enqueue work when newly_claimed is false.
+        """
+        _text(command_id)
+        if not isinstance(items, list) or not 1 <= len(items) <= 100:
+            raise ResumeError('Нужна непустая группа checkpoint (не более 100).')
+        normalized = []
+        for item in items:
+            if not isinstance(item, dict) or set(item) != {'checkpoint_id', 'identity'}:
+                raise ResumeError('Некорректный элемент группы продолжения.')
+            checkpoint_id = _text(item['checkpoint_id'])
+            normalized.append((checkpoint_id, _identity(item['identity'])))
+        if len({cp for cp, _ in normalized}) != len(normalized):
+            raise ResumeError('Checkpoint повторяется в группе.')
+        fingerprint = _digest(['group', [(cp, json.loads(raw)) for cp, raw in normalized]])
+        with self._db() as db:
+            prior = db.execute('SELECT fingerprint,response FROM commands WHERE id=?', (command_id,)).fetchone()
+            if prior:
+                if prior[0] != fingerprint:
+                    raise ResumeError('Команда уже использована для другого запроса.')
+                return json.loads(prior[1]), False
+            receipts = []
+            for checkpoint_id, raw in normalized:
+                cp = db.execute('SELECT source_id,boundary,facts_digest FROM checkpoints WHERE id=?',
+                                (checkpoint_id,)).fetchone()
+                if cp is None or self._source(db, cp[0]) != raw:
+                    raise ResumeError('Checkpoint или принятый контекст не совпадает.')
+                if self._facts(db, cp[0], cp[1]) != cp[2]:
+                    raise ResumeError('Факты исходного запуска изменились.')
+                if db.execute('SELECT 1 FROM attempts WHERE checkpoint_id=?', (checkpoint_id,)).fetchone():
+                    raise ResumeError('Для checkpoint уже создана попытка.')
+                receipts.append(dict(attempt_id=uuid.uuid4().hex, checkpoint_id=checkpoint_id,
+                                     source_job_id=cp[0], boundary=cp[1]))
+            for receipt in receipts:
+                db.execute('INSERT INTO attempts VALUES(?,?,?,?)',
+                           (receipt['attempt_id'], receipt['checkpoint_id'], 'claimed', ''))
+            db.execute('INSERT INTO commands VALUES(?,?,?)', (command_id, fingerprint, _encoded(receipts)))
+            return receipts, True
+
     def begin_attempt(self, attempt_id):
         """One-shot worker ownership; live context checks are still required."""
         with self._db() as db:
@@ -277,3 +321,56 @@ class ResumeStore:
         """Exclusive startup only, before workers; unknown can never redispatch."""
         with self._db() as db:
             return db.execute("UPDATE attempts SET state='unknown',evidence='server-restarted' WHERE state IN ('claimed','running')").rowcount
+
+    def recover_delivery(self):
+        """Exclusive startup: return only group attempts never begun by a worker.
+
+        Existing single-resume semantics remain fail-closed. A running attempt
+        may already have dispatched an action, so it always becomes unknown.
+        """
+        with self._db() as db:
+            db.execute("UPDATE attempts SET state='unknown',evidence='server-restarted' WHERE state='running'")
+            attempts = {row[0]: (row[1], row[2]) for row in
+                        db.execute('SELECT id,checkpoint_id,state FROM attempts')}
+            group_ids = set()
+            conflicted = set()
+            pending = {}
+            for command_id, raw in db.execute('SELECT id,response FROM commands'):
+                try:
+                    response = json.loads(raw)
+                except (TypeError, ValueError):
+                    log.error('Повреждена квитанция продолжения %s; её попытки останутся неизвестными', command_id)
+                    continue
+                if not isinstance(response, list):
+                    continue
+                ids = [receipt.get('attempt_id') for receipt in response
+                       if isinstance(receipt, dict) and isinstance(receipt.get('attempt_id'), str)]
+                if (not response or len(ids) != len(response) or len(set(ids)) != len(ids)
+                        or any(attempts.get(receipt['attempt_id'], (None,))[0] != receipt.get('checkpoint_id')
+                               for receipt in response)):
+                    conflicted.update(attempt_id for attempt_id in ids if attempt_id in attempts)
+                    log.error('Повреждена группа продолжений %s; её попытки останутся неизвестными', command_id)
+                    continue
+                for receipt in response:
+                    attempt_id = receipt['attempt_id']
+                    if attempt_id in group_ids:
+                        conflicted.add(attempt_id)
+                        log.error('Повторяется попытка продолжения %s; запуск заблокирован', attempt_id)
+                        continue
+                    group_ids.add(attempt_id)
+                    if attempts[attempt_id][1] == 'claimed':
+                        pending[attempt_id] = receipt
+            for attempt_id in conflicted:
+                pending.pop(attempt_id, None)
+            for attempt_id, (_, state) in attempts.items():
+                if state == 'claimed' and attempt_id not in pending:
+                    db.execute("UPDATE attempts SET state='unknown',evidence='server-restarted' WHERE id=?",
+                               (attempt_id,))
+            return list(pending.values())
+
+    def fail_claimed(self, attempt_id, evidence):
+        """Terminal failure before worker ownership, for an unrestorable archive."""
+        _text(evidence)
+        with self._db() as db:
+            return db.execute("UPDATE attempts SET state='failed',evidence=? WHERE id=? AND state='claimed'",
+                              (evidence, attempt_id)).rowcount == 1

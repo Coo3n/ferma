@@ -19,6 +19,139 @@ def ready(path):
     return store, store.save_checkpoint('source', 1, 'f' * 64)
 
 
+def ready_group(path):
+    store = resume_store.ResumeStore(path)
+    items = []
+    for source in ('source-a', 'source-b'):
+        store.register_source(source, identity())
+        store.record_action(source, 0, 'confirmed', 'receipt-0')
+        store.record_action(source, 1, 'not_dispatched', 'before-dispatch-1')
+        items.append({'checkpoint_id': store.save_checkpoint(source, 1, 'f' * 64),
+                      'identity': identity()})
+    return store, items
+
+
+def test_group_claim_is_durable_and_replay_cannot_enqueue(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    receipts, fresh = store.claim_many(items, 'group-command')
+    assert fresh and len(receipts) == 2
+    restarted = resume_store.ResumeStore(store.path)
+    assert restarted.claim_many(items, 'group-command') == (receipts, False)
+    assert restarted.recover_interrupted() == 2
+    assert restarted.claim_many(items, 'group-command') == (receipts, False)
+    assert all(restarted.attempt(r['attempt_id'])['state'] == 'unknown' for r in receipts)
+    assert all(not restarted.begin_attempt(r['attempt_id']) for r in receipts)
+
+
+def test_group_claim_rejects_conflict_without_consuming_other_checkpoint(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    store.claim(items[1]['checkpoint_id'], 'single', identity())
+    with pytest.raises(resume_store.ResumeError):
+        store.claim_many(items, 'group')
+    assert store.command_receipt('group') is None
+    assert store.claim(items[0]['checkpoint_id'], 'free', identity())[1]
+
+
+def test_group_claim_rolls_back_on_receipt_write_error(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    with sqlite3.connect(store.path) as db:
+        db.execute("CREATE TRIGGER deny_group BEFORE INSERT ON commands BEGIN SELECT RAISE(ABORT, 'disk write failed'); END")
+    with pytest.raises(resume_store.ResumeError):
+        store.claim_many(items, 'group')
+    with sqlite3.connect(store.path) as db:
+        db.execute('DROP TRIGGER deny_group')
+    assert store.claim_many(items, 'group')[1]
+
+
+def test_group_command_and_duplicate_checkpoint_conflicts(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    with pytest.raises(resume_store.ResumeError):
+        store.claim_many(items + [items[0]], 'duplicate')
+    assert store.command_receipt('duplicate') is None
+    receipts, fresh = store.claim_many(items, 'group')
+    assert fresh
+    with pytest.raises(resume_store.ResumeError):
+        store.claim_many(list(reversed(items)), 'group')
+    with pytest.raises(resume_store.ResumeError, match='Команда уже использована'):
+        store.claim(items[0]['checkpoint_id'], 'group', identity())
+    with pytest.raises(resume_store.ResumeError):
+        store.claim_many(items, 'other-group')
+
+
+def test_single_command_id_cannot_be_reused_for_group(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    single, fresh = store.claim(items[0]['checkpoint_id'], 'same-command', identity())
+    assert fresh
+    with pytest.raises(resume_store.ResumeError, match='Команда уже использована'):
+        store.claim_many([items[1]], 'same-command')
+    assert store.command_receipt('same-command') == single
+    assert store.claim_many([items[1]], 'new-command')[1]
+
+
+def test_startup_recovers_only_unstarted_group_claims(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    group, _ = store.claim_many(items, 'group')
+    assert store.begin_attempt(group[0]['attempt_id'])
+    pending = store.recover_delivery()
+    assert pending == [group[1]]
+    assert store.attempt(group[0]['attempt_id'])['state'] == 'unknown'
+    assert store.attempt(group[1]['attempt_id'])['state'] == 'claimed'
+    assert not store.begin_attempt(group[0]['attempt_id'])
+    assert store.begin_attempt(group[1]['attempt_id'])
+
+
+def test_damaged_group_receipt_does_not_block_healthy_recovery(tmp_path):
+    store, good_items = ready_group(tmp_path / 'resume.db')
+    good, _ = store.claim_many(good_items, 'healthy')
+    assert store.begin_attempt(good[0]['attempt_id'])
+    damaged_items = []
+    for source in ('source-c', 'source-d'):
+        store.register_source(source, identity())
+        store.record_action(source, 0, 'confirmed', 'receipt-0')
+        store.record_action(source, 1, 'not_dispatched', 'before-dispatch-1')
+        damaged_items.append({'checkpoint_id': store.save_checkpoint(source, 1, 'f' * 64),
+                              'identity': identity()})
+    damaged, _ = store.claim_many(damaged_items, 'damaged')
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE commands SET response='{' WHERE id='damaged'")
+
+    assert store.recover_delivery() == [good[1]]
+    assert store.attempt(good[0]['attempt_id'])['state'] == 'unknown'
+    assert store.attempt(good[1]['attempt_id'])['state'] == 'claimed'
+    assert all(store.attempt(r['attempt_id'])['state'] == 'unknown' for r in damaged)
+
+
+def test_startup_preserves_single_resume_fail_closed(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    single, _ = store.claim(items[0]['checkpoint_id'], 'single', identity())
+    assert store.recover_delivery() == []
+    assert store.attempt(single['attempt_id'])['state'] == 'unknown'
+    assert not store.begin_attempt(single['attempt_id'])
+
+
+def test_failed_group_restore_closes_claim_without_dispatch(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    receipts, _ = store.claim_many(items, 'group')
+    assert store.fail_claimed(receipts[0]['attempt_id'], 'archive-unavailable')
+    assert not store.fail_claimed(receipts[0]['attempt_id'], 'archive-unavailable')
+    assert store.attempt(receipts[0]['attempt_id'])['state'] == 'failed'
+    assert store.recover_delivery() == [receipts[1]]
+    assert not store.begin_attempt(receipts[0]['attempt_id'])
+
+
+def test_competing_group_commands_have_one_winner(tmp_path):
+    store, items = ready_group(tmp_path / 'resume.db')
+    def claim(i):
+        try:
+            return resume_store.ResumeStore(store.path).claim_many(items, f'group-{i}')
+        except resume_store.ResumeError:
+            return None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(claim, range(8)))
+    assert len([result for result in results if result is not None]) == 1
+    assert len([store.attempt(result['attempt_id']) for result in next(r for r in results if r)[0]]) == 2
+
+
 def test_source_and_checkpoint_are_immutable(tmp_path):
     store, cp = ready(tmp_path / 'resume.db')
     store.register_source('source', identity())

@@ -101,6 +101,157 @@ def fail_original(flow):
     return service.preview(job.id)
 
 
+def eligible_group(flow):
+    from dataclasses import replace
+    service, original, runner, state, env, q = flow
+    first = fail_original(flow)
+    state['text'] = 'A'
+    second = replace(original, id='123456abcdef', serial='phone-2', device_name='phone-2')
+    service.prepare(second)
+    service.store.record_action(second.id, 0, 'confirmed', 'first-check-confirmed')
+    service.store.record_action(second.id, 1, 'not_dispatched', 'before-second-tap')
+    second_cp = service.store.save_checkpoint(second.id, 1, 'f' * 64)
+    return service, runner, q, [
+        {'source_job_id': original.id, 'preview_revision': first['preview_revision']},
+        {'source_job_id': second.id, 'preview_revision': second_cp},
+    ]
+
+
+def claimed_group(flow):
+    service, runner, q, items = eligible_group(flow)
+    receipts, fresh = service.store.claim_many([
+        {'checkpoint_id': item['preview_revision'], 'identity': service.store.source(item['source_job_id'])}
+        for item in items
+    ], 'group')
+    assert fresh
+    return service, runner, q, receipts
+
+
+def test_startup_delivers_only_unstarted_group_attempts(flow):
+    service, runner, q, receipts = claimed_group(flow)
+    assert service.store.begin_attempt(receipts[0]['attempt_id'])
+    resume.ResumeService(service.root).recover_delivery(runner)
+    assert q.get_nowait() == receipts[1]['attempt_id']
+    assert q.empty()
+    assert service.store.attempt(receipts[0]['attempt_id'])['state'] == 'unknown'
+    assert service.store.attempt(receipts[1]['attempt_id'])['state'] == 'claimed'
+    assert runner.get(receipts[1]['attempt_id']) is not None
+
+
+def test_startup_keeps_single_resume_claim_fail_closed(flow):
+    service, original, runner, state, env, q = flow
+    preview = fail_original(flow)
+    accepted = service.accept(runner, original.id,
+                              {'preview_revision': preview['preview_revision'], 'command_id': 'single'})
+    assert q.qsize() == 1
+    resume.ResumeService(service.root).recover_delivery(runner)
+    assert q.qsize() == 1
+    assert service.store.attempt(accepted['job_id'])['state'] == 'unknown'
+    assert not service.store.begin_attempt(accepted['job_id'])
+
+
+def test_startup_queue_failure_closes_group_before_workers_can_act(flow, monkeypatch):
+    from types import SimpleNamespace
+    service, runner, q, receipts = claimed_group(flow)
+    calls = 0
+    def broken_put(job_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError('queue unavailable')
+        q.put(job_id)
+    monkeypatch.setattr(runner, '_queue_for', lambda serial: SimpleNamespace(put=broken_put))
+    with pytest.raises(OSError, match='queue unavailable'):
+        service.recover_delivery(runner)
+    assert all(service.store.attempt(r['attempt_id'])['state'] == 'failed' for r in receipts)
+    assert all(runner.get(r['attempt_id']) is None for r in receipts)
+
+
+def test_startup_missing_archive_is_terminal_without_dispatch(flow):
+    service, runner, q, receipts = claimed_group(flow)
+    (service.root / (receipts[1]['source_job_id'] + '.json')).write_text('{}')
+    resume.ResumeService(service.root).recover_delivery(runner)
+    assert q.get_nowait() == receipts[0]['attempt_id']
+    assert q.empty()
+    assert service.store.attempt(receipts[1]['attempt_id'])['state'] == 'failed'
+    assert not service.store.begin_attempt(receipts[1]['attempt_id'])
+
+
+def test_batch_acceptance_replays_after_source_file_changes(flow):
+    service, runner, q, items = eligible_group(flow)
+    payload = {'items': items, 'command_id': 'group-command'}
+    accepted = service.accept_batch(runner, payload)
+    assert len(accepted['items']) == 2 and q.qsize() == 2
+    (service.root / (items[1]['source_job_id'] + '.json')).write_text('{}')
+    assert service.accept_batch(runner, payload) == accepted
+    assert q.qsize() == 2
+
+
+def test_batch_acceptance_queue_failure_is_terminal_before_dispatch(flow, monkeypatch):
+    from types import SimpleNamespace
+    service, runner, q, items = eligible_group(flow)
+    calls = 0
+    def broken_put(job_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError('queue unavailable')
+        q.put(job_id)
+    monkeypatch.setattr(runner, '_queue_for', lambda serial: SimpleNamespace(put=broken_put))
+    with pytest.raises(OSError, match='queue unavailable'):
+        service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})
+    receipts = service.store.command_receipt('group-command')
+    assert len(receipts) == 2
+    assert all(service.store.attempt(r['attempt_id'])['state'] == 'failed' for r in receipts)
+    assert all(runner.get(r['attempt_id']) is None for r in receipts)
+
+
+def test_queue_rollback_blocks_worker_before_any_resume_action(flow, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+    from farm.devices import runner as runner_module
+    service, runner, q, items = eligible_group(flow)
+    runner.WORKER_IDLE = .05
+    executed = []
+    monkeypatch.setattr(runner_module, '_execute', lambda job: executed.append(job.id))
+    worker = threading.Thread(target=runner._worker, args=('phone', q), daemon=True)
+    worker.start()
+    def broken_put(job_id):
+        raise OSError('second queue unavailable')
+    monkeypatch.setattr(runner, '_queue_for', lambda serial: q if serial == 'phone' else SimpleNamespace(put=broken_put))
+    with pytest.raises(OSError, match='second queue unavailable'):
+        service.accept_batch(runner, {'items': items, 'command_id': 'group-command'})
+    worker.join(timeout=1)
+    assert not worker.is_alive() and not executed
+    receipts = service.store.command_receipt('group-command')
+    assert all(service.store.attempt(r['attempt_id'])['state'] == 'failed' for r in receipts)
+
+
+def test_startup_recovery_error_does_not_stop_server(monkeypatch):
+    import asyncio
+    from farm import server
+    from farm import resume as resume_module
+    events = []
+    monkeypatch.setattr(server.security, 'validate_network', lambda: None)
+    monkeypatch.setattr(server.registry, 'start', lambda: events.append('registry'))
+    monkeypatch.setattr(server.registry, 'stop', lambda: events.append('registry-stop'))
+    monkeypatch.setattr(server.net, 'start', lambda: events.append('network'))
+    monkeypatch.setattr(server.net, 'stop', lambda: events.append('network-stop'))
+    monkeypatch.setattr(server.scheduler, 'start', lambda: events.append('scheduler'))
+    monkeypatch.setattr(server.scheduler, 'stop', lambda: events.append('scheduler-stop'))
+    monkeypatch.setattr(server.tls, 'browser_url', lambda: 'https://localhost')
+    def broken_recovery(runner):
+        events.append('recovery')
+        raise ResumeError('damaged receipt')
+    monkeypatch.setattr(resume_module.service, 'recover_delivery', broken_recovery)
+    async def start():
+        async with server.lifespan(None):
+            events.append('ready')
+    asyncio.run(start())
+    assert events[:4] == ['registry', 'recovery', 'network', 'scheduler']
+    assert 'ready' in events
+
+
 def test_failed_before_dispatch_continues_suffix_once(flow):
     service, original, runner, state, env, q = flow
     preview = fail_original(flow)

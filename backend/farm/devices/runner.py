@@ -1156,6 +1156,27 @@ class Runner:
                 queues[job.serial].put(job.id)
             self._prune()
 
+    def submit_resume_rows(self, prepared: list[Job], on_delivery_error) -> None:
+        """All-or-terminal handoff for already claimed resume attempts."""
+        with self._lock:
+            queues = {job.serial: self._queue_for(job.serial) for job in prepared}
+            try:
+                for job in prepared:
+                    self.jobs[job.id] = job
+                    self.order.append(job.id)
+                self._prune()
+                for job in prepared:
+                    queues[job.serial].put(job.id)
+            except Exception:
+                try:
+                    on_delivery_error()
+                finally:
+                    for job in prepared:
+                        self.jobs.pop(job.id, None)
+                    ids = {job.id for job in prepared}
+                    self.order = deque(jid for jid in self.order if jid not in ids)
+                raise
+
     # ---------------------------------------------------------------- проба
     def submit_trial(self, scenario_key: str, serials: list[str], params: dict | None = None,
                      repeat: int = 1, trial_serial: str | None = None,
@@ -1492,9 +1513,12 @@ class Runner:
                             self._workers.pop(serial, None)
                         return
                 continue
-            job = self.jobs.get(job_id)
-            if job is None or job.status != QUEUED:
-                continue
+            # A resume batch can be rolled back while queue insertion fails.
+            # Its worker must not leave the delivery lock before that decision.
+            with self._lock:
+                job = self.jobs.get(job_id)
+                if job is None or job.status != QUEUED:
+                    continue
             try:
                 if job._package_service is not None:
                     with self._lock:

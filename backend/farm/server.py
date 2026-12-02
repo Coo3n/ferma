@@ -25,8 +25,14 @@ log = logging.getLogger("farm.server")
 async def lifespan(app: FastAPI):
     security.validate_network()
     from .resume import service as resume_service
-    resume_service.store.recover_interrupted()
+    from .devices.runner import runner
     registry.start()
+    try:
+        resume_service.recover_delivery(runner)
+    except Exception:
+        # A damaged ledger or queue must not take down unrelated farm work.
+        # No resume worker is issued unless its durable claim was restored.
+        log.exception("не удалось восстановить принятые продолжения")
     net.start()
     scheduler.start()
     log.info("ADB: %s", registry.adb_version)
