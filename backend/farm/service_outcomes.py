@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
+import re
 import sqlite3
 from typing import Literal
 
@@ -101,7 +102,8 @@ class OutcomeStore:
             db.commit()
         return {'inserted': inserted, 'duplicates': len(events) - inserted}
 
-    def list(self, serial: str, limit: int = PER_DEVICE) -> list[dict]:
+    def list(self, serial: str, limit: int = PER_DEVICE, *, include_binding: bool = False) -> list[dict]:
+        """The private binding is for server-side enrichment, never an API field."""
         if not isinstance(serial, str) or not serial or len(serial) > 256:
             raise OutcomeError('Некорректный телефон.')
         limit = max(1, min(PER_DEVICE, int(limit)))
@@ -109,11 +111,76 @@ class OutcomeStore:
             rows = db.execute('SELECT id, decided_at, outcome, job_key FROM outcomes WHERE device_key=? '
                               'ORDER BY decided_at DESC, id DESC LIMIT ?', (self._key(serial), limit)).fetchall()
             return [{'id': row['id'], 'decided_at': row['decided_at'], 'outcome': row['outcome'],
-                     'job_id_provided': row['job_key'] is not None} for row in rows]
+                     'job_id_provided': row['job_key'] is not None,
+                     **({'_job_key': row['job_key']} if include_binding else {})} for row in rows]
 
 
-def correlate(outcomes: list[dict], snapshots: list[dict], *, now: datetime | None = None) -> dict:
-    """Report temporal facts only. A matching snapshot does not explain a decision."""
+def _attempt_index(history):
+    """One bounded ledger read belongs to the caller; never consult latest records."""
+    index = {}
+    if not isinstance(history, dict) or history.get('storage_status') != 'available':
+        return index
+    for attempt in history.get('attempts', []):
+        # OutcomeEvent cannot reference non-ASCII legacy IDs. In particular an
+        # unrelated lone surrogate must not make hashing break every fact.
+        if (isinstance(attempt, dict) and isinstance(attempt.get('job_id'), str)
+                and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', attempt['job_id'])):
+            key = OutcomeStore._key(attempt['job_id'])
+            index.setdefault(key, []).append(attempt)
+    return index
+
+
+def _run_binding(outcome, serial, history, index):
+    result = {'state': 'not_provided', 'evidence': None}
+    if not outcome.get('job_id_provided'):
+        return result
+    result['state'] = 'unavailable'
+    if (not serial or not outcome.get('_job_key') or not isinstance(history, dict)
+            or history.get('storage_status') not in {'available', 'missing'}):
+        return result
+    candidates = index.get(outcome['_job_key'], [])
+    if not candidates:
+        result['state'] = 'not_retained'
+        return result
+    if len(candidates) != 1:
+        result['state'] = 'ambiguous'
+        return result
+    attempt = candidates[0]
+    if attempt.get('serial') != serial:
+        result['state'] = 'device_mismatch'
+        return result
+    if attempt.get('conflicting_delivery'):
+        result['state'] = 'conflicting'
+        return result
+    revision = attempt.get('execution_bundle_revision')
+    if not isinstance(revision, str) or re.fullmatch(r'[0-9a-f]{64}', revision) is None:
+        result['state'] = 'unversioned'
+        return result
+    # The ledger validates snapshot job/serial/bundle binding. environment_key
+    # exists only for complete, unchanged observations closed before completion.
+    environment = {'state': 'unknown', 'apps': []}
+    if attempt.get('environment_key'):
+        apps = []
+        for app in attempt.get('compatibility_environment', {}).get('apps', []):
+            before, after = app['before'], app['after']
+            apps.append({'package': app['package'],
+                **{field: before[field] for field in ('android', 'api', 'version_name', 'version_code',
+                    'system_locale', 'app_locale_override', 'language', 'language_source')},
+                'observed_before': before['observed_at'], 'observed_after': after['observed_at']})
+        if apps:
+            environment = {'state': 'observed', 'apps': apps}
+    return {'state': 'matched', 'evidence': {'scenario_key': attempt['scenario_key'],
+        'bundle_revision': revision, 'finished_at': attempt['finished_at'],
+        'outcome': attempt['outcome'], 'environment': environment}}
+
+
+def correlate(outcomes: list[dict], snapshots: list[dict], *, now: datetime | None = None,
+              serial: str | None = None, attempt_history: dict | None = None) -> dict:
+    """Keep exact execution references separate from temporal diagnostic context.
+
+The service decision and its supplied job reference remain imported claims.
+Neither a matching job nor a snapshot explains or authenticates that decision.
+"""
     del now  # Reserved for deterministic callers; matching depends only on event and snapshot times.
     candidates = []
     for snapshot in snapshots:
@@ -127,6 +194,7 @@ def correlate(outcomes: list[dict], snapshots: list[dict], *, now: datetime | No
         except (KeyError, TypeError, ValueError):
             continue
     facts = []
+    attempt_index = _attempt_index(attempt_history)
     for outcome in outcomes:
         try:
             decided_at = datetime.fromisoformat(outcome['decided_at'].replace('Z', '+00:00'))
@@ -145,12 +213,22 @@ def correlate(outcomes: list[dict], snapshots: list[dict], *, now: datetime | No
                 'summary': {key: summary.get(key) for key in ('measured', 'attention', 'unknown')},
             }
         facts.append({'id': outcome['id'], 'outcome': outcome['outcome'],
+                      'source': 'imported_claim',
                       'decided_at': outcome['decided_at'], 'job_id_provided': outcome['job_id_provided'],
                       'match_status': 'fresh_prior_snapshot' if match else 'no_fresh_prior_snapshot',
-                      'diagnostic': diagnostic})
+                      'diagnostic': diagnostic,
+                      'run_binding': _run_binding(outcome, serial, attempt_history, attempt_index)})
+    retention = (attempt_history or {}).get('retention', {})
+    storage = (attempt_history or {}).get('storage_status', 'not_requested')
+    if storage not in {'available', 'missing', 'unavailable', 'not_requested'}:
+        storage = 'unavailable'
     return {'facts': facts, 'hypotheses': [],
-            'coverage': {'outcomes': len(facts), 'matched': sum(row['diagnostic'] is not None for row in facts)},
-            'interpretation': 'Совпадение по времени не устанавливает причину решения сервиса.'}
+            'coverage': {'outcomes': len(facts), 'matched': sum(row['diagnostic'] is not None for row in facts),
+                         'exact_runs': sum(row['run_binding']['state'] == 'matched' for row in facts)},
+            'attempt_history': {'storage_status': storage, 'truncated': retention.get('truncated') is True,
+                                'history_reset': retention.get('history_reset') is True},
+            'interpretation': 'Исход и ссылка на запуск импортированы, их подлинность не проверена. '
+                              'Точная связь с запуском и близость замера по времени не устанавливают причину решения сервиса.'}
 
 
 def outcome_store() -> OutcomeStore:

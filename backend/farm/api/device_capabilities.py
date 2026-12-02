@@ -61,11 +61,15 @@ def capabilities(serial: str):
     if not device.online:
         _save(serial, error_code='offline')
         raise HTTPException(409, 'Телефон не в сети. Подключите его и повторите.')
+    connection = getattr(device, '_connection_token', None)
     try:
         snapshot = report.collect(serial)
     except report.CapabilityError as exc:
         _save(serial, error_code='read_error')
         raise HTTPException(503, str(exc)) from None
+    current = registry.get(serial)
+    if current is None or not current.online or getattr(current, '_connection_token', None) != connection:
+        raise HTTPException(409, 'Подключение изменилось во время проверки. Повторите проверку телефона.')
     snapshot['history'] = _save(serial, snapshot)
     return snapshot
 

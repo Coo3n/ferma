@@ -214,10 +214,12 @@
 #view-accounts .acc-bud-i { padding: var(--s1) var(--s2); background: var(--panel2); border-radius: var(--r1); }
 #view-accounts .acc-edit-error { margin: var(--s3) 0; font-size: var(--fs-2); color: var(--bad); overflow-wrap: anywhere; }
 #view-accounts .acc-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4); margin-top: var(--s4); padding-block: var(--s3); border-top: 1px solid var(--line); position: sticky; bottom: 0; z-index: 1; background: var(--panel); }
+#view-accounts .acc-editor-footer > .acc-edit-error { flex-basis: 100%; margin: 0; }
 #view-accounts #accDelete { flex: none; min-height: 40px; background: transparent; border-color: var(--line); color: var(--text2); }
 #view-accounts #accDelete:hover, #view-accounts #accDelete[data-armed] { color: var(--bad); border-color: var(--bad-line); background: var(--bad-dim); }
 #view-accounts .acc-save-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-left: auto; }
 #view-accounts #accSaveState { color: var(--dim); font-size: var(--fs-1); }
+#view-accounts .acc-status-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #view-accounts #accSave { min-height: 40px; padding-inline: var(--s4); }
 #view-accounts .acc-list-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--s5); min-height: 240px; text-align: center; color: var(--text2); }
 @media (min-width: 641px) {
@@ -292,6 +294,9 @@
     #view-accounts .acc-item-open { padding-block: var(--s3); }
     #view-accounts .acc-check { min-width: 44px; }
     #view-accounts .acc-editor-footer { margin-inline: calc(-1 * var(--s4)); padding-inline: var(--s4); }
+    #view-accounts .acc-save-actions:has(#accReset:not([hidden])) { display: grid; align-items: stretch; width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
+    #view-accounts .acc-save-actions > #accSaveState:not(.acc-status-sr) { grid-column: 1 / -1; }
+    #view-accounts #accReset { min-width: 0; white-space: normal; }
     #view-accounts .acc-form-grid { grid-template-columns: 1fr; }
     #view-accounts .acc-toolbar { padding-inline: var(--s3); gap: var(--s1); }
     #view-accounts .acc-toolbar .sp { display: none; }

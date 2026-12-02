@@ -2,7 +2,7 @@
    явного сохранения. Массовый выбор независим от открытого аккаунта. */
 
 const ACC = window.ACC = {items: [], platform: '', query: '', status: '', sel: new Set(),
-    active: '', drafts: new Map(), errors: new Map(), saving: new Set(), binding: new Set(),
+    active: '', prepareBlockedId: '', drafts: new Map(), errors: new Map(), saving: new Set(), binding: new Set(),
     revision: 0, proxyEditRevision: 0, loadSeq: 0, bulkBusy: false, bulkResult: null, newDraft: null, importDraft: null,
     newRequests: new Map(), importRequests: new Map(), expanded: new Set()};
 
@@ -250,16 +250,20 @@ function accDraftSet(field, value) {
 
 function accEditorFeedback() {
     const dirty = ACC.drafts.has(ACC.active), busy = ACC.saving.has(ACC.active) || ACC.binding.has(ACC.active) || ACC.bulkBusy;
+    if (!ACC.sel.has(ACC.prepareBlockedId) || !ACC.drafts.has(ACC.prepareBlockedId)) ACC.prepareBlockedId = '';
     $('btnAccAdd').className = dirty ? 'sm' : 'sm primary';
-    const error = ACC.errors.get(ACC.active) || '';
+    const prepareHint = ACC.prepareBlockedId === ACC.active && dirty && !ACC.errors.has(ACC.active);
+    const error = ACC.errors.get(ACC.active) || (prepareHint
+        ? 'Сохраните или отмените изменения этого аккаунта, затем снова нажмите «Подготовить сценарий».' : '');
     setText($('accSaveState'), busy ? t('accounts.saving') : dirty ? t('accounts.unsaved') : '');
+    $('accSaveState').className = prepareHint && !busy ? 'acc-status-sr' : '';
     setText($('accEditError'), error);
     $('accEditError').hidden = !error;
     $('accSave').disabled = busy || !dirty;
     $('accSave').title = busy ? t('accounts.saving') : !dirty ? t('accounts.no_changes') : '';
     $('accReset').hidden = !dirty;
     $('accReset').disabled = busy;
-    if ($('accDelete')) $('accDelete').disabled = busy;
+    if ($('accDelete')) { $('accDelete').disabled = busy; $('accDelete').hidden = dirty; }
     $('accEditFields').disabled = busy;
     $('accDetail').setAttribute('aria-busy', String(busy));
 }
@@ -280,6 +284,7 @@ function renderAccDetail(force = false) {
     if (!force && box.dataset.account === item.id && box.dataset.signature === signature) {
         setText($('accBoundName'), accDeviceName(item.serial) || t('accounts.ne_privyazan'));
         $('accOpenPhone').hidden = !item.serial || !accDevice(item.serial);
+        accEditorFeedback();
         return;
     }
     const focused = box.dataset.account === item.id
@@ -328,8 +333,8 @@ function renderAccDetail(force = false) {
         </details>
         </section>
       </fieldset>
-      <p id="accEditError" class="acc-edit-error" role="alert" hidden></p>
-      <footer class="acc-editor-footer"><button id="accDelete" type="button" class="sm danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
+      <footer class="acc-editor-footer"><p id="accEditError" class="acc-edit-error" role="alert" hidden></p>
+        <button id="accDelete" type="button" class="sm danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
         <div class="acc-save-actions"><span id="accSaveState" role="status"></span>
         <button id="accReset" type="button" onclick="accResetDetail(this)">${t('accounts.discard')}</button>
         <button class="primary" id="accSave" type="submit" aria-describedby="accSaveState">${t('accounts.save')}</button></div>
@@ -590,8 +595,25 @@ function accPrepareScenario() {
     if (!ACC.sel.size) return;
     if (ACC.bulkBusy || ACC.saving.size || ACC.binding.size)
         return toast('Дождитесь сохранения аккаунтов и привязок.', 'bad');
-    if ([...ACC.sel].some(id => ACC.drafts.has(id)))
-        return toast('У выбранных аккаунтов есть несохранённые изменения. Сохраните или отмените их перед подготовкой.', 'bad');
+    const dirtyId = [...ACC.sel].find(id => ACC.drafts.has(id));
+    if (dirtyId) {
+        if (!ACC.items.some(a => a.id === dirtyId))
+            return toast('Аккаунт с несохранёнными изменениями недоступен. Обновите список аккаунтов.', 'bad');
+        ACC.prepareBlockedId = dirtyId;
+        // Reveal only the blocking draft; never shrink or auto-submit the selected scope.
+        if (!accShownRows().some(a => a.id === dirtyId)) {
+            ACC.platform = ''; ACC.query = ''; ACC.status = '';
+            $('accSearch').value = '';
+            renderAccounts();
+        }
+        accOpen(dirtyId, true);
+        const draft = ACC.drafts.get(dirtyId);
+        const field = [...document.querySelectorAll('#accDetail [data-edit]')]
+            .find(el => Object.hasOwn(draft, el.dataset.edit));
+        (field || $('accSave'))?.focus();
+        return;
+    }
+    ACC.prepareBlockedId = '';
     const accountTargets = [...ACC.sel].map(id => {
         const item = ACC.items.find(a => a.id === id);
         return item ? {account_id: item.id, serial: item.serial || '', platform: item.platform || ''}

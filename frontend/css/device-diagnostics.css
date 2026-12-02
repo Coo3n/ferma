@@ -181,7 +181,7 @@
 .dd-outcomes-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
 .dd-outcomes-head h3,.dd-history>h3 { margin:0; font-size:var(--fs-3); line-height:1.4; }
 .dd-outcomes-head p,.dd-outcomes-head>span { margin:4px 0 0; color:var(--text2); font-size:var(--fs-2); }
-.dd-outcome-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto; align-items:end; gap:10px; margin:18px 0 0; }
+.dd-outcome-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.6fr) auto; align-items:end; gap:10px; margin:18px 0 0; }
 .dd-outcome-form label { display:grid; gap:6px; min-width:0; color:var(--text2); font-size:var(--fs-2); }
 .dd-outcome-form :is(select,input) { width:100%; min-width:0; min-height:38px; }
 .dd-outcome-form button { min-height:38px; white-space:nowrap; }
@@ -201,6 +201,7 @@
 @media (max-width:600px) {
  .dd-outcomes-head { display:block; }
  .dd-outcome-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .dd-outcome-form .dd-outcome-job { grid-column:1 / -1; }
  .dd-outcome-form button { grid-column:1 / -1; justify-self:start; }
  .dd-outcome-row { grid-template-columns:minmax(0,1fr); }
 }

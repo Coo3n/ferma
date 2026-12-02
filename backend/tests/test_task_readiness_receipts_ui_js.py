@@ -31,7 +31,11 @@ function resolveCheck(receipt,serials){pending.shift().resolve({receipt_id:recei
  pending.shift().reject(Error('response lost'));await task;
  state=open();assert.ok(state.pending);state.requirements.min_api='22';task=c.tpPrepareCommand('accept');assert.equal(JSON.stringify(requests.at(-1)),original,'recovery changed receipt/rules/command payload');
  pending.shift().resolve({package_id:pkg.package_id});await task;assert.equal(state.requirements.min_api,'33');assert.equal(state.requirements.apps[0].version_code,'900719925474099300001');assert.equal(state.pending,null);
- const acceptedHtml=c.tpRequirementsHtml(state);assert.ok(acceptedHtml.includes('Условия принятого пакета'));assert.ok(!acceptedHtml.includes('<input'));assert.ok(acceptedHtml.includes('Новый пакет'));
+ const acceptedHtml=c.tpRequirementsHtml(state);
+ assert.ok(acceptedHtml.includes('class="tp-requirements tp-requirements-accepted"'));
+ assert.ok(!/<(?:input|select|textarea)\b/.test(acceptedHtml),'accepted rules exposed editable controls');
+ assert.ok(acceptedHtml.includes(rules.apps[0].version_code));assert.ok(acceptedHtml.includes('<code>rules-rev</code>'));
+ assert.match(acceptedHtml,/<button\b[^>]*onclick="tpOpen\(TP\.package\.scenario\)"[^>]*>[^<]+<\/button>/,'missing explicit new preparation for this scenario');
  c.tpRequirementsEdit('min_api','1');c.tpRequirementsAdd();c.tpRequirementsRemove(0);assert.equal(c.tpRequirements(state).value.min_api,33);assert.equal(state.requirements.apps.length,1);
  state.requirements.min_api='1';task=c.tpPrepareCommand('start');assert.deepEqual(requests.at(-1).data.serials,['B']);assert.deepEqual(requests.at(-1).data.requirements,rules,'start used stale dialog draft');resolveCheck('receipt-start',['B']);await task;
  task=c.tpPrepareCommand('start');assert.equal(requests.at(-1).data.readiness_receipt_id,'receipt-start');assert.ok(!('requirements' in requests.at(-1).data),'start changed accepted rules');pending.shift().resolve({package_id:pkg.package_id});await task;
@@ -41,7 +45,8 @@ function resolveCheck(receipt,serials){pending.shift().resolve({receipt_id:recei
  await c.tpShow(pkg.package_id);state=c.window.TP;assert.equal(state.requirements.min_api,'33');assert.equal(c.tpReadinessScope(state,'start').requirements.apps[0].version_code,rules.apps[0].version_code);
  loaded={...pkg,requirements:null,requirements_revision:null};await c.tpRefresh();assert.equal(c.tpRequirements(state).value,null,'legacy package inherited stale draft rules');assert.equal(state.requirements.min_api,'');
  state=open();assert.equal(c.tpRequirements(state).value,null,'new package inherited immutable conditions');
- task=c.tpCheckReadiness('accept');pending.shift().resolve({receipt_id:null,receipt_saved:false,devices:{A:device(),B:device()}});await task;assert.ok(nodes.tpRoot.innerHTML.includes('сохранить её для истории пакета не удалось'));
+ task=c.tpCheckReadiness('accept');pending.shift().resolve({receipt_id:null,receipt_saved:false,devices:{A:device(),B:device()}});await task;
+ assert.match(nodes.tpRoot.innerHTML,/<p class="tp-readiness-meta">Проверка получена, но сохранить её для истории [^<]+ не удалось\.<\/p>/,'unsaved receipt must stay visible independently of product terminology');
  assert.ok(!c.tpLaunchButton(state,'accept','Launch').includes(' disabled'),'receipt failure became a launch gate');
  console.log('DONE');
 })().catch(e=>{console.error(e);process.exitCode=1});

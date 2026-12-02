@@ -96,3 +96,44 @@ def test_followup_root_does_not_inherit_horizontal_diff_utility():
                     display = match.group(1).strip()
     assert display == 'grid', f'Component root is overridden by later CSS: {display}'
     assert 'df' not in root_classes, 'Step-diff utility must not style follow-up dialog'
+
+
+def test_current_followup_advice_is_visible_without_revealing_old_advice():
+    root = Path(__file__).resolve().parents[2]
+    script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+let requests=0;
+const c={esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
+ api(){requests++},post(){requests++}};
+vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+function visible(html){let depth=0,out='';for(const token of html.match(/<[^>]+>|[^<]+/g)||[]){
+ if(/^<details[ >]/.test(token))depth++;else if(token==='</details>')depth--;else if(!depth)out+=token;
+}return out;}
+const before={id:'app:test',status:'mismatch',expected:'42',observed:'41',action:'Выберите окружение с versionCode 42.'};
+const observation=check=>({requirements_check:{checks:[check]}});
+const card={id:'card',serial:'B',baseline:observation(before),rechecks:[]};
+let html=c.dfEntryHtml({card});
+assert.ok(visible(html).includes(before.action),'baseline advice requires opening details');
+const after={...before,status:'unknown',observed:null,action:'Проверьте установку приложения и повторите измерение.'};
+const latest={observation:observation(after),changes:[{id:before.id,before,after,status:'unknown'}]};
+card.rechecks=[latest];html=c.dfEntryHtml({card});
+assert.ok(visible(html).includes(after.action),'latest unknown advice is hidden');
+assert.ok(!visible(html).includes(before.action),'old baseline advice looks current');
+assert.ok(visible(html).includes('Не хватает данных'));
+assert.equal((html.match(/<button\b/g)||[]).length,1,'advice introduced another action');
+const resolved={...after,status:'matched',observed:'42',action:'Версия совпала; допуск не проверен.'};
+card.rechecks.push({observation:observation(resolved),changes:[{before:after,after:resolved,status:'confirmed'}]});
+html=c.dfEntryHtml({card});
+assert.ok(visible(html).includes('Теперь подтверждено'));
+assert.ok(!visible(html).includes(after.action),'previous unknown advice looks current after resolution');
+assert.ok(!visible(html).includes('Дальше:'),'matched check advertises a repair');
+assert.ok(html.includes(resolved.action),'matched caveat disappeared from evidence details');
+card.rechecks=[{...latest,changes:[{before,after:{...before,action:'Проверьте <script>bad</script>'},status:'remaining'}]}];
+html=c.dfEntryHtml({card});assert.ok(visible(html).includes('Проверьте &lt;script>bad&lt;/script>'));assert.ok(!html.includes('<script>'));
+for(const action of [undefined,null,'','   ',{unsafe:'object'}]){
+ card.rechecks=[];card.baseline=observation({...before,action});assert.ok(!visible(c.dfCardHtml(card)).includes('Дальше:'));
+}
+assert.equal(requests,0,'rendering advice triggered I/O');
+'''
+    result = subprocess.run([require_node(), '-e', script, str(root/'frontend/js/diagnostic-followups.js')], capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr

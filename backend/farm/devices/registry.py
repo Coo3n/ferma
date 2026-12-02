@@ -5,6 +5,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -67,6 +68,8 @@ class Device:
     power_observation_error: str = ""
     power_observed_at: float | None = None
     _power_known_fields: tuple[str, ...] = ()
+    _connection_token: str = field(default_factory=lambda: uuid.uuid4().hex)
+    _transport_id: str = ""
 
     @property
     def online(self) -> bool:
@@ -141,6 +144,8 @@ class Device:
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop('_power_known_fields', None)
+        d.pop('_connection_token', None)
+        d.pop('_transport_id', None)
         d["online"] = self.online
         d["available"] = self.available
         d["name"] = self.name
@@ -343,6 +348,13 @@ class Registry:
                     self._devices[a.serial] = d
                     log.info("новое устройство: %s (%s)", a.serial, a.state)
                 was_online = d.online
+                transport_id = a.props.get('transport_id', '')
+                if d.state != a.state or d._transport_id != transport_id:
+                    # A reconnect may happen entirely between readiness requests.
+                    # A changed ADB transport ID catches some reconnects with no
+                    # offline poll; IDs may be reused after an ADB server restart.
+                    d._connection_token = uuid.uuid4().hex
+                d._transport_id = transport_id
                 d.state = a.state
                 d.last_seen = now
                 if a.props.get("model"):
@@ -370,6 +382,7 @@ class Registry:
                 if serial not in seen and d.state != "offline":
                     log.warning("устройство пропало: %s", serial)
                     d.state = "offline"
+                    d._connection_token = uuid.uuid4().hex
                     # busy_job не трогаем: задача ещё идёт (или падает) и
                     # сама освободит телефон в finally runner'а. Сброс здесь
                     # делал вернувшийся телефон «свободным» посреди задачи.

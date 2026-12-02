@@ -13,14 +13,18 @@ function dfStatus(status) {
     return ({matched:'Условия совпали',mismatch:'Есть расхождения',unknown:'Не хватает данных',not_configured:'Условия не заданы'})[status] || 'Не хватает данных';
 }
 function dfTime(value) {return typeof tpReadinessTime==='function'?tpReadinessTime(value):String(value || 'Время неизвестно');}
-function dfObservationHtml(observation,compact=false) {
-    return (observation?.requirements_check?.checks || []).map(check=>`<div class="df-check"><strong>${esc(dfLabel(check.id))}</strong><p>Ожидалось: ${esc(dfValue(check.expected))} · Измерено: ${esc(dfValue(check.observed))}</p><small>${esc(dfStatus(check.status))}${compact?'':` · ${esc(dfTime(check.observed_at))} · ${esc(check.method || 'Способ неизвестен')}`}</small></div>`).join('') || '<p>Сравнение условий недоступно.</p>';
+function dfNextStepHtml(check) {
+    return ['mismatch','unknown'].includes(check?.status) && typeof check.action==='string' && check.action.trim()
+        ? `<p class="df-next-step"><strong>Дальше:</strong> ${esc(check.action)}</p>` : '';
 }
-function dfChangesHtml(check) {
+function dfObservationHtml(observation,compact=false) {
+    return (observation?.requirements_check?.checks || []).map(check=>`<div class="df-check"><strong>${esc(dfLabel(check.id))}</strong><p>Ожидалось: ${esc(dfValue(check.expected))} · Измерено: ${esc(dfValue(check.observed))}</p><small>${esc(dfStatus(check.status))}${compact?'':` · ${esc(dfTime(check.observed_at))} · ${esc(check.method || 'Способ неизвестен')}`}</small>${compact?dfNextStepHtml(check):''}</div>`).join('') || '<p>Сравнение условий недоступно.</p>';
+}
+function dfChangesHtml(check,current=true) {
     return (check.changes || []).map(change=>{
-        const matched=change.after?.status==='matched';
+        const matched=change.after?.status==='matched',nextStep=current?dfNextStepHtml(change.after):'';
         const label=matched && change.status==='resolved' && change.before?.status==='mismatch'?'Расхождение устранено':matched && ['resolved','confirmed'].includes(change.status) && change.before?.status==='unknown'?'Теперь подтверждено':change.status==='remaining'?'Расхождение сохраняется':change.status==='unknown'?'Не хватает данных':'Без изменений';
-        return `<div class="df-check"><strong>${esc(dfLabel(change.id || change.after?.id))}</strong><p class="df-comparison">${esc(dfValue(change.before?.observed))} → ${esc(dfValue(change.after?.observed))}</p><p class="df-assessment">${label}</p><details><summary>Когда и как проверено</summary><p>Ожидается: ${esc(dfValue(change.after?.expected))}</p><p>Было: ${esc(dfTime(change.before?.observed_at))} · ${esc(change.before?.method || 'Способ неизвестен')}</p><p>Измерено: ${esc(dfTime(change.after?.observed_at))} · ${esc(change.after?.method || 'Способ неизвестен')}</p>${change.after?.action?`<p>${esc(change.after.action)}</p>`:''}</details></div>`;
+        return `<div class="df-check"><strong>${esc(dfLabel(change.id || change.after?.id))}</strong><p class="df-comparison">${esc(dfValue(change.before?.observed))} → ${esc(dfValue(change.after?.observed))}</p><p class="df-assessment">${label}</p>${nextStep}<details><summary>Когда и как проверено</summary><p>Ожидается: ${esc(dfValue(change.after?.expected))}</p><p>Было: ${esc(dfTime(change.before?.observed_at))} · ${esc(change.before?.method || 'Способ неизвестен')}</p><p>Измерено: ${esc(dfTime(change.after?.observed_at))} · ${esc(change.after?.method || 'Способ неизвестен')}</p>${!nextStep && change.after?.action?`<p>${esc(change.after.action)}</p>`:''}</details></div>`;
     }).join('') || '<p>Не хватает данных для сравнения.</p>';
 }
 function dfCardHtml(card) {
@@ -28,7 +32,7 @@ function dfCardHtml(card) {
     return `<div class="df-card"><div class="df-card-heading"><strong>${esc(card.device_name || card.serial)}</strong><span class="df-meta">Исторические измерения</span></div>
       ${latest?`${latest.observation?.error?`<p class="tp-error">${esc(latest.observation.error.message || 'Измерение недоступно')}</p>`:''}${dfChangesHtml(latest)}`:dfObservationHtml(card.baseline,true)}
       <details class="df-reference"><summary>Исходная проверка и условия</summary><p class="df-meta">Телефон: ${esc(card.serial)}. Исходная проверка: ${esc(dfTime(card.baseline?.checked_at))}.${latest?` Перепроверено: ${esc(dfTime(latest.checked_at))}.`:''}</p><p class="df-meta">Условия сохранены; это не новая проверка перед запуском.</p>${dfObservationHtml(card.baseline)}<p class="df-meta">Версия условий: ${esc(card.requirements_revision || 'неизвестна')}</p></details>
-      ${checks.length>1?`<details><summary>Предыдущие перепроверки · ${checks.length-1}</summary>${checks.slice(0,-1).reverse().map(check=>`<section><p>${esc(dfTime(check.checked_at))}</p>${dfChangesHtml(check)}</section>`).join('')}</details>`:''}</div>`;
+      ${checks.length>1?`<details><summary>Предыдущие перепроверки · ${checks.length-1}</summary>${checks.slice(0,-1).reverse().map(check=>`<section><p>${esc(dfTime(check.checked_at))}</p>${dfChangesHtml(check,false)}</section>`).join('')}</details>`:''}</div>`;
 }
 function dfRestorePending(entry,fromGet=false) {
     if(!entry.card)return;

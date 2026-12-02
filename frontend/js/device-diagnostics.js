@@ -128,15 +128,78 @@ function ddLabHtml(view){
 function ddOutcomeLocalNow(){
     const now=new Date();return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
+function ddOutcomeDraftInput(form){
+    const view=DD_VIEW;
+    if(!ddViewCurrent(view)||view.outcomeBusy||!view.root.contains(form))return;
+    view.outcomeDraft={outcome:form.elements.outcome.value,decided_at:form.elements.decided_at.value,
+      job_id:form.elements.job_id?.value||''};
+}
+function ddOutcomeRender(view){
+    if(ddViewCurrent(view)&&view.tab==='history')ddViewRender(view);
+}
+async function ddOutcomeJobsLoad(view){
+    if(!ddViewCurrent(view))return;
+    const seq=view.outcomeJobsSequence=(view.outcomeJobsSequence||0)+1;
+    view.outcomeJobsLoading=true;view.outcomeJobsLoaded=false;view.outcomeJobsError='';
+    view.outcomeJobs=[];view.outcomeJobsSerial='';ddOutcomeRender(view);
+    try{
+        const data=await api('/api/jobs?serial='+encodeURIComponent(view.serial)+'&limit=20');
+        if(!ddViewCurrent(view)||seq!==view.outcomeJobsSequence)return;
+        if(!Array.isArray(data))throw Error('Не удалось прочитать список запусков.');
+        const candidates=data.slice(0,20).filter(job=>job&&job.serial===view.serial&&
+          typeof job.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(job.id)&&
+          ['passed','failed','cancelled'].includes(job.status)&&Number.isFinite(job.finished_at)&&job.finished_at>0);
+        const counts=new Map();for(const job of candidates)counts.set(job.id,(counts.get(job.id)||0)+1);
+        // Keep only display/identity fields; params and logs never enter this form's cache.
+        view.outcomeJobs=candidates.filter(job=>counts.get(job.id)===1).map(job=>({id:job.id,serial:job.serial,
+          status:job.status,finished_at:job.finished_at,scenario_name:String(job.scenario_name||'Запуск').slice(0,80)}));
+        view.outcomeJobsSerial=view.serial;view.outcomeJobsLoaded=true;
+    }catch(error){if(ddViewCurrent(view)&&seq===view.outcomeJobsSequence)view.outcomeJobsError=error.message||'Запуски недоступны.';}
+    finally{if(seq===view.outcomeJobsSequence){view.outcomeJobsLoading=false;ddOutcomeRender(view);}}
+}
 function ddOutcomeCount(n,one,few,many){
     const value=Number(n);if(!Number.isFinite(value)||value<0)return '';
     const last=value%10,lastTwo=value%100;
     return `${value} ${last===1&&lastTwo!==11?one:last>=2&&last<=4&&!(lastTwo>=12&&lastTwo<=14)?few:many}`;
 }
+function ddOutcomeRunHtml(fact){
+    const binding=fact.run_binding;
+    if(!binding||binding.state==='not_provided')return '';
+    const messages={not_retained:'Указанный запуск не найден в сохранённой истории. Она ограничена по объёму.',
+      unavailable:'История запусков недоступна. Обновите историю позже.',
+      device_mismatch:'Указанный запуск принадлежит другому телефону.',
+      ambiguous:'Указанный запуск нельзя определить однозначно.',
+      conflicting:'Сохранённые сведения о запуске противоречивы.',
+      unversioned:'Запуск найден, версия не сохранена.'};
+    if(binding.state!=='matched'||!binding.evidence){
+        return `<small>${esc(messages[binding.state]||'Связь с запуском не подтверждена.')}</small>`;
+    }
+    const evidence=binding.evidence,environment=evidence.environment||{};
+    const short=value=>{const text=String(value??'');return text.length>32?text.slice(0,32)+'…':text;};
+    const versions=environment.state==='observed'&&Array.isArray(environment.apps)?environment.apps.map(app=>
+      `${short(app.package)}: версия ${short(app.version_code)} · Android ${short(app.android)} · язык ${short(app.language)}`).join('; '):'';
+    return `<small>Указанный запуск найден · версия сценария ${esc(String(evidence.bundle_revision||'').slice(0,12))}</small>
+      <small>${versions?'Сохранённая среда запуска: '+esc(versions):'Среда этого запуска не подтверждена.'}</small>`;
+}
 function ddOutcomeHtml(view){
     const facts=Array.isArray(view.outcomeReport?.facts)?view.outcomeReport.facts:[];
     const draft=view.outcomeDraft||{outcome:'allow',decided_at:ddOutcomeLocalNow()};
     const labels={allow:'Допущен',challenge:'Запрошена проверка',deny:'Отклонён'};
+    const jobs=view.outcomeJobsSerial===view.serial&&Array.isArray(view.outcomeJobs)?view.outcomeJobs:[];
+    const selectedJob=draft.job_id||'',missingChoice=selectedJob&&!jobs.some(job=>job.id===selectedJob);
+    const choices=jobs.map(job=>({job,label:`${job.scenario_name} · ${new Date(job.finished_at*1000).toLocaleString('ru-RU')}`}));
+    const jobOptions=choices.map(({job,label})=>{
+        const same=choices.filter(choice=>choice.label===label);
+        if(same.length>1){
+            let suffix=job.id.slice(-8);
+            if(same.some(choice=>choice.job.id!==job.id&&choice.job.id.slice(-8)===suffix))suffix=job.id;
+            label+=' · #'+suffix;
+        }
+        return `<option value="${esc(job.id)}"${job.id===selectedJob?' selected':''}>${esc(label)}</option>`;
+    }).join('');
+    const jobsStatus=view.outcomeJobsLoading?'Загружаю последние запуски…':view.outcomeJobsError?
+      `Список запусков недоступен: ${esc(view.outcomeJobsError)} <button type="button" class="sm" onclick="ddOutcomeJobsLoad(DD_VIEW)">Повторить загрузку</button>`:
+      view.outcomeJobsLoaded&&!jobs.length?'Завершённых запусков в текущем списке нет. Можно без привязки.':'';
     const rows=facts.slice(0,10).map(fact=>{
         const label=Object.hasOwn(labels,fact.outcome)?labels[fact.outcome]:'Неизвестный исход';
         const matched=fact.match_status==='fresh_prior_snapshot'&&fact.diagnostic;
@@ -144,40 +207,48 @@ function ddOutcomeHtml(view){
         const counts=matched?[ddOutcomeCount(summary.measured,'измерение','измерения','измерений'),ddOutcomeCount(summary.attention,'замечание','замечания','замечаний'),ddOutcomeCount(summary.unknown,'без данных','без данных','без данных')].filter(Boolean).join(' · '):'';
         const age=Number(fact.diagnostic?.age_seconds);
         const detail=matched?`Замер до решения${Number.isFinite(age)?` за ${Math.max(0,Math.round(age/60))} мин`:''}${counts?` · ${counts}`:''}`:'Нет замера до решения за последние 24 часа';
-        return `<li class="dd-outcome-row"><span class="dd-outcome-state dd-outcome-${Object.hasOwn(labels,fact.outcome)?fact.outcome:'unknown'}">Указано: ${esc(label)}</span><time>${esc(devCapabilityTime(fact.decided_at))}</time><small>${esc(detail)}</small></li>`;
+        return `<li class="dd-outcome-row"><span class="dd-outcome-state dd-outcome-${Object.hasOwn(labels,fact.outcome)?fact.outcome:'unknown'}">Указано: ${esc(label)}</span><time>${esc(devCapabilityTime(fact.decided_at))}</time>${ddOutcomeRunHtml(fact)}<small>${esc(detail)}</small></li>`;
     }).join('');
     return `<section class="dd-outcomes" aria-labelledby="ddOutcomesTitle"><div class="dd-outcomes-head"><div><h3 id="ddOutcomesTitle">Исходы вашего сервиса</h3><p>Укажите полученный ответ. Ферма не проверяет его подлинность.</p></div></div>
-      <form class="dd-outcome-form" onsubmit="ddOutcomeSave(event)"><label>Исход<select name="outcome" required>${Object.entries(labels).map(([id,label])=>`<option value="${id}"${draft.outcome===id?' selected':''}>${label}</option>`).join('')}</select></label><label>Когда получен<input name="decided_at" type="datetime-local" value="${esc(draft.decided_at)}" required></label><button type="submit" class="sm" ${view.outcomeBusy?'disabled':''}>${view.outcomeBusy?'Сохраняю…':'Записать исход'}</button></form>
+      <form class="dd-outcome-form" onsubmit="ddOutcomeSave(event)" oninput="ddOutcomeDraftInput(this)" onchange="ddOutcomeDraftInput(this)"><label>Исход<select name="outcome" required ${view.outcomeBusy?'disabled':''}>${Object.entries(labels).map(([id,label])=>`<option value="${id}"${draft.outcome===id?' selected':''}>${label}</option>`).join('')}</select></label><label>Когда получен<input name="decided_at" type="datetime-local" value="${esc(draft.decided_at)}" required ${view.outcomeBusy?'disabled':''}></label>
+      <label class="dd-outcome-job">Запуск (необязательно)<select name="job_id" aria-describedby="ddOutcomeJobsStatus" ${view.outcomeBusy?'disabled':''}><option value=""${!selectedJob?' selected':''}>Без привязки</option>${missingChoice?`<option value="${esc(selectedJob)}" selected disabled>Выбранный запуск недоступен</option>`:''}${jobOptions}</select></label>
+      <button type="submit" class="sm" ${view.outcomeBusy?'disabled':''}>${view.outcomeBusy?'Сохраняю…':'Записать исход'}</button></form>
+      <p class="dd-outcome-status" id="ddOutcomeJobsStatus" role="status" ${jobsStatus?'':'hidden'}>${jobsStatus}</p>
       ${view.outcomeLoading?'<p class="dd-outcome-status" role="status">Загружаю решения…</p>':''}${view.outcomeError?`<p class="dd-outcome-error" role="alert">${esc(view.outcomeError)}</p>`:''}
-      ${rows?`<ul class="dd-outcome-list">${rows}</ul>`:!view.outcomeLoading?'<p class="dd-outcome-status">Решений пока нет.</p>':''}
-      <p class="dd-outcome-caveat">Причина решения не установлена. Близкий по времени замер показывает состояние телефона, но не объясняет ответ сервиса.</p></section>`;
+      ${rows?`<ul class="dd-outcome-list">${rows}</ul>`:!view.outcomeLoading&&!view.outcomeError?'<p class="dd-outcome-status">Решений пока нет.</p>':''}
+      <p class="dd-outcome-caveat">Причина решения не установлена. Указанная связь с запуском и близкий по времени замер не подтверждают подлинность ответа сервиса и не объясняют его.</p></section>`;
 }
 async function ddOutcomeLoad(view){
     if(!ddViewCurrent(view))return;
-    const seq=++view.outcomeSequence;view.outcomeLoading=true;view.outcomeError='';ddViewRender(view);
+    const seq=++view.outcomeSequence;view.outcomeLoading=true;view.outcomeError='';ddOutcomeRender(view);
     try{
         const data=await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/service-outcomes');
         if(ddViewCurrent(view)&&seq===view.outcomeSequence)view.outcomeReport=data;
     }catch(error){if(ddViewCurrent(view)&&seq===view.outcomeSequence)view.outcomeError=error.message||'Решения недоступны.';}
-    finally{if(seq===view.outcomeSequence){view.outcomeLoading=false;if(ddViewCurrent(view))ddViewRender(view);}}
+    finally{if(seq===view.outcomeSequence){view.outcomeLoading=false;ddOutcomeRender(view);}}
 }
 async function ddOutcomeSave(event){
     event.preventDefault();
     const view=DD_VIEW,form=event.currentTarget;
-    if(!ddViewCurrent(view)||view.outcomeBusy||!form.reportValidity())return;
-    const outcome=form.elements.outcome.value,raw=form.elements.decided_at.value;
-    view.outcomeDraft={outcome,decided_at:raw};
+    if(!ddViewCurrent(view)||!view.root.contains(form)||view.outcomeBusy||!form.reportValidity())return;
+    const outcome=form.elements.outcome.value,raw=form.elements.decided_at.value,jobId=form.elements.job_id?.value||'';
+    view.outcomeDraft={outcome,decided_at:raw,job_id:jobId};
     const date=new Date(raw);
     if(!['allow','challenge','deny'].includes(outcome)||!raw||!Number.isFinite(date.getTime())){
-        view.outcomeError='Укажите исход и точное время решения.';ddViewRender(view);return;
+        view.outcomeError='Укажите исход и точное время решения.';ddOutcomeRender(view);return;
     }
-    ++view.outcomeSequence;view.outcomeBusy=true;view.outcomeError='';ddViewRender(view);
+    if(jobId&&(!view.outcomeJobsLoaded||view.outcomeJobsLoading||view.outcomeJobsError||
+      view.outcomeJobsSerial!==view.serial||!/^[A-Za-z0-9_-]{1,128}$/.test(jobId)||
+      !view.outcomeJobs?.some(job=>job.id===jobId&&job.serial===view.serial&&['passed','failed','cancelled'].includes(job.status)))){
+        view.outcomeError='Выберите доступный запуск этого телефона или «Без привязки».';ddOutcomeRender(view);return;
+    }
+    ++view.outcomeSequence;view.outcomeBusy=true;view.outcomeError='';ddOutcomeRender(view);
     try{
         await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/service-outcomes',{
-            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:[{outcome,decided_at:date.toISOString()}]})});
-        if(ddViewCurrent(view)){view.outcomeDraft={outcome:'allow',decided_at:ddOutcomeLocalNow()};await ddOutcomeLoad(view);}
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:[{outcome,decided_at:date.toISOString(),...(jobId?{job_id:jobId}:{})}]})});
+        if(ddViewCurrent(view)){view.outcomeDraft={outcome:'allow',decided_at:ddOutcomeLocalNow(),job_id:''};await ddOutcomeLoad(view);}
     }catch(error){if(ddViewCurrent(view))view.outcomeError=error.message||'Исход не сохранён.';}
-    finally{view.outcomeBusy=false;if(ddViewCurrent(view))ddViewRender(view);}
+    finally{view.outcomeBusy=false;ddOutcomeRender(view);}
 }
 function ddViewRender(view){
     if(!ddViewCurrent(view))return;
@@ -202,7 +273,7 @@ async function ddViewHistory(view){
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.error=error.message||'История недоступна.';}
     finally{if(ddViewCurrent(view)&&seq===view.sequence){view.loading=false;ddViewRender(view);if(view.tab==='session'&&!view.verificationLoaded)ddVerificationLoad(view);}}
 }
-function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name))return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history')ddOutcomeLoad(view);}
+function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name))return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history'){ddOutcomeLoad(view);if(!view.outcomeJobsLoaded&&!view.outcomeJobsLoading)ddOutcomeJobsLoad(view);}}
 function ddViewTabKey(event){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=Object.keys(DD_TABS),i=tabs.indexOf(DD_VIEW?.tab);ddViewTab(tabs[event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length]);}
 function ddViewRetry(){const view=DD_VIEW;if(ddViewCurrent(view)&&!view.busy)return view.retryAction==='run'?ddViewRun():ddViewHistory(view);}
 async function ddViewRun(){

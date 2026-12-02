@@ -24,6 +24,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _connection(device):
+    # Real registry entries carry an opaque token. Legacy providers may return
+    # a fresh value object on each read; identity is not a connection signal.
+    return getattr(device, '_connection_token', None)
+
+
 def _error(code: str, *, history: dict | None = None) -> dict:
     messages = {
         'offline': 'Телефон не в сети. Подключите его и повторите проверку.',
@@ -54,10 +60,11 @@ class ReadinessChecker:
         # retaining every historical observation in this long-lived checker.
         self._invalidated: weakref.WeakSet[Future] = weakref.WeakSet()
         self._observations: weakref.WeakKeyDictionary[Future, str] = weakref.WeakKeyDictionary()
-        self._cache: OrderedDict[tuple[str, tuple[str, ...]], tuple[float, dict]] = OrderedDict()
+        self._connections = weakref.WeakKeyDictionary()
+        self._cache: OrderedDict[tuple[str, tuple[str, ...]], tuple[float, dict, object]] = OrderedDict()
         self._clock = time.monotonic
 
-    def _observe(self, serial: str, deadline: float, save, packages: tuple[str, ...] = ()) -> tuple[float, dict]:
+    def _observe(self, serial: str, deadline: float, save, packages: tuple[str, ...], connection) -> tuple[float, dict]:
         started = self._clock()
         observation_started_at = _now()
         if started >= deadline:
@@ -67,16 +74,18 @@ class ReadinessChecker:
             return started, _error('not_found')
         if not device.online:
             return started, _error('offline', history=save(serial, error_code='offline'))
+        if _connection(device) != connection:
+            return started, _error('connection_changed')
         try:
             snapshot = capabilities.collect(serial)
         except Exception:
             # No transport stderr, serials, paths or unexpected exception text.
-            result = _error('read_error', history=save(serial, error_code='read_error'))
+            result = _error('read_error')
         else:
             result = {
                 'status': 'measured' if snapshot['status'] == 'complete' else 'partial',
                 'checked_at': snapshot['checked_at'], 'report': snapshot, 'error': None,
-                'history': save(serial, snapshot), 'cached': False,
+                'cached': False,
             }
         if packages:
             remaining = deadline - self._clock()
@@ -91,6 +100,14 @@ class ReadinessChecker:
                     result['_app_error'] = 'read_error'
             else:
                 result['_app_error'] = 'timeout'
+        current = registry.get(serial)
+        if current is None or not current.online:
+            return started, _error('not_found' if current is None else 'offline')
+        if _connection(current) != connection:
+            # Do not persist a profile assembled across separate connections.
+            return started, _error('connection_changed')
+        result['history'] = (save(serial, result['report']) if result.get('report') is not None
+                             else save(serial, error_code='read_error'))
         result['observation_started_at'] = observation_started_at
         return started, result
 
@@ -99,13 +116,15 @@ class ReadinessChecker:
             device = registry.get(key[0])
             if device is None or not device.online:
                 self._invalidate(key[0])
+            elif self._connections.get(future) != _connection(device):
+                self._invalidated.add(future)
             if self._inflight.get(key) is future:
                 del self._inflight[key]
             if future in self._invalidated or future.cancelled() or future.exception() is not None:
                 return
             started, result = future.result()
             if result['status'] in {'measured', 'partial'} and self._clock() - started < CACHE_SECONDS:
-                self._cache[key] = (started, deepcopy(result))
+                self._cache[key] = (started, deepcopy(result), self._connections[future])
                 self._cache.move_to_end(key)
                 while len(self._cache) > MAX_DEVICES:
                     self._cache.popitem(last=False)
@@ -139,8 +158,9 @@ class ReadinessChecker:
                 history = {'saved': False, 'error_code': 'storage_unavailable'}
             return self._resolved(_error('offline', history=history))
         with self._lock:
+            connection = _connection(device)
             cached = self._cache.get(key)
-            if force or (cached and self._clock() - cached[0] >= CACHE_SECONDS):
+            if force or (cached and (self._clock() - cached[0] >= CACHE_SECONDS or cached[2] != connection)):
                 self._cache.pop(key, None)
                 cached = None
             if not force and cached:
@@ -149,16 +169,20 @@ class ReadinessChecker:
                 self._cache.move_to_end(key)
                 future = self._resolved(result, cached[0])
                 self._observations[future] = serial
+                self._connections[future] = connection
                 return future
             if key in self._inflight:
-                if self._inflight[key] in self._invalidated:
+                if (self._inflight[key] in self._invalidated
+                        or self._connections.get(self._inflight[key]) != connection):
+                    self._invalidated.add(self._inflight[key])
                     return self._resolved(_error('connection_changed'))
                 return self._inflight[key]
             if len(self._inflight) >= MAX_DEVICES:
                 return self._resolved(_error('busy'))
-            future = self._pool.submit(self._observe, serial, deadline, save, packages)
+            future = self._pool.submit(self._observe, serial, deadline, save, packages, connection)
             self._inflight[key] = future
             self._observations[future] = serial
+            self._connections[future] = connection
             future.add_done_callback(lambda completed: self._finished(key, completed))
             return future
 
@@ -195,7 +219,9 @@ class ReadinessChecker:
                 if device is None or not device.online:
                     self._invalidate(serial)
                     item = _error('not_found' if device is None else 'offline', history=item.get('history'))
-                elif futures[serial] in self._invalidated:
+                elif (futures[serial] in self._invalidated or
+                      (futures[serial] in self._connections and
+                       self._connections[futures[serial]] != _connection(device))):
                     item = _error('connection_changed', history=item.get('history'))
                 devices[serial] = item
             apps = item.pop('_app_observations', {})

@@ -1,7 +1,7 @@
 """Import explicit decisions from tests of an owned service; no device actions."""
 from fastapi import APIRouter, HTTPException
 
-from .. import device_diagnostics, service_outcomes
+from .. import device_diagnostics, service_outcomes, run_attempt_ledger
 from ..capability_history import HistoryError
 from ..devices import registry
 from ..service_outcomes import OutcomeBatch, OutcomeError
@@ -28,8 +28,9 @@ def import_decisions(serial: str, body: OutcomeBatch):
 def report(serial: str):
     _known(serial)
     try:
-        events = service_outcomes.outcome_store().list(serial)
+        events = service_outcomes.outcome_store().list(serial, include_binding=True)
         snapshots = device_diagnostics.history_store().list(serial, 100)
     except (OutcomeError, HistoryError):
         raise HTTPException(503, 'Локальная история исходов или диагностики недоступна.') from None
-    return service_outcomes.correlate(events, snapshots)
+    attempts = run_attempt_ledger.read() if any(event['job_id_provided'] for event in events) else None
+    return service_outcomes.correlate(events, snapshots, serial=serial, attempt_history=attempts)

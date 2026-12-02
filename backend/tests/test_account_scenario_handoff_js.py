@@ -29,6 +29,7 @@ def test_selection_saved_projection_and_pending_guards():
 A.items=[{id:'one',serial:'A',platform:'vk',login:'PRIVATE',password:'SECRET'},{id:'two',serial:'B',platform:'vk'},{id:'three',serial:'A',platform:'vk'}];
 A.sel=new Set(['one','two','three','missing']);A.query='one';
 c.openRunDialog=opts=>calls.push(opts);
+c.accOpen=id=>{A.active=id};c.renderAccounts=()=>{};
 assert.equal(typeof c.accPrepareScenario,'function','selection has no preparation action');
 c.accPrepareScenario();
 assert.deepEqual(JSON.parse(JSON.stringify(calls[0].accountTargets)),[{account_id:'one',serial:'A',platform:'vk'},{account_id:'two',serial:'B',platform:'vk'},{account_id:'three',serial:'A',platform:'vk'},{account_id:'missing',serial:'',platform:'',missing:true}]);
@@ -37,6 +38,57 @@ A.drafts.set('one',{platform:'tg'});c.accPrepareScenario();assert.equal(calls.le
 for(const key of ['saving','binding']){A[key].add('one');c.accPrepareScenario();A[key].clear();assert.equal(calls.length,1);}
 A.bulkBusy=true;c.accPrepareScenario();assert.equal(calls.length,1);A.bulkBusy=false;
 assert.equal(A.sel.size,4);console.log('DONE');
+''')
+
+
+def test_dirty_selection_recovery_opens_only_blocker_and_preserves_exact_scope():
+    run_js(r'''
+A.items=[{id:'one',serial:'A',platform:'vk',login:'alice'},
+ {id:'two',serial:'B',platform:'vk',login:'bob'}];
+A.sel=new Set(['one','two']);A.active='two';A.query='bob';nodes.accSearch.value='bob';
+A.drafts.set('one',{login:'alice edited'});A.drafts.set('two',{note:'bob draft'});
+let renders=0,opened=[],focused=[];
+c.renderAccounts=()=>{renders++};c.accOpen=(id,user)=>{A.active=id;A.opened=user;opened.push(id);c.accEditorFeedback()};
+const fields=['login','note'].map(edit=>({dataset:{edit},focus:()=>focused.push(edit)}));
+c.document.querySelectorAll=()=>fields;
+c.openRunDialog=opts=>calls.push(opts);
+c.accPrepareScenario();
+assert.deepEqual(opened,['one']);assert.equal(A.opened,true);assert.equal(renders,1);
+assert.equal(A.query,'');assert.equal(nodes.accSearch.value,'');assert.deepEqual([...A.sel],['one','two']);
+assert.equal(A.drafts.get('one').login,'alice edited');assert.equal(focused[0],'login');
+assert.match(nodes.accEditError.textContent,/Подготовить сценарий/);assert.equal(calls.length,0);
+// Reverting/saving the first blocker does not dispatch; the next explicit action checks current state.
+A.drafts.delete('one');c.accEditorFeedback();assert.equal(nodes.accEditError.textContent,'');assert.equal(calls.length,0);
+A.query='bob';nodes.accSearch.value='bob';c.accPrepareScenario();
+assert.deepEqual(opened,['one','two']);assert.equal(A.query,'bob','visible blocker must not clear filters');
+assert.equal(renders,1);assert.equal(focused[1],'note');
+A.saving.add('two');c.accPrepareScenario();assert.equal(opened.length,2);assert.equal(calls.length,0);A.saving.clear();
+A.errors.set('two','Save failed');c.accEditorFeedback();assert.equal(nodes.accEditError.textContent,'Save failed');
+A.errors.clear();A.drafts.delete('two');A.items[1].serial='UPDATED';c.accEditorFeedback();
+c.accPrepareScenario();assert.equal(calls.length,1);
+assert.deepEqual(JSON.parse(JSON.stringify(calls[0].accountTargets)),[
+ {account_id:'one',serial:'A',platform:'vk'},{account_id:'two',serial:'UPDATED',platform:'vk'}]);
+assert.deepEqual([...A.sel],['one','two']);console.log('DONE');
+''')
+
+
+def test_dirty_editor_replaces_delete_with_real_discard_and_restores_after_save():
+    run_js(r'''
+A.items=[{id:'one',serial:'A',platform:'vk',login:'alice'}];A.active='one';A.sel=new Set(['one']);
+c.renderAccounts=()=>c.accEditorFeedback();c.renderAccDetail=()=>c.accEditorFeedback();c.accRefreshDraftMarks=()=>{};
+(async()=>{
+c.accEditorFeedback();assert.equal(nodes.accDelete.hidden,false);
+c.accDraftSet('login','alice changed');assert.equal(nodes.accDelete.hidden,true);assert.equal(nodes.accReset.hidden,false);
+A.prepareBlockedId='one';c.accEditorFeedback();
+assert.equal(nodes.accSaveState.textContent,'accounts.unsaved','screen reader status must retain draft state');
+assert.equal(nodes.accSaveState.className,'acc-status-sr');
+A.saving.add('one');c.accEditorFeedback();assert.equal(nodes.accSaveState.className,'');assert.equal(nodes.accSaveState.textContent,'accounts.saving');A.saving.clear();
+c.accResetDetail();assert.equal(A.drafts.has('one'),false);assert.equal(nodes.accDelete.hidden,false);assert.equal(nodes.accReset.hidden,true);
+assert.equal(nodes.accSaveState.className,'');
+c.accDraftSet('login','alice saved');let posts=0;c.api=async()=>{posts++;return {...A.items[0],login:'alice saved'}};
+await c.accSaveDetail();assert.equal(posts,1);assert.equal(A.items[0].login,'alice saved');
+assert.equal(nodes.accDelete.hidden,false);assert.equal(nodes.accReset.hidden,true);assert.equal(A.drafts.size,0);
+console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
 ''')
 
 
