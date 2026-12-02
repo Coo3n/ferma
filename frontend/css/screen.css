@@ -112,6 +112,19 @@
     white-space: nowrap;
 }
 
+.mirror-head > :is(#btnStream, #btnScrcpy) {
+    min-width: 32px;
+    min-height: 32px;
+    justify-content: center;
+    flex-shrink: 0;
+}
+@container mirror (max-width: 440px) {
+    .mirror-head > :is(#btnStream, #btnScrcpy) { width: 32px; height: 32px; padding: 6px; }
+}
+@media (pointer: coarse) {
+    .mirror-head > :is(#btnStream, #btnScrcpy) { min-width: 44px; min-height: 44px; }
+}
+
 #btnLiveControl.on {
     color: var(--accent);
     border-color: var(--accent-line);
@@ -138,11 +151,11 @@
 #padKeys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 #padKeys > .key { min-width: 0; padding: 6px; gap: 5px; justify-content: center; }
 #padKeys > .key:nth-child(-n+3) { grid-column: span 2; min-height: 36px; background: transparent; }
-#padKeys > .key:nth-child(4) { grid-column: 6; grid-row: 2; }
+#padKeys > .key:nth-child(4) { grid-column: 6; grid-row: 3; }
 #padKeys > .key:nth-child(6) { grid-column: 1 / span 3; grid-row: 2; }
-#padKeys > #btnTextToggle { grid-column: 4 / span 2; grid-row: 2; white-space: normal; line-height: 1.2; }
+#padKeys > #btnTextToggle { grid-column: 4 / span 3; grid-row: 2; white-space: nowrap; line-height: 1.2; }
 #padKeys > .div, #padKeys > .sp { display: none; }
-#padKeys > .kb { grid-column: 1 / -1; justify-content: center; background: transparent; }
+#padKeys > .kb { grid-column: 1 / span 5; grid-row: 3; justify-content: center; background: transparent; }
 @container mirror (max-width: 340px) {
     #padKeys { padding: 8px; gap: 4px; }
     #padKeys > .key:nth-child(-n+3) { flex-direction: column; gap: 2px; font-size: 11px; min-height: 44px; }

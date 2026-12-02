@@ -394,11 +394,18 @@ function recBadges(step) {
 
 /* «Если не нашёл» — одна фраза вместо «необязательный» + «повторов»:
    оператору нужен ответ «что будет, если не вышло», а не два флага. */
-function recFlexEditor(step) {
+function recFlexEditor(step, compact = false) {
     if (!ST_FLEX.has(step.kind)) return '';
     const fail = stFailGet(step);
     const tries = stFailTriesOptions(fail.tries).map(n =>
         `<option value="${n}" ${fail.tries === n ? 'selected' : ''}>${n}</option>`).join('');
+    if (compact) return `<div class="rec-recovery-row"><label for="recTries${step.id}">Всего попыток</label>
+      <select id="recTries${step.id}" onchange="recSetFail(${step.id}, 'tries', this.value)">${tries}</select></div>
+      <div class="rec-recovery-row"><label for="recAfterFail${step.id}">После последней попытки</label>
+      <select id="recAfterFail${step.id}" onchange="recSetFail(${step.id}, 'skip', this.value === '1')">
+        <option value="0" ${fail.skip ? '' : 'selected'}>Остановить и показать ошибку</option>
+        <option value="1" ${fail.skip ? 'selected' : ''}>Пропустить шаг</option>
+      </select></div>`;
     return `<div class="rs-flex rs-fail">
     <span class="rs-fail-h">${esc(t('rec.nenashel'))}</span>
     <label>${esc(t('rec.nenashel_probovat'))}
@@ -509,16 +516,26 @@ function recSelBar() {
     <button class="sm" onclick="recStepsCopy()" title="Буфер шагов этой вкладки · Ctrl/⌘+C">${recIcon('copy')} Копировать</button>${paste}
     <button class="sm danger" onclick="recSelDelete()">${recIcon('trash')} ${esc(t('rec.sel_udalit'))}</button>
     <details class="selbar-menu">
-      <summary class="sm ghost">${esc(t('rec.sel_esche'))}</summary>
-      <div class="selbar-pop">
-        <button class="sm ghost" onclick="recSelDup()">${esc(t('rec.sel_dublirovat'))}</button>
+      <summary class="sm">${recIcon('sliders')} ${esc(t('rec.sel_esche'))}</summary>
+      <div class="selbar-pop selbar-options">
+        <div class="selbar-group">
+        <span class="selbar-group-title">Правка выбранных шагов</span>
+        <button class="sm ghost" onclick="recSelDup()">${recIcon('copy')} ${esc(t('rec.sel_dublirovat'))}</button>
+        <button class="sm ghost" onclick="recSelAll()">${recIcon('check-square')} ${esc(t('rec.sel_vse'))}</button>
+        </div>
+        <div class="selbar-group">
+        <span class="selbar-group-title">При ошибке</span>
         <button class="sm ghost" onclick="recSelOptional()" title="${esc(t('rec.sel_neobyaz_podskazka'))}">${recIcon('shield')} ${esc(t('rec.sel_neobyaz'))}</button>
+        <label class="selbar-field"><span>${recIcon('repeat')} ${esc(t('rec.sel_povtory'))}</span>
         <select class="sm" onchange="recSelRetries(this.value)" aria-label="${esc(t('rec.sel_povtory_aria'))}">
           <option value="">${esc(t('rec.sel_povtory'))}</option>${retries}</select>
-        <label class="selbar-pause">${esc(t('rec.sel_pauza'))}
+        </label></div>
+        <div class="selbar-group">
+        <label for="selPause" class="selbar-group-title">${recIcon('timer')} ${esc(t('rec.sel_pauza'))}</label>
+        <div class="selbar-pause">
           <input type="number" id="selPause" min="0.1" step="0.1" value="1" aria-label="${esc(t('rec.sel_pauza_sek'))}"> ${esc(t('rec.sel_sek'))}
-          <button class="sm" onclick="recSelPause()">${esc(t('rec.sel_vstavit'))}</button></label>
-        <button class="sm ghost" onclick="recSelAll()">${esc(t('rec.sel_vse'))}</button>
+          <button class="sm" onclick="recSelPause()">${recIcon('plus')} ${esc(t('rec.sel_vstavit'))}</button></div>
+        </div>
       </div>
     </details>
     <span class="sp"></span>

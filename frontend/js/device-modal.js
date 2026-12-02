@@ -49,7 +49,7 @@ function modalActions(device) {
         : `<button type="button" class="sm ghost" onclick="hideDevice(${serial})">
              <svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg>Скрыть из списка</button>`;
     return `
-    <details class="recmore device-info-more"><summary class="btn sm">Действия с телефоном</summary><div class="recmore-pop">
+    <details class="recmore device-info-more"><summary class="btn sm" aria-label="Другие действия с телефоном"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>Ещё</summary><div class="recmore-pop">
       <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
         <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
       ${visibility}
@@ -76,9 +76,8 @@ function deviceBody(device, {loading = false, detailsOpen = false} = {}) {
     return `<div class="device-info" data-serial="${esc(device.serial)}">
       <div class="device-info-overview">
         <div class="device-info-visual${device.online ? ' online' : ''}" aria-hidden="true"><svg class="ic"><use href="#i-phone"/></svg></div>
-        <div class="device-info-identity">${model && model !== device.name ? `<p class="device-info-model">${esc(model)}</p>` : ''}${device.android ? `<p class="device-info-platform">Android ${esc(device.android)}</p>` : ''}
-          ${status ? `<span class="device-info-status-badge${device.online ? ' online' : ''}"><i aria-hidden="true"></i>${status}</span>` : ''}
-        </div>
+        <div class="device-info-identity">${model && model !== device.name ? `<p class="device-info-model">${esc(model)}</p>` : ''}${device.android ? `<p class="device-info-platform">Android ${esc(device.android)}</p>` : ''}</div>
+        ${status ? `<span class="device-info-status-badge${device.online ? ' online' : ''}"><i aria-hidden="true"></i>${status}</span>` : ''}
       </div>
       ${metrics.length ? `<dl class="device-info-metrics">${metrics.join('')}</dl>` : ''}
       ${currentApp || device.busy_job || device.group || (device.width > 0 && device.height > 0) ? `<dl class="device-info-activity">

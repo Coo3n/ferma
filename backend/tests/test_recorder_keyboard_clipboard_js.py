@@ -63,7 +63,7 @@ S.devicesLoaded=S.scenariosLoaded=true;S.devices=[{online:true,serial:'one'}];S.
 node('fleetFirstTask').dataset={};setHTML=(el,html)=>{el.innerHTML=html};
 fleetFirstTaskRender();assert.ok(node('fleetFirstTask').innerHTML.includes('fleetFirstTaskDismiss()'));
 fleetFirstTaskDismiss();fleetFirstTaskRender();assert.equal(node('fleetFirstTask').hidden,true);assert.equal(hasDraft,true);
-hasDraft=false;fleetFirstTaskRender();assert.equal(node('fleetFirstTask').hidden,false);
+hasDraft=false;fleetFirstTaskRender();assert.equal(node('fleetFirstTask').hidden,true,'existing scenarios do not need a creation banner');
 hasDraft=true;fleetFirstTaskRender();assert.equal(node('fleetFirstTask').hidden,false,'new draft may be offered');
 """)
 

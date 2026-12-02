@@ -74,8 +74,11 @@ function popRulesToggle(details) {
     else POP.rulesOpen.delete(key);
 }
 
-function popRulesHtml(rules, key) {
+function popRulesHtml(rules, key, visible = false) {
     if (!rules.length) return '';
+    if (visible) return `<section class="pop-rules-visible" aria-label="${esc(t('pop.rules_count', {n: rules.length}))}">
+      <ol class="pop-rules">${rules.map(popRuleRow).join('')}</ol>
+    </section>`;
     const scopes = [...new Set(rules.map(popWhere))];
     return `<details class="pop-rules-disclosure" data-pop-rules="${esc(key)}"${POP.rulesOpen.has(key) ? ' open' : ''}
       ontoggle="popRulesToggle(this)">
@@ -91,7 +94,7 @@ function popRuleRow(r) {
        надписью: узнаётся глазом так же, как вырезка, а не одинаковый значок. */
     const word = popWhenText(r).replace(/[«»]/g, '');
     const thumb = r.img ? `<img class="pop-thumb" src="${esc(r.img)}" alt="">`
-        : `<span class="pop-thumb mock" aria-hidden="true"><span>${esc(word)}</span></span>`;
+        : `<span class="pop-thumb mock" aria-hidden="true">${recIcon('hand')}<span>${esc(word)}</span></span>`;
     return `<li class="pop-rule ${editing ? 'editing' : ''}">
       <div class="pop-line">
         ${thumb}
@@ -233,10 +236,10 @@ function popSideHtml(карта, package_) {
     return `<div class="pop">
       <div class="pop-head ${POP.rules.length ? '' : 'pop-empty-guide'}">
         ${POP.rules.length ? '' : '<img src="assets/illustrations/farm-ready.png" width="64" height="64" alt="">'}
-        <div>${POP.rules.length ? '' : '<strong>Правил пока нет</strong>'}<p>Покажите, какую кнопку нажимать в знакомом окне.</p></div>
+        <div><strong>${POP.rules.length ? esc(t('pop.rules_count', {n: POP.rules.length})) : 'Правил пока нет'}</strong><p>${POP.rules.length ? 'Ферма обработает эти окна во время сценария.' : 'Покажите, какую кнопку нажимать в знакомом окне.'}</p></div>
         <button type="button" class="sm primary" onclick="popNew('${esc(package_ || '')}')">${recIcon('plus')}Добавить правило</button>
       </div>
-      ${POP.rules.length ? popRulesHtml(POP.rules, `editor:${typeof REC !== 'undefined' ? REC.edit?.key || '' : ''}:${package_ || ''}`)
+      ${POP.rules.length ? popRulesHtml(POP.rules, `editor:${typeof REC !== 'undefined' ? REC.edit?.key || '' : ''}:${package_ || ''}`, true)
         : ''}
       ${gaps.length ? `<h5 class="pop-sub">${esc(t('pop.vstrechalis'))}</h5><ul class="pop-rules">${gaps.map(gapRow).join('')}</ul>` : ''}
     </div>`;
@@ -313,14 +316,25 @@ function popNew(package_, serial) {
 
 function popChoiceHtml(v) {
     if (v.node && v.choice) return vpChoiceHtml(t('pop.uznavat_po'));
-    if (v.node && v.list?.length) return `<div class="pop-pick-guide" role="status"><h3>Этот элемент нельзя использовать для правила</h3><p>Выберите другую кнопку на снимке или из списка под ним.</p></div>`;
-    if (v.list?.length) return `<div class="pop-pick-guide"><h3>Выберите кнопку на снимке</h3>
-      <p>Например, «Закрыть» или «Не сейчас». Затем укажите, что делать при появлении этого окна.</p>
-      <p class="ai-note">Кнопку можно выбрать на снимке или из списка под ним.</p></div>`;
-    return `<div class="pop-pick-guide" role="status"><h3>Кнопки на этом экране не распознаны</h3>
-      <p>Откройте окно, которое мешает сценарию, и обновите снимок. После распознавания можно выбрать кнопку для правила.</p>
-      <button class="primary" onclick="vpOpen({...VP.opts, serial: VP.serial})">${recIcon('refresh')}Обновить снимок</button>
-      <p class="ai-note">Если кнопки снова не найдены, правило по этому снимку создать нельзя.</p></div>`;
+    const art = '<img class="pop-guide-art" src="assets/illustrations/popup-guide.png" width="104" height="104" alt="">';
+    if (v.list?.length) return `<div class="pop-pick-guide"><div class="pop-guide-intro">${art}<div>
+      <h3>${v.node ? 'Выберите другую кнопку' : 'Выберите кнопку на снимке'}</h3>
+      <p>${v.node ? 'Этот элемент не подходит для правила. Нажмите другую кнопку или выберите её ниже.' : 'Или нажмите её название ниже — например, «Закрыть».'}</p>
+      </div></div>${v.list.length > 6 ? '<input class="pop-pick-search" type="search" placeholder="Найти кнопку" aria-label="Найти кнопку" oninput="popPickFilter(this.value)">' : ''}
+      <div class="pop-pick-buttons" role="group" aria-label="Кнопки на экране">${v.list.map((node, i) =>
+        `<button type="button" class="pop-pick-button" onclick="vpPick(VP.list[${i}])">${recIcon('hand')}<span>${esc(recNodeLabel(node) || t('how.element'))}</span>${recIcon('right')}</button>`).join('')}</div>
+      <p class="pop-pick-none" hidden>Кнопка не найдена. Попробуйте другое название.</p></div>`;
+    return `<div class="pop-pick-guide" role="status"><div class="pop-guide-intro">${art}<div><h3>Кнопки пока не найдены</h3>
+      <p>Откройте нужное окно на телефоне и обновите снимок.</p></div></div>
+      <button class="primary" onclick="vpOpen({...VP.opts, serial: VP.serial})">${recIcon('refresh')}Обновить снимок</button></div>`;
+}
+
+function popPickFilter(query) {
+    const buttons = [...document.querySelectorAll('.pop-pick-button')];
+    const value = query.trim().toLocaleLowerCase();
+    buttons.forEach(button => { button.hidden = !button.textContent.toLocaleLowerCase().includes(value); });
+    const empty = document.querySelector('.pop-pick-none');
+    if (empty) empty.hidden = buttons.some(button => !button.hidden);
 }
 
 async function popSave() {

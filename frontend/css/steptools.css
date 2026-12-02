@@ -348,6 +348,21 @@ button.jchip:hover { filter: brightness(1.25); }
     min-width: 220px; padding: var(--s2); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); }
 .selbar-pop button { justify-content: flex-start; }
 .selbar-pop .selbar-pause { flex-wrap: wrap; padding: 4px 10px; }
+.selbar-options { left: auto; right: 0; width: min(300px, calc(100vw - 32px)); min-width: 0; max-height: 65vh; overflow-y: auto; padding: var(--s2); }
+.selbar-group { display: grid; gap: var(--s1); padding: var(--s2); }
+.selbar-group + .selbar-group { border-top: 1px solid var(--line); }
+.selbar-group-title { display: flex; align-items: center; gap: var(--s2); color: var(--text2); font-size: var(--fs-2); padding-block: var(--s1); }
+.selbar-field { display: grid; gap: var(--s1); font-size: var(--fs-2); }
+.selbar-field > span { display: flex; align-items: center; gap: var(--s2); }
+.selbar-field select { width: 100%; min-width: 0; }
+.selbar-options .selbar-pause { display: flex; align-items: center; gap: var(--s2); padding: 0; }
+.selbar-options .selbar-pause input { width: 64px; min-width: 0; }
+.selbar-options .selbar-pause button { margin-left: auto; }
+@container build (max-width: 600px) {
+    .selbar:has(.selbar-menu[open] .selbar-options) { position: relative; }
+    .selbar-menu:has(.selbar-options)[open] { flex-basis: 100%; }
+    .selbar-options { position: static; width: 100%; max-height: none; margin-top: var(--s2); }
+}
 /* Панель проверки — одна строка без заголовка. */
 .run-ctl { margin-top: 0; gap: var(--s2) var(--s3); }
 .run-ctl .sp { flex: 1; }

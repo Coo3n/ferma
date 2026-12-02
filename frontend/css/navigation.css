@@ -74,11 +74,24 @@ body > header .farm-tools > summary .ic { width: 18px; height: 18px; }
 #view-gallery > .section-head:has(.area-nav-inline) > h2,
 #view-schedule > .section-head:has(.area-nav-inline) > h2 { display: none; }
 #view-gallery > .section-head .area-nav-inline { flex: 0 0 auto; }
-.rec-save-control { display: flex; align-items: stretch; gap: 1px; }
+.rec-save-control { display: inline-flex; align-items: stretch; gap: 0; min-width: 0; max-width: 100%; }
 .rec-save-control:not(:has(> button:not([hidden]))):not(:has(#btnRecModeOff:not([hidden]))) { display: none; }
 .rec-save-more:not(:has(#btnRecModeOff:not([hidden]))) { display: none; }
+.rec-save-control > #btnRecSave { display: inline-flex; align-items: center; justify-content: center; min-width: 0; height: 34px; min-height: 34px; padding: 0 var(--s3); gap: var(--s2); flex: 0 1 auto; }
+.rec-save-control > #btnRecSave[hidden] { display: none; }
+.rec-save-control > #btnRecSave > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-save-control > #btnRecSave > .ic { flex: 0 0 auto; }
 .rec-save-control:has(#btnRecModeOff:not([hidden])) > #btnRecSave { border-radius: var(--r2) 0 0 var(--r2); }
-.rec-save-more > summary { height: 100%; min-width: 32px; padding-inline: var(--s2); border-radius: 0 var(--r2) var(--r2) 0; }
+.rec-save-control .rec-save-more { position: relative; align-self: stretch; flex: 0 0 34px; margin: 0; }
+.rec-save-control .rec-save-more > summary { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-width: 34px; height: 34px; min-height: 34px; margin: 0; padding: 0; border-radius: 0 var(--r2) var(--r2) 0; border-left: 1px solid var(--line); background: var(--panel2); }
+.rec-save-control:has(> #btnRecSave[hidden]) .rec-save-more > summary { border-radius: var(--r2); }
 .rec-save-control .rec-save-more > summary::after { display: none; }
+.rec-save-control .rec-save-more > summary > .ic { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; }
 .rec-save-more[open] > summary > .ic { transform: rotate(180deg); }
-.rec-save-more .recmore-pop { left: auto; right: 0; min-width: 220px; }
+.rec-save-control .rec-save-more .recmore-pop { top: calc(100% + 6px); left: auto; right: 0; min-width: min(240px, 84cqw); max-width: min(300px, 90cqw); }
+.rec-save-control .rec-save-more .recmore-pop > button { width: 100%; justify-content: flex-start; white-space: normal; text-align: left; }
+@media (pointer: coarse) {
+    .rec-save-control > #btnRecSave, .rec-save-control .rec-save-more > summary { min-height: 44px; height: 44px; }
+    .rec-save-control .rec-save-more { flex-basis: 44px; }
+    .rec-save-control .rec-save-more > summary { min-width: 44px; width: 44px; }
+}

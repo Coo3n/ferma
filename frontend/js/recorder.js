@@ -3651,17 +3651,19 @@ function recStepBody(step, index) {
             if (fail.skip) settings.push('пропустить при сбое');
         }
         const extra = step.kind === 'click' ? recFallbacks(step).length : 0;
-        return `<div class="rec-target-overview">${preview}<div class="rec-target-copy">
+        return `<div class="rec-target-card"><div class="rec-target-overview">${preview}<div class="rec-target-copy">
           <strong>${esc(point ? 'Нажатие в точку' : 'Нажатие на кнопку')}</strong>
           <span>${esc(point ? recWhere({x: step.args.x, y: step.args.y}) : recFeatText(step.selector?.args || ''))}</span>
           <button type="button" class="sm" onclick="howPick(${step.id}, '${point ? 'point' : 'button'}')">${recIcon('crosshair')}Изменить цель</button>
-        </div></div>${recRepeatEditor(step)}
+        </div></div>${recRepeatEditor(step)}</div>
         <details class="rec-step-settings">
           <summary><span>Поиск и обработка ошибок</span>${settings.length ? `<small>${esc(settings.join(' · '))}</small>` : ''}</summary>
-          <div class="rec-step-settings-body">${recHowHtml(step)}${recScrollEditor(step, index)}${recFlexEditor(step)}
-            <details class="rs-more"><summary>Селекторы и код${extra ? ` · запасных способов: ${extra}` : ''}</summary>
+          <div class="rec-step-settings-body"><div class="rec-recovery-fields">${recScrollEditor(step, index)}${recFlexEditor(step, true)}</div>
+            <details class="rec-search-methods"><summary>Как находить кнопку${extra ? ` · способов: ${extra + 1}` : ''}</summary>
+            ${recHowHtml(step)}
+            <details class="rs-more"><summary>Технические настройки</summary>
               ${recAlts(step)}<div class="rs-code">${esc(recCode(step, index))}</div>
-            </details>
+            </details></details>
           </div>
         </details>`;
     }

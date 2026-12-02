@@ -98,27 +98,27 @@
 }
 .device-info-sheet :is(.mhead, .mbody, .macts) { padding: var(--s4) var(--s5); }
 .device-info { display: grid; gap: var(--s4); min-width: 0; }
-.device-info-overview { display: flex; align-items: center; gap: var(--s3); }
+.device-info-overview { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); }
 .device-info-overview > div { min-width: 0; }
-.device-info-visual { display: grid; place-items: center; width: 64px; height: 64px; flex: none; border-radius: var(--r2); background: var(--well); color: var(--dim); }
+.device-info-visual { display: grid; place-items: center; width: 48px; height: 56px; flex: none; border-radius: var(--r2); background: var(--well); color: var(--dim); }
 .device-info-visual.online { color: var(--accent-hi); }
-.device-info-visual > .ic { width: 28px; height: 40px; stroke-width: 1.5; }
-.device-info-identity { display: flex; flex: 1; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+.device-info-visual > .ic { width: 24px; height: 32px; stroke-width: 1.5; }
+.device-info-identity { display: grid; gap: var(--s1); }
 .device-info-model { flex-basis: 100%; margin: 0; color: var(--text); font-size: var(--fs-4); font-weight: 600; overflow-wrap: anywhere; }
 .device-info-platform { margin: 0; color: var(--text2); font-size: var(--fs-2); }
 .device-info-status-badge { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--panel3); color: var(--text2); font-size: var(--fs-2); white-space: nowrap; }
 .device-info-status-badge.online { color: var(--accent-hi); background: var(--accent-dim); }
 .device-info-status-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.device-info-metrics { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin: 0; padding-block: var(--s3); border-block: 1px solid var(--line-soft); }
-.device-info-metrics > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2); flex: 1 1 120px; }
+.device-info-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); margin: 0; padding-block: var(--s3); border-block: 1px solid var(--line-soft); }
+.device-info-metrics > div { display: grid; align-content: start; gap: var(--s1); min-width: 0; }
 .device-info dt { color: var(--text2); font-size: var(--fs-2); }
 .device-info-metrics dt { display: flex; align-items: center; gap: var(--s2); }
 .device-info-metrics dt > .ic { color: var(--dim); }
 .device-info dd { margin: 0; overflow-wrap: anywhere; }
-.device-info-metrics dd { margin-top: 0; font-size: var(--fs-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.device-info-metrics dd { margin-top: 0; font-size: var(--fs-5); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .device-info-metrics small { color: var(--text2); font-size: var(--fs-3); font-weight: 400; }
 .device-info-metrics > div > span { flex-basis: 100%; color: var(--accent-hi); font-size: var(--fs-1); }
-.device-info-activity { display: grid; gap: var(--s3); margin: 0; }
+.device-info-activity { display: grid; gap: var(--s2); margin: 0; }
 .device-info-activity > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
 .device-info-activity dd { font-size: var(--fs-3); }
 .device-info-warnings { display: flex; align-items: start; gap: var(--s2); color: var(--warn); font-size: var(--fs-2); }
@@ -132,11 +132,12 @@
 .device-info-details > dl { display: grid; gap: var(--s3); margin: var(--s3) 0 0; }
 .device-info-details > dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--s3); align-items: baseline; }
 .device-info-details dd { font-size: var(--fs-2); }
-.device-info-sheet .macts > button { white-space: normal; }
+.device-info-sheet .macts > button { white-space: nowrap; }
 @media (max-width: 480px) {
     .device-info-sheet :is(.mhead, .mbody, .macts) { padding: var(--s4); }
     .device-info-sheet .macts > .sp { display: none; }
-    .device-info-sheet .macts > .primary { flex: 1 0 100%; justify-content: center; }
+    .device-info-overview { gap: var(--s2); }
+    .device-info-status-badge { font-size: var(--fs-1); }
 }
 
 /* Four useful facts first; raw environment evidence stays in one disclosure. */
@@ -189,8 +190,8 @@
 }
 
 /* Keep the primary action compact and aligned with secondary actions. */
-.device-info-sheet .macts { gap: var(--s2); justify-content: flex-end; }
+.device-info-sheet .macts { gap: var(--s2); justify-content: space-between; }
 .device-info-sheet .macts > .sp { display: none; }
 .device-info-sheet .macts > .primary { flex: 0 1 auto; justify-content: center; }
-.device-info-more > summary { min-height: var(--ctl); color: var(--text2); }
+.device-info-more > summary { min-height: 32px; color: var(--text2); }
 .device-info-more > .recmore-pop { left: auto; right: 0; top: auto; bottom: calc(100% + 4px); }

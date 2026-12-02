@@ -21,6 +21,7 @@ assert.equal(node('btnRecRun').hidden,true);
 def test_popup_empty_guidance_offers_retry_without_fabricated_target():
     run_js(["popups.js"], r"""
 recIcon=()=>'';
+recNodeLabel=node=>node.text || '';
 const empty=popChoiceHtml({list:[],node:null});
 assert.ok(empty.includes('Обновить снимок'));
 assert.ok(!empty.includes('closeModal()'),'do not add a second close action to the dialog');
@@ -28,6 +29,7 @@ assert.ok(!empty.includes('popSave()'));
 const ready=popChoiceHtml({list:[{text:'fixture'}],node:null});
 assert.ok(ready.includes('Выберите кнопку на снимке'));
 assert.ok(!ready.includes('не распознаны'));
+assert.ok(ready.includes('vpPick(VP.list[0])'),'discovered button needs a visible choice');
 vpChoiceHtml=()=> 'actual selected target';
 assert.equal(popChoiceHtml({node:{text:'fixture'},choice:'text=fixture'}),'actual selected target');
 assert.ok(popChoiceHtml({node:{},list:[{}]}).includes('Выберите другую кнопку'));

@@ -73,6 +73,9 @@ function howPointHtml(step) {
 function howManual(id) {
     const more = document.querySelector(`#recSteps .rs[data-id="${id}"] details.rs-more`);
     if (!more) return;
+    for (let parent = more.parentElement; parent; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+    }
     more.open = true;
     const field = $('orVal' + id);
     if (field) {

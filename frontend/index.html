@@ -316,26 +316,12 @@
             <!-- конструктор сценария -->
             <div class="col build">
                 <div class="recbar">
+                  <div class="recbar-top">
                     <div class="recbar-heading">
                         <h2 id="recTitle">Новый сценарий</h2>
-                        <div class="recbar-actions">
-                            <button class="sm" id="btnShowOnce" hidden onclick="showOnceOpen()">Проверить на другом телефоне</button>
-                            <div class="rec-save-control"><button class="primary sm" id="btnRecSave" hidden onclick="recSaveForm()">
-                                <svg class="ic" aria-hidden="true">
-                                    <use href="#i-save"/>
-                                </svg>
-                                <span data-t="device.sohranit_stsenariy">Сохранить сценарий</span>
-                            </button>
-                            <details class="recmore rec-save-more"><summary class="btn sm" aria-label="Другие действия со сценарием" title="Другие действия со сценарием"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="recmore-pop">
-                            <button class="sm" id="btnRecModeOff" onclick="this.closest('details').open=false;recModeOff()"
-                                    title="Выйти из обучения, не сохраняя автозакрытие"
-                                    aria-label="Выйти из обучения, не сохраняя автозакрытие" hidden data-t-title="device.vyyti_iz_obucheniya_ne">
-                                <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Выйти без сохранения
-                            </button>
-                            </div></details></div>
-                        </div>
                     </div>
                     <div class="recbar-row">
+                      <div class="recbar-device">
                         <!-- Назад к пульту без ухода с телефона: pultBack ставит
                              запись на паузу и сохраняет текущие шаги/правку. -->
                         <button class="sm ghost" id="btnPultBack" onclick="pultBack()"
@@ -357,7 +343,8 @@
                             </svg>
                         </button>
 
-                        <span class="recbar-sep" aria-hidden="true"></span>
+                      </div>
+                      <div class="recbar-run">
 
                         <!-- Запись — одно состояние, поэтому и кнопка одна: «Начать»,
                              а пока идёт — «Остановить» (красная, точка пульсирует).
@@ -387,11 +374,12 @@
                             </svg>
                             Пробный запуск
                         </button>
-                        <span class="sp"></span>
+                      </div>
                         <details class="recmore" id="recMore">
                             <summary class="btn sm ghost">Ещё</summary>
                             <div class="recmore-pop" onclick="if(event.target.closest('button'))$('recMore').open=false">
                                 <p class="recmore-heading">Правка шагов</p>
+                                <button class="sm" id="btnShowOnce" hidden onclick="showOnceOpen()">Проверить на другом телефоне</button>
                         <button class="sm ghost" id="btnRecUndo" onclick="recUndo()"
                                 title="Отменить (Ctrl/⌘+Z)" disabled data-t-title="device.otmenit_ctrl_z">
                             <svg class="ic" aria-hidden="true">
@@ -456,6 +444,25 @@
                             </div>
                         </details>
                     </div>
+                    <div class="recbar-actions">
+                      <div class="rec-save-control">
+                        <button class="primary sm" id="btnRecSave" hidden onclick="recSaveForm()">
+                          <svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>
+                          <span data-t="device.sohranit_stsenariy">Сохранить сценарий</span>
+                        </button>
+                        <details class="recmore rec-save-more">
+                          <summary class="btn sm" aria-label="Другие действия со сценарием" title="Другие действия со сценарием"><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+                          <div class="recmore-pop">
+                            <button class="sm" id="btnRecModeOff" onclick="this.closest('details').open=false;recModeOff()"
+                              title="Выйти из обучения, не сохраняя автозакрытие"
+                              aria-label="Выйти из обучения, не сохраняя автозакрытие" hidden data-t-title="device.vyyti_iz_obucheniya_ne">
+                              <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Выйти без сохранения
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    </div>
+                  </div>
                     <!-- Задача на этом устройстве стоит и ждёт решения: тот же
                          decisionBar, что на «Задачах» (jobs.js) — «открыть
                          устройство» иначе приводило сюда без единого слова о

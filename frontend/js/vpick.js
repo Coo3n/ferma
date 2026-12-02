@@ -113,7 +113,7 @@ async function vpOpen(opts) {
             <div class="rp-layer" id="vpLayer"><i class="how-dot" id="vpDot" hidden></i></div>
           </div>
           ${opts.context !== 'popup-rule' || VP.list.length ? `<button type="button" class="sm ghost vp-again" onclick="vpOpen({...VP.opts, serial: VP.serial})">${recIcon('refresh')}${esc(t('pop.snyat_zanovo'))}</button>` : ''}
-          ${opts.mode === 'element' && VP.list.length ? `<details class="vp-list"><summary>${esc(t('vp.from_list'))}</summary>
+          ${opts.context !== 'popup-rule' && opts.mode === 'element' && VP.list.length ? `<details class="vp-list"><summary>${esc(t('vp.from_list'))}</summary>
             <label for="vpNode">${esc(t('vp.element'))}</label><select id="vpNode" onchange="vpPick(VP.list[this.value] || null)">
               <option value="">${esc(t('vp.choose'))}</option>${VP.list.map((node, i) =>
                 `<option value="${i}">${esc(recNodeLabel(node) || t('how.element'))}</option>`).join('')}</select></details>` : ''}
