@@ -265,6 +265,13 @@ function rdFlowShow(step, focus = true) {
 
 function rdFlowNext() {
     if (!RD.flow || RD.submitting) return;
+    if (RD.flowStep === 1 && !rdTargets().length) {
+        rdRenderWho();
+        const error = $('rdFlowChoiceError');
+        if (error) { error.hidden = false; error.textContent = 'Выберите телефон для запуска.'; }
+        ($('rdPickQ') || $('rdGroup') || $('rdTag') || $('rdWho')?.querySelector('button'))?.focus();
+        return;
+    }
     rdFlowShow((RD.flowStep || 0) + 1);
 }
 
@@ -358,7 +365,8 @@ function openRunDialog(opts) {
       </section>
       ${RD.flow ? `</section><section id="rdFlowPanel1" class="rd-flow-panel" hidden><h3 id="rdFlowTitle1" tabindex="-1">${esc(t('runflow.phones'))}</h3>` : ''}
       <section class="rd-recipients" aria-label="Телефоны для запуска">
-        <div class="rd-who" id="rdWho"></div></section>
+        <div class="rd-who" id="rdWho"></div>
+        <p id="rdFlowChoiceError" class="rd-err" role="alert" hidden></p></section>
       ${RD.flow ? `</section><section id="rdFlowPanel2" class="rd-flow-panel" hidden><h3 id="rdFlowTitle2" tabindex="-1">${esc(t('runflow.review'))}</h3>
         <div id="rdFlowSummary" class="rd-flow-summary"></div>
         <button type="button" class="sm ghost" onclick="rdFlowShow(${RD.flowStartStep})">${RD.flowStartStep ? esc(t('runflow.phones')) : esc(t('runflow.edit_settings'))}</button>
@@ -374,9 +382,8 @@ function openRunDialog(opts) {
       ${RD.flow ? '</section>' : ''}
       <p id="rdFormError" class="rd-err" role="alert" hidden></p>
     </div>`;
-    $('mActs').innerHTML = `<button onclick="closeModal()">Отмена</button>
-      ${RD.flow ? `<button id="rdFlowBack" onclick="rdFlowShow(RD.flowStep - 1)" hidden>${esc(t('runflow.back'))}</button><span class="sp"></span>
-        <button class="primary" id="rdFlowNext" onclick="rdFlowNext()">${esc(t('runflow.to_phones'))}</button>` : ''}
+    $('mActs').innerHTML = `${RD.flow ? `<button id="rdFlowBack" onclick="rdFlowShow(RD.flowStep - 1)" hidden>${esc(t('runflow.back'))}</button>` : ''}<span class="sp"></span>
+      ${RD.flow ? `<button class="primary" id="rdFlowNext" onclick="rdFlowNext()">${esc(t('runflow.to_phones'))}</button>` : ''}
       ${RD.mode === 'accounts' || RD.dataMode ? '<button class="primary" id="rdAccountTable" onclick="rdOpenTable()">Подготовить данные</button>' : '<button class="primary" id="rdGo" onclick="rdGo()">Запустить</button>'}`;
     modalSheet('wide');
     const sel = $('rdScen');
@@ -454,6 +461,8 @@ function rdRenderWho() {
     const groups = rdGroups();
     const tags = rdTags();
     const targets = rdTargets();
+    const choiceError = $('rdFlowChoiceError');
+    if (choiceError && targets.length) choiceError.hidden = true;
     if (!targets.length) RD.recipientEditor = true;
     const scope = RD.who === 'group' ? `Группа «${RD.group}»` : RD.who === 'tag' ? `Тег «${RD.tag}»`
         : RD.who === 'all' ? 'Все в сети' : 'Выбрано телефонов';

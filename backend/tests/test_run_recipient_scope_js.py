@@ -104,16 +104,21 @@ def test_pinned_trial_without_parameters_opens_phone_choice_directly():
     run_js(r"""
  for(const id of ['rdFlowBack','rdFlowNext','rdFlowProgress',
    'rdFlowPanel0','rdFlowPanel1','rdFlowPanel2','rdFlowMark0','rdFlowMark1','rdFlowMark2',
-   'rdFlowTitle0','rdFlowTitle1','rdFlowTitle2','rdFlowSummary'])node(id);
+   'rdFlowTitle0','rdFlowTitle1','rdFlowTitle2','rdFlowSummary','rdFlowChoiceError','rdPickQ'])node(id);
  c.S.scenarios[0].params={};
  c.openRunDialog({scenario:'demo',serials:[],expected_revision:'a'.repeat(64),outcome_verified:true});
+ assert(!nodes.mActs.innerHTML.includes('Отмена'),'modal header already has a close button');
  assert.equal(c.window.RD.flowStep,1,'pinned parameter-free trial should start at phone choice');
  assert(nodes.rdFlowPanel0.hidden && !nodes.rdFlowPanel1.hidden);
  assert(nodes.rdFlowBack.hidden,'back must not lead to a disabled scenario selector');
  assert(nodes.mBody.innerHTML.includes('id="rdFlowMark0" hidden'));
  assert.equal(nodes.rdScen._rdTested.revision,'a'.repeat(64),'skipping a screen must keep the tested revision');
  c.rdFlowShow(0);assert.equal(c.window.RD.flowStep,1);
- c.rdFlowNext();assert.equal(c.window.RD.flowStep,2);
+ c.rdFlowNext();assert.equal(c.window.RD.flowStep,1,'empty recipients must not advance to review');
+ assert.equal(nodes.rdFlowChoiceError.hidden,false);
+ assert(nodes.rdFlowChoiceError.textContent.includes('Выберите телефон'));
+ assert.equal(focused.id,'rdPickQ','show the actual phone picker after the blocked transition');
+ c.rdPick('a');c.rdFlowNext();assert.equal(c.window.RD.flowStep,2);
  assert.equal(requests.length,0,'navigation must not start a farm run');
  c.S.scenarios[0].params={text:{default:''}};
  c.openRunDialog({scenario:'demo',serials:[],expected_revision:'a'.repeat(64)});
