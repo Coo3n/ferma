@@ -33,6 +33,10 @@ const preview={eligible:true,source_job_id:'abc',scope:'screen',preview_revision
 response=()=>preview;await ctx.jobResumeOpen('abc');
 assert(nodes.jobResumePanel.innerHTML.includes('&lt;unsafe>'));
 assert(nodes.jobResumePanel.innerHTML.includes('<details>'));assert(!nodes.mActs.innerHTML.includes('Закрыть'));
+assert(nodes.jobResumePanel.innerHTML.includes('job-resume-plan'));
+assert(nodes.jobResumePanel.innerHTML.includes('С шага 2'));
+assert(nodes.jobResumePanel.innerHTML.includes('2 шага осталось'));
+assert(nodes.jobResumePanel.innerHTML.includes('Подтверждено: 1 шаг'));
 ctx.REC={steps:[{kind:'click'}],params:{}};assert.equal(ctx.recResumeOption({}),'');
 response=()=>{assert(storage.size===1,'must persist BEFORE dispatch');throw Error('lost reply')};
 await ctx.jobResumeSubmit();const original=requests.at(-1).body;

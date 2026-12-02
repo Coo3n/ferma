@@ -73,6 +73,23 @@
 #view-jobs .job-replay-result code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-1); }
 #view-jobs .job-replay-step, #view-jobs .job-replay-limit { color: var(--dim); font-size: var(--fs-1); }
 #view-jobs #jobReplay > .job-replay-error { color: var(--warn); overflow-wrap: anywhere; }
+#modal:has(#jobResumePanel) .sheet { width: min(520px, calc(100vw - 32px)); }
+#jobResumePanel, .job-resume-plan { display: grid; gap: var(--s3); min-width: 0; }
+#jobResumePanel > p { margin: 0; overflow-wrap: anywhere; }
+.job-resume-phone { margin: 0; color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.job-resume-path { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.job-resume-path li { display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r2); background: var(--well); }
+.job-resume-path li:last-child { border-color: var(--accent-line); background: var(--accent-dim); }
+.job-resume-mark { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--pill); background: var(--panel3); color: var(--text2); }
+.job-resume-path li:last-child .job-resume-mark { background: var(--accent-fill); color: var(--accent-ink); }
+.job-resume-path li > div { display: grid; gap: var(--s1); min-width: 0; }
+.job-resume-path b { overflow-wrap: anywhere; }
+.job-resume-path li > div > span { color: var(--text2); font-size: var(--fs-2); }
+.job-resume-caveat { margin: 0; color: var(--text2); font-size: var(--fs-2); line-height: 1.45; }
+.job-resume-plan details > summary { cursor: pointer; color: var(--text2); }
+.job-resume-step-list { display: grid; gap: var(--s3); max-height: 40vh; overflow-y: auto; margin-top: var(--s2); padding: var(--s2); border-radius: var(--r2); background: var(--well); }
+.job-resume-step-list ol { margin: var(--s1) 0 0; padding-left: var(--s4); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .job-resume-path { grid-template-columns: minmax(0, 1fr); } }
 #view-jobs .job-local-ai { margin-top: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r2); }
 #view-jobs .job-local-ai > p { margin: var(--s2) 0 0; font-size: var(--fs-2); line-height: 1.4; }
 #view-jobs .job-local-ai-result { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }

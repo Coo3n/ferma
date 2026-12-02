@@ -207,11 +207,23 @@ function jobResumePaint(state) {
     if (!jobResumeCurrent(state)) return;
     const data = state.preview;
     const list = rows => rows.map(row => `<li>Шаг ${row.index + 1}${row.label ? ': ' + esc(row.label) : ''}</li>`).join('');
+    const steps = count => `${count} ${count % 10 === 1 && count % 100 !== 11 ? 'шаг' : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'шага' : 'шагов'}`;
+    const plan = data?.eligible && !state.pending ? `<section class="job-resume-plan" aria-label="План продолжения">
+      <p class="job-resume-phone">${esc(data.device_name || data.serial || '')}</p>
+      <ol class="job-resume-path"><li><span class="job-resume-mark" aria-hidden="true">✓</span>
+        <div><b>Уже сделано</b><span>Подтверждено: ${steps(data.skipped_steps.length)}</span></div></li>
+        <li><span class="job-resume-mark" aria-hidden="true">→</span>
+        <div><b>С шага ${data.boundary + 1}</b><span>${steps(data.remaining_steps.length)} осталось</span></div></li></ol>
+      <p class="job-resume-caveat">Проверен экран телефона. Результат в приложении ещё не подтверждён.</p>
+      <details><summary>Посмотреть шаги</summary><div class="job-resume-step-list">
+        <div><b>Пропустим</b><ol>${list(data.skipped_steps)}</ol></div>
+        <div><b>Выполним</b><ol>${list(data.remaining_steps)}</ol></div></div></details>
+    </section>` : '';
     state.panel.innerHTML = `${state.busy ? '<p role="status">' + (state.pending ? 'Проверяем отправленную команду…' : 'Проверяем текущий экран телефона…') + '</p>' : ''}
       ${state.error ? `<p role="alert">${esc(state.error)}</p>` : ''}
       ${state.receipt ? `<p role="status">${esc(state.receipt)}</p>` : ''}
       ${state.pending && !state.busy && !state.receipt ? '<p>Команда уже отправлялась. Проверьте её состояние — новый запуск не будет создан.</p>' : ''}
-      ${data && !state.pending ? data.eligible ? `<p>Телефон: ${esc(data.device_name || data.serial || '')}</p><p>Пропустим подтверждённые шаги: ${data.skipped_steps.length}. Продолжим с шага ${data.boundary + 1}; осталось ${data.remaining_steps.length}.</p><details><summary>Какие шаги будут выполнены</summary><div style="max-height:40vh;overflow:auto"><p>Пропустим:</p><ol>${list(data.skipped_steps)}</ol><p>Выполним:</p><ol>${list(data.remaining_steps)}</ol></div></details><p>Подтверждён только экран приложения. Это не подтверждение внешнего результата.</p>` : `<p role="status">${esc(data.reason || 'Продолжение сейчас недоступно.')}</p>` : ''}`;
+      ${plan}${data && !state.pending && !data.eligible ? `<p role="status">${esc(data.reason || 'Продолжение сейчас недоступно.')}</p>` : ''}`;
     $('mActs').innerHTML = '<span class="sp"></span>'
         + (state.pending ? `<button type="button" class="primary" onclick="jobResumeSubmit()" ${state.busy ? 'disabled' : ''}>Проверить отправленную команду</button>`
         : data?.eligible ? `<button type="button" class="primary" onclick="jobResumeSubmit()" ${state.busy ? 'disabled' : ''}>Выполнить оставшиеся шаги</button>`
