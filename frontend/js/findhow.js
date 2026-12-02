@@ -140,9 +140,21 @@ function howApply(id, mode) {
     } else if (mode === 'button') {
         if (!VP.node || !VP.choice) return;
         const built = recBuildClickStep(VP.node, VP.dump, VP.at);
+        /* Replacing a target must not leave the old button's fallback image,
+           selector or region behind. Execution policy and the repeat parent
+           belong to the command and remain unchanged. */
+        ['selector', 'or', 'alts', 'texts', 'crop', 'cropName', 'point', 'point_rel',
+            'within', 'near', 'scopes', 'scopeMatches', 'bounds', 'shot', 'warn', 'note',
+            'adopted', '_click'].forEach(key => delete step[key]);
+        // The user may choose a different selector than the builder's default;
+        // an automatically suggested region is only valid for that default.
+        if (built.selector?.args !== VP.choice) {
+            ['within', 'near', 'point_rel', 'scopes', 'scopeMatches'].forEach(key => delete built[key]);
+        }
         Object.assign(step, built, {kind: 'click', args: {}, selector: {call: 'click', args: VP.choice}});
-        delete step.shot;
-        delete step._click;
+        /* VP.crop is a JPEG data URL for the picker's display, not a recorder
+           PNG asset. Keep the fresh screenshot/bounds as the preview; never
+           put a display data URL into step.crop (raw PNG base64 on the wire). */
     } else {
         if (!VP.choice || (step.selector && step.selector.args === VP.choice)) return;
         step.or = [...recFallbacks(step).filter(a => a !== VP.choice), VP.choice].slice(0, REC_OR_MAX);

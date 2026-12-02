@@ -73,3 +73,12 @@
 #view-jobs .jobs-actions { gap: var(--s2); }
 #view-jobs .jobs-actions .runs-more-body > button { display: flex; align-items: center; gap: var(--s2); text-align: left; }
 #view-jobs .jobs-actions .runs-more-body .ic { flex: 0 0 16px; }
+
+/* Result tabs occupy the same first row on both routes. */
+#view-deviations > .deviations-heading:has(.area-nav-inline) { display: flex; gap: var(--s3); padding: var(--s4) var(--s5); }
+.deviations-heading:has(.area-nav-inline) > .deviations-title { display: none; }
+.deviations-heading:has(.area-nav-inline) > .area-nav-inline { margin-right: auto; }
+.deviations-heading:has(.area-nav-inline) > .deviation-filters { order: 3; flex-basis: 100%; }
+@media (max-width: 640px) {
+    #view-deviations > .deviations-heading:has(.area-nav-inline) { padding: var(--s3) var(--s4); }
+}

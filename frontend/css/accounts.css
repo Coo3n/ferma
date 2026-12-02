@@ -61,12 +61,27 @@
 #view-accounts .acc-filter-fields {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: var(--s2);
-    padding: var(--s3) var(--s3) var(--s2);
+    gap: 0;
+    margin: var(--s3) var(--s3) var(--s2);
+    border: 1px solid var(--line);
+    border-radius: var(--r2);
+    background: var(--panel);
 }
-#view-accounts .acc-filter-fields label { display: block; }
+#view-accounts .acc-filter-fields label { display: block; min-width: 0; }
+#view-accounts .acc-filter-fields label + label { border-left: 1px solid var(--line); }
 #view-accounts .acc-filter-fields label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#view-accounts .acc-filter-fields select { width: 100%; min-width: 0; min-height: 36px; background-color: var(--panel); }
+#view-accounts .acc-filter-fields select { width: 100%; min-width: 0; min-height: 36px; border: 0; border-radius: var(--r2); background-color: transparent; box-shadow: none; }
+#view-accounts .acc-filter-fields select:focus-visible { outline-offset: -2px; }
+#view-accounts .acc-list-actions > summary { width: 32px; min-height: 32px; padding: 0; border-color: transparent; }
+#view-accounts .acc-list-actions > summary::after { display: none; }
+#view-accounts .acc-list-actions .acc-more-actions { top: auto; bottom: calc(100% + var(--s2)); }
+#view-accounts .acc-proxy-help { margin-top: var(--s1); }
+#view-accounts .acc-proxy-help > summary { width: fit-content; padding: var(--s1) 0; font-size: var(--fs-1); color: var(--text2); cursor: pointer; }
+#view-accounts .acc-proxy-help p { margin: var(--s2) 0 0; max-width: 65ch; color: var(--text2); font-size: var(--fs-1); line-height: var(--lh); }
+@media (max-width: 640px) {
+    #view-accounts .acc-list-actions > summary { width: 44px; min-height: 44px; }
+    #view-accounts .acc-filter-fields select { min-height: 44px; }
+}
 #view-accounts .acc-filters { justify-content: space-between; padding: 0 var(--s3); gap: var(--s2); border: 0; flex-wrap: nowrap; }
 #view-accounts .acc-select-all { display: flex; align-items: center; gap: var(--s3); min-height: 36px; padding-inline: var(--s2) var(--s3); color: var(--text2); font-size: var(--fs-1); cursor: pointer; white-space: nowrap; }
 #view-accounts .acc-binding-action { padding: 0 var(--s3) var(--s2); }

@@ -68,3 +68,17 @@
 .dc-network-path select { width: 100%; min-width: 0; min-height: 44px; }
 .dc-wifi-steps { padding-left: 1.5em; display: grid; gap: var(--s3); line-height: 1.5; font-size: var(--fs-2); }
 .dc-wifi-guide a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 3px; }
+.dc-network-intro { display: flex; align-items: center; gap: var(--s3); }
+.dc-network-intro img { width: 80px; height: 80px; object-fit: contain; flex: 0 0 auto; }
+.device-connect:has(.dc-network-intro) { gap: var(--s3); }
+.dc-network-intro b { display: block; margin-bottom: var(--s1); font-size: var(--fs-4); }
+.dc-wifi-steps li { padding-left: var(--s1); }
+.dc-wifi-steps b, .dc-wifi-steps span { display: block; }
+.dc-wifi-steps b { color: var(--text); margin-bottom: var(--s1); }
+.dc-wifi-steps span { color: var(--text2); }
+.dc-wifi-steps li::marker { color: var(--accent-hi); font-weight: 600; }
+.dc-network-intro + .dc-network-path { margin-top: calc(-1 * var(--s2)); }
+@media (max-width: 480px) {
+    .dc-network-intro img { width: 72px; height: 72px; }
+    .dc-network-intro b { font-size: var(--fs-3); }
+}

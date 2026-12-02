@@ -258,7 +258,7 @@ function galleryRender() {
     }
     const shown = galleryFilter(list, GALLERY.query, GALLERY.platform);
     if (chips) setHTML(chips, galleryChipsHtml());
-    if (count) count.textContent = t('gallery.naydeno', {n: shown.length, total: list.length});
+    if (count) { count.textContent = t('gallery.naydeno', {n: shown.length, total: list.length}); count.hidden = shown.length === list.length; }
     if (!shown.length) {
         setHTML(box, emptyBig({
             art: 'steps', title: esc(t('gallery.nichego')), text: esc(t('gallery.nichego_d')),

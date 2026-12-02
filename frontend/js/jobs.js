@@ -712,6 +712,7 @@ function renderJobs() {
             action: {label: t('jobs.reset_filters'), icon: 'refresh', onClick: 'resetJobFilters()'},
         }) : emptyBig({
             art: 'job',
+            image: 'assets/illustrations/farm-ready.png',
             title: 'Запусков пока не было',
             text: 'Запустите сценарий на телефонах — здесь будет журнал.',
             action: {label: 'К сценариям', icon: 'right', onClick: "showView('scen')"},

@@ -45,13 +45,13 @@ const COACH_TOURS = {
     ],
     fleet: () => [
         {sel: '#fleetStats', title: t('coach.fleet_kpi_t'), text: t('coach.fleet_kpi')},
-        {sel: '#devSearch', title: t('coach.fleet_search_t'), text: t('coach.fleet_search')},
+        {sel: '#devSearch', up: '.find', title: t('coach.fleet_search_t'), text: t('coach.fleet_search')},
         {sel: '#fleet .tile', title: t('coach.fleet_tile_t'), text: t('coach.fleet_tile')},
         {sel: '#selAllLabel', up: 'button', title: t('coach.fleet_select_t'), text: t('coach.fleet_select')},
         {sel: '#runbar', title: t('coach.fleet_bar_t'), text: t('coach.fleet_bar')},
     ],
     pult: () => [
-        {sel: '#mirror .stage', part: true, title: t('coach.pult_screen_t'), text: t('coach.pult_screen')},
+        {sel: '#screen', title: t('coach.pult_screen_t'), text: t('coach.pult_screen')},
         {sel: '#pultDock', title: t('coach.pult_keys_t'), text: t('coach.pult_keys')},
         {sel: '#pultApps button', title: t('coach.pult_apps_t'), text: t('coach.pult_apps')},
         {sel: '#pult #padText', title: t('coach.pult_text_t'), text: t('coach.pult_text')},
@@ -64,6 +64,7 @@ const COACH_TOURS = {
         {sel: '#recSteps .rs', title: t('coach.build_one_t'), text: t('coach.build_one')},
         {sel: 'button[onclick="recLibOpen()"]', title: t('coach.build_add_t'), text: t('coach.build_add')},
         {sel: '#btnRecRun', title: t('coach.build_check_t'), text: t('coach.build_check')},
+        {sel: '#recSide > summary', title: t('coach.pop_head_t'), text: t('coach.build_popups')},
         {sel: '#btnRecSave', title: t('coach.build_save_t'), text: t('coach.build_save')},
     ],
     scen: () => [
@@ -236,6 +237,23 @@ function coachShow() {
 
 const COACH_PAD = 6, COACH_GAP = 14, COACH_EDGE = 12;
 
+/* A scroll pane can hide part of a target even when its DOM rectangle is
+   large. Highlight only what the user can actually see. */
+function coachTargetRect(el) {
+    const raw = el.getBoundingClientRect();
+    let left = raw.left, top = raw.top, right = raw.right, bottom = raw.bottom;
+    for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const style = getComputedStyle(parent), r = parent.getBoundingClientRect();
+        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowX)) {
+            left = Math.max(left, r.left); right = Math.min(right, r.right);
+        }
+        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) {
+            top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+        }
+    }
+    return {left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top)};
+}
+
 /* Вырез вокруг элемента и карточка рядом: снизу, если влезает, иначе
    сверху, иначе сбоку; всегда в пределах окна. */
 function coachPlace() {
@@ -247,14 +265,14 @@ function coachPlace() {
         if (!again) return coachGo(1);
         COACH.el = again;
     }
-    const r = COACH.el.getBoundingClientRect();
+    const r = coachTargetRect(COACH.el);
     const vw = innerWidth, vh = innerHeight;
     const hole = root.querySelector('.coach-hole');
     const x = Math.max(COACH_EDGE / 2, Math.min(vw - COACH_EDGE / 2, r.left - COACH_PAD));
     const y = Math.max(COACH_EDGE / 2, Math.min(vh - COACH_EDGE / 2, r.top - COACH_PAD));
     const w = Math.max(0, Math.min(vw - x - COACH_EDGE / 2, r.right + COACH_PAD - x));
     let h = Math.max(0, Math.min(vh - y - COACH_EDGE / 2, r.bottom + COACH_PAD - y));
-    hole.hidden = !w || !h;
+    hole.hidden = !r.width || !r.height || !w || !h;
     root.style.background = hole.hidden ? 'var(--coach-scrim)' : '';
     /* Список на весь экран: рамка — только на верх (первые строки), иначе
        карточка ляжет поверх подсвеченного и читать нечего. */

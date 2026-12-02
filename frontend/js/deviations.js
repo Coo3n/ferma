@@ -455,10 +455,10 @@ function renderDeviations() {
         : (DVN.kind || DVN.unseenOnly) ? emptyBig({
             art:'calm', title:t('problems.no_matches'), text:t('problems.no_matches_hint'),
             action:{label:t('jobs.reset_filters'), icon:'refresh', onClick:'resetDeviationFilters()'},
-        }) : startPanel({
-            image: 'assets/illustrations/farm-ready.png', eyebrow: 'Контроль запусков',
+        }) : emptyBig({
+            image: 'assets/illustrations/farm-ready.png',
             title: t('problems.empty_title'), text: t('problems.empty_hint'),
-            actions: [{label: 'Открыть запуски', onClick: "showView('jobs')"}],
+            action: {label: 'Открыть запуски', onClick: "showView('jobs')"},
         }));
     refreshDeviationAges();
 }

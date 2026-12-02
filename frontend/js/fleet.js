@@ -798,6 +798,7 @@ async function refreshFleetDevices(event) {
 function emptyFiltered() {
     const hiddenOnly = !S.query && FLEET.filter === 'all' && !FLEET.group && !FLEET.tag;
     return `<div class="emptywrap"><div class="emptybig">
+  <img class="empty-image" src="assets/illustrations/farm-connect.png" alt="" width="160" height="160">
   <h3>${hiddenOnly ? t('fleet.hidden_all') : t('fleet.no_matches')}</h3>
   <p>${hiddenOnly
         ? t('fleet.hidden_hint')

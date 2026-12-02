@@ -142,6 +142,7 @@ function renderAccounts() {
     const rows = accShownRows();
     $('accBindingAction').hidden = !ACC.platform || !ACC.items.length;
     $('btnAccExport').hidden = !rows.length;
+    $('accListActions').hidden = !rows.length;
     renderAccFilters(base);
     setText($('accSummary'), t('accounts.pokazano', {n: rows.length, all: ACC.items.length}));
 
@@ -300,7 +301,7 @@ function renderAccDetail(force = false) {
     const extraOpen = ACC.expanded.has(item.id) || ['platform', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
     const input = (key, type = 'text') => `<input id="accEdit-${key}" name="${key}" data-edit="${key}" type="${type}"
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
-        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint accProxyUsageHint"' : ''}>`;
+        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint"' : ''}>`;
     box.innerHTML = `<form class="acc-editor" onsubmit="event.preventDefault();accSaveDetail()" novalidate>
       <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
       <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
@@ -325,9 +326,9 @@ function renderAccDetail(force = false) {
           <div class="acc-form-grid">
           <label>${t('accounts.platforma')}<select name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
           <label>${t('accounts.phone_number')}${input('phone')}</label>
-          <div class="acc-password-field acc-full"><label for="accEdit-proxy">${t('accounts.proksi')}</label><div class="acc-password-input">
+          <div class="acc-password-field acc-full"><label for="accEdit-proxy">Прокси (необязательно)</label><div class="acc-password-input">
             ${input('proxy', 'password')}<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
-            <small id="accProxyHint"></small><small id="accProxyUsageHint">${t('accounts.proxy_usage_hint')}</small><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
+            <small id="accProxyHint"></small><details class="acc-proxy-help"><summary>Что такое прокси?</summary><p>Промежуточный сервер для подключения к интернету. Если вам не выдали его адрес, оставьте поле пустым.</p><p id="accProxyUsageHint">${t('accounts.proxy_usage_hint')}</p></details><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
           <label class="acc-full">${t('accounts.zametka')}<textarea name="note" data-edit="note" rows="2">${esc(a.note || '')}</textarea></label>
           </div>
         </details>
@@ -377,8 +378,8 @@ function accProxyFeedback() {
     const clearing = draft?.proxy === '';
     $('accEdit-proxy').placeholder = !clearing && item?.has_proxy ? 'Сохранённый прокси скрыт' : '';
     setText($('accProxyHint'), clearing ? 'Сохранённый прокси будет удалён. Настройка телефона не изменится.'
-        : item?.has_proxy ? 'Оставьте поле пустым, чтобы сохранить прокси. Для удаления используйте «Удалить прокси».'
-        : 'Введите прокси, если он нужен для аккаунта.');
+        : item?.has_proxy ? 'Адрес сохранён. Пустое поле оставит его без изменений.'
+        : 'Нет отдельного адреса для подключения? Оставьте пустым.');
     $('btnAccClearProxy').hidden = clearing || !(item?.has_proxy || draft?.proxy);
 }
 

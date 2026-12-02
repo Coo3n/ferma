@@ -3636,6 +3636,35 @@ function recRow(step, index) {
    «Дополнительно» — код строки и запасные признаки «как искать». Раскрыт
    сам, если запасные уже выбраны: спрятать заданное — потерять его из виду. */
 function recStepBody(step, index) {
+    /* A recorded tap is ready to use. Its target and count answer the daily
+       questions; selector fallbacks and recovery are only needed for tuning.
+       Keep the existing editors mounted inside details: opening it never
+       resets the recipe, and keepUi preserves it through editor refreshes. */
+    if (step.kind === 'click' || step.kind === 'tap') {
+        const point = step.kind === 'tap';
+        const preview = recThumb(step) || `<span class="rec-target-icon">${recIcon(point ? 'target' : 'pointer')}</span>`;
+        const settings = [];
+        if (step.scroll) settings.push(`поиск с прокруткой: до ${step.scroll.max}`);
+        if (typeof stFailGet === 'function') {
+            const fail = stFailGet(step);
+            if (fail.tries > 1) settings.push(`попыток при сбое: ${fail.tries}`);
+            if (fail.skip) settings.push('пропустить при сбое');
+        }
+        const extra = step.kind === 'click' ? recFallbacks(step).length : 0;
+        return `<div class="rec-target-overview">${preview}<div class="rec-target-copy">
+          <strong>${esc(point ? 'Нажатие в точку' : 'Нажатие на кнопку')}</strong>
+          <span>${esc(point ? recWhere({x: step.args.x, y: step.args.y}) : recFeatText(step.selector?.args || ''))}</span>
+          <button type="button" class="sm" onclick="howPick(${step.id}, '${point ? 'point' : 'button'}')">${recIcon('crosshair')}Изменить цель</button>
+        </div></div>${recRepeatEditor(step)}
+        <details class="rec-step-settings">
+          <summary><span>Поиск и обработка ошибок</span>${settings.length ? `<small>${esc(settings.join(' · '))}</small>` : ''}</summary>
+          <div class="rec-step-settings-body">${recHowHtml(step)}${recScrollEditor(step, index)}${recFlexEditor(step)}
+            <details class="rs-more"><summary>Селекторы и код${extra ? ` · запасных способов: ${extra}` : ''}</summary>
+              ${recAlts(step)}<div class="rs-code">${esc(recCode(step, index))}</div>
+            </details>
+          </div>
+        </details>`;
+    }
     const main = recThumb(step) + recHowHtml(step) + recAnchorEditor(step) + recBranchEditor(step)
         + recAccountEditor(step) + recValueEditor(step) + recEnsureEditor(step) + recBudgetEditor(step) + recCallEditor(step) + recBlockEditor(step) + recScrollEditor(step, index)
         + recRepeatEditor(step) + recFlexEditor(step) + recNewKindEditor(step);

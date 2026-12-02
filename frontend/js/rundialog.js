@@ -358,9 +358,9 @@ function openRunDialog(opts) {
         <li id="rdFlowMark2">${RD.flowStartStep ? 2 : 3}. ${esc(t('runflow.review'))}</li></ol>
         <section id="rdFlowPanel0" class="rd-flow-panel"><h3 id="rdFlowTitle0" tabindex="-1">${esc(t('runflow.scenario'))}</h3>` : ''}
       ${RD.mode === 'accounts' || RD.dataMode ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к данным для каждой строки.</p>' : ''}
-      <label class="bulk-row">Сценарий
+      <div class="rd-scenario-choice"><img src="assets/illustrations/farm-ready.png" width="64" height="64" alt=""><label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
-            `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
+            `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label></div>
       ${opts.expected_revision ? `<p class="rd-need">${opts.outcome_verified === true
         ? 'Итоговый экран подтверждён на пробном телефоне.'
         : 'Итоговый результат не проверен: проба подтвердила только выполнение шагов.'} Изменения потребуют новой пробы.</p>` : ''}
@@ -422,7 +422,7 @@ function rdScenarioChanged() {
     rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('scenario');
     store.set(RD_LAST_KEY, sc.key);
-    if ($('rdParameters')) $('rdParameters').hidden = (RD.mode === 'accounts' || RD.dataMode) && !Object.keys(sc.params || {}).length;
+    if ($('rdParameters')) $('rdParameters').hidden = !Object.keys(sc.params || {}).length;
     const preset = RD.preset && RD.preset.key === sc.key ? RD.preset.params : null;
     $('rdParams').innerHTML = paramsFormHtml(sc, preset, 'rd_');
     RD.parameterSet = ''; RD.parameterSetReview = false; RD.parameterSetEditor = false;

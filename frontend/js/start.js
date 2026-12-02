@@ -71,21 +71,29 @@ function fleetFirstTaskRender() {
     const hasScenarios = S.scenarios.length > 0;
     const draft = startHasDraft();
     if (!draft) fleetDraftDismissed = false;
+    const editingTask = box.dataset.mode === 'composer' && document.activeElement?.id === 'fleetFirstTaskInput';
+    // Once scenarios exist, creation belongs in Scenarios; keep only resumable work here.
+    if (hasScenarios && !draft && !startTask && !editingTask) { box.hidden = true; delete box.dataset.mode; return; }
     if (draft && fleetDraftDismissed) { box.hidden = true; return; }
-    const mode = `${draft ? 'draft' : 'new'}-${hasScenarios ? 'compact' : 'first'}`;
+    const mode = draft ? 'draft' : startTask || editingTask ? 'composer' : 'prompt';
     if (box.dataset.mode === mode) return; // A device poll must never replace a focused textarea.
     box.dataset.mode = mode;
     box.dataset.hasScenarios = String(hasScenarios);
-    setHTML(box, `${draft ? '<button type="button" class="sm ghost fleet-first-task-dismiss" onclick="fleetFirstTaskDismiss()" aria-label="Скрыть подсказку о черновике" title="Скрыть подсказку. Черновик сохранится.">×</button>' : ''}${hasScenarios ? '' : `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
-        <h3 id="fleetFirstTaskTitle">Что сделать на телефоне?</h3></div>`}
-      <div class="fleet-first-task-body">${hasScenarios ? draft
-          ? '<span id="fleetFirstTaskTitle" class="fleet-first-task-label">Новая задача</span>'
-          : '<label id="fleetFirstTaskTitle" for="fleetFirstTaskInput">Новая задача</label>' : ''}${draft
-          ? '<p>Есть незавершённый черновик. Продолжите его с того же места.</p>'
-          : `${hasScenarios ? '' : `<label for="fleetFirstTaskInput">${esc(t('start.task_label'))}</label>`}
-             <textarea id="fleetFirstTaskInput" rows="${hasScenarios ? 1 : 2}" oninput="startTaskInput(this.value)"
-               placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>`}</div>
-      <div class="fleet-first-task-actions"><button type="button" class="primary" onclick="startTaskOpen('fleet')">${draft ? 'Продолжить черновик' : 'Составить с ИИ'}</button>
+    if (mode === 'prompt') {
+        setHTML(box, `<p id="fleetFirstTaskTitle">Создайте первый сценарий</p>
+          <button type="button" class="sm" onclick="scenarioCreateOpen()">Создать сценарий</button>`);
+        return;
+    }
+    if (mode === 'draft') {
+        setHTML(box, `<p id="fleetFirstTaskTitle">Есть незавершённый сценарий</p>
+          <button type="button" class="sm" onclick="startTaskOpen('fleet')">Продолжить черновик</button>
+          <button type="button" class="sm ghost fleet-first-task-dismiss" onclick="fleetFirstTaskDismiss()" aria-label="Скрыть подсказку о черновике" title="Скрыть подсказку. Черновик сохранится."><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>`);
+        return;
+    }
+    setHTML(box, `<div class="fleet-first-task-body"><label id="fleetFirstTaskTitle" for="fleetFirstTaskInput">Новая задача</label>
+        <textarea id="fleetFirstTaskInput" rows="1" oninput="startTaskInput(this.value)"
+          placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea></div>
+      <div class="fleet-first-task-actions"><button type="button" class="sm" onclick="startTaskOpen('fleet')">Составить с ИИ</button>
         <button type="button" class="sm" onclick="fleetFirstTaskRecord()">Записать действия</button></div>`);
 }
 

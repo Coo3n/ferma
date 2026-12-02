@@ -77,6 +77,24 @@ for(const blocked of ['[hidden], [inert]','details:not([open])']) {
 }
 }]);
 
+tests.push(['phone spotlight covers the actual screen and builder teaches popup rules',()=>{
+const {ctx}=setup();
+const pult=vm.runInContext('COACH_TOURS.pult()',ctx);
+assert.equal(pult[0].sel,'#screen');assert(!pult[0].part,'phone image must not be cropped to list preview height');
+const builder=vm.runInContext('COACH_TOURS.builder()',ctx);
+assert(builder.some(step=>step.sel==='#recSide > summary'),'popup handling must be discoverable through main help');
+const search=vm.runInContext('COACH_TOURS.fleet()[1]',ctx);
+assert.equal(search.up,'.find','search includes its icon and control border');
+}]);
+tests.push(['spotlight is clipped to visible scroll pane',()=>{
+const {ctx}=setup();
+const pane=element({getBoundingClientRect:()=>({left:20,top:60,right:280,bottom:200})});
+const target=element({parentElement:pane,getBoundingClientRect:()=>({left:0,top:0,right:300,bottom:400})});
+ctx.getComputedStyle=el=>el===pane?{overflowX:'hidden',overflowY:'auto'}:{};
+const r=ctx.coachTargetRect(target);
+assert.deepEqual(JSON.parse(JSON.stringify(r)),{left:20,top:60,right:280,bottom:200,width:260,height:140});
+}]);
+
 let failed=0;for(const [name,test] of tests) {try{test();console.log('PASS',name)}catch(e){failed++;console.error('FAIL',name,e.message)}}process.exitCode=failed?1:0;
 
 """

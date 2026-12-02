@@ -39,6 +39,9 @@
 #view-fleet.fleet-empty #fleetEmpty { display: block; }
 #view-deviations.dvn-empty #deviationFilters { display: none; }
 #dvnList:has(> .start-wrap) { padding: 0; }
+#dvnList:has(> .emptywrap) { display: flex; align-items: stretch; flex: 1; min-height: 240px; scrollbar-gutter: auto; }
+#dvnList > .emptywrap { width: 100%; }
+#fleetEmpty .empty-image, #jobList .empty-image, #dvnList .empty-image { width: 160px; height: 160px; object-fit: contain; }
 @media (max-width: 680px) {
     .start-wrap { padding: var(--s4); }
     .start-hero { grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s5); }

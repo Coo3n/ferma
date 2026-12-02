@@ -994,7 +994,7 @@ button.held-shot:hover {
 .sc-detail-head .sc-acts > .sc-delete { color: var(--bad); border: 1px solid var(--line); background: var(--panel2); padding-inline: var(--s3); }
 .sc-detail-head .sc-acts > .sc-delete:hover { border-color: var(--bad); background: var(--bad-dim); }
 .sc-detail-nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s5); border-bottom: 1px solid var(--line); }
-.sc-detail-nav button { position: relative; gap: var(--s2); min-height: 44px; padding: var(--s2) 0; border: 0; border-radius: 0; background: transparent; color: var(--text2); }
+.sc-detail-nav button { position: relative; gap: var(--s2); min-height: 44px; padding: var(--s2) var(--s4); border: 0; border-radius: 0; background: transparent; color: var(--text2); }
 .sc-detail-nav button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .sc-detail-nav button > span { color: var(--dim); font-size: var(--fs-2); }
 .sc-detail-nav button:hover { color: var(--accent-hi); }

@@ -231,12 +231,13 @@ function popSideHtml(карта, package_) {
         </div></li>`;
     };
     return `<div class="pop">
-      <div class="pop-head">
-        <div><p>${esc(t('pop.ob_etom'))}</p></div>
-        <button type="button" class="sm primary" onclick="popNew('${esc(package_ || '')}')">${recIcon('plus')}${esc(t('pop.novoe'))}</button>
+      <div class="pop-head ${POP.rules.length ? '' : 'pop-empty-guide'}">
+        ${POP.rules.length ? '' : '<img src="assets/illustrations/farm-ready.png" width="64" height="64" alt="">'}
+        <div>${POP.rules.length ? '' : '<strong>Правил пока нет</strong>'}<p>Покажите, какую кнопку нажимать в знакомом окне.</p></div>
+        <button type="button" class="sm primary" onclick="popNew('${esc(package_ || '')}')">${recIcon('plus')}Добавить правило</button>
       </div>
       ${POP.rules.length ? popRulesHtml(POP.rules, `editor:${typeof REC !== 'undefined' ? REC.edit?.key || '' : ''}:${package_ || ''}`)
-        : `<p class="pop-empty">${esc(t('pop.pusto'))}</p>`}
+        : ''}
       ${gaps.length ? `<h5 class="pop-sub">${esc(t('pop.vstrechalis'))}</h5><ul class="pop-rules">${gaps.map(gapRow).join('')}</ul>` : ''}
     </div>`;
 }

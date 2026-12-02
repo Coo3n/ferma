@@ -53,6 +53,23 @@
 .rs-body:empty { display: none; }
 .rec-command-repeat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .rec-command-repeat input { width: 84px; min-width: 0; }
+.rec-target-overview { display: flex; align-items: center; gap: var(--s3); padding-block: var(--s2); }
+.rec-target-overview .rs-thumb { flex: 0 0 auto; margin: 0; }
+.rec-target-overview .rs-thumb img { max-width: 96px; max-height: 112px; object-fit: contain; }
+.rec-target-icon { display: grid; place-items: center; width: 56px; height: 56px; color: var(--text2); background: var(--bg); border-radius: var(--r2); }
+.rec-target-icon .ic { width: 24px; height: 24px; }
+.rec-target-copy { display: grid; justify-items: start; gap: var(--s2); min-width: 0; }
+.rec-target-copy > strong { font-size: var(--fs-3); }
+.rec-target-copy > span { color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.rec-target-copy > button { margin: 0; }
+.rec-step-settings { margin-top: var(--s3); max-width: 680px; border-top: 1px solid var(--line-soft); }
+.rec-step-settings > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); cursor: pointer; padding-block: var(--s3); color: var(--text2); font-size: var(--fs-2); }
+.rec-step-settings > summary small { grid-column: 1; margin: 0; color: var(--text2); line-height: 1.45; }
+.rec-step-settings > summary::after { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.rec-step-settings-body { display: grid; gap: var(--s3); padding-bottom: var(--s2); }
+.rec-step-settings-body .how, .rec-step-settings-body .rs-flex, .rec-step-settings-body .rs-more { margin: 0; }
+.rec-step-settings-body .how-head { flex-wrap: wrap; }
+.rec-step-settings-body .rs-more > summary { min-height: 36px; align-content: center; }
 @container build (max-width: 600px) { .rs-body { padding-left: 0; } }
 
 /* Кнопки строки проявляются на наведении и фокусе. Восемнадцать шагов ×
@@ -1689,7 +1706,26 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 /* Menu headings separate editing, device tools and recording preferences. */
 .recmore-pop > .recmore-heading { margin: var(--s2) 10px var(--s1); color: var(--text2); font-size: var(--fs-1); font-weight: 600; }
 #recMore .recmore-pop > button { width: 100%; }
-#recSide > summary { min-height: 44px; align-content: center; }
+.rec-add-step { display: flex; justify-content: flex-start; align-items: center; flex: 0 0 auto; min-height: 36px; margin: var(--s1) var(--s3); padding: var(--s2) var(--s3); gap: var(--s2); background: transparent; color: var(--text2); border: 0; border-radius: var(--r1); }
+.rec-add-step:hover { background: var(--panel2); color: var(--text); }
+.rec-add-step::before { content: none; }
+#recSide > summary { display: flex; align-items: center; gap: var(--s2); min-height: 52px; padding: var(--s2) var(--s3); cursor: pointer; }
+#recSide > summary > .ic { flex: 0 0 20px; width: 20px; height: 20px; color: var(--text2); }
+#recSide > summary > span { display: grid; gap: 2px; min-width: 0; }
+#recSide > summary b { font-size: var(--fs-2); font-weight: 600; }
+#recSide > summary small { font-size: var(--fs-1); color: var(--text2); line-height: 1.4; }
+#recSide .pop { padding: var(--s2) var(--s3) var(--s3); gap: var(--s2); }
+#recSide .pop-head { gap: var(--s2) var(--s3); }
+#recSide .pop-head p { margin: 0; }
+.pop-head.pop-empty-guide { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); max-width: 720px; }
+.pop-empty-guide > img { width: 64px; height: 64px; object-fit: contain; flex: 0 0 auto; }
+.pop-empty-guide strong { color: var(--text); font-weight: 600; }
+.pop-empty-guide p { margin: var(--s1) 0 0; color: var(--text2); line-height: 1.45; }
+@container build (max-width: 600px) {
+    .pop-head.pop-empty-guide { grid-template-columns: 48px minmax(0, 1fr); }
+    .pop-empty-guide > img { width: 48px; height: 48px; }
+    .pop-head.pop-empty-guide > button { grid-column: 2; justify-self: start; }
+}
 /* Rule creation keeps the actual screen as reference, with a clear next action. */
 .vp-popup-rule { grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: var(--s4); }
 .vp-popup-rule .rp-stage, .vp-popup-rule .rp-shot { max-height: 44vh; }

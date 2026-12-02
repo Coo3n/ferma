@@ -900,7 +900,8 @@ button.pult-job:hover { background: var(--panel3); }
 .pult-sect:has(.pult-drop) .pult-files { margin-top: var(--s2); background: var(--panel3); }
 
 /* Низ: «Запустить» — тихая кнопка, «Записать» — единственная зелёная. */
-.pult-foot { padding: var(--s3) var(--s4); background: var(--panel); }
+.pult-foot { padding: var(--s3) var(--s4); background: var(--panel); grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "run record"; }
+.pult-sect > .pult-tools { margin-top: var(--s3); justify-content: flex-start; background: var(--panel3); border-color: var(--line); }
 
 /* Док: у частых кнопок (назад, домой, недавние, скриншот) видна подпись —
    остальные остаются значками с подсказкой. Узкая сцена — только значки. */

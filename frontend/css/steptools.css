@@ -223,7 +223,11 @@
 .jsteps { margin: 10px 12px 0; }
 .jchips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .jchip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-width: 22px;
+    min-height: 24px;
     padding: 2px 5px;
     text-align: center;
     border-radius: var(--r1);
@@ -258,7 +262,8 @@
 }
 
 .run-chips { margin-top: 8px; }
-button.jchip { border: 0; cursor: pointer; }
+button.jchip { border: 0; cursor: pointer; padding: 0 7px; height: 30px; min-width: 30px; line-height: 1; }
+button.jchip::before { content: none; }
 button.jchip:hover { filter: brightness(1.25); }
 .jchip.now { background: var(--accent-fill); color: var(--accent-ink); animation: chip-now 1.4s var(--ease) infinite; }
 /* Пульс кольцом, а не фоном: st-now гасил заливку до 12 %, и тёмная цифра на
@@ -362,11 +367,19 @@ button.jchip:hover { filter: brightness(1.25); }
 #recRun [hidden] { display: none; }
 #recRun .run-settings { min-width: 0; margin-top: var(--s2); }
 #recRun .run-settings > summary { cursor: pointer; min-height: var(--ctl); align-content: center; color: var(--text2); }
-#recRun .run-settings-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding-top: var(--s2); }
-#recRun .run-from { flex: 1 1 240px; min-width: 0; }
+#recRun .run-settings-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s3) var(--s4); max-width: 720px; padding-block: var(--s2); }
+#recRun .run-settings-body .run-opt { height: auto; min-height: 32px; }
+#recRun .run-from { display: grid; grid-column: 1 / -1; grid-template-columns: 90px minmax(0, 1fr); align-items: center; min-width: 0; }
 #recRun #runFrom { flex: 1; min-width: 0; max-width: 100%; }
-#recRun .run-validate { white-space: normal; text-align: left; }
+#recRun .run-speed { grid-column: 1 / -1; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: var(--s2); }
+#recRun .run-speed .seg { justify-self: start; }
+#recRun .run-single, #recRun .run-shots { white-space: normal; line-height: 1.4; }
+#recRun .run-validate { grid-column: 1 / -1; justify-self: start; white-space: normal; text-align: left; }
 #recRun .run-note { overflow-wrap: anywhere; }
+@container build (max-width: 520px) {
+    #recRun .run-settings-body { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+    #recRun .run-from, #recRun .run-speed { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Шаги запуска — вертикальная лента: точка статуса на линии. У упавшего —
    сравнение «ждали / было на экране» на одной подложке, точка нажатия видна. */

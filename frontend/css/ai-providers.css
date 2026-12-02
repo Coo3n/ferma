@@ -58,6 +58,8 @@
 .ap-switch .ap-locked, .ap-locked { color: var(--text3); font-size: var(--fs-1); }
 .ap-limits, .ap-presets { min-width: 0; font-size: var(--fs-2); }
 .ap-limits { border-top: 1px solid var(--line); }
+.ap #apLimits { margin: 0; padding: 0; }
+.ap #apLimits:not([open]) > summary { margin: 0; padding-block: var(--s2); }
 .ap-helper:has(> .ap-limits) { row-gap: var(--s2); }
 .ap-limits summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) 0; cursor: pointer; }
 .ap-limits summary span { margin-left: auto; color: var(--text2); font-size: var(--fs-1); }

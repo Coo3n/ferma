@@ -1,7 +1,7 @@
 'use strict';
 
 /* Explicit diagnostics and saved network targets; no restart, pairing or polling. */
-const DC = {session: 0, req: 0, mode: 'usb', networkPath: 'configured', address: '', label: '', port: 5555,
+const DC = {session: 0, req: 0, mode: 'usb', networkPath: 'first', address: '', label: '', port: 5555,
     scan: null, devices: [], registrySnapshot: null, targets: [], target: null, error: '', busy: false};
 
 function dcCurrent() {
@@ -27,7 +27,7 @@ function dcReady(serial) {
 
 function deviceConnectOpen(mode = 'usb') {
     DC.session++; DC.req++;
-    Object.assign(DC, {mode: mode === 'network' ? 'network' : 'usb', networkPath: 'configured', scan: null,
+    Object.assign(DC, {mode: mode === 'network' ? 'network' : 'usb', networkPath: DC.address.trim() ? 'configured' : 'first', scan: null,
         devices: [], target: null, error: '', busy: false});
     $('mTitle').textContent = t('connect.title');
     $('mBody').innerHTML = '<div id="deviceConnect" class="device-connect"></div>';
@@ -35,7 +35,8 @@ function deviceConnectOpen(mode = 'usb') {
     dcRender();
     modalSheet('device-connect-sheet');
     openModal();
-    if (DC.mode === 'network') return dcLoadNetwork();
+    if (DC.mode === 'network') $('dcSetupPath')?.focus();
+    if (DC.mode === 'network') return DC.networkPath === 'configured' ? dcLoadNetwork() : undefined;
     return dcScan();
 }
 
@@ -220,9 +221,9 @@ function dcResultHtml() {
 function dcWifiPreparationHtml() {
     return `<div class="dc-wifi-guide">
       <ol class="dc-wifi-steps">
-        <li>${esc(t('connect.wifi_network'))}</li>
-        <li>${esc(t('connect.wifi_pair'))} <a href="https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi" target="_blank" rel="noopener noreferrer">${esc(t('connect.wifi_docs'))}</a></li>
-        <li>${esc(t('connect.wifi_return'))}</li>
+        <li><b>${esc(t('connect.wifi_settings_title'))}</b><span>${esc(t('connect.wifi_settings'))}</span></li>
+        <li><b>${esc(t('connect.wifi_pair_title'))}</b><span>${esc(t('connect.wifi_pair'))} <a href="https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi" target="_blank" rel="noopener noreferrer">${esc(t('connect.wifi_docs'))}</a></span></li>
+        <li><b>${esc(t('connect.wifi_return_title'))}</b><span>${esc(t('connect.wifi_return'))}</span></li>
       </ol>
       <p class="dc-note">${esc(t('connect.wifi_boundary'))}</p>
       <div class="dc-actions"><button type="button" class="primary" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.wifi_scan'))}</button></div>
@@ -240,10 +241,11 @@ function dcRender() {
         <button type="button" id="dcModeUsb" aria-pressed="${!network}" onclick="deviceConnectMode('usb')">${esc(t('connect.usb'))}</button>
         <button type="button" id="dcModeNetwork" aria-pressed="${network}" onclick="deviceConnectMode('network')">${esc(t('connect.network'))}</button>
       </div>
-      ${network ? `<div class="dc-network-path"><label for="dcSetupPath">${esc(t('connect.network_setup'))}</label>
+      ${network ? `<div class="dc-network-intro"><img src="assets/illustrations/farm-ready.png" alt="" width="96" height="96"><div><b>${esc(t('connect.wifi_title'))}</b><p class="dc-note">${esc(t('connect.wifi_network'))}</p></div></div>
+      <div class="dc-network-path"><label for="dcSetupPath">${esc(t('connect.network_setup'))}</label>
         <select id="dcSetupPath" onchange="dcNetworkPath(this.value)">
-          <option value="configured" ${DC.networkPath === 'configured' ? 'selected' : ''}>${esc(t('connect.network_configured'))}</option>
           <option value="first" ${DC.networkPath === 'first' ? 'selected' : ''}>${esc(t('connect.network_first'))}</option>
+          <option value="configured" ${DC.networkPath === 'configured' ? 'selected' : ''}>${esc(t('connect.network_configured'))}</option>
         </select></div>` : ''}
       ${network ? (DC.networkPath === 'first' ? dcWifiPreparationHtml() : `<form class="dc-form" onsubmit="event.preventDefault();dcSubmit()">
         <p class="dc-note">${esc(t('connect.network_hint'))}</p>

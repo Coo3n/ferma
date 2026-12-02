@@ -30,6 +30,12 @@ function reset(mode='usb'){
    scan:null,devices:[],targets:[],target:null,error:'',busy:false,port:5555});
 }
 (async()=>{
+ reset('network');DC.address='';
+ f.deviceConnectOpen('network');
+ assert.equal(DC.networkPath,'first','new users should see setup before an unexplained address field');
+ assert.equal(calls.length,0,'first-time guide does not connect or save anything');
+ c.render();assert(panel.innerHTML.includes('dc-network-intro')&&panel.innerHTML.includes('connect.wifi_settings'));
+ assert(!panel.innerHTML.includes('<form'),'first-time guide must not expose a premature submit action');
  reset();let openingScan=later();
  route=r=>r.path==='/api/connection/status'?openingScan.promise:
    r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true}]):undefined;

@@ -919,14 +919,14 @@ function stRunBuild() {
     <details class="run-settings" id="runSettings" ${settings?.expanded ? 'open' : ''}>
       <summary>Настройки пробы</summary>
       <div class="run-settings-body">
-      <label class="run-opt run-from"><span class="run-lbl">С шага</span>
+      <label class="run-opt run-from"><span class="run-lbl">Начать с</span>
         <select id="runFrom" onchange="stRunNote()"></select></label>
-      <label class="run-opt inline-check" title="Только этот шаг — с текущего экрана">
-        <input type="checkbox" id="runOnly" onchange="stRunNote()"> только этот шаг</label>
-      <label class="run-opt inline-check" title="${esc(t('rec.snimki_shagov_title'))}">
+      <label class="run-opt inline-check run-single" title="Только этот шаг — с текущего экрана">
+        <input type="checkbox" id="runOnly" onchange="stRunNote()"> Остановиться после этого шага</label>
+      <label class="run-opt inline-check run-shots" title="${esc(t('rec.snimki_shagov_title'))}">
         <input type="checkbox" id="runShots" ${store.get(ST_SHOTS_KEY, true) ? 'checked' : ''}
-               onchange="store.set(ST_SHOTS_KEY, this.checked);stRunNote()"> ${recIcon('camera')}${esc(t('rec.snimki_shagov'))}</label>
-      <span class="run-opt"><span class="run-lbl">скорость</span>
+               onchange="store.set(ST_SHOTS_KEY, this.checked);stRunNote()"> ${esc(t('rec.snimki_shagov'))}</label>
+      <span class="run-opt run-speed"><span class="run-lbl">Скорость</span>
         <span class="seg" role="group" aria-label="Скорость">${ST_SPEEDS.map(([v, t]) =>
         `<button type="button" class="${REC.runSpeed === v ? 'on' : ''}" aria-pressed="${REC.runSpeed === v}"
           data-speed="${v}" onclick="stSetSpeed('${v}')" title="${esc(t)}">${v}×</button>`).join('')}</span></span>

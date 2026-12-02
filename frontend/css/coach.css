@@ -21,23 +21,8 @@
     outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
     outline-offset: 0;
     pointer-events: none;
-    transition: left var(--mid) var(--ease-out), top var(--mid) var(--ease-out),
-    width var(--mid) var(--ease-out), height var(--mid) var(--ease-out);
-}
-
-/* Мягкое «дыхание» рамки: взгляд находит подсвеченное сразу. */
-.coach-hole::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-    border-radius: calc(var(--r2) + 6px);
-    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-    animation: coach-breathe 2.4s var(--ease) infinite;
-}
-
-@keyframes coach-breathe {
-    0%, 100% { opacity: .2; transform: scale(.985); }
-    50% { opacity: 1; transform: scale(1); }
+    /* Geometry follows scrolling immediately; interpolation made the
+       spotlight visibly lag behind the real field or phone. */
 }
 
 .coach-card {
@@ -163,10 +148,6 @@
         transition: none;
     }
 
-    .coach-hole::after {
-        animation: none;
-        opacity: .6;
-    }
 }
 
 .coach-hole[hidden] { display: none; }

@@ -6,7 +6,7 @@ def test_ready_scenario_skips_only_initial_empty_stage_and_preserves_navigation(
     run_js(r'''
 const a=make(),{c,nodes}=a;
 nodes.rdWho.querySelector=()=>null;
-for(const id of ['rdFlowBack','rdFlowNext','rdFlowSummary','rdFlowProgress','rdFlowChoiceError',
+for(const id of ['rdParameters','rdFlowBack','rdFlowNext','rdFlowSummary','rdFlowProgress','rdFlowChoiceError',
     ...[0,1,2].flatMap(i=>['rdFlowPanel'+i,'rdFlowTitle'+i,'rdFlowMark'+i])]) {
  nodes[id]={...nodes.rdGo,id,dataset:{},hidden:false};
 }
@@ -20,9 +20,11 @@ assert.equal(nodes.rdGo.hidden,true,'entry must never expose an immediate execut
 assert.equal(nodes.rdFlowBack.hidden,false,'ordinary scenario must remain changeable');
 c.rdFlowShow(c.window.RD.flowStep-1);
 assert.equal(nodes.rdFlowPanel0.hidden,false);
+assert.equal(nodes.rdParameters.hidden,true,'empty parameters must not create a blank section on Back');
 assert.equal(nodes.rdScen.disabled,false);
 nodes.rdScen.value='with-input';c.rdScenarioChanged();
 assert.equal(c.rdScenario().key,'with-input');
+assert.equal(nodes.rdParameters.hidden,false,'a scenario with inputs must expose its parameters');
 c.rdFlowNext();assert.equal(c.window.RD.flowStep,1);
 c.rdFlowNext();assert.equal(c.window.RD.flowStep,2);
 assert.equal(nodes.rdGo.hidden,false);
