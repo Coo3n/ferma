@@ -1046,14 +1046,17 @@ function jobAccountChecksHtml(step) {
       <p>Это наблюдение экрана в момент проверки. Оно не подтверждает серверную сессию.</p></div>`;
 }
 
-function jobStepHasEvidence(step) {
-    return !!(step && (step.shot || step.expected || Array.isArray(step.account_checks) && step.account_checks.length));
+function jobStepHasEvidence(step, job) {
+    if (!step) return false;
+    const saved = name => !!name && (!Array.isArray(job?.artifacts) || job.artifacts.includes(name));
+    return !!(saved(step.shot) || saved(step.expected) || Array.isArray(step.account_checks) && step.account_checks.length);
 }
 
 function jobStepEvidenceHtml(job, step, label) {
-    if (!jobStepHasEvidence(step)) return '';
+    if (!jobStepHasEvidence(step, job)) return '';
     const url = name => `/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(name)}`;
     const image = (name, caption, failure = false) => {
+        if (Array.isArray(job.artifacts) && !job.artifacts.includes(name)) return '';
         const tap = failure && Array.isArray(step.tap) && step.tap.length === 2 && step.tap.every(Number.isFinite)
             ? `<i class="jtap" style="left:${Math.min(1, Math.max(0, step.tap[0])) * 100}%;top:${Math.min(1, Math.max(0, step.tap[1])) * 100}%" aria-hidden="true"></i>` : '';
         return `<figure><figcaption>${caption}</figcaption><a class="job-step-image jimg" href="${esc(url(name))}" target="_blank" aria-label="Открыть снимок: ${esc(label)}"><img src="${esc(url(name))}" alt="${esc(caption + ': ' + label)}" loading="lazy">${tap}</a>${tap ? '<span class="jlegend"><i></i>Место нажатия</span>' : ''}</figure>`;
@@ -1088,8 +1091,8 @@ function jobVisualStepsHtml(job) {
     if (jobStepView.job !== job.id) jobStepView = {job: job.id, index: null, manual: false, data: job};
     jobStepView.data = job;
     if (!jobStepView.manual || !timeline.some(step => step.i === jobStepView.index)) {
-        const current = timeline.find(step => step.i === job.step_index)
-            || timeline.find(step => step.status === 'failed') || timeline[timeline.length - 1];
+        const current = (job.status === 'failed' && timeline.find(step => step.status === 'failed'))
+            || timeline.find(step => step.i === job.step_index) || timeline[timeline.length - 1];
         jobStepView.index = current ? current.i : null;
     }
     const notes = [job.start_step ? `Запуск с шага ${job.start_step + 1}` : '',
@@ -1103,12 +1106,19 @@ function jobVisualStepsHtml(job) {
     const repair = jobRepairHtml(job);
     const secondaryRepair = resume ? repair : '';
     const err = info ? `<div class="jerr job-failure-summary ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}${resume ? '' : repair}</div>` : '';
+    const failureStep = job.status === 'failed' ? timeline.find(step => step.status === 'failed')
+        || timeline.find(step => step.i === job.step_index) : null;
     const selectedStep = job.status === 'failed' ? timeline.find(step => step.i === jobStepView.index) : null;
     const selectedLabel = selectedStep && ((window.jobLabelWords ? jobLabelWords(selectedStep.label) : selectedStep.label) || 'Название шага не сохранено');
-    const hasEvidence = jobStepHasEvidence(selectedStep);
-    const selectedEvidence = !selectedStep ? '' : hasEvidence
-        ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>`
-        : jobStepEvidenceHtml(job, selectedStep, selectedLabel);
+    const failureLabel = failureStep && ((window.jobLabelWords ? jobLabelWords(failureStep.label) : failureStep.label) || 'Название шага не сохранено');
+    const failureShotAvailable = !!failureStep?.shot && (!Array.isArray(job.artifacts) || job.artifacts.includes(failureStep.shot));
+    const failureEvidence = failureStep ? jobStepEvidenceHtml(job, failureStep, failureLabel) : '';
+    const failureCard = job.status === 'failed' ? `<section class="job-failure-card" aria-label="Сбой запуска">
+      <div class="job-failure-main">${err}${resume ? `<div class="job-next-action">${resume}</div>` : ''}</div>
+      <div class="job-failure-frame"><h4>${failureStep ? `Шаг ${failureStep.i + 1}: ${esc(failureLabel)}` : 'Шаг сбоя не сохранён'}</h4>
+        ${failureShotAvailable ? '' : '<p class="job-failure-no-shot">Кадр сбоя недоступен</p>'}${failureEvidence}</div></section>` : '';
+    const selectedEvidence = selectedStep && selectedStep.i !== failureStep?.i && jobStepHasEvidence(selectedStep, job)
+        ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>` : '';
     const technical = job.status === 'failed' ? jobErrorDetails(job) : '';
     const localAi = jobLocalAiHtml(job);
     const diagnosticContent = secondaryRepair + comparison + replay + localAi + technical;
@@ -1120,11 +1130,12 @@ function jobVisualStepsHtml(job) {
     const rows = timeline.map(step => {
         const label = (window.jobLabelWords ? jobLabelWords(step.label) : step.label) || 'Название шага не сохранено';
         const [status, word] = jobStepStatus(job, step);
-        const selectable = jobStepHasEvidence(step);
+        const selectable = jobStepHasEvidence(step, job);
         const selected = selectable && step.i === jobStepView.index;
-        const preview = step.shot ? `<img src="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(step.shot)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+        const shotAvailable = !!step.shot && (!Array.isArray(job.artifacts) || job.artifacts.includes(step.shot));
+        const preview = shotAvailable ? `<img src="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(step.shot)}" alt="" loading="lazy" onerror="this.remove()">` : '';
         const time = step.secs != null ? `${step.secs} с` : '';
-        return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}${step.shot ? '' : ' without-shot'}">
+        return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}${shotAvailable ? '' : ' without-shot'}">
           ${selectable ? `<button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">` : '<div class="job-step-static">'}
             <span class="job-step-preview" aria-hidden="true"><svg class="ic"><use href="#i-${jobStepIcon(label)}"/></svg>${preview}</span>
             <span class="job-step-copy"><span class="job-step-label"><span class="job-step-number">${step.i + 1}.</span> ${esc(label)}</span>
@@ -1132,14 +1143,14 @@ function jobVisualStepsHtml(job) {
             ${selectable ? `<svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg></button>` : '</div>'}${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const empty = isActive(job.status) ? 'Шаги появятся, когда сценарий начнёт выполняться.' : 'Подробности шагов не сохранены для этого запуска.';
-    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${err}${resume ? `<div class="job-next-action">${resume}</div>` : ''}${hasEvidence ? selectedEvidence : ''}${diagnostics}
+    return `<div class="jsteps job-visual-steps">${jobOperationsHtml(job)}${notes.length ? `<p class="jnote">${notes.map(esc).join(' · ')}</p>` : ''}${failureCard || err}${job.status === 'failed' ? '' : resume ? `<div class="job-next-action">${resume}</div>` : ''}${selectedEvidence}${diagnostics}
       <div class="job-steps-heading"><h4>Ход выполнения</h4>${job.resume?.attempt_id || job.resume?.outcome?.coverage === 'suffix' ? `<span>В этом продолжении: ${timeline.length} шагов</span>` : job.step_total ? `<span>${timeline.length} из ${job.step_total} шагов начато</span>` : ''}</div>
       ${rows ? `<ol class="job-step-flow">${rows}</ol>` : `<p class="job-steps-empty">${empty}</p>`}</div>`;
 }
 
 function jobStepSelect(id, index) {
     if (S.job !== id || jobStepView.job !== id || !jobStepView.data
-        || !jobStepHasEvidence((jobStepView.data.timeline || []).find(step => step.i === index))) return;
+        || !jobStepHasEvidence((jobStepView.data.timeline || []).find(step => step.i === index), jobStepView.data)) return;
     jobStepView.index = index;
     jobStepView.manual = true;
     paintJobSteps(jobStepView.data);

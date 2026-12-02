@@ -20,6 +20,9 @@ const job={id:'aaaaaa',serial:'phone',scenario_name:'Demo',scenario_key:'demo',s
 const retry=ctx.rerunFailedButton('batch',[job,{status:'passed',serial:'other'}]);
 assert(retry.includes('Повторить сценарий · 1 тел. со сбоем'),'repeat scope is visible in the action');
 let html=ctx.jobVisualStepsHtml(job);
+assert(html.includes('class="job-failure-card"'),'failed run has one focused failure card');
+assert(html.includes('Шаг 2: Continue'),'card names the failed step');
+assert.equal(html.split('src="/api/jobs/aaaaaa/artifacts/99_failure.jpg"').length,3,'saved frame appears once in card and once in timeline');
 const repair=html.indexOf('onclick="repair()"'),evidence=html.indexOf('id="job-step-evidence-1"');
 assert(repair>html.indexOf('class="jerr') && repair<evidence,'cause and recovery precede evidence');
 assert(evidence<html.indexOf('id="jobComparison"'),'saved evidence precedes analysis');
@@ -32,6 +35,11 @@ for(const kind of ['operation_uncertain','operation_unavailable']){
 }
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(!html.includes('<img'),'missing evidence must never create imagery');
+assert.equal(html.split('Кадр сбоя недоступен').length,2,'missing frame has one honest empty state');
+html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue',shot:'missing.jpg'}]});
+assert(!html.includes('src="/api/jobs/aaaaaa/artifacts/missing.jpg"'),'unlisted artifact must not create a broken image in the failure card');
+assert(html.includes('Кадр сбоя недоступен'));
+html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(html.includes('editScenario')&&!html.includes('repair()'),'no tree offers the existing editor path');
 assert(!html.includes('Снимок не сохранён'),'missing screens do not create repeated empty blocks');
 assert(!html.includes('jobStepSelect(')&&!html.includes('job-step-chevron'),'empty steps are not actions');

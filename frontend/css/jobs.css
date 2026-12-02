@@ -351,6 +351,20 @@
 #view-jobs .job-failure-summary > b { display: block; font-size: var(--fs-3); line-height: var(--lh); }
 #view-jobs .job-failure-summary > p { max-width: 64ch; margin: var(--s2) 0 0; color: var(--text2); font-size: var(--fs-3); line-height: var(--lh); }
 #view-jobs .job-failure-summary :is(.dvn-repair,.job-repair-unavailable) { margin-top: var(--s3); }
+#view-jobs .job-failure-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 30%); gap: var(--s4); align-items: start; margin-bottom: var(--s3); padding: var(--s4); border: 1px solid var(--line); border-left: 3px solid var(--bad); border-radius: var(--r2); background: var(--panel); }
+#view-jobs .job-failure-main, #view-jobs .job-failure-frame { min-width: 0; }
+#view-jobs .job-failure-card .job-failure-summary { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+#view-jobs .job-failure-card .job-next-action { margin: var(--s3) 0 0; }
+#view-jobs .job-failure-frame { padding-left: var(--s4); border-left: 1px solid var(--line); }
+#view-jobs .job-failure-frame > h4 { margin: 0 0 var(--s2); font-size: var(--fs-2); line-height: 1.45; overflow-wrap: anywhere; }
+#view-jobs .job-failure-frame .job-step-evidence { display: block; padding: 0; border: 0; }
+#view-jobs .job-failure-frame .job-step-evidence figure + figure { margin-top: var(--s3); }
+#view-jobs .job-failure-frame .job-step-image img { max-height: 180px; }
+#view-jobs .job-failure-no-shot { display: grid; place-items: center; min-height: 96px; margin: 0; padding: var(--s3); border: 1px dashed var(--line); border-radius: var(--r1); color: var(--text2); background: var(--well); font-size: var(--fs-2); text-align: center; }
+@container job-timeline (max-width: 620px) {
+    #view-jobs .job-failure-card { grid-template-columns: minmax(0, 1fr); }
+    #view-jobs .job-failure-frame { padding: var(--s3) 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
 #view-jobs .job-selected-evidence { margin: var(--s3) 0 var(--s4); }
 #view-jobs .job-selected-evidence > h4 { margin: 0 0 var(--s2); font-size: var(--fs-3); overflow-wrap: anywhere; }
 #view-jobs .job-selected-evidence .job-step-evidence { padding: 0; border-top: 0; }
