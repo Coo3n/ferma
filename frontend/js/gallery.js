@@ -127,6 +127,13 @@ function galleryStepsHtml(steps) {
     return render(roots);
 }
 
+/* A short map of the real first actions, before the full nested step list. */
+function galleryPreviewPathHtml(steps) {
+    const first = (steps || []).slice(0, 3);
+    if (!first.length) return '';
+    return `<div class="gal-preview-path"><span class="gal-preview-path-title">Первые действия</span><ol>${first.map(step => `<li><span class="gal-preview-path-icon" aria-hidden="true"><svg class="ic"><use href="#i-${galleryStepIcon(step.text)}"/></svg></span><span class="gal-preview-path-text">${esc(step.text)}</span></li>`).join('')}</ol></div>`;
+}
+
 /* state: {focus}. Все строки экранируются. */
 function galleryCard(item, state) {
     const st = state || {}, key = esc(item.key), tab = st.focus ? 0 : -1;
@@ -134,14 +141,14 @@ function galleryCard(item, state) {
     const editHint = item.editable ? t('gallery.pravitsya_d') : t('gallery.tolko_parametry_d');
     const editLabel = item.editable ? t('gallery.pravitsya') : t('gallery.tolko_parametry');
     const tip = [editHint, item.verified ? '' : t('gallery.ne_proveren') + '. ' + t('gallery.ne_proveren_d')].filter(Boolean).join('\n');
-    return `<article class="gal-card" data-key="${key}" data-tone="${galleryTone(item.platform)}" tabindex="${tab}" aria-label="${esc(item.name)}">
+    return `<article class="gal-card" data-key="${key}" data-tone="${galleryTone(item.platform)}" tabindex="${tab}" aria-haspopup="dialog" aria-label="${esc(item.name)}. Подробнее о сценарии">
       <header><span class="gal-tile" aria-hidden="true">${galleryIcon(item.platform)}</span>
         <div class="gal-head"><b title="${esc(item.name)}">${esc(item.name)}</b>
           <span class="gal-sub"><span class="gal-plat">${esc(item.platform)}</span>${item.added ? '<span class="gal-added">В ваших сценариях</span>' : ''}</span></div></header>
       <p>${esc(item.description)}</p>
       <footer><span class="gal-badge${item.editable ? ' ok' : ''}" title="${esc(tip)}"><span>${esc(editLabel)}</span></span><span class="gal-card-actions">
         ${pending ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryAdd('${key}')">Проверить добавление</button>` : item.added ? `<button type="button" class="sm gal-open" tabindex="${tab}" onclick="galleryOpenMine('${key}')">Открыть</button>` : ''}
-        <button type="button" class="gal-what${item.added || pending ? ' gal-about' : ''}" tabindex="${tab}" aria-haspopup="dialog" onclick="galleryToggle('${key}')">${item.added || pending ? 'О шаблоне' : esc(t('gallery.details'))}</button>${item.added && !pending ? `<button type="button" class="ghost gal-remove" tabindex="${tab}" title="Удалить из моих сценариев" aria-label="Удалить из моих сценариев: ${esc(item.name)}" onclick="galleryRemoveMine('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>` : ''}</span></footer>
+        ${item.added && !pending ? '' : `<button type="button" class="gal-what${pending ? ' gal-about' : ''}" tabindex="${tab}" aria-haspopup="dialog" onclick="galleryToggle('${key}')">${pending ? 'О шаблоне' : esc(t('gallery.details'))}</button>`}${item.added && !pending ? `<button type="button" class="ghost gal-remove" tabindex="${tab}" aria-label="Удалить из моих сценариев: ${esc(item.name)}" onclick="galleryRemoveMine('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить</span></button>` : ''}</span></footer>
     </article>`;
 }
 
@@ -151,11 +158,12 @@ function galleryPreviewHtml(item) {
       <div class="gal-preview-hero">
         <span class="gal-tile gal-preview-tile" aria-hidden="true">${galleryIcon(item.platform)}</span><div>${item.platform ? `<span class="gal-preview-platform">${esc(item.platform)}</span>` : ''}
           <p class="gal-preview-description">${esc(item.description)}</p>
-          ${steps.length ? `<span class="gal-preview-count">Шагов: ${steps.length}</span>` : ''}${item.editable ? '<span class="gal-preview-editable">Шаги можно изменить в своей копии</span>' : ''}</div>
+          ${item.editable ? '<span class="gal-preview-editable">Шаги можно изменить в своей копии</span>' : ''}</div>
       </div>
       ${params.length ? `<div class="gal-preview-setup"><h3>Перед запуском</h3><ul class="gal-preview-params">${params.map(p => `<li>${esc(p.label || p.name)}</li>`).join('')}</ul></div>` : ''}
       ${!item.verified ? `<p class="gal-preview-note"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>${esc(t('gallery.ne_proveren_d'))}</span></p>` : ''}
-      ${steps.length ? `<details class="gal-steps"><summary><span>Шаги сценария</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><ol>${galleryStepsHtml(steps)}</ol></details>` : ''}
+      ${galleryPreviewPathHtml(steps)}
+      ${steps.length ? `<details class="gal-steps"><summary><span>Все шаги · ${steps.length}</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><ol>${galleryStepsHtml(steps)}</ol></details>` : ''}
     </div>`;
 }
 

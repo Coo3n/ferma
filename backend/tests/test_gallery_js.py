@@ -39,6 +39,8 @@ assert.ok(html.includes('Открыть &lt;приложение&gt;'), 'шаг�
 assert.ok(html.includes('--d:2'), 'отступ по depth');
 assert.ok(html.includes('Сколько &lt;раз&gt;'), 'метки полей экранируются');
 assert.ok(html.includes('<details class="gal-steps">'), 'шаги изначально свёрнуты');
+assert.ok(html.includes('gal-preview-path') && html.includes('Первые действия'), 'первые действия видны до раскрытия');
+assert.equal((html.match(/class="gal-preview-path-text"/g) || []).length, 2, 'краткий обзор показывает реальные шаги');
 assert.ok(html.includes('gallery.ne_proveren_d'), 'предупреждение видно до добавления');
 html = ctx.actions(item);
 assert.ok(html.includes("galleryAdd('tiktok_feed')"), 'добавление доступно в просмотре');
@@ -50,6 +52,7 @@ assert.ok(!html.includes('gallery.ne_proveren'));
 assert.ok(html.includes('gallery.pravitsya</span>'));
 assert.ok(html.includes('В ваших сценариях') && html.includes('Открыть</button>'));
 assert.ok(html.includes("galleryOpenMine('tiktok_feed')"));
+assert.ok(html.includes('<span>Удалить</span>') && !html.includes('О шаблоне'), 'удаление понятно, лишней кнопки нет');
 assert.ok(!ctx.actions(added).includes("galleryAdd('tiktok_feed')"));
 assert.ok(ctx.actions(added).includes("closeModal();galleryOpenMine('tiktok_feed')"));
 
