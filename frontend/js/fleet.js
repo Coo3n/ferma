@@ -424,7 +424,7 @@ function statusWord(device) {
     if (!device.online) return device.state === 'unauthorized' ? 'не авторизовано' : 'офлайн';
     if (deviceHeld(device)) return 'ждёт вашего решения';
     if (device.busy_job) return 'занято запуском';
-    return device.warnings.length ? 'есть тревоги' : 'в сети';
+    return device.warnings.length ? 'есть тревоги' : fleetAvailable(device) ? 'свободен' : 'в сети';
 }
 
 /* Строка метаданных в виде значков: заряд, температура, способ подключения.
@@ -501,12 +501,18 @@ function fleetMeta(device) {
 
 /* ------------------------------------------------------------------ список */
 
+/* A connected phone may still be busy or require help. The existing green
+   filter is for a first trial, so keep those devices out of its result. */
+function fleetAvailable(device) {
+    return !!device.online && device.enabled !== false && !device.busy_job && !attentionReason(device);
+}
+
 function passesFilter(device) {
     if (FLEET.group && device.group !== FLEET.group) return false;
     if (FLEET.tag && !(device.tags || []).includes(FLEET.tag)) return false;
     switch (FLEET.filter) {
         case 'online':
-            return device.online;
+            return fleetAvailable(device);
         case 'busy':
             return !!device.busy_job;
         case 'warn':
@@ -640,11 +646,9 @@ function attentionReason(device) {
 function fleetStats() {
     const all = S.devices.filter(d => !S.hidden.has(d.serial));
     const online = all.filter(d => d.online);
+    const available = all.filter(fleetAvailable);
     const busy = all.filter(d => d.busy_job);
     const warn = all.filter(d => attentionReason(d));
-    const batts = online.map(d => d.battery).filter(v => v != null);
-    const avg = batts.length ? Math.round(batts.reduce((a, b) => a + b, 0) / batts.length) : null;
-    const low = online.filter(d => d.battery != null && d.battery <= BATTERY_LOW).length;
 
     return [
         {
@@ -652,9 +656,8 @@ function fleetStats() {
             sub: all.length ? `${all.length - online.length} офлайн` : 'ни одного',
         },
         {
-            key: 'online', icon: 'phone', label: 'В сети', num: online.length,
-            sub: avg == null ? 'нет данных'
-                : low ? `заряд ~${avg}% · ${low} садится` : `заряд ~${avg}%`,
+            key: 'online', icon: 'phone', label: 'Свободны', num: available.length,
+            sub: available.length ? 'в сети, без запусков и проблем' : 'сейчас нет',
         },
         {
             key: 'busy', icon: 'play', label: 'Заняты', num: busy.length,
