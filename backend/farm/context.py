@@ -2022,13 +2022,30 @@ class DeviceContext(OperationsMixin):
             hp = netproxy.system_proxy(acc.get("proxy"))
         except netproxy.ProxyError as e:
             raise StepFailed(f"аккаунт {platform}: {e}") from None
-        self.shell(f"settings put global http_proxy {hp}")
-        self.log(f"прокси аккаунта {platform}: {hp}")
+        self._set_system_proxy(hp)
+        self.log("Системная настройка прокси подтверждена; маршрут приложения не проверен.")
 
     def proxy_off(self) -> None:
         """Снять системный прокси телефона."""
-        self.shell("settings put global http_proxy :0")
-        self.log("системный прокси снят")
+        self._set_system_proxy(":0")
+        self.log("Снятие системного прокси подтверждено чтением настройки; маршрут приложения не проверен.")
+
+    def _set_system_proxy(self, expected: str) -> None:
+        """Подтвердить только системную настройку, без проверки сетевого пути."""
+        try:
+            self.shell(f"settings put global http_proxy {expected}")
+        except (AdbError, OSError):
+            self.check_cancel()
+            raise StepFailed("Не удалось подтвердить запись системной настройки прокси. Проверьте подключение и разрешения телефона.") from None
+        try:
+            observed = self.shell("settings get global http_proxy", timeout=5)
+        except (AdbError, OSError):
+            self.check_cancel()
+            raise StepFailed("Изменение не подтверждено: не удалось прочитать системную настройку прокси.") from None
+        # Отмена во время блокирующего чтения не должна превратиться в успех.
+        self.check_cancel()
+        if not isinstance(observed, str) or observed.strip() != expected:
+            raise StepFailed("Системная настройка прокси не совпала с заданной. Изменение не подтверждено.")
 
     def until_found(self, features: list, tries: int = 20, on_fail: str = "skip"):
         """«Пока не найдёшь»: `for _ in ctx.until_found([dict(text="Подписаться")]):`.

@@ -106,7 +106,12 @@ class Fake(DeviceContext):
     def check_cancel(self): pass
     def _pre_action(self): pass
     def sleep(self, s): self.slept.append(s)
-    def shell(self, cmd, timeout=30): self.shells.append(cmd)
+    def shell(self, cmd, timeout=30):
+        self.shells.append(cmd)
+        if cmd.startswith("settings put global http_proxy "):
+            self.proxy_setting = cmd.rsplit(' ', 1)[1]
+        if cmd == "settings get global http_proxy":
+            return self.proxy_setting
     def account(self, platform=None):
         if self.acc is None:
             raise StepFailed("к телефону не привязан аккаунт")
@@ -204,7 +209,9 @@ def test_use_proxy_ставит_и_снимает():
     ctx.use_proxy("vk")
     ctx.proxy_off()
     assert ctx.shells == ["settings put global http_proxy 10.0.0.1:8080",
-                          "settings put global http_proxy :0"]
+                          "settings get global http_proxy",
+                          "settings put global http_proxy :0",
+                          "settings get global http_proxy"]
 
 
 def test_use_proxy_пароль_не_в_логах_и_ошибке():
