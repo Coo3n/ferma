@@ -309,25 +309,30 @@ def getprop(serial: str, name: str, default: str = "") -> str:
 
 def battery(serial: str) -> dict:
     """level (%), temperature (°C), status, plugged."""
-    out = {}
+    from . import health
     try:
         raw_out = shell(serial, ["dumpsys", "battery"], timeout=10)
     except AdbError:
-        return out
-    for line in raw_out.splitlines():
-        if ":" not in line:
-            continue
-        k, _, v = line.strip().partition(":")
-        k, v = k.strip(), v.strip()
-        if k == "level" and v.isdigit():
-            out["level"] = int(v)
-        elif k == "temperature" and v.lstrip("-").isdigit():
-            out["temperature"] = int(v) / 10.0
-        elif k == "status" and v.isdigit():
-            out["status"] = {1: "unknown", 2: "charging", 3: "discharging", 4: "not charging", 5: "full"}.get(int(v), v)
-        elif k in ("AC powered", "USB powered") and v == "true":
-            out["plugged"] = k.split()[0]
-    return out
+        return {}
+    return health.parse_battery(raw_out)
+
+
+def polling_health_snapshot(serial: str) -> tuple[dict, str | None]:
+    """One poll transport with the previous two-call total budget (20 seconds).
+
+There are no per-stage ten-second deadlines or automatic transport retries.
+If transport times out, only fully closed successful stdout sections survive.
+Standalone battery()/health_snapshot() retain their own ten-second contracts.
+"""
+    from . import health
+    try:
+        output = shell(serial, health.POLL_CMD, timeout=20)
+    except AdbError as error:
+        cause = error.__cause__
+        output = cause.stdout if isinstance(cause, subprocess.TimeoutExpired) else None
+    if isinstance(output, bytes):
+        output = output.decode('utf-8', 'replace')
+    return health.parse_poll_snapshot(output)
 
 
 _LOCK_RE = re.compile(r"\b(mshowinglockscreen|iskeyguardshowing|mkeyguardshowing|mdreaminglockscreen)=(true|false)")

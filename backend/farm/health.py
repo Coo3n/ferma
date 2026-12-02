@@ -10,9 +10,56 @@ from __future__ import annotations
 import re
 
 HEALTH_CMD = "head -n 5 /proc/meminfo; echo '#df'; df /data; echo '#stat'; head -n 1 /proc/stat"
+# Keep the two subsystem exit statuses independent. In particular, a failed
+# dumpsys must not prevent the resource commands from running (no && chain).
+POLL_CMD = ("echo '__FARM_BATTERY_BEGIN__'; dumpsys battery; "
+            "printf '\\n__FARM_BATTERY_END__:%s\\n' \"$?\"; "
+            "echo '__FARM_RESOURCES_BEGIN__'; (" + HEALTH_CMD + "); "
+            "printf '\\n__FARM_RESOURCES_END__:%s\\n' \"$?\"")
 
 _MEM = re.compile(r"^(\w+):\s+(\d+)\s*kB", re.M)
 _PCT = re.compile(r"(\d{1,3})%")
+
+
+def parse_battery(text) -> dict:
+    """Existing dumpsys battery fields; an absent field remains absent."""
+    out = {}
+    for line in (text or '').splitlines():
+        if ':' not in line:
+            continue
+        key, _, value = line.strip().partition(':')
+        key, value = key.strip(), value.strip()
+        if key == 'level' and value.isdigit():
+            out['level'] = int(value)
+        elif key == 'temperature' and value.lstrip('-').isdigit():
+            out['temperature'] = int(value) / 10.0
+        elif key == 'status' and value.isdigit():
+            out['status'] = {1: 'unknown', 2: 'charging', 3: 'discharging',
+                             4: 'not charging', 5: 'full'}.get(int(value), value)
+        elif key in ('AC powered', 'USB powered') and value == 'true':
+            out['plugged'] = key.split()[0]
+    return out
+
+
+def parse_poll_snapshot(text) -> tuple[dict, str | None]:
+    """Only a complete, uniquely delimited, successful section is usable.
+
+This also handles partial stdout after a transport timeout. Never parse an
+unfinished battery prefix as a complete measurement or borrow resource data
+from an adjacent section. Resource subfields retain their existing semantics.
+"""
+    text = (text or '').replace('\r\n', '\n')
+    def section(name):
+        begin, end = f'__FARM_{name}_BEGIN__', f'__FARM_{name}_END__'
+        matches = re.findall(r'^' + begin + r'\n(.*?)^' + end + r':([0-9]+)$', text, re.M | re.S)
+        if (len(matches) != 1 or len(re.findall(r'^' + begin + r'$', text, re.M)) != 1
+                or len(re.findall(r'^' + end + r':', text, re.M)) != 1):
+            return None
+        body, status = matches[0]
+        if status != '0' or '__FARM_' in body:
+            return None
+        return body.strip()
+    return parse_battery(section('BATTERY')), section('RESOURCES')
 
 
 def split_sections(out) -> dict:

@@ -374,13 +374,12 @@ class Registry:
                 size = adb.screen_size(d.serial)
                 if size:
                     d.width, d.height = size
-            b = adb.battery(d.serial)
+            b, resources = adb.polling_health_snapshot(d.serial)
             d.battery = b.get("level", d.battery)
             d.temperature = b.get("temperature", d.temperature)
             d.charging = b.get("plugged", "")
             try:
-                metrics, sample = health.read(adb.health_snapshot(d.serial),
-                                              self._cpu_prev.get(d.serial))
+                metrics, sample = health.read(resources, self._cpu_prev.get(d.serial))
                 d.ram_free, d.rom_used, d.cpu = (metrics["ram_free"], metrics["rom_used"], metrics["cpu"])
                 if sample:
                     self._cpu_prev[d.serial] = sample
