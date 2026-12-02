@@ -276,8 +276,10 @@ function rdFlowSummary() {
     const tested = $('rdScen')?._rdTested;
     setHTML(box, `<strong>${esc(scenario?.name || '')}</strong><span>${esc(t('runflow.summary', {
         n: targetCount, repeat: $('rdRepeat')?.value || 1}))}</span>
-        ${tested ? `<p class="rd-flow-proof">Версия сценария проверена на одном телефоне.${targetCount > 1
-            ? ' Результат для всего выбранного состава ещё не подтверждён.' : ''}</p>` : ''}
+        ${tested ? `<p class="rd-flow-proof">${tested.outcomeVerified
+            ? 'Итоговый экран подтверждён на пробном телефоне.'
+            : 'Итоговый результат не проверен: проба подтвердила только выполнение шагов.'}
+            Результат нового запуска на выбранных телефонах ещё неизвестен.</p>` : ''}
         ${RD.parameterSetReview ? `<p class="rd-err" role="status">${esc(t('runflow.preset_review'))}</p>` : ''}`);
 }
 
@@ -285,7 +287,7 @@ function openRunDialog(opts) {
     opts = opts || {};
     if (opts.expected_revision !== undefined && (!opts.scenario
         || typeof opts.expected_revision !== 'string' || !/^[0-9a-f]{64}$/.test(opts.expected_revision))) {
-        return toast('Проверенная версия неизвестна. Повторите проверку сценария.', 'bad');
+        return toast('Версия пробы неизвестна. Повторите проверку сценария.', 'bad');
     }
     const pending = rdPendingCommand();
     if (pending && !Array.isArray(opts.accountTargets) && !opts.dataMode
@@ -334,7 +336,9 @@ function openRunDialog(opts) {
       <label class="bulk-row">Сценарий
         <select id="rdScen" onchange="rdScenarioChanged()">${S.scenarios.map(s =>
             `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select></label>
-      ${opts.expected_revision ? '<p class="rd-need">Проверенная версия. Изменения потребуют новой проверки.</p>' : ''}
+      ${opts.expected_revision ? `<p class="rd-need">${opts.outcome_verified === true
+        ? 'Итоговый экран подтверждён на пробном телефоне.'
+        : 'Итоговый результат не проверен: проба подтвердила только выполнение шагов.'} Изменения потребуют новой пробы.</p>` : ''}
       <section id="rdParameters" class="rd-parameters" aria-labelledby="rdParametersTitle">
         <div class="rd-parameters-heading"><h3 id="rdParametersTitle">Параметры</h3>
           <button type="button" id="rdTableLink" class="sm ghost rd-table-link" onclick="rdOpenTable()"
@@ -371,9 +375,10 @@ function openRunDialog(opts) {
     // The callback belongs to this DOM owner, never the next opened dialog.
     sel._rdOnAccepted = typeof opts.onAccepted === 'function' ? opts.onAccepted : null;
     sel._rdAccepted = false;
-    sel._rdTested = opts.expected_revision ? Object.freeze({scenario: key, revision: opts.expected_revision}) : null;
+    sel._rdTested = opts.expected_revision ? Object.freeze({scenario: key, revision: opts.expected_revision,
+        outcomeVerified: opts.outcome_verified === true}) : null;
     sel.disabled = !!sel._rdTested;
-    if (sel._rdTested) sel.title = 'Выбрана проверенная версия. Для другого сценария закройте окно и выполните новую проверку.';
+    if (sel._rdTested) sel.title = 'Выбрана версия, прошедшая пробу. Для другого сценария закройте окно и выполните новую пробу.';
     sel._rdAccountTargets = RD.mode === 'accounts' ? tpDraftAccountTargets(opts.accountTargets) : null;
     sel.value = S.scenarios.some(s => s.key === key) ? key : S.scenarios[0].key;
     openModal();

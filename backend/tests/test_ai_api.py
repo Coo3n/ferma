@@ -160,6 +160,33 @@ def test_run_history_exposes_evidence_instead_of_treating_passed_as_verified(
     assert result["review_required"] is review_required and result["partial_run"] is partial
 
 
+def test_run_detail_exposes_server_confirmed_screen_outcome(monkeypatch):
+    job = SimpleNamespace(status="passed", step_index=0, step_total=1, start_step=0,
+                          stop_step=None, operator_actions=[], review_flags=[],
+                          timeline=[{"i": 0, "status": "ok"}], error="", finished_at=1,
+                          _expected_outcome={"state": "not_confirmed", "scope": "screen",
+                                             "step_index": 0, "text": "Готово", "package": "org.example.app"},
+                          _expected_wait_returned=True, _execution_returned=True)
+    monkeypatch.setattr(ai.runner, "get", lambda key: job)
+    monkeypatch.setattr(ai.registry, "get", lambda serial: None)
+    rec = {"run_id": "r", "job_id": "j", "version": "v", "serial": "fake", "started_at": "now"}
+    job.finished_at = None
+    job.timeline[0]["open"] = 1
+    early = ai._run_view(rec, current="v", detail=True)
+    assert early["trial_finalizing"] is True
+    assert early["expected_outcome"]["state"] == "not_confirmed"
+    job.finished_at = 1
+    job.timeline[0].pop("open")
+    assert ai._run_view(rec, current="v", detail=True)["expected_outcome"]["state"] == "confirmed"
+    assert ai._run_view(rec, current="v", detail=True)["trial_finalizing"] is False
+    job._expected_wait_returned = False
+    assert ai._run_view(rec, current="v", detail=True)["expected_outcome"]["state"] == "not_confirmed"
+    job._expected_outcome = {"state": "not_requested", "scope": "screen"}
+    job.finished_at = None
+    job.timeline[0]["open"] = 1
+    assert ai._run_view(rec, current="v", detail=True)["trial_finalizing"] is True
+
+
 def test_run_risky_requires_confirm(api, monkeypatch):
     risky = STEPS + [{"kind": "type", "args": {"value": "мой пароль 1234"}}]
     _saved(monkeypatch, risky)

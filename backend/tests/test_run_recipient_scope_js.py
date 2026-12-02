@@ -87,6 +87,19 @@ def test_run_recipient_disclosure_keeps_explicit_scope():
 """)
 
 
+def test_trial_handoff_keeps_screen_proof_distinct_from_steps_only():
+    run_js(r"""
+ node('rdFlowSummary');
+ c.openRunDialog({scenario:'demo',serials:['a'],expected_revision:'a'.repeat(64),outcome_verified:false});
+ assert(nodes.mBody.innerHTML.includes('Итоговый результат не проверен'));
+ c.rdFlowSummary();assert(nodes.rdFlowSummary.innerHTML.includes('Итоговый результат не проверен'));
+ c.openRunDialog({scenario:'demo',serials:['a'],expected_revision:'a'.repeat(64),outcome_verified:true});
+ assert(nodes.mBody.innerHTML.includes('Итоговый экран подтверждён'));
+ c.rdFlowSummary();assert(nodes.rdFlowSummary.innerHTML.includes('Итоговый экран подтверждён'));
+ assert(requests.length===0,'opening a recipient dialog must not dispatch devices');
+""")
+
+
 def test_only_online_phone_is_suggested_once_without_dispatch():
     run_js(r"""
  c.S.selected.clear();c.S.active='';c.S.devices=[{serial:'a',name:'Alpha',online:true}];

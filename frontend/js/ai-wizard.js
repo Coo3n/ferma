@@ -103,12 +103,17 @@ function aiExpectedStatus(run) {
     const pending = {kind: 'need', text: t('ai.expected_pending')};
     if (!run || W.dirty || run.is_current !== true || !W.version || run.version !== W.version
         || !run.serial || run.serial !== W.serial) return pending;
+    if (run.trial_finalizing) return {kind: 'need', text: W.trialPollCount >= 30
+        ? 'Подтверждение задержалось. Откройте эту проверку позже.'
+        : 'Сохраняем подтверждение результата…'};
     const index = W.steps.length - 1;
     const last = (run.timeline || []).find((s, i) => (s.i ?? s.index ?? i) === index);
     if (run.status === 'failed' && last && ['failed', 'error'].includes(last.status)) {
         return {kind: 'bad', text: t('ai.expected_failed')};
     }
-    if (run.status === 'passed' && run.review_required === false && run.partial_run === false
+    if (run.status === 'passed' && run.expected_outcome?.scope === 'screen'
+        && run.expected_outcome.state === 'confirmed'
+        && run.review_required === false && run.partial_run === false
         && !run.operator_actions?.length && !run.review_flags?.length && last && !last.degraded
         && ['ok', 'passed'].includes(last.status)) return {kind: 'ok', text: t('ai.expected_found')};
     return {kind: 'need', text: t('ai.expected_unconfirmed')};
@@ -261,6 +266,7 @@ const W = {
     findings: null, dropped: 0, reviewMsg: '',
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
+    trialPollRunId: null, trialPollCount: 0,
     expectedForm: null,
     useBlocks: false, blocks: null, blockKeys: [], blocksMsg: '',
     set: null, setTimer: null, local: null, task2: null,
@@ -834,7 +840,7 @@ function aiExpectedEditor() {
 function aiExpectedSummary() {
     const error = aiExpectedError(), expected = aiExpectedRead(W.steps);
     if (error) return aiErr(error);
-    if (!expected) return aiFarmReadiness().ready ? '' : `<p class="ai-note">${esc(t('ai.expected_unverified_hint'))}</p>`;
+    if (!expected) return aiFarmReadiness().stepsReady ? '' : `<p class="ai-note">${esc(t('ai.expected_unverified_hint'))}</p>`;
     const status = aiExpectedStatus(W.run);
     return `<section class="ai-expected-summary" aria-label="${esc(t('ai.expected_title'))}">
       <h3>${esc(t('ai.expected_title'))}</h3><p>${esc(t('ai.expected_step', {text: expected.text}))}</p>
@@ -888,7 +894,7 @@ function aiStage2() {
     const busy = W.busy.run;
     const needSave = !W.saved || W.dirty;
     const pending = aiPendingTrials().find(r => r.scenario_key === W.key && r.serial === W.serial);
-    const showHandoff = aiFarmReadiness().ready && !pending && !W.risky;
+    const showHandoff = aiFarmReadiness().stepsReady && !pending && !W.risky;
     const risky = W.risky ? `<div class="ai-card ai-risky" role="alertdialog" aria-labelledby="aiRiskT">
         <h3 id="aiRiskT">Есть рискованные шаги</h3>
         <ul>${aiRiskyText(W.risky).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -931,13 +937,13 @@ function aiSideSteps() {
 /* A completed trial proves only its recorded actions. Keep the handoff tied
    to that exact saved version and phone; selecting recipients never runs them. */
 function aiFarmReadiness() {
-    const no = {ready: false, outcome: 'unconfirmed'};
+    const no = {ready: false, stepsReady: false, outcome: 'unconfirmed'};
     const r = W.run;
     if (!W.open || W.saved !== true || W.dirty || !W.key || !W.version || !W.steps.length
         || ['save', 'load', 'run', 'openRun', 'draft', 'snapshot'].some(k => W.busy[k])
         || aiExpectedError() || !r || !r.job_id || !r.execution_revision || r.status !== 'passed' || r.is_current !== true
         || r.version !== W.version || !r.serial || r.serial !== W.serial
-        || r.partial_run !== false || r.review_required !== false
+        || r.trial_finalizing || r.partial_run !== false || r.review_required !== false
         || !Array.isArray(r.operator_actions) || r.operator_actions.length
         || !Array.isArray(r.review_flags) || r.review_flags.length
         || !Array.isArray(r.timeline)) return no;
@@ -948,11 +954,15 @@ function aiFarmReadiness() {
     })) return no;
     const expected = aiExpectedRead(W.steps);
     if (expected && aiExpectedStatus(r).kind !== 'ok') return no;
-    return {ready: true, outcome: expected ? 'found' : 'unset'};
+    return {ready: !!expected, stepsReady: true, outcome: expected ? 'found' : 'unset'};
 }
 
-async function aiOpenFarmRun() {
-    if (W.busy.farm || !aiFarmReadiness().ready) return;
+async function aiOpenFarmRun(allowUnverified = false) {
+    const canHandoff = () => {
+        const state = aiFarmReadiness();
+        return state.ready || (allowUnverified && state.stepsReady && state.outcome === 'unset');
+    };
+    if (W.busy.farm || !canHandoff()) return;
     const {key, version, session, editSeq, run, serial} = W;
     const current = () => W.open && W.key === key && W.version === version
         && W.session === session && W.editSeq === editSeq && W.run === run && W.serial === serial;
@@ -961,7 +971,7 @@ async function aiOpenFarmRun() {
     aiRender();
     try {
         await loadScenarios(true);
-        if (!current() || !aiFarmReadiness().ready) return;
+        if (!current() || !canHandoff()) return;
         if (S.scenariosError || !S.scenarios.some(s => s.key === key)) {
             throw Error('Не удалось подтвердить сохранённый сценарий. Обновите список и повторите.');
         }
@@ -969,13 +979,15 @@ async function aiOpenFarmRun() {
         // saved execution with the trial's accepted job under the saver lock.
         const recipe = await api('/api/recorder/recipe/' + encodeURIComponent(key)
             + '?job_id=' + encodeURIComponent(run.job_id));
-        if (!current() || !aiFarmReadiness().ready) return;
+        if (!current() || !canHandoff()) return;
         if (!recipe || recipe.revision !== run.execution_revision) {
             throw Error('Сценарий изменился после проверки. Загрузите его и проверьте снова.');
         }
         // Carry the accepted identity through the dialog to server-side freeze.
+        const outcomeVerified = aiFarmReadiness().ready;
         aiClose();
-        openRunDialog({scenario: key, serials: [], expected_revision: run.execution_revision});
+        openRunDialog({scenario: key, serials: [], expected_revision: run.execution_revision,
+            outcome_verified: outcomeVerified});
     } catch (e) {
         if (current()) W.runMsg = 'Не удалось открыть выбор телефонов: ' + e.message;
     } finally {
@@ -999,10 +1011,16 @@ function aiRunPanel() {
       ${off ? '<p class="ai-msg" data-kind="bad" role="alert">Телефон не в сети. Проверьте кабель и запустите снова.</p>' : ''}
       ${r.error ? `<p class="ai-msg" data-kind="bad">${esc(r.error)}</p>` : ''}
       ${r.status === 'held' ? '<p class="ai-msg" data-kind="warn">Ферма ждёт решения. Остановите или решите в «Запусках».</p>' : ''}
-      ${farm.ready ? `<p class="ai-note">${farm.outcome === 'found'
-        ? 'Ожидаемый текст найден на проверенном телефоне. Результат на других телефонах ещё не проверен.'
-        : 'Шаги выполнены. Ожидаемый результат не задан и отдельно не подтверждён.'}</p>` : ''}
-      ${farm.ready ? `${aiErr(W.runMsg)}<div class="ai-row"><button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны'}</button></div><details class="ai-disclosure" data-ai-disclosure="trial-evidence"><summary data-focus="trial-evidence">Ход проверки</summary>` : ''}
+      ${r.trial_finalizing && !aiExpectedRead(W.steps) ? '<p class="ai-note" role="status">Завершаем пробу на телефоне…</p>' : ''}
+      ${farm.stepsReady ? `<p class="ai-note">${farm.ready
+        ? 'Итоговый экран подтверждён на этом телефоне. На остальных телефонах результат ещё не проверен.'
+        : 'Шаги прошли, но итог не проверен. Добавьте, что должно быть видно, и повторите пробу.'}</p>` : ''}
+      ${farm.stepsReady ? `${aiErr(W.runMsg)}${farm.ready
+        ? `<div class="ai-row"><button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны'}</button></div>`
+        : `<div class="ai-row"><button class="primary" data-act="expected-editor" data-focus="expected-editor">Добавить проверку результата</button></div>
+          <details class="ai-disclosure" data-ai-disclosure="unverified-run"><summary>Запуск без проверки результата</summary>
+            <button class="sm" data-act="farm-unverified" ${W.busy.farm ? 'disabled' : ''}>Выбрать телефоны без проверки</button></details>`}
+        <details class="ai-disclosure" data-ai-disclosure="trial-evidence"><summary data-focus="trial-evidence">Ход проверки</summary>` : ''}
       <p class="ai-note">Шаг ${r.step_index == null ? '—' : Number(r.step_index) + 1} из ${total || '—'}${r.is_current === false ? ' · старая версия' : ''}</p>
       ${tl.length ? `<ol class="ai-tl">${tl.map((x, k) => {
         const idx = x.i != null ? x.i : (x.index != null ? x.index : k);
@@ -1016,12 +1034,12 @@ function aiRunPanel() {
             <small>${esc(AI_STATUS[stt] || stt)}${x.error ? ': ' + esc(x.error) : ''}</small></span>
           ${shot ? `<a href="${esc(shot)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(shot)}" alt="Экран после шага ${Number(idx) + 1}"></a>` : ''}</li>`;
       }).join('')}</ol>` : '<p class="ai-note">Пока без подробностей.</p>'}
-      ${farm.ready ? '</details>' : ''}
+      ${farm.stepsReady ? '</details>' : ''}
 
       <div class="ai-row">
 
         ${active ? '<button class="danger" data-act="stop">Остановить</button>' : ''}
-        ${!active && !farm.ready ? '<button data-act="stage" data-i="3">Улучшения</button>' : ''}
+        ${!active && !farm.stepsReady && !r.trial_finalizing ? '<button data-act="stage" data-i="3">Улучшения</button>' : ''}
       </div></div>`;
 }
 
@@ -1165,6 +1183,12 @@ function aiClick(e) {
         case 'reject': return aiMarkFinding(id, 'rejected');
         case 'run': return aiRun(false);
         case 'farm': return aiOpenFarmRun();
+        case 'farm-unverified': return aiOpenFarmRun(true);
+        case 'expected-editor':
+            W.stage = 1;
+            aiRender();
+            document.querySelector?.('#aiWiz [data-in="expectedText"]')?.focus();
+            return;
         case 'recover-trial': return aiRecoverTrial(id);
         case 'trial-job': showRuns(); return pickJob(id);
         case 'new-trial':
@@ -1558,6 +1582,17 @@ function aiPollStart() {
     W.poll = setTimeout(aiPollTick, 1000);
 }
 
+function aiTrialShouldPoll(run) {
+    if (!run?.trial_finalizing) return false;
+    if (W.trialPollRunId !== run.run_id) {
+        W.trialPollRunId = run.run_id;
+        W.trialPollCount = 0;
+    }
+    if (W.trialPollCount >= 30) return false;
+    W.trialPollCount++;
+    return true;
+}
+
 async function aiPollTick() {
     W.poll = null;
     const run = W.run;
@@ -1571,7 +1606,7 @@ async function aiPollTick() {
         W.runLast = r.status;
         if (prev !== r.status) aiLive('Статус проверки: ' + (AI_STATUS[r.status] || r.status));
         if (W.stage === 2) aiRender();
-        if (aiIsActive(r.status)) return aiPollStart();
+        if (aiIsActive(r.status) || aiTrialShouldPoll(r)) return aiPollStart();
         await aiRefreshRuns();
         if (W.open) aiRender();
     } catch (e) {
@@ -1602,6 +1637,8 @@ async function aiOpenRun(id) {
     const tok = aiBegin('openRun'), key = W.key, previous = W.run;
     const current = () => aiCurrent(tok) && W.key === key;
     aiPollStop();
+    W.trialPollRunId = id;
+    W.trialPollCount = 0;
     for (const ch of ['poll', 'run', 'analyze']) {
         W.req[ch] = (W.req[ch] || 0) + 1;
         W.busy[ch] = false;
@@ -1611,7 +1648,7 @@ async function aiOpenRun(id) {
         if (!current()) return;
         W.run = run;
         W.runMsg = '';
-        if (aiIsActive(W.run.status)) aiPollStart();
+        if (aiIsActive(W.run.status) || aiTrialShouldPoll(W.run)) aiPollStart();
     } catch (e) {
         if (!current()) return;
         W.runMsg = e.message;

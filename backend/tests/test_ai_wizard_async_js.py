@@ -124,6 +124,18 @@ async function main(){
   route=r=>r.path.endsWith('/runs/active')?a.promise:r.path==='/api/ai/run'?run.promise:undefined;
   first=f.aiPollTick();second=f.aiRun(false);run.resolve({run_id:'new',job_id:'newJob'});await second;
   a.resolve({run_id:'active',status:'passed'});await first;assert.equal(W.run.run_id,'new');
+
+  // A terminal status can arrive before the runner finalizes the screen proof.
+  reset();W.stage=2;W.run={run_id:'settling',status:'running'};
+  let detailReads=0;
+  route=r=>r.path.endsWith('/runs/settling')?{
+    run_id:'settling',status:'passed',trial_finalizing:detailReads++===0,
+    expected_outcome:{scope:'screen',state:detailReads===1?'not_confirmed':'confirmed'}}:undefined;
+  await f.aiPollTick();assert.notEqual(W.poll,null,'terminal response during finalization must be read again');
+  await f.aiPollTick();assert.equal(W.poll,null,'settled proof stops polling');
+  reset();W.stage=2;route=r=>r.path.endsWith('/runs/settling')?{
+    run_id:'settling',status:'passed',trial_finalizing:true,expected_outcome:{scope:'screen',state:'not_confirmed'}}:undefined;
+  await f.aiOpenRun('settling');assert.notEqual(W.poll,null,'opening an in-flight terminal result must continue reading');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
 """

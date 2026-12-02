@@ -18,7 +18,7 @@ from dataclasses import replace
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse
 
-from .. import ai_blocks, ai_draft_commands, ai_trial_commands, config, versions
+from .. import ai_blocks, ai_draft_commands, ai_trial_commands, config, expected_outcome, versions
 from ..devices import registry
 from ..devices.runner import runner
 from ..recorder import save as saver, steps as schema
@@ -279,6 +279,10 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
     if detail:
         dev = registry.get(rec["serial"])
         d["timeline"] = list(job.timeline) if job else []
+        d["expected_outcome"] = expected_outcome.for_job(job) if job and hasattr(job, "_expected_outcome") else {
+            "state": "unknown", "scope": "screen"}
+        d["trial_finalizing"] = bool(job and job.status == "passed"
+            and (job.finished_at is None or any("open" in step for step in job.timeline)))
         d["error"] = job.error if job else ('Исход команды неизвестен. Проверьте телефон и журнал запусков; автоматического повтора не будет.'
             if rec.get('state') == 'unknown' else "задача больше не в журнале фермы")
         d["phone_state"] = "online" if dev is not None and dev.online else "offline"

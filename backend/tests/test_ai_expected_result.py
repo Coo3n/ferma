@@ -36,8 +36,13 @@ const launch={kind:'launch_app',args:{package:'com.example.own'}};
  assert.equal(W.steps.length,2);
  W.dirty=false;W.version='v3';W.serial='phoneA';
  const run={status:'passed',version:'v3',serial:'phoneA',is_current:true,partial_run:false,review_required:false,
-   operator_actions:[],review_flags:[],timeline:[{i:1,status:'ok'}]};
+   operator_actions:[],review_flags:[],timeline:[{i:1,status:'ok'}],
+   expected_outcome:{scope:'screen',state:'confirmed'}};
  assert.equal(f.aiExpectedStatus(run).kind,'ok');
+ assert.notEqual(f.aiExpectedStatus({...run,expected_outcome:undefined}).kind,'ok','timeline alone does not prove final screen');
+ assert.notEqual(f.aiExpectedStatus({...run,expected_outcome:{scope:'screen',state:'not_confirmed'}}).kind,'ok');
+ assert(f.aiExpectedStatus({...run,trial_finalizing:true,expected_outcome:{scope:'screen',state:'not_confirmed'}}).text.includes('Сохраняем'),
+   'a terminal response during finalization must not look like a settled failure');
  assert.notEqual(f.aiExpectedStatus({...run,timeline:[]}).kind,'ok','early finish is not proof');
  assert.notEqual(f.aiExpectedStatus({...run,operator_actions:[{decision:'skip'}]}).kind,'ok');
  assert.notEqual(f.aiExpectedStatus({...run,timeline:[{i:1,status:'skipped'}]}).kind,'ok');
