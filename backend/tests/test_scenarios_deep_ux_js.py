@@ -1,5 +1,6 @@
 """Behaviour regressions from the isolated scenarios/gallery/APK journey audit."""
 import subprocess
+import re
 from pathlib import Path
 from html.parser import HTMLParser
 
@@ -33,12 +34,14 @@ def test_empty_list_returns_after_last_scenario_removed():
 let html='';nodes.scList={querySelectorAll:()=>[],get innerHTML(){return html;},set innerHTML(v){html=v;
   if(v.includes('id="scCards"'))nodes.scCards={innerHTML:''};else delete nodes.scCards;}};
 vm.runInContext('scRenderList()',ctx);
-assert(nodes.scList.innerHTML.includes('scenarioCreateOpen()'),'empty state offers all creation methods');
+assert(nodes.scList.innerHTML.includes('aiOpen()'),'empty state offers the description path directly');
+assert(nodes.scList.innerHTML.includes("scenarioCreateChoose('record')"),'empty state offers recording directly');
 ctx.S.scenarios=[{key:'one',name:'One'}];
 vm.runInContext('scRenderList()',ctx);
 ctx.S.scenarios=[];
 vm.runInContext('scRenderList()',ctx);
-assert(nodes.scList.innerHTML.includes('scenarioCreateOpen()'),'last removal returns to empty state');
+assert(nodes.scList.innerHTML.includes('aiOpen()'),'last removal returns to the direct empty state');
+assert(nodes.scList.innerHTML.includes("scenarioCreateChoose('record')"));
 """)
 
 
@@ -140,30 +143,50 @@ assert(nodes.scParams.innerHTML.includes('sc-what'),'code-only scenario still ex
 """)
 
 
-def test_every_scenario_subnav_exposes_apps_with_correct_active_tab():
+def test_task_subnav_keeps_primary_routes_and_marks_current_section():
     class Tabs(HTMLParser):
         def __init__(self):
             super().__init__()
-            self.section = None
-            self.tabs = {}
+            self.area = None
+            self.links = []
 
         def handle_starttag(self, tag, attrs):
             attrs = dict(attrs)
-            if tag == "section":
-                self.section = attrs.get("id")
-            if tag == "button" and attrs.get("role") == "tab" and self.section:
-                self.tabs.setdefault(self.section, []).append(attrs)
+            if tag == "nav" and attrs.get("data-area") == "start":
+                self.area = "start"
+            if tag == "a" and self.area:
+                self.links.append(attrs)
 
         def handle_endtag(self, tag):
-            if tag == "section":
-                self.section = None
+            if tag == "nav":
+                self.area = None
 
+    html = (ROOT / "frontend/index.html").read_text()
     parser = Tabs()
-    parser.feed((ROOT / "frontend/index.html").read_text())
-    for view in ("scen", "apps", "gallery", "schedule"):
-        tabs = parser.tabs[f"view-{view}"]
-        routes = [tab["onclick"] for tab in tabs]
-        assert routes.count("showView('apps')") == 1, f"APK entry missing in {view}"
-        selected = [tab for tab in tabs if tab.get("aria-selected") == "true"]
-        assert len(selected) == 1
-        assert selected[0]["onclick"] == f"showView('{view}')"
+    parser.feed(html)
+    assert [(link["data-section"], link["href"]) for link in parser.links] == [
+        ("scen", "#scen"), ("gallery", "#gallery"), ("schedule", "#schedule")]
+    assert "showView('apps')" in html, "APK library remains available from secondary tools"
+
+    inline = next(script for script in re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
+                  if "window.syncAreaNav" in script)
+    runtime = r"""
+const vm=require('vm'),assert=require('assert'),fs=require('fs');
+const active=new Map(), links=['scen','gallery','schedule'].map(section=>({dataset:{section},
+  setAttribute:(key,value)=>active.set(section,value),removeAttribute:key=>active.delete(section)}));
+const nav={dataset:{area:'start'},classList:{toggle(){}},hidden:false};
+const make=()=>({classList:{add(){},toggle(){}},prepend(){}});
+const ctx={location:{hash:'#scen'},document:{
+  getElementById:id=>make(),querySelectorAll:selector=>selector==='.area-nav'?[nav]:
+    selector==='[data-section]'?links:selector==='.navbtn'?[]:[],
+  querySelector:()=>make()}};
+ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(0,'utf8'),ctx);
+for(const view of ['scen','gallery','schedule']){
+  ctx.syncAreaNav(view);
+  assert.equal(active.size,1,'exactly one task route should be active');
+  assert.equal(active.get(view),'page');
+  assert.equal(nav.hidden,false);
+}
+"""
+    result = subprocess.run([require_node(), "-e", runtime], input=inline, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
