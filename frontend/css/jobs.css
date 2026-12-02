@@ -172,6 +172,12 @@
 #view-jobs .job-summary-title { display: flex; align-items: start; flex-wrap: wrap; gap: var(--s3); }
 #view-jobs .job-summary-title h3 { flex: 1 1 220px; }
 #view-jobs .job-summary-title .job-cancel { flex: none; }
+#view-jobs .job-proof { display: grid; gap: var(--s1); margin-top: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel2); }
+#view-jobs #jobSummary .job-proof p { display: flex; align-items: flex-start; flex-wrap: nowrap; gap: var(--s2); margin: 0; color: var(--text); font-size: var(--fs-2); line-height: 1.4; }
+#view-jobs .job-proof .ic { flex: none; margin-top: 2px; color: var(--text2); }
+#view-jobs .job-proof span { min-width: 0; overflow-wrap: anywhere; }
+#view-jobs .job-proof small { display: block; margin-top: var(--s1); color: var(--text2); font-size: var(--fs-1); }
+#view-jobs .job-proof .job-platform-outcome { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
 
 /* Recorded run evidence: one readable sequence, with the selected screen
    immediately below its action. Missing screens are never drawn as phones. */

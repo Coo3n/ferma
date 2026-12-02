@@ -27,12 +27,16 @@ assert(!ctx.jobExpectedOutcomeHtml({status:'passed',expected_outcome:{scope:'bac
 const html=ctx.jobExpectedOutcomeHtml({status:'passed',expected_outcome:{state:'confirmed',scope:'screen',text:'"><script>x</script>',package:'com.example.app'}});
 assert(!html.includes('<script>')&&html.includes('&lt;script>'));
 assert(html.includes('com.example.app'));
+assert(html.includes('Ожидалось на экране: «&quot;>&lt;script>x&lt;/script>»'),'screen criterion must be visible, not hover-only');
+assert(html.includes('Действие на платформе не проверялось'),'no receipt must not read as external success');
+assert(ctx.jobExpectedOutcomeHtml({status:'passed',expected_outcome:{state:'confirmed',scope:'screen'},operations:[{state:'confirmed',external_id:'receipt-1'}]}).includes('Действие на платформе подтверждено квитанцией'));
+assert(ctx.jobExpectedOutcomeHtml({status:'passed',expected_outcome:{state:'confirmed',scope:'screen'},operations:[{state:'uncertain'}]}).includes('Результат действия на платформе неизвестен'));
 // Resume's screen observations supersede the generic interpreter outcome.
 for (const [coverage,subject] of [['full','всего сценария'],['suffix','оставшейся части сценария']]) {
  for (const [state,status,word] of [['confirmed','passed','подтверждены'],['not_confirmed','failed','не подтверждены'],['not_confirmed','running','ещё проверяются']]) {
   const resumed=ctx.jobExpectedOutcomeHtml({status,resume:{enabled:true,outcome:{scope:'screen',coverage,state}},expected_outcome:{scope:'screen',state:state==='confirmed'?'not_confirmed':'confirmed'}});
   assert(resumed.includes(`Контрольные экраны ${subject} ${word}`));
-  assert(resumed.includes('только к экрану приложения'));
+  assert(resumed.includes('Только экран приложения'));
   assert(!resumed.includes('Ожидаемый текст найден'));
   assert.equal(resumed.includes('#i-check'),state==='confirmed');
  }

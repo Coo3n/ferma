@@ -1198,6 +1198,7 @@ function syncJobLive(job) {
 
 /* Screen evidence belongs to the accepted run, never to its green status. */
 function jobExpectedOutcomeHtml(job) {
+    let screen;
     if (job.resume?.enabled) {
         const result = job.resume.outcome;
         const valid = result?.scope === 'screen' && ['full', 'suffix'].includes(result.coverage)
@@ -1208,18 +1209,29 @@ function jobExpectedOutcomeHtml(job) {
             : confirmed ? `Контрольные экраны ${subject} подтверждены`
             : isActive(job.status) ? `Контрольные экраны ${subject} ещё проверяются`
             : `Контрольные экраны ${subject} не подтверждены`;
-        return `<p class="job-screen-outcome"><svg class="ic" aria-hidden="true"><use href="#i-${confirmed ? 'check' : 'search'}"/></svg>${esc(label)}. Подтверждение относится только к экрану приложения.</p>`;
+        screen = `<p class="job-screen-outcome"><svg class="ic" aria-hidden="true"><use href="#i-${confirmed ? 'check' : 'search'}"/></svg><span>${esc(label)} <small>Только экран приложения</small></span></p>`;
+    } else {
+        const outcome = job.expected_outcome?.scope === 'screen' ? job.expected_outcome : {};
+        const labels = {
+            confirmed: 'Ожидаемый текст найден',
+            not_confirmed: isActive(job.status) ? 'Ожидаемый текст ещё не проверен' : 'Экранный результат не подтверждён',
+            not_requested: 'Проверка результата не задана',
+            unknown: 'Результат не проверен',
+        };
+        const state = Object.hasOwn(labels, outcome.state) ? outcome.state : 'unknown';
+        const details = outcome.text ? `Ожидалось на экране: «${outcome.text}» · ${outcome.package || ''}` : '';
+        const criterion = outcome.text ? `<small>Ожидалось на экране: «${esc(outcome.text)}»</small>` : '';
+        screen = `<p class="job-screen-outcome"${details ? ` title="${esc(details)}"` : ''}><svg class="ic" aria-hidden="true"><use href="#i-${state === 'confirmed' ? 'check' : 'search'}"/></svg><span>${esc(labels[state])}${criterion}</span></p>`;
     }
-    const outcome = job.expected_outcome?.scope === 'screen' ? job.expected_outcome : {};
-    const labels = {
-        confirmed: 'Ожидаемый текст найден',
-        not_confirmed: isActive(job.status) ? 'Ожидаемый текст ещё не проверен' : 'Экранный результат не подтверждён',
-        not_requested: 'Проверка результата не задана',
-        unknown: 'Результат не проверен',
-    };
-    const state = Object.hasOwn(labels, outcome.state) ? outcome.state : 'unknown';
-    const details = outcome.text ? `Ожидалось на экране: «${outcome.text}» · ${outcome.package || ''}` : '';
-    return `<p class="job-screen-outcome"${details ? ` title="${esc(details)}"` : ''}><svg class="ic" aria-hidden="true"><use href="#i-${state === 'confirmed' ? 'check' : 'search'}"/></svg>${esc(labels[state])}</p>`;
+    const operations = Array.isArray(job.operations) ? job.operations.filter(op => op && typeof op === 'object') : [];
+    const confirmed = operations.filter(op => op.state === 'confirmed').length;
+    const uncertain = operations.some(op => op.state === 'uncertain');
+    const platform = !operations.length ? 'Действие на платформе не проверялось'
+        : uncertain ? 'Результат действия на платформе неизвестен'
+        : confirmed === operations.length ? 'Действие на платформе подтверждено квитанцией'
+        : 'Действие на платформе не подтверждено';
+    const count = operations.length > 1 ? `<small>${confirmed} из ${operations.length} подтверждено</small>` : '';
+    return `<div class="job-proof" aria-label="Подтверждение результата">${screen}<p class="job-platform-outcome"><svg class="ic" aria-hidden="true"><use href="#i-${operations.length && confirmed === operations.length ? 'check' : 'search'}"/></svg><span>${platform}${count}</span></p></div>`;
 }
 
 async function refreshJobLog() {
