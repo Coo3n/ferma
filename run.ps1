@@ -3,6 +3,7 @@
 #   Python 3.10+ — официальный установщик python.org, только для этого пользователя;
 #   adb          — официальный архив Google в .deps\ (без прав администратора);
 #   scrcpy       — необязателен, последний релиз с GitHub в .deps\;
+#   mkcert       — проверенный официальный бинарник в .deps; доверие с подтверждением;
 #   зависимости  — в .venv, заново только если поменялся backend\requirements.txt.
 # Уже стоящее (в PATH, в .deps, готовый .venv) повторно не качается.
 #
@@ -20,7 +21,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $win = ($env:OS -eq 'Windows_NT')
 # Всё, что видно в окне, пишется и в run-log.txt — его можно прислать, если что-то не так.
 try { Start-Transcript -Path (Join-Path $PSScriptRoot 'run-log.txt') -Force | Out-Null } catch {}
-Write-Host '-> Проверяю, что уже установлено (Python, adb, scrcpy)...' -ForegroundColor Cyan
+Write-Host '-> Проверяю, что уже установлено (Python, adb, scrcpy, HTTPS)...' -ForegroundColor Cyan
 $deps = Join-Path $PSScriptRoot '.deps'
 $sep = [IO.Path]::PathSeparator
 
@@ -34,14 +35,22 @@ function Get-File($url, $out) {
     $part = "$out.part"
     Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
     if ($win -and (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
-        & curl.exe -L --fail --progress-bar -o $part $url        # видно ход загрузки
+        & curl.exe -L --fail --connect-timeout 15 --max-time 300 --retry 2 --progress-bar -o $part $url        # видно ход загрузки
         if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue; return $false }
     } else {
-        try { Invoke-WebRequest -Uri $url -OutFile $part -UseBasicParsing }
+        try { Invoke-WebRequest -Uri $url -OutFile $part -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop }
         catch { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue; return $false }
     }
-    Move-Item -LiteralPath $part -Destination $out -Force
-    return $true
+    try {
+        if (-not (Test-Path -LiteralPath $part -PathType Leaf) -or (Get-Item -LiteralPath $part -ErrorAction Stop).Length -eq 0) {
+            throw 'Empty download'
+        }
+        Move-Item -LiteralPath $part -Destination $out -Force -ErrorAction Stop
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+        return $false
+    }
 }
 
 function Add-ToPath($dir) { $env:PATH = "$dir$sep$env:PATH" }
@@ -155,10 +164,22 @@ if (Get-Command adb -ErrorAction SilentlyContinue) {
     New-Item -ItemType Directory -Force -Path $deps | Out-Null
     $zip = Join-Path $deps 'pt.zip'
     if (Get-File "https://dl.google.com/android/repository/platform-tools-latest-$plat.zip" $zip) {
-        Expand-Archive -LiteralPath $zip -DestinationPath $deps -Force
-        Remove-Item -LiteralPath $zip -Force
-        if (-not $win) { & chmod +x (Join-Path $deps 'platform-tools/adb') }
-        Add-ToPath (Join-Path $deps 'platform-tools')
+        $unpack = Join-Path $deps ('pt-unpack-' + [guid]::NewGuid().ToString('N'))
+        try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force -ErrorAction Stop
+            $extracted = Join-Path $unpack 'platform-tools'
+            if (-not (Test-Path -LiteralPath (Join-Path $extracted $adbExe) -PathType Leaf)) { throw 'adb missing from archive' }
+            $platformTools = Join-Path $deps 'platform-tools'
+            if (Test-Path -LiteralPath $platformTools) { Remove-Item -LiteralPath $platformTools -Recurse -Force -ErrorAction Stop }
+            Move-Item -LiteralPath $extracted -Destination $platformTools -ErrorAction Stop
+            if (-not $win) { & chmod +x (Join-Path $platformTools 'adb') }
+            Add-ToPath $platformTools
+        } catch {
+            Warn 'Не удалось подготовить adb — телефоны пока недоступны. При следующем запуске повторим загрузку.'
+        } finally {
+            Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        }
     } else {
         # Ферма всё равно стартует, просто без телефонов; в следующий раз попробуем снова.
         Warn 'adb скачать не удалось — телефоны не будут видны. Вручную: https://developer.android.com/tools/releases/platform-tools'
@@ -183,16 +204,19 @@ if (-not (Get-Command scrcpy -ErrorAction SilentlyContinue)) {
             } catch {}
             New-Item -ItemType Directory -Force -Path $deps | Out-Null
             $zip = Join-Path $deps 'scrcpy.zip'
-            $tmp = Join-Path $deps 'scrcpy-tmp'
+            $tmp = Join-Path $deps ('scrcpy-unpack-' + [guid]::NewGuid().ToString('N'))
             if (-not (Get-File $link $zip)) { throw 'download' }
-            Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+            Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force -ErrorAction Stop
             $inner = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
-            if (Test-Path -LiteralPath $scr) { Remove-Item -LiteralPath $scr -Recurse -Force }
-            Move-Item -LiteralPath $inner.FullName -Destination $scr
+            if (-not $inner -or -not (Test-Path -LiteralPath (Join-Path $inner.FullName 'scrcpy.exe') -PathType Leaf)) { throw 'scrcpy missing from archive' }
+            if (Test-Path -LiteralPath $scr) { Remove-Item -LiteralPath $scr -Recurse -Force -ErrorAction Stop }
+            Move-Item -LiteralPath $inner.FullName -Destination $scr -ErrorAction Stop
             Remove-Item -LiteralPath $tmp, $zip -Recurse -Force
             Add-ToPathEnd $scr
         } catch {
             Warn 'scrcpy скачать не удалось — кнопка «В окне» будет недоступна, остальное работает.'
+        } finally {
+            if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
         }
     } else {
         Write-Host '[i] scrcpy не найден — кнопка «В окне» будет недоступна (brew install scrcpy / sudo apt install scrcpy).'
@@ -210,7 +234,7 @@ if ($adbCmd) { $env:ADB = $adbCmd.Source; $env:ADB_PATH = $adbCmd.Source }
 $hostName = if ($env:FARM_HOST) { $env:FARM_HOST } else { '127.0.0.1' }
 $port = if ($env:FARM_PORT) { $env:FARM_PORT } else { '8777' }
 # Ошибка сертификата не должна останавливать старый сервер или включать HTTP.
-& $vpy (Join-Path $PSScriptRoot 'backend/tools/setup_https.py')
+& $vpy (Join-Path $PSScriptRoot 'backend/tools/setup_https.py') --bootstrap
 if ($LASTEXITCODE -ne 0) { Fail 'HTTPS не настроен — исправьте ошибку выше.' }
 Push-Location (Join-Path $PSScriptRoot 'backend')
 try { $url = & $vpy -m farm.tls; $tlsExit = $LASTEXITCODE }
