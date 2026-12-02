@@ -47,6 +47,34 @@ function compatibilityValue(value) {
     return value == null ? '<span class="cm-note">Неизвестно</span>' : esc(Array.isArray(value) ? value.join(', ') : value);
 }
 
+function compatibilityRepeatabilityHtml(row, index) {
+    const repeat = row.repeatability;
+    if (!repeat || ['not_recorded', 'uncomparable'].includes(repeat.state)) return '';
+    const unavailable = '<div class="cm-repeat-error cm-row-message"><p class="cm-note" role="alert">Результаты повторов недоступны.</p><button type="button" class="sm ghost" onclick="compatibilityRefresh()">Повторить загрузку</button></div>';
+    if (repeat.state === 'unavailable') return unavailable;
+    if (repeat.state !== 'available') return '';
+    const outcomes = [['clean', 'Без сбоя'], ['failed', 'Сбой'], ['intervened', 'С вмешательством'], ['cancelled', 'Отменено'], ['unknown', 'Итог неизвестен']];
+    const limit = Math.min(20, Number.isInteger(repeat.max_attempts) && repeat.max_attempts > 0 ? repeat.max_attempts : 20);
+    if (!Number.isInteger(repeat.total) || repeat.total < 0 || repeat.total > limit || !repeat.counts
+        || outcomes.some(([key]) => !Number.isInteger(repeat.counts[key]) || repeat.counts[key] < 0)
+        || outcomes.reduce((sum, [key]) => sum + repeat.counts[key], 0) !== repeat.total) return unavailable;
+    if (repeat.total < 2) return '';
+    const counts = outcomes.filter(([key]) => repeat.counts[key] > 0)
+        .map(([key, label]) => `${label}: ${repeat.counts[key]}`).join(' · ');
+    const retention = repeat.retention || {};
+    return `<details class="cm-repeatability"${CM.expandedRows.has(row.serial) ? ' open' : ''} ontoggle="compatibilityRememberDetails(${index},this.open)">
+      <summary><span class="cm-repeat-summary"><span>Результаты повторов</span><span class="cm-repeat-counts">${counts}</span></span></summary>
+      <div class="cm-repeat-body">
+        ${repeat.mixed && repeat.counts.clean > 0 && repeat.counts.failed > 0 ? '<p>Разные результаты: есть прогоны без сбоя и со сбоем.</p>' : ''}
+        <p>В выборке: ${repeat.total}. Показываем до ${limit} последних сопоставимых попыток из сохранённых.${repeat.limited ? ' В этой группе есть более старые попытки — они не показаны.' : ''}</p>
+        <p>Период: ${esc(compatibilityDate(repeat.first_at, true))} — ${esc(compatibilityDate(repeat.last_at, true))}.</p>
+        <p>Один телефон, версия сценария и совпадающие измеренные поля среды. Не учитываются параметры запуска и состояние аккаунта. Причина сбоев по этим числам не определяется.</p>
+        ${retention.truncated ? '<p>Часть старой истории удалена при заполнении хранилища.</p>' : ''}
+        ${retention.history_reset ? '<p>История сбрасывалась; более ранние попытки недоступны.</p>' : ''}
+      </div>
+    </details>`;
+}
+
 function compatibilityRowHtml(row, index) {
     const profile = row.profile || {}, values = profile.values || {};
     const state = CM_STATES[compatibilityDisplayState(row)] || CM_STATES.unknown;
@@ -75,6 +103,7 @@ function compatibilityRowHtml(row, index) {
       ${row.app_version_review?.state === 'changed' ? versionReview : ''}
       ${!row.online ? `<p class="cm-note cm-row-message">${esc(t('cm.connect_hint'))}</p>` : row.evidence && !row.tested_current ? `<p class="cm-note cm-row-message">${esc(t('cm.old_result'))}</p>` : ''}
       ${error ? `<p class="cm-note cm-measure-error cm-row-message" role="alert">${errorText} · ${esc(compatibilityDate(error.checked_at))}</p>` : ''}
+      ${compatibilityRepeatabilityHtml(row, index)}
       ${extra ? `<details class="cm-diagnostics"><summary>Данные устройства и замеры</summary><div class="cm-diagnostics-body cm-device-data">
           ${row.app_version_review?.state === 'changed' ? '' : versionReview}${environment}
           ${profileHtml ? `<div class="cm-profile"><h4>Системный профиль</h4>${profileHtml}</div>` : ''}
