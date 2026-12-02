@@ -147,6 +147,7 @@ function recSync() {
     if (title) setText(title, REC.teach ? 'Обучение автозакрытию'
         : REC.edit ? REC.edit.meta.name || REC.edit.key
         : REC.command ? 'Новая команда' : 'Новый сценарий');
+    if (title) title.title = title.textContent;
     /* Плашка молчит, пока нечего сказать: идёт запись или стоит — видно по
        кнопке (красная «Остановить запись» / обычная «Начать запись»). Говорит
        она только когда экран ещё обновляется. */

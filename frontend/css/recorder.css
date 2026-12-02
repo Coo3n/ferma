@@ -599,7 +599,8 @@
 
 /* Название и сохранение — одна группа; управление телефоном — ниже. */
 .recbar-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
-.recbar-heading h2 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-4); overflow-wrap: anywhere; }
+.recbar-heading h2 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-4); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .recbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; max-width: 100%; }
 #btnRecSave { flex-shrink: 0; max-width: 100%; white-space: normal; }
 #btnRecModeOff { flex: none; color: var(--dim); }

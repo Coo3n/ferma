@@ -258,3 +258,84 @@ def test_all_online_freezes_twelve_recipients_and_keeps_manual_picker():
  assert.ok(nodes.rdWho.innerHTML.includes('id="rdPickQ"'));
  assert.ok(requests.every(r=>r.url==='/api/run/preflight'),'selection and preflight must never dispatch devices');
 """)
+
+
+def test_suggestion_response_belongs_to_current_inputs_and_dialog():
+    run_js(r"""
+ c.S.scenarios.push({key:'other',name:'Other',params:{}});
+ let finish,fail;
+ c.post=(url,data)=>new Promise((resolve,reject)=>{finish=resolve;fail=reject});
+ const proposal={serials:['b','c'],devices:[{serial:'b',status:'ready'},{serial:'c',status:'ready'}]};
+ for(const change of ['count','query','scenario','closed','reopened']){
+   nodes.modal.classList.contains=()=>true;
+   c.openRunDialog({scenario:'demo',serials:['a']});c.rdToggleRecipients();
+   node('rdSuggestCount').value='2';
+   const pending=c.rdSuggest();
+   if(change==='count')nodes.rdSuggestCount.value='1';
+   if(change==='query')c.rdPickQuery('a'); // Alpha, Beta and Gamma still match.
+   if(change==='scenario'){nodes.rdScen.value='other';c.rdScenarioChanged();}
+   if(change==='closed')nodes.modal.classList.contains=()=>false;
+   if(change==='reopened')c.openRunDialog({scenario:'demo',serials:['a']});
+   finish(proposal);await pending;
+   assert.deepEqual(Array.from(c.rdTargets()),['a'],change+': late suggestion must preserve the chosen phone');
+   assert.equal(c.window.RD.suggestion,null);
+ }
+ nodes.modal.classList.contains=()=>true;
+ c.openRunDialog({scenario:'demo',serials:[]});node('rdSuggestCount').value='2';
+ node('rdFlowChoiceError').hidden=true;
+ const failed=c.rdSuggest();nodes.modal.classList.contains=()=>false;
+ fail(new Error('old recommendation failed'));await failed;
+ assert.equal(nodes.rdFlowChoiceError.hidden,true,'closed dialog must not receive a late error');
+ """)
+
+
+def test_editing_suggestion_inputs_allows_new_request_without_waiting_for_old_one():
+    run_js(r"""
+ c.openRunDialog({scenario:'demo',serials:[]});node('rdSuggestCount').value='2';
+ const pending=[];
+ c.post=(url,data)=>new Promise((resolve,reject)=>pending.push({url,data,resolve,reject}));
+ const old=c.rdSuggest();c.rdPickQuery('North');
+ const current=c.rdSuggest();
+ assert.equal(pending.length,2,'changing the search must allow another request immediately');
+ assert.deepEqual(Array.from(pending[1].data.serials),['a','b']);
+ pending[0].reject(new Error('obsolete error'));await old;
+ assert.equal(c.window.RD.suggestBusy,c.window.RD.suggestSeq,'old completion must not unlock a newer request');
+ pending[1].resolve({serials:['b'],devices:[{serial:'b',status:'ready'}]});await current;
+ assert.deepEqual(Array.from(c.rdTargets()),['b']);
+ assert(!nodes.rdFlowChoiceError?.textContent.includes('obsolete error'));
+ c.rdToggleRecipients();
+ const inputTag=nodes.rdWho.innerHTML.match(/<input\b[^>]*id="rdSuggestCount"[^>]*>/)[0];
+ const handler=inputTag.match(/oninput="([^"]+)"/);
+ assert.ok(handler,'count editing must invalidate pending requests even if the value is restored');
+ node('rdSuggestCount').value='2';const countOld=c.rdSuggest();
+ nodes.rdSuggestCount.value='1';vm.runInContext(handler[1],c);
+ nodes.rdSuggestCount.value='2';vm.runInContext(handler[1],c);
+ const countNew=c.rdSuggest();assert.equal(pending.length,4);
+ pending[2].resolve({serials:['a'],devices:[{serial:'a',status:'ready'}]});await countOld;
+ assert.deepEqual(Array.from(c.rdTargets()),['b'],'restoring count must not revive the old request');
+ pending[3].resolve({serials:['a','b'],devices:[{serial:'a',status:'ready'},{serial:'b',status:'ready'}]});await countNew;
+ assert.deepEqual(Array.from(c.rdTargets()),['a','b']);
+ """)
+
+
+def test_old_suggestion_recheck_cannot_unlock_a_new_dialog_recheck():
+    run_js(r"""
+ node('rdFormError');
+ const readiness={loading:false};c.rdReadinessFor=()=>readiness;
+ const pending=[];c.post=()=>new Promise(resolve=>pending.push(resolve));
+ const prepare=()=>{
+   c.openRunDialog({scenario:'demo',serials:['a']});
+   c.window.RD.suggestion={serials:['a'],statuses:{a:'ready'},key:c.rdSelectionKey()};
+ };
+ prepare();const old=c.rdSuggestionFresh(['a'],nodes.rdScen);
+ prepare();const current=c.rdSuggestionFresh(['a'],nodes.rdScen);
+ assert.equal(pending.length,2);
+ pending[0]({devices:{a:{status:'ready'}},counts:{ready:1}});
+ assert.equal(await old,false);
+ const duplicate=c.rdSuggestionFresh(['a'],nodes.rdScen);
+ assert.equal(pending.length,2,'a late completion must not permit a duplicate confirmation request');
+ assert.equal(await duplicate,false,'new recheck must stay locked while the old dialog finishes');
+ pending[1]({devices:{a:{status:'ready'}},counts:{ready:1}});
+ assert.equal(await current,true);
+ assert.equal(c.window.RD.suggestChecking,false);
+ """)

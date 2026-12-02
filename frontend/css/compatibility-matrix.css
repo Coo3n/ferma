@@ -64,3 +64,7 @@
 .cm-diagnostics-body { display: grid; gap: var(--s3); padding-block: var(--s2); }
 .cm-device-data .cm-row-actions button { min-height: var(--ctl); white-space: normal; }
 .compatibility-matrix .cm-measure-error { color: var(--bad); }
+
+.cm-first-check { padding-block: var(--s2); }
+.cm-advanced { margin-bottom: var(--s2); }
+.cm-advanced > summary { color: var(--dim); }

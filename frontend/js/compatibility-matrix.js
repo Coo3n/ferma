@@ -144,25 +144,31 @@ async function loadCompatibilityMatrix(key) {
             body.innerHTML = '<p>Нет устройств для сравнения. Подключите устройство в разделе «Ферма».</p><button type="button" class="sm" onclick="compatibilityRefresh()">Обновить</button>';
             return;
         }
+        const hasResults = data.rows.some(row => row.evidence || row.environment?.combinations?.length);
+        const showSearch = data.rows.length > 5 || hasResults;
+        if (!hasResults) { CM.filter = 'all'; CM.android = ''; CM.version = ''; CM.language = ''; }
+        if (!showSearch) CM.query = '';
         const durable = data.evidence_scope === 'durable_and_retained_completed_jobs';
         const historyNote = durable
             ? 'История сохраняется после перезапуска. При заполнении старые записи удаляются.'
             : 'После очистки журнала или перезапуска сервера старые результаты могут отсутствовать.';
         const historyWarning = data.evidence_storage === 'unavailable'
             ? '<p class="cm-note" role="alert">История проверок недоступна. Показаны только результаты текущего сеанса.</p>' : '';
-        body.innerHTML = `${historyWarning}<div class="cm-overview"><strong>Есть прогоны: ${data.summary.tested} из ${data.summary.total}</strong><span class="cm-note">Текущая версия сценария · без прогона: ${data.summary.untested}${data.summary.app_updates ? ` · обновлено приложение: ${data.summary.app_updates}` : ''}</span></div>
-          <div class="cm-controls"><label for="cmSearch">Поиск<input id="cmSearch" type="search" placeholder="Устройство, Android, приложение" value="${esc(CM.query)}" oninput="compatibilitySetQuery(this.value)"></label>
-            <label for="cmFilter">Результат<select id="cmFilter" onchange="compatibilitySetFilter(this.value)">
+        body.innerHTML = `${historyWarning}${hasResults ? `<div class="cm-overview"><strong>Есть прогоны: ${data.summary.tested} из ${data.summary.total}</strong><span class="cm-note">Текущая версия сценария · без прогона: ${data.summary.untested}${data.summary.app_updates ? ` · обновлено приложение: ${data.summary.app_updates}` : ''}</span></div>` : '<p class="cm-note cm-first-check"><strong>Проверок пока нет.</strong> Выберите телефон и нажмите «Проверить».</p>'}
+          ${!hasResults && showSearch ? `<div class="cm-controls"><label for="cmSearch">Найти телефон<input id="cmSearch" type="search" placeholder="Имя телефона" value="${esc(CM.query)}" oninput="compatibilitySetQuery(this.value)"></label></div>` : ''}
+          ${!hasResults ? '<details class="cm-tool cm-advanced"><summary>Дополнительно</summary>' : ''}
+          <div class="cm-controls">${hasResults ? `<label for="cmSearch">Поиск<input id="cmSearch" type="search" placeholder="Устройство, Android, приложение" value="${esc(CM.query)}" oninput="compatibilitySetQuery(this.value)"></label>` : ''}
+            ${hasResults ? `<label for="cmFilter">Результат<select id="cmFilter" onchange="compatibilitySetFilter(this.value)">
               ${[['all', 'Все устройства'], ['untested', 'Без проверки текущей версии'], ['clean', 'Чистый прогон'], ['failed', 'Сбой прогона'], ['partial', 'Неполный / с вмешательством'], ['needs_recheck', 'Сценарий изменился'], ['app_updated', 'Версия приложения изменилась'], ['unknown', 'Недостаточно данных']].map(([value, label]) => `<option value="${value}"${CM.filter === value ? ' selected' : ''}>${label}</option>`).join('')}
-            </select></label><button type="button" class="sm" onclick="compatibilityRefresh()">Обновить</button></div>
-          <div class="cm-tools"><details class="cm-tool"${CM.filtersOpen ? ' open' : ''} ontoggle="CM.filtersOpen=this.open"><summary id="cmFiltersSummary">Фильтры среды</summary><div class="cm-controls cm-dimensions">${compatibilityDimensionFilters(data.rows)}</div></details>
+            </select></label>` : ''}<button type="button" class="sm" onclick="compatibilityRefresh()">Обновить</button></div>
+          <div class="cm-tools">${hasResults ? `<details class="cm-tool"${CM.filtersOpen ? ' open' : ''} ontoggle="CM.filtersOpen=this.open"><summary id="cmFiltersSummary">Фильтры среды</summary><div class="cm-controls cm-dimensions">${compatibilityDimensionFilters(data.rows)}</div></details>` : ''}
           <details id="cmMeasureOptions" class="cm-tool"${CM.measureOpen ? ' open' : ''} ontoggle="CM.measureOpen=this.open"><summary>Измерить среду</summary><label class="cm-package" for="cmPackage">Приложение для замера<input id="cmPackage" type="text" placeholder="com.example.app" value="${esc(CM.package)}" oninput="CM.package=this.value.trim();compatibilityRenderRows()" aria-describedby="cmPackageHelp"></label>
-          <p id="cmPackageHelp" class="cm-note">Без package — приложение из прогона. Замер только читает версии и язык. Раскройте строку нужного телефона.</p></details></div><p id="cmMeasureStatus" class="cm-note" role="status"></p>
-          <p id="cmCount" class="cm-note" role="status"></p>
+          <p id="cmPackageHelp" class="cm-note">Без package — приложение из прогона. Замер только читает версии и язык. Затем откройте «Данные устройства и замеры» под нужным телефоном.</p></details></div>${!hasResults ? '</details>' : ''}<p id="cmMeasureStatus" class="cm-note" role="status"></p>
+          <p id="cmCount" class="cm-note" role="status"${!showSearch ? ' hidden' : ''}></p>
           <div id="cmRows" class="cm-device-list" role="list" aria-label="Проверки сценария по устройствам"></div>
-          <details class="cm-explanation"><summary>Как читать результаты</summary>
+          ${hasResults ? `<details class="cm-explanation"><summary>Как читать результаты</summary>
             <ul class="cm-guide"><li>Результат — последний завершённый прогон. «Проверить» откроет окно запуска.</li><li>Нет проверки — нет вывода о совместимости. Прогон не подтверждает допуск сервисом.</li><li>После изменения версии приложения нужна повторная проверка на этом телефоне. Совпадение версий само по себе не подтверждает совместимость.</li><li>Среда связана с запуском; системный профиль измерен отдельно. Текущий замер актуален 5 минут.</li><li>Язык — настройка Android для приложения. Язык экранов может отличаться; неизвестное значение не заменяется системным.</li><li>${historyNote}</li></ul>
-          </details>`;
+          </details>` : ''}`;
         compatibilityRenderRows();
     } catch (error) {
         if (!current()) return;

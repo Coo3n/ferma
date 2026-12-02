@@ -521,7 +521,7 @@ function rdPickerHtml() {
     return `<div class="rd-pick">
       ${RD.mode === 'devices' && !RD.dataMode && shown.length > 1 ? `<details class="rd-suggest"><summary>Подобрать телефоны</summary>
         <div class="rd-suggest-controls"><label for="rdSuggestCount">Сколько нужно
-          <input id="rdSuggestCount" type="number" min="1" max="${Math.min(200, shown.length)}" value="${Math.min(3, shown.length)}"></label>
+          <input id="rdSuggestCount" type="number" oninput="rdSuggestionRequestChanged()" min="1" max="${Math.min(200, shown.length)}" value="${Math.min(3, shown.length)}"></label>
           <button type="button" class="sm" onclick="rdSuggest()">Показать предложение</button></div>
         <p>Среди найденных телефонов сначала свободные и готовые. Запуск остаётся за вами.</p></details>` : ''}
       <div class="rd-pick-bar">
@@ -549,6 +549,7 @@ function rdPick(serial) {
 }
 
 function rdPickQuery(value) {
+    rdSuggestionRequestChanged();
     const start = $('rdPickQ')?.selectionStart, end = $('rdPickQ')?.selectionEnd;
     RD.query = value;
     rdRenderWho();
@@ -596,10 +597,16 @@ function rdSetScope(field, value) {
     rdRefresh();
 }
 
-function rdSuggestionInvalidate() {
+function rdSuggestionRequestChanged() {
+    // Search/count edits cancel only the proposal in flight, not an already
+    // chosen set's fresh-preflight requirement.
     RD.suggestSeq++;
-    RD.suggestion = null;
     RD.suggestBusy = false;
+}
+
+function rdSuggestionInvalidate() {
+    rdSuggestionRequestChanged();
+    RD.suggestion = null;
 }
 
 function rdSuggestionCandidates() {
@@ -619,12 +626,15 @@ async function rdSuggest() {
             ? 'Для подбора не более 200 телефонов. Сузьте поиск.' : 'Укажите нужное число телефонов.'; }
         return;
     }
-    const generation = ++RD.suggestSeq;
+    const generation = ++RD.suggestSeq, query = RD.query;
     RD.suggestBusy = generation;
+    const current = () => generation === RD.suggestSeq && $('rdScen') === owner
+        && $('modal')?.classList.contains('on') && rdScenario()?.key === sc.key
+        && Number($('rdSuggestCount')?.value) === count && RD.query === query
+        && JSON.stringify(rdSuggestionCandidates()) === JSON.stringify(candidates);
     try {
         const proposal = await post('/api/run/recommend', {scenario: sc.key, serials: candidates, count});
-        if (generation !== RD.suggestSeq || $('rdScen') !== owner || !$('modal')?.classList.contains('on')
-            || rdScenario()?.key !== sc.key || JSON.stringify(rdSuggestionCandidates()) !== JSON.stringify(candidates)) return;
+        if (!current()) return;
         const serials = proposal?.serials;
         if (!Array.isArray(serials) || !serials.length || serials.length > count
             || new Set(serials).size !== serials.length || serials.some(serial => !candidates.includes(serial))
@@ -647,7 +657,7 @@ async function rdSuggest() {
         rdRenderWho();
         rdRefresh();
     } catch (e) {
-        if (generation === RD.suggestSeq && $('rdScen') === owner && error) {
+        if (current() && error) {
             error.hidden = false; error.textContent = e.message;
         }
     } finally {
@@ -660,7 +670,8 @@ async function rdSuggestionFresh(serials, owner) {
     if (!suggestion || suggestion.key !== rdSelectionKey()) return true;
     if (RD.suggestChecking) return false;
     const key = rdSelectionKey(), scenario = rdScenario()?.key, readiness = rdReadinessFor();
-    RD.suggestChecking = true;
+    const request = {};
+    RD.suggestChecking = request;
     try {
         const fresh = await post('/api/run/preflight', {scenario, serials});
         if ($('rdScen') !== owner || !$('modal')?.classList.contains('on')
@@ -690,7 +701,7 @@ async function rdSuggestionFresh(serials, owner) {
         }
         return false;
     } finally {
-        RD.suggestChecking = false;
+        if (RD.suggestChecking === request) RD.suggestChecking = false;
     }
 }
 

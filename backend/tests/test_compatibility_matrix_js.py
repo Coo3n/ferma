@@ -90,6 +90,17 @@ vm.runInContext("CM.package=''",c);
  request=c.loadCompatibilityMatrix('a');pending[2].reject(new Error('storage failed'));await request;
  assert.ok(body.innerHTML.includes('storage failed'));assert.ok(body.innerHTML.includes('Повторить'));
  assert.ok(!body.innerHTML.includes('Нет устройств'));
+ request=c.loadCompatibilityMatrix('a');
+ pending[3].resolve({scenario_key:'a',summary:{total:1,tested:0,untested:1},rows:[untested]});await request;
+ assert.ok(body.innerHTML.includes('Проверок пока нет'));
+ assert.ok(body.innerHTML.includes('Выберите телефон и нажмите «Проверить».'));
+ assert.ok(!body.innerHTML.includes('id="cmFilter"'),'result filters are unnecessary before the first result');
+ assert.ok(!body.innerHTML.includes('cm-explanation'),'empty results need a concise next step, not a result-reading guide');
+ assert.ok(body.innerHTML.includes('id="cmMeasureOptions"'),'advanced environment measurement stays reachable');
+ assert.ok(!body.innerHTML.includes('id="cmSearch"'),'one phone needs no search');
+ request=c.loadCompatibilityMatrix('a');
+ pending[4].resolve({...data,summary:{total:2,tested:0,untested:2},rows:[{...row,state:'needs_recheck',tested_current:false},other]});await request;
+ assert.ok(body.innerHTML.includes('id="cmFilter"')&&body.innerHTML.includes('cm-explanation'),'historical results retain comparison and guidance');
 })().catch(e=>{console.error(e);process.exit(1)});
 '''
     result = subprocess.run([require_node(), '-e', script, str(root)], capture_output=True, text=True)
