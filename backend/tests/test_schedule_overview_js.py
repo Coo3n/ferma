@@ -20,7 +20,11 @@ assert(card.indexOf('Утро') < card.indexOf('sch-next'));
 assert(card.indexOf('sch-next') < card.indexOf('sch-timing'));
 assert(card.includes('aria-label="Расписание «Утро»"'));
 assert(card.includes('aria-expanded="false"') && card.includes('aria-controls="schPlan-s"'));
-assert(card.includes('План и настройки'));
+assert(card.includes('class="sch-card-open"') && card.includes('План и действия'));
+assert(card.includes('class="sch-mark"') && card.includes('aria-hidden="true"'));
+assert.equal((card.match(/onclick="schTogglePlan/g)||[]).length,1,'one disclosure opens the plan');
+assert.equal((card.match(/class="sch-toggle"/g)||[]).length,1,'toggle stays available');
+assert(card.includes('id="schPlan-s" hidden'),'secondary actions stay hidden with the plan');
 assert(card.includes("schEdit('s')") && card.includes("schDelete('s', this)"));
 """
     result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
