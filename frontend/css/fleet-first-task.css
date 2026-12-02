@@ -11,6 +11,13 @@
     border-radius: var(--r3);
     background: var(--panel2);
 }
+#view-fleet .fleet-first-task[data-has-scenarios="true"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: var(--s2);
+}
+#view-fleet .fleet-first-task[data-has-scenarios="true"] textarea {
+    min-height: var(--ctl);
+}
 
 .fleet-first-task-heading span {
     display: block;
@@ -25,7 +32,7 @@
     text-wrap: balance;
 }
 .fleet-first-task-body { min-width: 0; }
-.fleet-first-task-body label {
+.fleet-first-task-body :is(label, .fleet-first-task-label) {
     display: block;
     margin-bottom: var(--s1);
     color: var(--text2);
@@ -47,6 +54,7 @@
 
 @media (max-width: 980px) {
     #view-fleet .fleet-first-task { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+    #view-fleet .fleet-first-task[data-has-scenarios="true"] { grid-template-columns: minmax(0, 1fr); }
     .fleet-first-task-actions { justify-content: flex-start; }
 }
 @media (max-width: 480px) {

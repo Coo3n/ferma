@@ -52,7 +52,19 @@ assert.equal(ctx.S.view,'fleet');
 assert.equal(saved.get('farm.start.task.v1'),'Сохранить при ошибке');
 ctx.startTaskInput('');
 
-ctx.S.scenarios=[{key:'saved'}];ctx.fleetFirstTaskRender();assert.equal(card.hidden,true);
+ctx.S.scenarios=[{key:'saved'}];ctx.fleetFirstTaskRender();assert.equal(card.hidden,false);
+assert.equal(card.dataset.hasScenarios,'true');
+assert(card.innerHTML.includes('Новая задача'));
+assert(card.innerHTML.includes('rows="1"'));
+ctx.aiHasDraft=()=>true;ctx.fleetFirstTaskRender();
+assert(card.innerHTML.includes('Продолжить черновик'));
+assert(!card.innerHTML.includes('for="fleetFirstTaskInput"'),
+ 'draft label must not target a missing text field');
+ctx.aiHasDraft=()=>false;ctx.fleetFirstTaskRender();
+ctx.aiOpen=opts=>{calls.push(['ai',opts]);return true};
+ctx.startTaskInput('Проверить оплату');ctx.startTaskOpen('fleet');
+assert.equal(calls.at(-1)[1].task,'Проверить оплату',
+ 'new task entry must work after scenarios already exist');
 ctx.S.scenarios=[];ctx.S.scenariosLoaded=false;ctx.fleetFirstTaskRender();assert.equal(card.hidden,true);
 ctx.S.scenariosLoaded=true;ctx.S.devicesError=true;ctx.fleetFirstTaskRender();assert.equal(card.hidden,true);
 ctx.S.devicesError=false;ctx.S.devices[0].online=false;ctx.fleetFirstTaskRender();assert.equal(card.hidden,true);

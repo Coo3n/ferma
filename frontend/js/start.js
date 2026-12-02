@@ -44,7 +44,7 @@ function startTaskOpen(origin = 'start') {
 
 function fleetFirstTaskEligible() {
     return S.devicesLoaded && S.scenariosLoaded && !S.devicesError && !S.scenariosError
-        && !S.scenarios.length && S.devices.some(d => d.online && d.enabled !== false && !S.hidden?.has(d.serial));
+        && S.devices.some(d => d.online && d.enabled !== false && !S.hidden?.has(d.serial));
 }
 
 function fleetFirstTaskRecord() {
@@ -57,16 +57,20 @@ function fleetFirstTaskRender() {
     const eligible = fleetFirstTaskEligible();
     box.hidden = !eligible;
     if (!eligible) { delete box.dataset.mode; return; }
+    const hasScenarios = S.scenarios.length > 0;
     const draft = startHasDraft();
-    const mode = draft ? 'draft' : 'new';
+    const mode = `${draft ? 'draft' : 'new'}-${hasScenarios ? 'compact' : 'first'}`;
     if (box.dataset.mode === mode) return; // A device poll must never replace a focused textarea.
     box.dataset.mode = mode;
-    setHTML(box, `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
-        <h3 id="fleetFirstTaskTitle">Что сделать на телефоне?</h3></div>
-      <div class="fleet-first-task-body">${draft
+    box.dataset.hasScenarios = String(hasScenarios);
+    setHTML(box, `${hasScenarios ? '' : `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
+        <h3 id="fleetFirstTaskTitle">Что сделать на телефоне?</h3></div>`}
+      <div class="fleet-first-task-body">${hasScenarios ? draft
+          ? '<span id="fleetFirstTaskTitle" class="fleet-first-task-label">Новая задача</span>'
+          : '<label id="fleetFirstTaskTitle" for="fleetFirstTaskInput">Новая задача</label>' : ''}${draft
           ? '<p>Есть незавершённый черновик. Продолжите его с того же места.</p>'
-          : `<label for="fleetFirstTaskInput">${esc(t('start.task_label'))}</label>
-             <textarea id="fleetFirstTaskInput" rows="2" oninput="startTaskInput(this.value)"
+          : `${hasScenarios ? '' : `<label for="fleetFirstTaskInput">${esc(t('start.task_label'))}</label>`}
+             <textarea id="fleetFirstTaskInput" rows="${hasScenarios ? 1 : 2}" oninput="startTaskInput(this.value)"
                placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>`}</div>
       <div class="fleet-first-task-actions"><button type="button" class="primary" onclick="startTaskOpen('fleet')">${draft ? 'Продолжить черновик' : 'Составить с ИИ'}</button>
         <button type="button" class="sm" onclick="fleetFirstTaskRecord()">Записать действия</button></div>`);
