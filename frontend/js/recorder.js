@@ -4198,7 +4198,70 @@ function recAssetName(index) {
     return String(index + 1).padStart(2, '0') + '_click.png';
 }
 
-function recPayload(meta) {
+/* Финальный экран — только явное ожидание текста в конкретном приложении.
+   Этот шаг проходит тот же серверный контракт, что и проверка из ИИ-мастера. */
+function recExactScreenWait(steps) {
+    const index = steps.length - 1, step = steps[index];
+    if (!step || step.kind !== 'wait' || step.args?.timeout !== 20 || step.args?.on_fail !== 'fail'
+        || step.optional || step.retries || step.param || step.any?.length !== 1) return null;
+    if (steps.some((s, i) => i < index && Number.isInteger(s.args?.span) && i + s.args.span >= index)) return null;
+    const match = /^(text|packageName)=("(?:[^"\\]|\\.)*"), (text|packageName)=("(?:[^"\\]|\\.)*")$/.exec(step.any[0]);
+    if (!match || match[1] === match[3]) return null;
+    try {
+        const value = {[match[1]]: JSON.parse(match[2]), [match[3]]: JSON.parse(match[4])};
+        if (!value.text?.trim() || !/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(value.packageName)) return null;
+        return {text: value.text, package: value.packageName};
+    } catch (_) { return null; }
+}
+
+function recExpectedRead(steps) {
+    return steps[steps.length - 1]?.expected_screen === true ? recExactScreenWait(steps) : null;
+}
+
+function recExpectedSteps(steps, expected, meta) {
+    if (expected === undefined) return steps;
+    const marked = recExpectedRead(steps);
+    if (meta?.resume && marked?.text === expected.text && marked.package === expected.package) return steps;
+    const base = marked ? steps.slice(0, -1) : steps.slice();
+    if (expected.text?.trim()) {
+        const exact = recExactScreenWait(base);
+        if (exact?.text === expected.text.trim() && exact.package === expected.package.trim()) {
+            base[base.length - 1] = {...base[base.length - 1], expected_screen: true};
+        } else if (!meta?.resume) {
+            base.push({kind: 'wait', args: {timeout: 20, on_fail: 'fail'}, expected_screen: true,
+                any: [`text=${JSON.stringify(expected.text.trim())}, packageName=${JSON.stringify(expected.package.trim())}`]});
+        }
+    }
+    return base;
+}
+
+function recExpectedFormValue() {
+    const text = $('recExpectedText')?.value, app = $('recExpectedApp')?.value;
+    return typeof text === 'string' && typeof app === 'string'
+        ? {text: text.trim(), package: app.trim()} : undefined;
+}
+
+function recExpectedError(expected, steps, meta) {
+    const marked = recExpectedRead(steps);
+    if (!expected?.text) return meta?.resume && marked
+        ? 'Для продолжения нельзя удалить последний контрольный экран' : '';
+    if (!/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(expected.package))
+        return 'Укажите код приложения, например com.example.app';
+    if (steps.some(s => s.kind === 'finish'))
+        return 'После шага завершения финальный экран проверить нельзя';
+    const base = marked ? steps.slice(0, -1) : steps;
+    if (meta?.resume) {
+        if (marked?.text === expected.text && marked.package === expected.package) return '';
+        const exact = recExactScreenWait(base);
+        if (exact?.text !== expected.text || exact.package !== expected.package)
+            return 'Для продолжения используйте текст и приложение последнего шага «Ждать»';
+    }
+    if (base.some((s, i) => Number.isInteger(s.args?.span) && i + s.args.span >= base.length))
+        return 'Закройте блок шагов перед проверкой финального экрана';
+    return '';
+}
+
+function recPayload(meta, expected) {
     const assets = {};
     const steps = REC.steps.map((step, index) => {
         const out = {
@@ -4214,6 +4277,7 @@ function recPayload(meta) {
         if (blockIsHead(step)) out.args = blockPayloadArgs(step);
         if (step.kind === 'until' || step.kind === 'if_seen') out.any = step.any || [];
         if (step.kind === 'wait' || step.kind === 'wait_gone') out.any = step.any || [];
+        if (step.kind === 'wait' && step.expected_screen === true) out.expected_screen = true;
         if (step.kind === 'branch') {
             out.arms = (step.arms || []).map(arm => ({
                 name: arm.name, any: arm.any || [], run: arm.run || '',
@@ -4238,7 +4302,7 @@ function recPayload(meta) {
         return out;
     });
 
-    const body = {meta: meta, params: REC.params, steps: steps};
+    const body = {meta: meta, params: REC.params, steps: recExpectedSteps(steps, expected, meta)};
     if (Object.keys(assets).length) {
         body.assets = assets;
         /* При правке масштаб считается от устройства ЗАПИСИ: кропы приехали с
@@ -4318,6 +4382,8 @@ function recSaveForm() {
     const command = meta.command === undefined ? !!REC.command : !!meta.command;
     const canBeCommand = command || REC.steps.length <= 8;
     const runAfter = !!recRunAfterPending();
+    const lastApp = [...REC.steps].reverse().find(s => s.kind === 'launch_app' && !s.param && s.args?.package);
+    const expected = recExpectedRead(REC.steps) || {text: '', package: lastApp?.args.package || ''};
 
     $('mTitle').textContent = правка ? 'Сохранить изменения' : 'Сохранить сценарий';
     $('mBody').innerHTML = `
@@ -4329,6 +4395,16 @@ function recSaveForm() {
       <summary><span>${meta.description ? 'Описание' : 'Добавить описание'}</span></summary>
       <input type="text" id="recDesc" aria-label="Описание сценария" value="${esc(meta.description || '')}"
              placeholder="Что делает сценарий — необязательно">
+    </details>
+    <details class="rec-save-expected"${expected.text ? ' open' : ''}>
+      <summary><span>Проверить итоговый экран</span><small>${expected.text ? ' · настроено' : ' · необязательно'}</small></summary>
+      <div class="rec-save-expected-fields">
+        <p>После запуска подтвердится только экран, не действие в сервисе. Не вводите личные данные.</p>
+        <div class="rec-save-field"><label for="recExpectedText">Текст на экране</label>
+          <input type="text" id="recExpectedText" value="${esc(expected.text)}" maxlength="500" autocomplete="off" placeholder="Например: Готово"></div>
+        <div class="rec-save-field"><label for="recExpectedApp">Код приложения</label>
+          <input type="text" id="recExpectedApp" value="${esc(expected.package)}" autocomplete="off" spellcheck="false" placeholder="com.example.app"></div>
+      </div>
     </details>
     <details class="rec-save-options">
       <summary><span>Дополнительно</span></summary>
@@ -4350,7 +4426,6 @@ function recSaveForm() {
       <div id="recSaveError" role="alert" hidden></div>
     </form>`;
     $('mActs').innerHTML = `<label class="kb rec-save-stay"><input type="checkbox" id="recStay" form="recSaveDialogForm" ${runAfter ? 'checked' : ''}><span>Остаться в редакторе</span></label><span class="sp"></span>`
-        + '<button type="button" class="sm" onclick="closeModal()">Отмена</button>'
         + '<button type="submit" form="recSaveDialogForm" class="primary">Сохранить</button>';
     openModal();
     if (typeof recResumeToggle === 'function' && $('recResume')?.checked) recResumeToggle();
@@ -4452,7 +4527,18 @@ async function recTeachSubmit() {
 async function recSubmit(overwrite) {
     if (REC.submitting) return;
     const key = REC.edit ? REC.edit.key : $('recKey').value.trim();
-    const body = recPayload(recMeta());
+    const meta = recMeta();
+    const expected = typeof recExpectedFormValue === 'function' ? recExpectedFormValue() : undefined;
+    const errorBox = $('recSaveError');
+    const expectedError = expected && recExpectedError(expected, REC.steps, meta);
+    if (expectedError) {
+        if (errorBox) { errorBox.hidden = false; errorBox.textContent = expectedError; }
+        const section = document.querySelector('.rec-save-expected');
+        if (section) section.open = true;
+        $('recExpectedApp')?.focus();
+        return;
+    }
+    const body = recPayload(meta, expected);
     /* Пока запрос идёт, Escape разрешает вернуться в редактор или открыть
        другой сценарий. Ответ сохраняет отправленную версию, не нынешнюю:
        ни чужой черновик, ни более новые правки сбрасывать нельзя. */
@@ -4465,12 +4551,12 @@ async function recSubmit(overwrite) {
         && REC.steps === owner.steps && REC.params === owner.params && REC.builder === owner.builder
         && $('recName') === owner.form
         && (typeof S === 'undefined' || S.view === owner.view && S.active === owner.serial)
-        && JSON.stringify(recPayload(recMeta())) === revision;
+        && JSON.stringify(recPayload(recMeta(), typeof recExpectedFormValue === 'function'
+            ? recExpectedFormValue() : undefined)) === revision;
     body.key = key;
     body.overwrite = !!overwrite;
     const правка = !!REC.edit;
     const stay = !!($('recStay') && $('recStay').checked);
-    const errorBox = $('recSaveError');
     const buttons = [...$('mActs').querySelectorAll('button'), ...(errorBox ? errorBox.querySelectorAll('button') : [])];
     REC.submitting = true;
     buttons.forEach(b => { b.disabled = true; });
@@ -4504,6 +4590,18 @@ async function recSubmit(overwrite) {
         return;
     }
     if (stay) {
+        if (expected) {
+            const prior = recExpectedRead(REC.steps);
+            if (prior?.text !== expected.text || prior.package !== expected.package) {
+                if (prior) REC.steps.pop();
+                if (expected.text) {
+                    const exact = recExactScreenWait(REC.steps);
+                    if (exact?.text === expected.text && exact.package === expected.package)
+                        REC.steps[REC.steps.length - 1].expected_screen = true;
+                    else REC.steps.push(recAdopt(body.steps[body.steps.length - 1], {}));
+                }
+            }
+        }
         await recStayAfterSave(key, body.meta, правка);
         return;
     }
@@ -4642,6 +4740,7 @@ function recAdopt(шаг, assets) {
         pos: шаг.pos || null,
         optional: шаг.optional || false,
         retries: шаг.retries || 0,
+        expected_screen: шаг.expected_screen === true,
         /* report значим только у развилки — у остальных шагов его нет ни в
            рецепте, ни в payload. */
         report: шаг.kind === 'branch' ? шаг.report !== false : undefined,

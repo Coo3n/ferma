@@ -660,6 +660,10 @@ def normalize_step(raw) -> dict:
     # Ключи появляются только когда заданы: рецепты и тесты без них не меняются.
     if _flag(kind, raw.get("optional")):
         step["optional"] = True
+    if raw.get("expected_screen"):
+        if kind != "wait" or raw.get("expected_screen") is not True:
+            raise StepError("проверка итогового экрана допустима только у шага «Ждать»")
+        step["expected_screen"] = True
     retries = _retries(kind, raw.get("retries"))
     if retries:
         step["retries"] = retries

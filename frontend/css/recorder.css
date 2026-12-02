@@ -1558,6 +1558,13 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 .rec-save-form > details > summary { min-height: var(--ctl); cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
 .rec-save-form > details > summary:hover { color: var(--text); }
 .rec-save-description > input { margin-top: var(--s2); }
+.rec-save-expected { border: 1px solid var(--line-soft); border-radius: var(--r2); padding: 0 var(--s3); background: var(--well); }
+.rec-save-expected > summary { display: flex; align-items: center; gap: var(--s1); min-height: 40px; color: var(--text); font-weight: 600; }
+.rec-save-expected > summary::after { content: '▾'; margin-left: auto; color: var(--text2); font-size: var(--fs-1); }
+.rec-save-expected[open] > summary::after { transform: rotate(180deg); }
+.rec-save-expected > summary small { color: var(--dim); font-size: var(--fs-1); font-weight: 400; }
+.rec-save-expected-fields { display: grid; gap: var(--s3); padding: var(--s1) 0 var(--s3); }
+.rec-save-expected-fields > p { margin: 0; color: var(--text2); font-size: var(--fs-1); line-height: var(--lh); }
 .rec-save-options { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
 .rec-save-advanced { display: grid; gap: var(--s3); padding-top: var(--s3); }
 .rec-save-file { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; color: var(--text2); font-size: var(--fs-2); }
@@ -1570,7 +1577,7 @@ img.pop-thumb.shot { width: 40px; height: 52px; object-fit: cover; object-positi
 .rec-save-form :is(.rec-save-hint, .rec-save-notice) { margin: 0; color: var(--text2); font-size: var(--fs-1); line-height: var(--lh); }
 .rec-save-form .rec-save-hint { color: var(--accent-hi); }
 .rec-save-form #recSaveError { color: var(--bad); font-size: var(--fs-2); overflow-wrap: anywhere; }
-.rec-save-stay { flex: 1 0 100%; display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl); color: var(--text2); font-size: var(--fs-2); }
+.rec-save-stay { flex: 1 1 auto; display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl); color: var(--text2); font-size: var(--fs-2); }
 @media (max-width: 480px) {
     .sheet:has(.rec-save-form) :is(.mhead, .mbody, .macts) { padding: var(--s4); }
 }

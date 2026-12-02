@@ -152,7 +152,8 @@ assert.equal((body.match(/<\/form>/g)||[]).length,1);
 const id=form[1].match(/\bid="([^"]+)"/)[1];
 const submit=footer.match(/<button\b[^>]*type="submit"[^>]*>/);
 assert.ok(submit&&submit[0].includes('form="'+id+'"'),'footer submit must own the field form');
-assert.ok(/<button\b[^>]*type="button"[^>]*onclick="closeModal\(\)"/.test(footer),'cancel never submits');
+assert.equal(/<button\b[^>]*type="button"[^>]*onclick="closeModal\(\)"/.test(footer),MODE==='teach',
+  'scenario save uses the header close control; teaching keeps its own cancel action');
 let prevented=0;const saved=[];
 const handler=form[1].match(/\bonsubmit="([^"]+)"/)[1];
 new Function('event','recSubmit','recTeachSubmit',handler)(

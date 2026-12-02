@@ -1,4 +1,4 @@
-"""Run-bound evidence for the AI wizard's final screen assertion.
+"""Run-bound evidence for an accepted recipe's final screen assertion.
 
 This never proves a backend/business operation. Legacy/mutable recipes are not
 consulted; successful job status alone is not evidence that the wait returned.
