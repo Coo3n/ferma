@@ -193,7 +193,7 @@ function setText(node, value) {
 const PLATFORM_NAMES = window.PLATFORM_NAMES = {vk: 'VK', inst: 'Instagram', tiktok: 'TikTok', tg: 'Telegram'};
 
 const JOB_STATUS_WORDS = {
-    queued: 'в очереди', running: 'идёт', held: 'ждёт', cancelling: 'отменяется',
+    queued: 'в очереди', running: 'идёт', held: 'ждёт', parked: 'на паузе', cancelling: 'отменяется',
     passed: 'готово', failed: 'сбой', cancelled: 'отменено',
 };
 

@@ -388,6 +388,8 @@ def test_startup_recovery_error_does_not_stop_server(monkeypatch):
     import asyncio
     from farm import server
     from farm import resume as resume_module
+    from farm import task_packages
+    monkeypatch.setattr(task_packages, 'get_service', lambda: None)
     events = []
     monkeypatch.setattr(server.security, 'validate_network', lambda: None)
     monkeypatch.setattr(server.registry, 'start', lambda: events.append('registry'))

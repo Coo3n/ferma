@@ -25,6 +25,9 @@ from .wave_selection import capture_environment, build_plan
 from .environment_requirements import EnvironmentRequirements
 from .readiness_receipts import ReceiptStore
 from .package_insights import capture_measurement, execution_summary
+from .package_failure_signature import confirmed_failure
+from .package_series import PackageSeries
+from .package_series_preflight import contract_for, check_row as series_check_row
 
 
 MAX_LIVE_BUNDLES = 100
@@ -118,6 +121,8 @@ class TaskPackages:
         self.lock = runner_instance._lock
         self.previews = {}
         self.bundles = {}
+        self.series = PackageSeries(self)
+        self.series.hydrate()
 
     def _scenario(self, key):
         if not isinstance(key,str): raise PackageError('Выберите сценарий.')
@@ -316,6 +321,10 @@ class TaskPackages:
         with self.lock:
             cid,fp,prior=self._command(payload,'accept')
             if prior is not None: return prior
+            try:
+                failure_pause = self.series.policy(payload.get('failure_pause'))
+            except ValueError as exc:
+                raise PackageError(str(exc)) from None
             if len(self.bundles) >= MAX_LIVE_BUNDLES:
                 raise PackageError(f'Достигнут лимит {MAX_LIVE_BUNDLES} исполняемых пакетов. Завершите или отмените текущие пакеты.',409)
             if self.store.package_count() >= MAX_PACKAGES:
@@ -365,6 +374,8 @@ class TaskPackages:
                       'wave_selection':plan['wave_selection'],'wave_plan':plan,'preview_revision':p['preview_revision'],
                       'requirements':requirements.model_dump(by_alias=True, exclude_none=True) if requirements else None,
                       'requirements_revision':requirements.revision if requirements else None}
+            if failure_pause:
+                manifest.update(failure_pause=failure_pause, series_contract=contract_for(frozen), scenario_name=frozen.name)
             if p.get('source_lineage'):
                 manifest['source_lineage'] = copy.deepcopy(p['source_lineage'])
             revision=digest(manifest)
@@ -422,11 +433,20 @@ class TaskPackages:
         return frozen
 
     def _enqueue(self,manifest,revision,rows,old_attempts,cid,fp,*,create=False,wave_index=None,receipt_id=None,mode=None):
-        frozen=self._execution_snapshot(manifest)
+        series_enabled = bool(manifest.get('failure_pause'))
+        if series_enabled:
+            self.series.enabled_packages.add(manifest['package_id'])
+            if (not self._descriptor_matches(manifest)
+                    or not self.bundle_store.available(manifest['package_id'], manifest['execution_snapshot'])):
+                raise PackageError('Сохранённая версия сценария отсутствует или повреждена. Запуск заблокирован.',409)
+            frozen = self.bundles.get(manifest['package_id'])
+        else:
+            frozen=self._execution_snapshot(manifest)
         batch=uuid.uuid4().hex[:10]; jobs=[]; attempts=[]
         verified_assets=set()
         for row in rows:
-            issues,_=self._check_row(frozen,row,accepted=True)
+            issues,_=(series_check_row(manifest.get('series_contract'),row) if series_enabled
+                      else self._check_row(frozen,row,accepted=True))
             if issues: raise PackageError(f"Строка {row['line']}: {issues[0]['message']}",409)
             for attachment in row.get('files', []):
                 if attachment['id'] in verified_assets: continue
@@ -438,9 +458,12 @@ class TaskPackages:
             num=1+max((a['attempt'] for a in old_attempts if a['row_id']==row['row_id']),default=0)
             if num > MAX_ROW_ATTEMPTS:
                 raise PackageError(f'Строка {row["line"]}: достигнут лимит {MAX_ROW_ATTEMPTS} попыток.',409)
-            job=Job(id=uuid.uuid4().hex[:12],scenario_key=frozen.key,scenario_name=frozen.name,
+            job=Job(id=uuid.uuid4().hex[:12],scenario_key=manifest['scenario'],
+                    scenario_name=frozen.name if frozen is not None else manifest.get('scenario_name',manifest['scenario']),
                     serial=row['serial'],device_name=registry.get(row['serial']).name,params=copy.deepcopy(row['params']),
-                    batch=batch,_scenario=frozen,account_bindings=copy.deepcopy(row['account_bindings']),account_platforms=_account_platforms(frozen),
+                    batch=batch,_scenario=frozen,account_bindings=copy.deepcopy(row['account_bindings']),
+                    account_platforms=copy.deepcopy(manifest['series_contract']['account_platforms']) if series_enabled else _account_platforms(frozen),
+                    _package_execution_revision=manifest['execution_revision'],_package_bundle_revision=manifest['execution_bundle_revision'],
                     task_package_id=manifest['package_id'],task_row_id=row['row_id'],task_attempt=num,_package_service=self)
             jobs.append(job)
             attempts.append({'row_id':row['row_id'],'attempt':num,'job_id':job.id,'batch':batch,'phase':'queued','status':'queued',
@@ -487,7 +510,7 @@ class TaskPackages:
                             and live.task_package_id==pid and live.task_row_id==row['row_id']
                             and live.task_attempt==last.get('attempt')):
                         live_status=live.status
-                        if live_status in ('held','cancelling'):
+                        if live_status in ('held','cancelling','parked'):
                             status=live_status
                 rows.append(self._public_row(row)|{'transferred_to_package_id':transferred.get(row['row_id']), 'status':status,'error':last.get('error',''),'job_id':last.get('job_id'),
                              'retry_eligible':not cancelled and available and status=='failed' and last.get('scenario_entered') is False and len(history)<MAX_ROW_ATTEMPTS,
@@ -525,6 +548,8 @@ class TaskPackages:
                                 'attention_rows': sum(r['status']=='cancelled' for r in moved),
                                 'successor_package_ids': sorted({r['transferred_to_package_id'] for r in moved})}
             return {'package_id':pid,'manifest_revision':revision,'scenario':manifest['scenario'],'created_at':manifest['created_at'],
+                    'failure_pause':copy.deepcopy(manifest.get('failure_pause')),
+                    'series':self.series.projection(manifest,attempts,cancelled,available,snapshot_error),
                     'source_lineage':copy.deepcopy(manifest.get('source_lineage')),
                     'trial_row_id':manifest['trial_row_id'],'trial_status':trial['status'],'trial_review_required':trial['status']=='passed' and not clean,'snapshot_available':available,
                     'snapshot_state':snapshot_state,'snapshot_error':snapshot_error,
@@ -542,6 +567,13 @@ class TaskPackages:
     def list(self):
         with self.lock:
             return [{k:v for k,v in self.get(pid,include_readiness_history=False).items() if k not in ('rows', 'readiness_history')} for pid in self.store.ids()]
+
+    def series_continue(self, pid, payload):
+        return self.series.continue_(pid, payload)
+
+    def series_command(self, pid, command_id):
+        response = self.store.series.receipt(pid, command_id)
+        return {'status':'accepted','response':response} if response is not None else {'status':'not_found'}
 
     @staticmethod
     def _reviewed(attempt):
@@ -641,7 +673,7 @@ class TaskPackages:
             if (not cancelled and last['status']=='failed' and not last['scenario_entered']
                     and last['attempt']<MAX_ROW_ATTEMPTS): return False
         jobs=[j for j in self.runner.jobs.values() if j.task_package_id==pid]
-        if any(j.status in ('queued','running','held','cancelling') for j in jobs): return False
+        if any(j.status in ('queued','running','held','cancelling','parked') for j in jobs): return False
         return True
 
     def _release_if_terminal(self,pid,stored):
@@ -663,10 +695,14 @@ class TaskPackages:
 
     def before_job(self,job):
         with self.lock:
-            def preparing(item):
-                if item['phase']!='queued' or item['status']!='queued': raise PackageError('Попытка уже начата или закрыта.',409)
-                item.update(phase='preparing',status='running')
-            self.store.update_attempt(job.id,preparing)
+            return self.series.before_job(job)
+
+    def cancel_unstarted(self,job):
+        with self.lock:
+            stored = self.store.get(job.task_package_id)
+            if stored and stored[0].get('failure_pause'):
+                self.store.series.finish_attempt(job.id, lambda item: item.update(
+                    status='cancelled',phase='terminal',error='',clean_trial=False,outcome_evidence='not_observed'))
 
     def before_scenario(self,job):
         with self.lock:
@@ -714,7 +750,22 @@ class TaskPackages:
                     error=next(e['error'] for e in item['file_delivery'] if e.get('status')=='failed')
                 item.update(status=job.status,phase='terminal',error=error,clean_trial=package_clean_trial(job),outcome_evidence=evidence,
                             measurement=capture_measurement(job))
-            self.store.update_attempt(job.id,finish)
+            try:
+                stored = self.store.get(job.task_package_id)
+            except Exception:
+                if job.task_package_id in self.series.enabled_packages:
+                    self.series.block(job)
+                raise
+            if stored and stored[0].get('failure_pause'):
+                try:
+                    proof = confirmed_failure(job, config.ARTIFACTS_DIR)
+                    result = self.store.series.finish_attempt(job.id,finish,proof)
+                    self.series.project_parked(result['parked_job_ids'])
+                except Exception:
+                    self.series.block(job)
+                    raise
+            else:
+                self.store.update_attempt(job.id,finish)
             self._release_if_terminal(job.task_package_id,self.store.get(job.task_package_id))
 
 

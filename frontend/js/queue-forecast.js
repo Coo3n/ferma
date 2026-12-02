@@ -53,23 +53,23 @@ function queueForecastEta(eta) {
 }
 
 function queueForecastHtml(data) {
-    const states = {idle:'Свободен', busy:'Занят', queued:'Есть очередь', held:'Ждёт решения',
+    const states = {idle:'Свободен', busy:'Занят', queued:'Есть очередь', held:'Ждёт решения', parked:'Серия на паузе',
         cancelling:'Останавливается', offline:'Недоступен', unknown:'Состояние неизвестно', blocked:'Заблокирован'};
-    const jobs = {queued:'ожидает', running:'выполняется', held:'ждёт решения', cancelling:'останавливается'};
+    const jobs = {queued:'ожидает', running:'выполняется', held:'ждёт решения', parked:'на паузе · не начинался', cancelling:'останавливается'};
     const isFree = d => d.state === 'idle' && !d.blocked && !d.jobs.length;
     const free = data.devices.filter(isFree);
     // Jobs first, then blockers/unknown phones. Only confirmed idle phones fold away.
     const visible = data.devices.filter(d => !isFree(d)).sort((a, b) =>
         Number(Boolean(b.jobs.length)) - Number(Boolean(a.jobs.length))
         || Number(Boolean(b.blocked)) - Number(Boolean(a.blocked)));
-    const icons = {idle:'check-circle', busy:'play', queued:'timer', held:'pause',
+    const icons = {idle:'check-circle', busy:'play', queued:'timer', held:'pause', parked:'pause',
         cancelling:'stop', offline:'alert-circle', unknown:'info', blocked:'alert-circle'};
     const icon = name => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
     // These reasons only repeat the badge. Keep specific blockers visible.
     const repeatedReasons = {held:['Ждёт решения', 'Запуск ждёт решения оператора'],
         cancelling:['Остановка ещё не завершена'], offline:['Телефон недоступен'],
         unknown:['Состояние телефона неизвестно']};
-    const sameStatus = {busy:'running', queued:'queued', held:'held', cancelling:'cancelling'};
+    const sameStatus = {busy:'running', queued:'queued', held:'held', cancelling:'cancelling', parked:'parked'};
     const rows = visible.map(d => {
         const reason = d.reason && !(repeatedReasons[d.state] || []).includes(d.reason)
             && d.reason !== states[d.state] ? d.reason : '';
@@ -80,17 +80,19 @@ function queueForecastHtml(data) {
           <div class="queue-run-heading"><span>${esc(j.scenario_name)}</span>${j.status !== sameStatus[d.state] ? `<small>${esc(jobs[j.status] || 'состояние неизвестно')}</small>` : ''}</div>
           <details><summary>Подробнее</summary><small>Статус: ${esc(jobs[j.status] || 'состояние неизвестно')}. Выборка: ${esc(j.sample_count)}.${j.observed_duration ? ` Длительности: ${esc(queueForecastDuration(j.observed_duration.low_seconds))}–${esc(queueForecastDuration(j.observed_duration.high_seconds))}.` : ''}
           ${j.reason ? esc(j.reason) + '.' : ''}</small></details></li>`).join('')}</ul>` : ''}
-        ${d.jobs.length && d.eta ? `<p class="queue-phone-estimate">${icon('timer')}До завершения: ${esc(queueForecastEta(d.eta))}</p>` : ''}
+        ${d.jobs.length && d.eta ? `<p class="queue-phone-estimate">${icon('timer')}${d.parked ? 'Без заданий на паузе' : 'До завершения'}: ${esc(queueForecastEta(d.eta))}</p>` : ''}
       </li>`;
     }).join('');
-    const incomplete = !data.eta && data.devices.some(d => d.jobs.length);
+    const incomplete = !data.eta && data.devices.some(d => d.jobs.some(j => j.status !== 'parked'));
     return `<div class="queue-forecast-overview">
         <span>${icon('timer')}<strong>${esc(data.waiting)}</strong> ожидают</span>
         <span>${icon('play')}<strong>${esc(data.active)}</strong> в работе</span>
+        ${data.parked ? `<span>${icon('pause')}<strong>${esc(data.parked)}</strong> на паузе</span>` : ''}
         <span>${icon('alert-circle')}<strong>${esc(data.blocked_devices)}</strong> недоступны</span></div>
-      ${data.eta ? `<p class="queue-forecast-total">До завершения очереди: ${esc(queueForecastEta(data.eta))}</p>`
+      ${data.parked ? '<p class="queue-forecast-note">На паузе: задания ещё не начинались и не учтены в оценке времени.</p>' : ''}
+      ${data.eta ? `<p class="queue-forecast-total">${data.parked ? 'Без заданий на паузе' : 'До завершения очереди'}: ${esc(queueForecastEta(data.eta))}</p>`
           : incomplete ? '<p class="queue-forecast-total">Пока нет оценки времени: время части запусков неизвестно.</p>'
-          : '<p class="queue-forecast-total">Запусков в очереди нет.</p>'}
+          : data.parked ? '' : '<p class="queue-forecast-total">Запусков в очереди нет.</p>'}
       ${rows ? `<ul class="queue-phone-list">${rows}</ul>` : ''}
       ${free.length ? `<details class="queue-free"><summary>Свободны · ${esc(free.length)}</summary><ul class="queue-free-phones">${free.map(d => `<li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(d.name)}</li>`).join('')}</ul></details>` : ''}
       ${!data.devices.length ? '<p>Телефонов пока нет. Подключите устройство в разделе «Ферма».</p>' : ''}

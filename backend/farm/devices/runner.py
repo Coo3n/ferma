@@ -46,7 +46,10 @@ HELD = "held"
 # этого мгновения выглядит как обычная работающая — и человек жмёт «отменить»
 # второй раз, думая, что не сработало. CANCELLING и есть это «уже отменяю».
 CANCELLING = "cancelling"
-ACTIVE = (QUEUED, RUNNING, HELD, CANCELLING)
+# Accepted package rows parked before any device work remain live reservations.
+# Unlike HELD they do not own a device or occupy its worker lane.
+PARKED = "parked"
+ACTIVE = (QUEUED, RUNNING, HELD, CANCELLING, PARKED)
 DONE = (PASSED, FAILED, CANCELLED)
 
 MAX_REPEAT = 200
@@ -1305,6 +1308,60 @@ class Runner:
                 self.order = deque(jid for jid in self.order if jid not in ids)
                 raise
 
+    @staticmethod
+    def _parked_owner(job: Job):
+        return (job.id, job.serial, job.task_package_id, job.task_row_id,
+                job.task_attempt, job.batch,
+                getattr(job._scenario, 'execution_bundle_revision', job._package_bundle_revision))
+
+    def restore_parked(self, prepared: list[Job]) -> None:
+        """Restore accepted reservations only; never import code or create workers."""
+        with self._lock:
+            if len({job.id for job in prepared}) != len(prepared):
+                raise ValueError('Повторяющиеся задания в сохранённой очереди.')
+            for job in prepared:
+                old = self.jobs.get(job.id)
+                if (job.status != PARKED or not job.task_package_id or not job.task_row_id
+                        or old is not None and (old.status != PARKED or self._parked_owner(old) != self._parked_owner(job))):
+                    raise ValueError('Не удалось подтвердить сохранённое задание на паузе.')
+            # Restoring accepted work may exceed new caps; admission counts all of it.
+            for job in prepared:
+                if job.id not in self.jobs:
+                    self.jobs[job.id] = job
+                    self.order.append(job.id)
+
+    def continue_parked(self, prepared: list[Job], before_enqueue, on_delivery_error) -> bool:
+        """Publish the same reserved IDs after an atomic durable Continue claim.
+
+        The service handles receipt replay before entering here. A False claim
+        also means no publication. Workers cannot observe partial publication.
+        """
+        with self._lock:
+            if not prepared or len({job.id for job in prepared}) != len(prepared):
+                raise ValueError('Нет однозначного остатка для продолжения.')
+            for job in prepared:
+                old = self.jobs.get(job.id)
+                if (old is None or old.status != PARKED or old._cancel.is_set()
+                        or self._parked_owner(old) != self._parked_owner(job)):
+                    raise ValueError('Остаток изменён или отменён. Обновите результаты.')
+            queues = {job.serial: self._queue_for(job.serial) for job in prepared}
+            if before_enqueue() is False:
+                return False
+            original = {job.id: self.jobs[job.id] for job in prepared}
+            try:
+                for job in prepared:
+                    job.status = QUEUED
+                    self.jobs[job.id] = job
+                for job in prepared:
+                    queues[job.serial].put(job.id)
+            except BaseException:
+                for job in original.values():
+                    job.status = PARKED
+                    self.jobs[job.id] = job
+                on_delivery_error()
+                raise
+            return True
+
     def submit_resume_rows(self, prepared: list[Job], on_delivery_error, *, _recovering=False) -> None:
         """All-or-terminal handoff for already claimed resume attempts."""
         with self._lock:
@@ -1454,8 +1511,15 @@ class Runner:
             if job is None:
                 return False
             with job._state_lock:
-                if job.status in DONE or job._cancel.is_set():
+                # Unknown has no live worker to acknowledge cancellation.
+                # Preserve the uncertain outcome instead of reserving forever.
+                if job.status in DONE or job.status == 'unknown' or job._cancel.is_set():
                     return False
+                if job.status in (QUEUED, PARKED) and job._package_service is not None:
+                    cancel_unstarted = getattr(job._package_service, 'cancel_unstarted', None)
+                    if cancel_unstarted is not None:
+                        # The accepted reservation stays live if persistence fails.
+                        cancel_unstarted(job)
                 if job._resume_attempt and job._resume_service is not None:
                     # Durable before acknowledging cancellation. If a worker
                     # already began, the one-shot running state is untouched.
@@ -1463,7 +1527,7 @@ class Runner:
                 job._cancel.set()
                 # Будим и остановленную на решении человека задачу.
                 job._decided.set()
-                queued = job.status == QUEUED
+                queued = job.status in (QUEUED, PARKED)
                 if queued:
                     job.status = CANCELLED
                     job.finished_at = time.time()
@@ -1688,12 +1752,19 @@ class Runner:
                 job = self.jobs.get(job_id)
                 if job is None or job.status != QUEUED:
                     continue
+            notify_terminal = True
             try:
                 if job._package_service is not None:
                     with self._lock:
                         if job.status != QUEUED:
+                            notify_terminal = False
                             continue
-                        job._package_service.before_job(job)
+                        decision = job._package_service.before_job(job)
+                        if decision in ('parked', 'closed'):
+                            if decision == 'parked':
+                                job.status = PARKED
+                            notify_terminal = False
+                            continue
                         job.status = RUNNING
                 _execute(job)
             except Exception:
@@ -1704,7 +1775,8 @@ class Runner:
                 job.finished_at = time.time()
                 log.exception("task package execution barrier failed for %s", job.id)
             finally:
-                _package_done(job)
+                if notify_terminal:
+                    _package_done(job)
             self._trial_settle(job)
 
 

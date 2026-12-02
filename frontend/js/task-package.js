@@ -7,9 +7,13 @@ let TP = window.TP = null;
 function tpPendingRead() {
     try {
         const item=JSON.parse(sessionStorage.getItem(TP_PENDING_KEY) || 'null');
-        return item && ['accept','start','retry-failed','cancel','reconcile'].includes(item.action)
+        if(item?.action==='series-continue' && (!tpSeriesPendingValid(item)
+            || typeof item.payload?.command_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(item.payload.command_id)
+            || !/^[a-f0-9]{32}$/.test(item.package_id)))return {...item,invalid:true};
+        return item && ['accept','start','retry-failed','cancel','reconcile','series-continue'].includes(item.action)
             && typeof item.payload?.command_id==='string' && item.payload.command_id.length<=128
-            && (item.action==='accept' || /^[a-f0-9]{32}$/.test(item.package_id)) ? item : null;
+            && (item.action==='accept' || /^[a-f0-9]{32}$/.test(item.package_id))
+            && (item.action!=='series-continue' || tpSeriesPendingValid(item)) ? item : null;
     } catch (_) { return null; }
 }
 function tpPendingSave(item) {
@@ -27,7 +31,7 @@ function tpOpen(scenario,options={}) {
     const pending=tpPendingRead();
     const prepared=typeof tpDraftPrepare==='function'?tpDraftPrepare(TP,scenario,options,pending):{};
     const key = scenario || S.scenarios[0]?.key || '';
-    TP = window.TP = {scenario:key,csv:'',csvFileName:'',csvFileEdited:false,csvReading:'',sourceOpen:true,delimiter:',',mapping:{},preview:null,trial:'',rollout_mode:'all',wave_selection:'csv',wavePlan:null,
+    TP = window.TP = {scenario:key,csv:'',csvFileName:'',csvFileEdited:false,csvReading:'',sourceOpen:true,delimiter:',',mapping:{},preview:null,trial:'',rollout_mode:'all',wave_selection:'csv',wavePlan:null,failure_pause:false,
         package:null,resultFilter:'all',error:'',busy:false,seq:0,commands:{},readiness:null,root:null,pending,grid:null,view:pending?'create':options.entry || 'create',
         requirements:{min_api:'',emulator_policy:'unspecified',apps:[]},requirementsOpen:false,
         assets:[],assetCatalog:[],assetsSupported:null,assetLoading:false,assetError:'',uploadProgress:'',assetLibraryOpen:false,assetsOpen:false,...prepared};
@@ -60,7 +64,7 @@ function tpAutoStop(state) {
 function tpAutoScope(state) {
     if(state.cancelIntent)return null;
     const pkg=state.package,rows=pkg?.rows || [];
-    if(!pkg?.can_start || pkg.cancelled || pkg.snapshot_available===false
+    if(!pkg?.can_start || pkg.cancelled || tpSeriesScopes(state).length || pkg.snapshot_available===false
         || !rows.some(r=>r.attempts?.length)
         || rows.some(r=>r.status!=='pending' && (r.status!=='passed' || r.attempts?.at(-1)?.clean_trial!==true)))return null;
     return tpReadinessScope(state,'start');
@@ -127,7 +131,7 @@ function tpAutoSync(state) {
     }
     if(auto.stopped || !tpAutoVisible(state)){tpAutoPause(state);return;}
     if(state.busy || state.pending || auto.error || auto.fetching || auto.timer!=null)return;
-    const scope=tpAutoScope(state),active=state.package.rows?.some(r=>['queued','preparing','running','executing','cancelling','held'].includes(r.status));
+    const scope=tpAutoScope(state),active=state.package.rows?.some(r=>['queued','preparing','running','executing','cancelling','held','parked'].includes(r.status));
     if(scope && tpReadinessFor(state,'start'))auto.attempted.add(scope.key);
     const prepare=scope && !auto.attempted.has(scope.key);
     if(!prepare && !active)return;
@@ -175,7 +179,7 @@ function tpCommandErrorMessage(error) {
     return tpCapacityRefusal(error)?'Очередь заполнена. Этот запуск не отправлен. Дождитесь завершения задач или уменьшите число повторов.':error.message;
 }
 function tpStatus(status) {
-    return ({pending:'Не запускалась',queued:'В очереди',preparing:'Подготовка',running:'Выполняется',
+    return ({pending:'Не запускалась',queued:'В очереди',parked:'На паузе',preparing:'Подготовка',running:'Выполняется',
         executing:'Выполняется',cancelling:'Останавливается',passed:'Завершена',failed:'Ошибка',cancelled:'Отменена',
         needs_review:'Нужна проверка',unknown:'Результат неизвестен',clean:'Проба пройдена',
         blocked:'Запуск заблокирован',held:'Ждёт решения'})[status] || status || 'Не запускалась';
@@ -310,6 +314,98 @@ async function tpUploadAssets(fileList) {
     }catch(e){if(tpCurrent(state))state.assetError=`«${current}»: ${e.message} Уже подтверждённые файлы сохранены. При потере связи обновите список: файл мог загрузиться.`;}
     finally {if(tpCurrent(state)){state.busy=false;state.uploadProgress='';tpRender();}}
 }
+function tpFailurePauseSet(value) {
+    const state=TP;if(!state || !tpCurrent(state) || state.package || state.pending || state.busy)return;
+    state.failure_pause=!!value;state.commands={};
+}
+function tpFailurePauseHtml(state) {
+    return `<label class="tp-readiness-consent tp-series-policy"><input id="tpFailurePause" type="checkbox" onchange="tpFailurePauseSet(this.checked)"${state.failure_pause?' checked':''}${state.busy?' disabled':''} aria-describedby="tpFailurePauseHelp"><span>Приостанавливать после 3 одинаковых ошибок подряд</span></label><p id="tpFailurePauseHelp" class="tp-readiness-meta">Только ещё не начатые задания этой серии на том же телефоне. Продолжение — вручную.</p>`;
+}
+function tpSeriesScopeKey(scope) {
+    return scope && ['package_id','batch','serial','bundle_revision'].every(key=>typeof scope[key]==='string' && scope[key].length>0 && scope[key].length<=256)
+        ? JSON.stringify(['package_id','batch','serial','bundle_revision'].map(key=>scope[key])) : '';
+}
+function tpSeriesPendingValid(item) {
+    const p=item.payload;
+    return !!tpSeriesScopeKey(p?.scope) && p.scope.package_id===item.package_id
+        && typeof p.manifest_revision==='string' && !!p.manifest_revision
+        && Number.isSafeInteger(p.expected_generation) && p.expected_generation>=0;
+}
+function tpSeriesScopes(state) {
+    const pkg=state.package;
+    if(!pkg || pkg.cancelled || pkg.failure_pause?.version!==1 || pkg.failure_pause?.same_failure_limit!==3 || !Array.isArray(pkg.series))return [];
+    const scopes=pkg.series.filter(s=>s?.state==='paused' && tpSeriesScopeKey(s.scope) && s.scope.package_id===pkg.package_id
+        && Number.isSafeInteger(s.generation) && s.generation>=0 && Number.isSafeInteger(s.parked_count) && s.parked_count>0);
+    return scopes.filter(s=>scopes.filter(other=>tpSeriesScopeKey(other.scope)===tpSeriesScopeKey(s.scope)).length===1);
+}
+function tpSeriesSelected(state) {
+    const scopes=tpSeriesScopes(state),selected=scopes.find(s=>tpSeriesScopeKey(s.scope)===state.seriesScopeKey) || scopes[0];
+    if(!selected)return null;
+    return {...selected,scope:Object.fromEntries(['package_id','batch','serial','bundle_revision'].map(key=>[key,selected.scope[key]])),owner:state,manifest_revision:state.package.manifest_revision};
+}
+function tpSeriesChoose(key) {
+    const state=TP;if(!state || state.busy || state.pending || !tpCurrent(state))return;
+    if(!tpSeriesScopes(state).some(s=>tpSeriesScopeKey(s.scope)===key))return;
+    state.seriesScopeKey=key;state.error='';tpRender();$('tpSeriesScope')?.focus();
+}
+function tpSeriesHtml(state,selected) {
+    if(!selected)return '';
+    const scopes=tpSeriesScopes(state);
+    const repeated=selected.reason==='repeat_failure' && selected.confirmed_failure_count>=3;
+    const title=repeated?'Ошибка повторилась 3 раза':'Продолжение приостановлено';
+    const reason=selected.reason==='restart'?'После перезапуска требуется ваше решение.':!repeated?'Остаток сохранён; автоматически задания не продолжатся.':'';
+    return `<section class="tp-series-pause" aria-labelledby="tpSeriesTitle"><h4 id="tpSeriesTitle">${title}</h4>
+      ${scopes.length>1?`<label>Серия<select id="tpSeriesScope" onchange="tpSeriesChoose(this.value)"${state.busy?' disabled':''}>${scopes.map((s,i)=>`<option value="${esc(tpSeriesScopeKey(s.scope))}"${tpSeriesScopeKey(s.scope)===tpSeriesScopeKey(selected.scope)?' selected':''}>${esc(s.device_name || s.scope.serial)} · серия ${i+1} · ${s.parked_count} заданий</option>`).join('')}</select></label>`:`<p>${esc(selected.device_name || selected.scope.serial)}</p>`}
+      <p role="status">${selected.parked_count} заданий ещё не начинались.</p>${reason?`<p class="tp-readiness-meta">${reason}</p>`:''}
+      ${selected.last_job_id?`<button type="button" class="sm ghost" data-job="${esc(selected.last_job_id)}" onclick="tpOpenJob(this.dataset.job)"${state.busy?' disabled':''}>Посмотреть последний сбой</button>`:''}
+      ${selected.blocked_reason?`<p class="tp-error" role="status">${esc(selected.blocked_reason)}</p>`:''}</section>`;
+}
+function tpSeriesReceiptValid(response,pending) {
+    const p=pending.payload,ids=response?.job_ids;
+    return response?.package_id===pending.package_id && response.manifest_revision===p.manifest_revision
+        && tpSeriesScopeKey(response.scope)===tpSeriesScopeKey(p.scope) && response.generation===p.expected_generation
+        && Array.isArray(ids) && ids.length>0 && ids.length<=10000 && new Set(ids).size===ids.length
+        && ids.every(id=>typeof id==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(id));
+}
+async function tpSeriesContinue(selected) {
+    const state=TP;
+    if(!selected || !state || selected.owner!==state || !tpCurrent(state) || state.busy || state.pending || state.cancelIntent)return;
+    const current=tpSeriesSelected(state);
+    if(!current || current.can_continue!==true || current.generation!==selected.generation
+        || current.manifest_revision!==selected.manifest_revision || tpSeriesScopeKey(current.scope)!==tpSeriesScopeKey(selected.scope)) {
+        state.error='Состояние серии изменилось. Обновите результат перед продолжением.';tpRender();return;
+    }
+    const pending={action:'series-continue',package_id:state.package.package_id,payload:{manifest_revision:current.manifest_revision,
+        scope:current.scope,expected_generation:current.generation,command_id:crypto.randomUUID()}};
+    try {tpPendingSave(pending);}catch(error){state.error=error.message;tpRender();return;}
+    state.pending=pending;return tpSeriesSend(state,pending,true);
+}
+async function tpSeriesSend(state,pending,send=false) {
+    if(!tpCurrent(state) || state.busy || state.pending!==pending || !tpSeriesPendingValid(pending))return;
+    state.busy=true;state.error='';tpRender();let accepted=false;
+    try {
+        let response;
+        if(send)response=await post(`/api/task-packages/${encodeURIComponent(pending.package_id)}/series-continue`,pending.payload);
+        else {
+            const receipt=await api(`/api/task-packages/${encodeURIComponent(pending.package_id)}/series-commands/${encodeURIComponent(pending.payload.command_id)}`);
+            if(receipt?.status==='not_found')throw Error('Квитанция пока не найдена. Проверьте команду ещё раз. Повторную команду не отправляем.');
+            if(receipt?.status!=='accepted')throw Error('Результат команды не подтверждён. Проверьте команду ещё раз.');
+            response=receipt.response;
+        }
+        accepted=true;
+        if(!tpSeriesReceiptValid(response,pending))throw Error('Квитанция не соответствует этой серии. Продолжение не подтверждено.');
+        const pkg=await api(`/api/task-packages/${encodeURIComponent(pending.package_id)}`);
+        if(pkg?.package_id!==pending.package_id || pkg.manifest_revision!==pending.payload.manifest_revision)
+            throw Error('Текущее состояние пакета не подтверждено. Проверьте команду ещё раз.');
+        tpPendingClear(pending);
+        if(!tpCurrent(state))return;
+        tpHydratePackage(state,pkg);state.pending=null;state.commands={};
+    }catch(error){
+        const rejected=send && !accepted && error.command_consumed===false;
+        if(rejected)tpPendingClear(pending);
+        if(tpCurrent(state)){if(rejected)state.pending=null;state.error=tpCommandErrorMessage(error);}
+    }finally{if(tpCurrent(state)){state.busy=false;tpRender();}}
+}
 function tpPreviewPayload(state) {
     if(state.grid)tpDraftSync(state);
     return {scenario:state.scenario,csv:state.csv,delimiter:state.delimiter,mapping:state.mapping,
@@ -331,7 +427,7 @@ function tpPreviewHtml(preview,state,launchOptions='') {
     return `${preview.errors?.length ? `<p class="tp-error">${esc(tpErrorText(preview.errors))}</p>`:''}
       ${preview.valid?tpWavePlanHtml(state):''}
       ${state.grid?'':`<div class="tp-table" tabindex="0" role="region" aria-label="Задания из таблицы"><table><caption>Задания · ${(preview.rows || []).length}</caption><thead><tr><th>Проба</th><th>Строка</th><th>Телефон</th>${hasFiles?'<th>Файл на телефон</th>':''}<th>Параметры</th><th>Проверка</th></tr></thead><tbody>${(preview.rows || []).map(row=>`<tr><td><input id="tpTrial-${esc(row.row_id)}" type="radio" name="tpTrial" aria-label="Проба: строка ${esc(row.line)}" value="${esc(row.row_id)}"${state.trial===row.row_id?' checked':''}${state.busy || row.errors?.length?' disabled':''} onchange="tpTrial(this.value)"></td><td>${esc(row.line)}</td><td>${esc(row.serial || '—')}</td>${hasFiles?`<td>${tpRowFiles(row,true)}</td>`:''}<td><code>${esc(JSON.stringify(row.params_preview || {}))}</code></td><td class="${row.errors?.length?'tp-error':''}">${esc(row.errors?.length?tpErrorText(row.errors):row.warnings?.length?row.warnings.join(' · '):'Данные корректны')}</td></tr>`).join('')}</tbody></table></div>`}
-      ${preview.valid?launchOptions:''}
+      ${preview.valid?launchOptions+tpFailurePauseHtml(state):''}
       ${preview.valid?`<p class="tp-note">Выберите строку для пробы и проверьте телефоны. Проверка ничего не запускает.</p>${tpReadinessHtml(state,'accept')}`:''}`;
 }
 function tpRollout(value) {
@@ -830,7 +926,7 @@ function tpReadinessHtml(state,action) {
       </div><p class="tp-readiness-meta">${scope.requirements?'Сравниваем только выбранные условия. Допуск приложения, сервера и Play Integrity неизвестны.':'Это измерения ADB shell. Root приложения, Play Integrity и допуск сервером не проверены; неизвестное значение не означает отказ.'}</p></section>`;
 }
 function tpCanCancel(pkg) {
-    return !!pkg && !pkg.cancelled && (pkg.rows || []).some(row=>!tpTransferredTo(row) && ['pending','queued','running','preparing','executing','held'].includes(row.status));
+    return !!pkg && !pkg.cancelled && (pkg.rows || []).some(row=>!tpTransferredTo(row) && ['pending','queued','running','preparing','executing','held','parked'].includes(row.status));
 }
 function tpCancelIntentCurrent(state,intent) {
     return !!intent && state.cancelIntent===intent && intent.owner===state && intent.root===state.root
@@ -865,12 +961,13 @@ async function tpCommand(action,cancelIntent=null) {
         }
     } else if(state.cancelIntent || pkg?.cancelled)return;
     const selection=state.rollout_mode==='waves'?(state.wave_selection || 'csv'):'csv';
-    const key=action==='accept'?`accept:${state.preview.preview_revision}:${state.trial}:${state.rollout_mode}:${selection}`:`${action}:${pkg.manifest_revision}:${pkg.next_wave_index || ''}`;
+    const key=action==='accept'?`accept:${state.preview.preview_revision}:${state.trial}:${state.rollout_mode}:${selection}:${!!state.failure_pause}`:`${action}:${pkg.manifest_revision}:${pkg.next_wave_index || ''}`;
     const rules=tpRequirements(state).value,receipt=action==='cancel'?null:tpReadinessFor(state,action)?.receipt_id;
     const command=state.commands[key] || (state.commands[key]=crypto.randomUUID());
     const payload=action==='accept'?{preview_id:state.preview.preview_id,preview_revision:state.preview.preview_revision,trial_row_id:state.trial,rollout_mode:state.rollout_mode || 'all',wave_size:5,wave_selection:selection,...(selection==='representative'?{plan_revision:tpWavePlanFor(state).plan_revision}:{}),command_id:command}:
         {manifest_revision:pkg.manifest_revision,command_id:command,...(action==='start' && pkg.rollout_mode==='waves'?{wave_index:pkg.next_wave_index}:{})};
     if(action==='accept' && rules)payload.requirements=JSON.parse(JSON.stringify(rules));
+    if(action==='accept' && state.failure_pause)payload.failure_pause={version:1,same_failure_limit:3};
     if(receipt)payload.readiness_receipt_id=receipt;
     if(state.pending) return tpResume();
     const pending={action,package_id:pkg?.package_id || '',payload};
@@ -923,11 +1020,16 @@ async function tpReconcile() {
     state.pending=pending;state.reviewError='';return tpSend(state,pending);
 }
 function tpRecoveryRender(state) {
+    if(state.pending?.invalid){
+        state.root.innerHTML='<p class="tp-error" role="alert">Сохранённая команда повреждена. Продолжение заблокировано: её результат нельзя надёжно проверить.</p>';
+        $('mActs').innerHTML='';return;
+    }
     state.root.innerHTML=`<div class="tp-intro"><div><h3 id="tpRecoveryHeading" tabindex="-1">${state.busy?'Проверяю команду…':'Проверим отправленную команду'}</h3><p>Запрос мог уже дойти до фермы. Сначала получим его результат, чтобы не повторить задание.</p></div></div><p class="tp-error" role="alert">${esc(state.error || '')}</p>`;
     $('mActs').innerHTML=`<button class="primary" onclick="tpResume()"${state.busy?' disabled':''}>Проверить команду</button>`;
 }
 async function tpResume() {
-    if(!TP || TP.busy || !tpCurrent(TP) || !TP.pending)return;
+    if(!TP || TP.busy || !tpCurrent(TP) || !TP.pending || TP.pending.invalid)return;
+    if(TP.pending.action==='series-continue')return tpSeriesSend(TP,TP.pending);
     return tpSend(TP,TP.pending);
 }
 async function tpSend(state,pending) {
@@ -1077,11 +1179,13 @@ function tpRenderPackage(state) {
     const scenario=S.scenarios.find(s=>s.key===pkg.scenario)?.name || pkg.scenario || 'Результат запуска';
     const allClean=rows.length>0 && rows.every(r=>r.status==='passed' && r.attempts?.at(-1)?.clean_trial===true);
     const allSettled=rows.length>0 && rows.every(row=>tpTransferredTo(row) || (row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true));
-    const counts={completed:0,active:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0,transferred:0};
+    const series=tpSeriesSelected(state);
+    const counts={completed:0,active:0,parked:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0,transferred:0};
     for(const row of rows){
         if(tpTransferredTo(row))counts.transferred++;
         else if(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)counts.completed++;
         else if(['queued','running','preparing','executing','cancelling'].includes(row.status))counts.active++;
+        else if(row.status==='parked')counts.parked++;
         else if(row.status==='pending')counts.pending++;
         else if(row.status==='failed')counts.failed++;
         else if(row.status==='unknown' && row.resolution?.kind==='operator_confirmed_complete')counts.reconciled++;
@@ -1090,7 +1194,7 @@ function tpRenderPackage(state) {
         else counts.review++;
     }
     const resultSummary=allClean?`Все задания завершены · ${rows.length}`:counts.transferred===rows.length && rows.length?'Все задания переданы в новый запуск':`Без замечаний: ${counts.completed} из ${rows.length-counts.transferred}`;
-    const resultCounts=[['active','В работе'],['pending','Не запускались'],['failed','Ошибки'],['unknown','Результат неизвестен'],['reconciled','Проверены человеком'],['review','Нужна проверка'],['cancelled','Отменены'],['transferred','Передано']]
+    const resultCounts=[['active','В работе'],['parked','На паузе'],['pending','Не запускались'],['failed','Ошибки'],['unknown','Результат неизвестен'],['reconciled','Проверены человеком'],['review','Нужна проверка'],['cancelled','Отменены'],['transferred','Передано']]
         .filter(([key])=>counts[key]).map(([key,label])=>`<span>${label}: ${counts[key]}</span>`).join('');
     const finalRunning=!rows.some(r=>r.status==='pending' && !tpTransferredTo(r)) && rows.some(r=>['queued','running','preparing','executing'].includes(r.status));
     const problemRow=!pkg.cancelled && !pkg.can_start && rows.find(r=>!tpTransferredTo(r) && !r.resolution && (['failed','unknown','needs_review','blocked','cancelled'].includes(r.status)
@@ -1099,6 +1203,7 @@ function tpRenderPackage(state) {
     const waveNote=allClean?`Все задания завершены · ${rows.length}`:pkg.cancelled?'Запуск остановлен.':pkg.wave_block_reason || (pkg.can_start?`Заданий на следующем этапе: ${pkg.next_wave_count}. Запуск — отдельной кнопкой.`:finalRunning?'Выполняется последняя волна.':'Проверьте результаты последней волны.');
     state.root.innerHTML=`<div class="tp-intro"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3 id="tpPackageSummary" tabindex="-1">${esc(scenario)}</h3><p class="tp-result-summary">${esc(resultSummary)}</p>${resultCounts?`<p class="tp-result-counts">${resultCounts}</p>`:''}</div></div>
       ${pkg.cancelled?`<p id="tpCancelStatus" class="tp-note" role="status">${stopping?'Остановка запрошена. Продолжение запуска отключено.':'Запуск остановлен. Продолжить или повторить задания в нём нельзя.'}</p>`:''}
+      ${tpSeriesHtml(state,series)}
       ${state.auto?.error?`<p class="tp-error" role="alert">${esc(state.auto.error)}</p>`:''}
       ${tpReviewHtml(state)}
       ${tpRemainderHtml(state)}
@@ -1125,7 +1230,8 @@ function tpRenderPackage(state) {
       ${cancelIntent?`<section id="tpCancelPrompt" class="tp-cancel-prompt" aria-labelledby="tpCancelTitle"><h4 id="tpCancelTitle">Остановить запуск?</h4><p id="tpCancelHelp">Текущие задания получат команду остановки, незапущенные строки будут отменены. Продолжить или повторить задания в этом запуске будет нельзя. Уже выполненные действия не отменятся.</p></section>`:''}
       <p class="tp-error" role="alert"${state.error?'':' hidden'}>${esc(state.error)}</p>`;
     $('mActs').innerHTML=cancelIntent?`<button type="button" id="tpCancelKeep"${disabled}>Не останавливать</button><button type="button" id="tpCancelConfirm" class="danger" aria-describedby="tpCancelHelp"${disabled}>Остановить запуск</button>`:
-        `${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${!pkg.cancelled && pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${!pkg.cancelled && pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${tpCanCancel(pkg)?`<button type="button" id="tpCancelOpen" class="danger" onclick="tpCommand('cancel')"${disabled}>Остановить запуск</button>`:''}`;
+        `${state.auto?.error?`<button onclick="tpRefresh()"${disabled}>Повторить обновление</button>`:''}${series?series.can_continue===true?`<button type="button" id="tpSeriesContinue" class="primary"${disabled}>Продолжить оставшиеся ${series.parked_count}</button>`:'':!pkg.cancelled && pkg.can_start?tpLaunchButton(state,'start',pkg.rollout_mode==='waves'?`${pkg.next_wave_index===1?'Запустить следующую волну':'Запустить остаток'} · ${pkg.next_wave_count}`:'Запустить оставшиеся строки'):''}${!series && !pkg.cancelled && pkg.can_retry?tpLaunchButton(state,'retry-failed','Повторить незапущенные с ошибкой'):''}${tpCanCancel(pkg)?`<button type="button" id="tpCancelOpen" class="danger" onclick="tpCommand('cancel')"${disabled}>${series?'Остановить весь пакет':'Остановить запуск'}</button>`:''}`;
+    if($('tpSeriesContinue'))$('tpSeriesContinue').onclick=()=>tpSeriesContinue(series);
     // Bind this render's owner/intent, never resolve a stale button against a new TP.
     if(cancelIntent){
         if($('tpCancelKeep'))$('tpCancelKeep').onclick=()=>tpCancelDismiss(state,cancelIntent);

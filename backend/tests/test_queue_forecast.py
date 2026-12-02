@@ -98,3 +98,30 @@ def test_running_beyond_typical_duration_or_changed_by_operator_has_no_eta():
                     {'review_flags':['blind']}):
         running = {**job(), 'status':'running', 'started_at':95, **changes}
         assert forecast(history() + [running], [phone()], now=100)['eta'] is None
+
+
+def test_parked_is_retained_but_never_busy_queued_or_estimated():
+    parked = {**job('paused'), 'status': 'parked'}
+    result = forecast(history() + [parked], [phone()], now=100)
+    row = result['devices'][0]
+    assert result['parked'] == row['parked'] == 1
+    assert result['active'] == result['waiting'] == result['blocked_devices'] == 0
+    assert row['state'] == 'parked' and not row['blocked']
+    assert row['eta'] is None and result['eta'] is None
+    assert [(j['id'], j['status'], j['eta']) for j in row['jobs']] == [('paused', 'parked', None)]
+    assert 'не начинался' in row['jobs'][0]['reason']
+
+
+def test_parked_does_not_hide_or_extend_other_batch_active_eta():
+    running = {**job('active'), 'status': 'running', 'started_at': 95}
+    parked = {**job('paused'), 'status': 'parked'}
+    result = forecast(history() + [running, job('queued'), parked,
+                                  {**job('other-pause', 'b'), 'status': 'parked'}],
+                      [phone(busy_job='active'), phone('b')], now=100)
+    assert (result['active'], result['waiting'], result['parked']) == (1, 1, 2)
+    assert result['eta']['seconds'] == 35
+    assert result['devices'][0]['state'] == 'busy'
+    assert result['devices'][0]['jobs'][-1]['eta'] is None
+    # Unknown execution remains unknown; parked must not conceal it.
+    uncertain = forecast(history() + [parked, {**job('uncertain'), 'status': 'unknown'}], [phone()], now=100)
+    assert uncertain['eta'] is None and uncertain['devices'][0]['state'] == 'unknown'

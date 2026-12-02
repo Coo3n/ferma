@@ -3,10 +3,11 @@ import json
 import re
 import sqlite3
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
 from ..package_insights import results_csv
 from ..task_packages import get_service, PackageError
 from ..devices.runner import QueueCapacityError
+from ..package_series import SeriesRejected
 
 router=APIRouter(prefix='/api/task-packages')
 
@@ -28,6 +29,8 @@ async def payload(request):
 def call(method,*args):
     try:
         return getattr(get_service(),method)(*args)
+    except SeriesRejected as exc:
+        return JSONResponse(status_code=exc.status, content={'detail':str(exc), 'command_consumed':exc.command_consumed})
     except PackageError as exc:
         raise HTTPException(exc.status,str(exc)) from None
     except QueueCapacityError as exc:
@@ -79,6 +82,14 @@ async def retry(package_id:str,request:Request): return call('command',package_i
 
 @router.post('/{package_id}/cancel')
 async def cancel(package_id:str,request:Request): return call('command',package_id,'cancel',await payload(request))
+
+
+@router.post('/{package_id}/series-continue')
+async def series_continue(package_id:str,request:Request): return call('series_continue',package_id,await payload(request))
+
+
+@router.get('/{package_id}/series-commands/{command_id}')
+def series_command(package_id:str,command_id:str): return call('series_command',package_id,command_id)
 
 
 @router.post('/{package_id}/reconcile')

@@ -26,6 +26,11 @@ async def lifespan(app: FastAPI):
     security.validate_network()
     from .resume import service as resume_service
     from .devices.runner import runner
+    from .task_packages import get_service as package_service
+    # Accepted paused work reserves capacity before schedulers or HTTP requests
+    # can admit more. This restores data only: no scenario imports/device I/O.
+    # An unreadable inventory must not be silently treated as an empty queue.
+    package_service()
     # Register before start so even a partially started worker is signalled to
     # stop. ExitStack also runs the remaining cleanup if one stop call fails.
     with ExitStack() as workers:

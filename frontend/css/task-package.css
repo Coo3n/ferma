@@ -339,6 +339,12 @@
  .tp-csv-file>.tp-readiness-meta {grid-column:1}
 }
 #mActs #tpPreviewButton[hidden] {display:none}
+.tp-series-pause {display:grid;gap:var(--s2);padding:var(--s4);margin-block:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2);min-width:0}
+.tp-series-pause :is(h4,p) {margin:0;overflow-wrap:anywhere}
+.tp-series-pause > button {justify-self:start}
+.tp-series-pause label {display:grid;gap:var(--s1);min-width:0}
+.tp-series-pause select {width:100%;min-width:0}
+.tp-series-policy {margin-top:var(--s3)}
 .tp-csv-file .tp-csv-picker {justify-content:flex-end}
 @media(max-width:680px){.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
 @media(max-width:480px){.tp-csv-file{grid-template-columns:minmax(0,1fr)}.tp-csv-file .tp-csv-picker{justify-content:flex-start}}

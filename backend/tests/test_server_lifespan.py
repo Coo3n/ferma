@@ -4,13 +4,14 @@ import asyncio
 import pytest
 
 from farm import server
+from farm import task_packages
 from farm.resume import service as resume_service
 
 
 @pytest.fixture
 def workers(monkeypatch):
     events, active = [], set()
-    faults = {"start": None, "stop": None, "recovery": False}
+    faults = {"start": None, "stop": None, "recovery": False, "packages": False}
     monkeypatch.setattr(server.security, "validate_network", lambda: None)
     monkeypatch.setattr(server.tls, "browser_url", lambda: "https://localhost")
     for name, worker in (("registry", server.registry), ("network", server.net), ("scheduler", server.scheduler)):
@@ -35,6 +36,11 @@ def workers(monkeypatch):
             raise RuntimeError("damaged ledger")
 
     monkeypatch.setattr(resume_service, "recover_delivery", recover)
+    def restore_packages():
+        events.append('packages')
+        if faults['packages']:
+            raise RuntimeError('package inventory unavailable')
+    monkeypatch.setattr(task_packages, 'get_service', restore_packages)
     return events, active, faults
 
 
@@ -89,5 +95,26 @@ def test_damaged_resume_ledger_does_not_disable_unrelated_work(workers):
             assert active == {"registry", "network", "scheduler"}
 
     asyncio.run(run())
-    assert events[:4] == ["start:registry", "recover", "start:network", "start:scheduler"]
+    assert events[:5] == ["packages", "start:registry", "recover", "start:network", "start:scheduler"]
     assert not active
+
+
+def test_accepted_package_reservations_restore_before_any_worker_or_admission(workers):
+    events, _, _ = workers
+    async def run():
+        async with server.lifespan(server.app):
+            events.append('serve')
+    asyncio.run(run())
+    assert events[0] == 'packages'
+    assert events.index('packages') < events.index('start:scheduler') < events.index('serve')
+
+
+def test_missing_package_inventory_does_not_admit_unreserved_work(workers):
+    events, active, faults = workers
+    faults['packages'] = True
+    async def run():
+        async with server.lifespan(server.app):
+            pytest.fail('cannot admit until accepted reservations are known')
+    with pytest.raises(RuntimeError, match='package inventory'):
+        asyncio.run(run())
+    assert events == ['packages'] and not active

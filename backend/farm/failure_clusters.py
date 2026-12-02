@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 
@@ -18,13 +19,19 @@ def _hash(value):
                                     separators=(',', ':')).encode()).hexdigest()[:24]
 
 
-def _evidence(job, root):
+def _evidence(job, root, *, expected_completion=None, unassisted=False):
     """Use accepted recipe and matching saved report, never today's scenario."""
     validate_id(job.id)
     directory = root / job.id
     if directory.is_symlink() or directory.resolve().parent != root:
         raise Unavailable('Папка отчёта недоступна для безопасного разбора.')
     report = _json(directory, 'report.json', MAX_REPORT)
+    if expected_completion is not None and (type(report.get('finished_at')) not in (int, float)
+            or not math.isfinite(report['finished_at']) or report['finished_at'] <= 0
+            or (report.get('serial'), report.get('finished_at')) != expected_completion):
+        raise Unavailable('Отчёт не совпадает с завершённой попыткой.')
+    if unassisted and (report.get('operator_actions') != [] or report.get('review_flags') != []):
+        raise Unavailable('Нет подтверждения выполнения без вмешательства.')
     sc = getattr(job, '_scenario', None)
     revision = getattr(sc, 'execution_revision', '')
     bundle = getattr(sc, 'execution_bundle_revision', '')
@@ -40,6 +47,9 @@ def _evidence(job, root):
     steps, timeline = recipe.get('steps'), report.get('steps')
     if not isinstance(steps, list) or not isinstance(timeline, list):
         raise Unavailable('Шаг сбоя не сохранён: случай оставлен отдельно.')
+    if unassisted and any(not isinstance(step, dict) or step.get('degraded') is not False
+                          or step.get('status') in {'skipped', 'blind'} for step in timeline):
+        raise Unavailable('Путь выполнения требует отдельной проверки.')
     failed = [s for s in timeline if isinstance(s, dict) and s.get('status') == 'failed']
     # Multiple failed roots may describe recovered earlier failures. Do not guess.
     if len(failed) != 1:

@@ -392,7 +392,7 @@ function jobFiltersEnsure() {
     bar.insertAdjacentHTML('beforebegin', `<div id="jobFilters" class="bar jobs-filters">
       <div class="jobs-filter-combined"><label class="jobs-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="jobSearch" type="search" aria-label="${esc(t('jobs.search'))}" placeholder="${esc(t('jobs.search'))}" oninput="setJobFilter('query',this.value)"></label>
       <select id="jobStatusFilter" aria-label="${esc(t('jobs.status_filter'))}" onchange="setJobFilter('status',this.value)">
-        <option value="">${esc(t('jobs.all_statuses'))}</option>${['held','failed','running','queued','passed','cancelled'].map(s => `<option value="${s}">${esc(jobStatusWord(s))}</option>`).join('')}
+        <option value="">${esc(t('jobs.all_statuses'))}</option>${['held','parked','failed','running','queued','passed','cancelled'].map(s => `<option value="${s}">${esc(jobStatusWord(s))}</option>`).join('')}
       </select></div><button class="sm ghost" id="jobFilterReset" onclick="resetJobFilters()" hidden>${esc(t('jobs.reset_filters'))}</button>
     </div>`);
 }
@@ -420,7 +420,7 @@ function jobLogEmptyHtml() {
 
 function isActive(status) {
     return status === 'queued' || status === 'running' || status === 'held'
-        || status === 'cancelling';
+        || status === 'cancelling' || status === 'parked';
 }
 
 /* CANCELLING — отмена уже принята, но шаг ещё не дошёл до проверки. Кнопку
@@ -710,6 +710,7 @@ function runGroupHtml(g) {
     const done = g.jobs.filter(j => j.status === 'passed').length;
     const fail = g.jobs.filter(j => j.status === 'failed').length;
     const held = g.jobs.filter(j => j.status === 'held').length;
+    const parked = g.jobs.filter(j => j.status === 'parked').length;
     const cancelled = g.jobs.filter(j => j.status === 'cancelled').length;
     const live = g.jobs.filter(j => isActive(j.status)).length;
     const running = g.jobs.filter(j => j.status === 'running').length;
@@ -719,7 +720,7 @@ function runGroupHtml(g) {
     const trial = g.jobs[0].trial;
     /* Пока остальные ждут пробы, «на 1 телефоне» врало бы о размере запуска. */
     const phones = Math.max(new Set(g.jobs.map(j => j.serial)).size, trial ? trial.rest + 1 : 0);
-    const st = held ? 'held' : live ? 'running' : fail ? 'failed' : cancelled ? 'cancelled' : 'passed';
+    const st = held ? 'held' : live > parked ? 'running' : parked ? 'parked' : fail ? 'failed' : cancelled ? 'cancelled' : 'passed';
     return `<section class="rgroup rg-${st}${open ? ' open' : ''}">
     <button class="rg-head" aria-expanded="${open}" aria-controls="rg-${esc(g.batch)}" onclick="toggleRunGroup('${esc(g.batch)}')">
       <span class="rg-title"><b>${esc(g.jobs[0].scenario_name)}</b><span class="rg-scope">${phones} ${declOfNum(phones, ['телефон', 'телефона', 'телефонов'])}</span></span>
@@ -728,6 +729,7 @@ function runGroupHtml(g) {
         ${done ? `<span class="ok">${done} готово</span>` : ''}
         ${fail ? `<span class="bad">${fail} ${declOfNum(fail, ['сбой', 'сбоя', 'сбоев'])}</span>` : ''}
         ${held ? `<span class="warn">${held} ждёт</span>` : ''}
+        ${parked ? `<span>${parked} на паузе</span>` : ''}
         ${cancelled ? `<span>${esc(t('jobs.cancelled_count', {n: cancelled}))}</span>` : ''}
         ${running ? `<span class="busy">${esc(t('jobs.running_count', {n: running}))}</span>` : ''}
         ${queued ? `<span>${esc(t('jobs.queued_count', {n: queued}))}</span>` : ''}
@@ -777,7 +779,8 @@ function renderBatchBar(jobs) {
     }
     const done = jobs.filter(j => j.status === 'passed').length;
     const fail = jobs.filter(j => j.status === 'failed').length;
-    const live = jobs.filter(j => isActive(j.status)).length;
+    const parked = jobs.filter(j => j.status === 'parked').length;
+    const live = jobs.filter(j => isActive(j.status) && j.status !== 'parked').length;
     const trial = jobs[0].trial;
     const phones = Math.max(new Set(jobs.map(j => j.serial)).size, trial ? trial.rest + 1 : 0);
     bar.hidden = false;
@@ -785,6 +788,7 @@ function renderBatchBar(jobs) {
       ${done ? `<span class="bb-n ok"><b>${done}</b> готово</span>` : ''}
       ${fail ? `<span class="bb-n bad"><b>${fail}</b> сбой</span>` : ''}
       ${live ? `<span class="bb-n busy"><b>${live}</b> в работе</span>` : ''}
+      ${parked ? `<span class="bb-n"><b>${parked}</b> на паузе</span>` : ''}
       <span class="sp"></span>
       ${rerunFailedButton(S.runBatch, jobs)}
       <button class="sm" onclick="showRuns()">Показать все запуски</button>
@@ -1217,7 +1221,7 @@ function jobLiveHtml(job) {
 function syncJobLive(job) {
     const box = $('jobLive');
     if (!box) return;
-    const active = isActive(job.status);
+    const active = isActive(job.status) && job.status !== 'parked';
     const ключ = active ? job.id : null;
     if (ключ === jobLiveFor) return;
     const old = box.querySelector('.job-live-img');

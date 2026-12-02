@@ -38,6 +38,15 @@ const data={basis:'retained_clean_runs',checked_at:100,waiting:2,active:1,blocke
  const heldOnly=c.queueForecastHtml({...data,waiting:0,active:0});
  assert.ok(heldOnly.includes('Пока нет оценки'),'held runs are still part of the queue');
  assert.ok(!heldOnly.includes('Запусков в очереди нет'),'held-only queue must not be called empty');
+ const parkedJob={scenario_name:'Paused scenario',status:'parked',sample_count:3,eta:null,reason:'Серия на паузе; запуск ещё не начинался'};
+ const parkedPhone={name:'Paused phone',serial:'p',state:'parked',blocked:false,parked:1,waiting:0,active:0,eta:null,jobs:[parkedJob]};
+ const parkedHtml=c.queueForecastHtml({...data,waiting:0,active:0,parked:1,blocked_devices:0,devices:[parkedPhone]});
+ assert.ok(parkedHtml.includes('На паузе'));
+ assert.ok(parkedHtml.includes('не начинались') && !parkedHtml.includes('время части запусков неизвестно'));
+ assert.ok(!parkedHtml.includes('До завершения') && !parkedHtml.includes('состояние неизвестно'));
+ const mixedPaused=c.queueForecastHtml({...data,parked:1,eta:{seconds:60,low_seconds:45,high_seconds:90},devices:[busy,parkedPhone]});
+ assert.ok(mixedPaused.includes('Без заданий на паузе: около 1 мин'));
+ assert.ok(!mixedPaused.includes('До завершения очереди:'),'global ETA must not imply paused work will finish');
  const idle=n=>({name:'idle-'+n,serial:'idle-'+n,state:'idle',blocked:false,jobs:[],waiting:0,active:0});
  const unknown={...idle('unknown'),name:'unknown-phone',state:'unknown',blocked:true};
  const mixed=c.queueForecastHtml({...data,devices:[idle(1),idle(2),idle(3),unknown,...data.devices]});
@@ -70,6 +79,43 @@ const data={basis:'retained_clean_runs',checked_at:100,waiting:2,active:1,blocke
  c.S.view='jobs';const fifth=c.queueForecastRefresh(true);pending[4].reject(Error('network'));
  await fifth;assert.ok(replacement.innerHTML.includes('Не удалось'));assert.ok(!replacement.innerHTML.includes('Очередь пуста'));
 })().catch(e=>{console.error(e);process.exit(1)});
+'''
+    result = subprocess.run([require_node(), '-e', script, str(root)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_parked_job_labels_filters_and_batch_counts_are_distinct():
+    root = Path(__file__).resolve().parents[2]
+    script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const nodes={jobBatch:{innerHTML:'',insertAdjacentHTML:(where,html)=>{nodes.filters=html;}}};
+const c={console,Set,Map,Date,window:{addEventListener:()=>{}},
+ document:{readyState:'loading',addEventListener:()=>{},getElementById:id=>nodes[id]},
+ t:(key,p)=>key+JSON.stringify(p||{}),declOfNum:(n,words)=>words[0]};
+vm.createContext(c);
+for(const name of ['core','jobs'])vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/'+name+'.js','utf8'),c);
+assert.equal(c.jobStatusWord('parked'),'на паузе');
+assert.equal(c.jobStatusWord('queued'),'в очереди');
+assert.equal(c.isActive('parked'),true);assert.equal(c.isActive('passed'),false);
+c.jobFiltersEnsure();assert.ok(nodes.filters.includes('value="parked">на паузе</option>'));
+const jobs=[{id:'p',serial:'a',status:'parked',batch:'batch',scenario_name:'Scenario'},
+ {id:'q',serial:'a',status:'queued',batch:'batch',scenario_name:'Scenario'}];
+const group=c.runGroupHtml({batch:'batch',jobs});
+assert.ok(group.includes('1 на паузе') && group.includes('jobs.queued_count{&quot;n&quot;:1}'));
+const paused=c.runGroupHtml({batch:'paused',jobs:[jobs[0],{...jobs[0],id:'p2'}]});
+assert.ok(paused.includes('rg-parked') && !paused.includes('rg-running'));
+assert.ok(!c.jobCardAction(jobs[0]).includes('deleteJob'),'parked accepted work cannot be deleted as completed');
+let liveReads=0;
+nodes.jobLive={innerHTML:'',querySelector:()=>({})};
+c.thumbArm=c.window.thumbArm=()=>liveReads++;
+c.syncJobLive(jobs[0]);
+assert.equal(liveReads,0,'parked work must not start live phone polling');
+assert.equal(nodes.jobLive.innerHTML,'');
+vm.runInContext("S.jobs="+JSON.stringify(jobs)+";S.runBatch='batch';",c);
+c.rerunFailedButton=()=>'';
+c.renderBatchBar(jobs);
+assert.ok(nodes.jobBatch.innerHTML.includes('<b>1</b> на паузе'));
+assert.ok(nodes.jobBatch.innerHTML.includes('<b>1</b> в работе') && !nodes.jobBatch.innerHTML.includes('<b>2</b> в работе'));
 '''
     result = subprocess.run([require_node(), '-e', script, str(root)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

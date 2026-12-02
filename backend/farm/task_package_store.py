@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
+from .package_series_store import PackageSeriesStore
 
 
 def encoded(value):
@@ -24,6 +25,7 @@ class RemainderConflict(ValueError):
 class TaskPackageStore:
     def __init__(self, path):
         self.path = Path(path)
+        self.series = PackageSeriesStore(self)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
         os.close(fd)
@@ -45,14 +47,12 @@ class TaskPackageStore:
                 db.execute('UPDATE commands SET package_id=? WHERE id=?', (json.loads(response)['package_id'],command_id))
             db.execute('CREATE INDEX IF NOT EXISTS commands_package ON commands(package_id)')
             db.execute('CREATE INDEX IF NOT EXISTS readiness_evidence_package ON readiness_evidence(package_id)')
-            # No replay after restart. A queued/preparing record also cannot be
-            # proved safe after a process crash; preserve it for human review.
-            for job_id, raw in db.execute('SELECT job_id,data FROM attempts').fetchall():
-                item = json.loads(raw)
-                if item['status'] in ('queued','running','held','cancelling'):
-                    item.update(status='unknown', phase='interrupted', clean_trial=False,
-                                error='Сервер перезапущен: исход попытки неизвестен.', outcome_evidence='needs_review')
-                    db.execute('UPDATE attempts SET data=? WHERE job_id=?', (encoded(item),job_id))
+            self.series.initialize(db)
+            if not db.in_transaction:
+                db.execute('BEGIN IMMEDIATE')
+            # Legacy remains unknown. Versioned never-started work is retained
+            # parked for explicit continuation; nothing is dispatched here.
+            self.series.recover(db)
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -81,6 +81,8 @@ class TaskPackageStore:
                 db.execute('INSERT INTO packages(id,manifest,revision) VALUES(?,?,?)', (manifest['package_id'], encoded(manifest), revision))
             if cancel:
                 db.execute('UPDATE packages SET cancelled=1 WHERE id=?', (manifest['package_id'],))
+                self.series.cancel_pending(db, manifest['package_id'])
+            self.series.register(db, manifest, attempts)
             for item in attempts:
                 db.execute('INSERT INTO attempts VALUES(?,?,?,?,?)', (manifest['package_id'],item['row_id'],item['attempt'],item['job_id'],encoded(item)))
             if readiness_evidence is not None:

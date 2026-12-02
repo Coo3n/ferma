@@ -44,7 +44,7 @@ function tpDraftPayload(grid) {
 function tpDraftCapture(state) {
     if(!state || state.package || state.draftAccepted || state.draftChoice || ['list','detail'].includes(state.view))return null;
     if(!state.grid && !state.csv?.trim() && !state.assets?.length && !state.requirements?.min_api && !state.requirements?.apps?.length && state.requirements?.emulator_policy!=='physical_only')return null;
-    const fields=['draftId','scenario','grid','csv','csvFileName','csvFileEdited','sourceOpen','delimiter','mapping','requirements','requirementsOpen','assets','assetsOpen','assetLibraryOpen','rollout_mode','wave_selection','remainder_source','remainderReport'];
+    const fields=['draftId','scenario','grid','csv','csvFileName','csvFileEdited','sourceOpen','delimiter','mapping','requirements','requirementsOpen','assets','assetsOpen','assetLibraryOpen','rollout_mode','wave_selection','failure_pause','remainder_source','remainderReport'];
     return tpDraftCopy(Object.fromEntries(fields.filter(key=>state[key]!==undefined).map(key=>[key,state[key]])));
 }
 function tpDraftPrepare(previous,scenario,options,pending) {

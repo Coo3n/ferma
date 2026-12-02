@@ -86,9 +86,11 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
     for serial in sorted(set(by_serial) | set(pending)):
         device = by_serial.get(serial, {})
         work = pending.get(serial, [])
-        running = [j for j in work if j.get('status') != 'queued']
+        dispatchable = [j for j in work if j.get('status') != 'parked']
+        parked = len(work) - len(dispatchable)
+        running = [j for j in dispatchable if j.get('status') != 'queued']
         reason = ''
-        state = 'busy' if running else 'queued' if work else 'idle'
+        state = 'busy' if running else 'queued' if dispatchable else 'parked' if parked else 'idle'
         if not device or device.get('state') not in ('device', 'offline', 'unauthorized'):
             state, reason = 'unknown', 'Состояние телефона неизвестно'
         elif device.get('state') != 'device':
@@ -103,7 +105,7 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
             state, reason = 'held', 'Запуск ждёт решения оператора'
         elif any(j.get('status') == 'cancelling' for j in work):
             state, reason = 'cancelling', 'Остановка ещё не завершена'
-        elif (any(j.get('status') not in ACTIVE for j in work) or len(running) > 1
+        elif (any(j.get('status') not in ACTIVE for j in dispatchable) or len(running) > 1
               or (device.get('busy_job') and not any(j.get('id') == device['busy_job'] for j in running))):
             state, reason = 'unknown', 'Нет согласованных данных о текущем запуске'
         details = []
@@ -122,20 +124,23 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
                 estimate, job_reason = None, 'Ход запуска изменён вручную или содержит предупреждения'
             if reason:
                 estimate, job_reason = None, reason
+            if job.get('status') == 'parked':
+                estimate, job_reason = None, 'Серия на паузе; запуск ещё не начинался'
             details.append({'id': job.get('id', ''), 'scenario_name': job.get('scenario_name') or job.get('scenario_key', ''),
                             'status': job.get('status', 'unknown'), 'sample_count': len(values),
                             'observed_duration': _range(values) if values else None,
                             'eta': estimate, 'reason': job_reason})
-        estimates = [j['eta'] for j in details]
+        estimates = [j['eta'] for j in details if j['status'] != 'parked']
         eta = _aggregate(estimates, sum) if estimates and all(estimates) and not reason else None
         rows.append({'serial': serial, 'name': device.get('name') or serial, 'state': state,
                      'blocked': bool(reason), 'reason': reason, 'waiting': sum(j.get('status') == 'queued' for j in work),
-                     'active': len(running), 'eta': eta, 'jobs': details})
-    relevant = [r for r in rows if r['jobs'] or by_serial.get(r['serial'], {}).get('busy_job')
+                     'active': len(running), 'parked': parked, 'eta': eta, 'jobs': details})
+    relevant = [r for r in rows if any(j['status'] != 'parked' for j in r['jobs']) or by_serial.get(r['serial'], {}).get('busy_job')
                 or by_serial.get(r['serial'], {}).get('busy_action')]
     estimates = [r['eta'] for r in relevant]
     return {'basis': 'retained_clean_runs', 'checked_at': now, 'minimum_samples': MIN_SAMPLES,
             'maximum_samples': MAX_SAMPLES, 'waiting': sum(r['waiting'] for r in rows),
-            'active': sum(r['active'] for r in rows), 'blocked_devices': sum(r['blocked'] for r in rows),
+            'active': sum(r['active'] for r in rows), 'parked': sum(r['parked'] for r in rows),
+            'blocked_devices': sum(r['blocked'] for r in rows),
             'eta': _aggregate(estimates, max) if estimates and all(estimates) else None,
             'devices': rows}
