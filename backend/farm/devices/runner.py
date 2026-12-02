@@ -23,6 +23,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from .. import accounts, config, control, deviations as dv, obstacle, scenarios, stepflow, execution, versions
 from .. import compatibility_environment, expected_outcome
@@ -104,6 +105,9 @@ class Job:
     # Снимок экрана после каждого шага (по желанию: +~0.3 с на шаг). Мелкий
     # JPEG ~15 КБ в папке запуска — чистится вместе с ней (sweep_artifacts).
     step_shots: bool = False
+    # AI trial only: the final frame belongs to this job while its device lease
+    # is still held. Never retry this capture after releasing the lease.
+    capture_final_shot_before_release: bool = False
     # Ход по шагам записанного сценария: текущий, всего и хронология
     # [{i, label, status, secs}] — из неё же собирается отчёт.
     step_index: int = -1
@@ -274,6 +278,48 @@ def _step_shot(job: Job, entry: dict) -> None:
         job.add_line(f"снимок шага {entry['i'] + 1} не снят: {e}")
 
 
+def _capture_ai_final_shot(job: Job, art_dir: Path) -> None:
+    """Best-effort last frame while this AI trial still owns the device.
+
+    A missing/secret UI hierarchy means no frame. Neither observation starts
+    or recovers the UI server; the raw screencap has its own ADB timeout.
+    """
+    if (job.status != PASSED or not job._execution_returned or not job.step_shots
+            or not job.timeline or job._resume_service is not None or job._resume_source):
+        return
+    last = job.timeline[-1]
+    if "open" not in last:
+        return
+    # Keep evidence collection time out of the scenario step duration. The
+    # report renderer can still run later, after the lease is released.
+    last["secs"] = round(last.get("secs", 0) + time.time() - last.pop("open"), 2)
+    name = f"step_{last['i'] + 1:02d}.jpg"
+    path = art_dir / name
+    # A loop may have left an older pass at this index. It must not be shown
+    # as the final frame if the current observation fails or is private.
+    last.pop("shot", None)
+    try:
+        path.unlink(missing_ok=True)
+        if last.get("private_screen"):
+            return
+        from .. import resume_observation
+        from ..vlm import safety
+        root = ET.fromstring(resume_observation.read_hierarchy(job.serial))
+        nodes = list(root.iter("node"))
+        if not nodes or any(n.get("password", "").lower() == "true" for n in nodes):
+            return
+        # Inspect all visible labels too: a password/code screen need not have
+        # its input focused. If detection or UI reading fails, skip the shot.
+        visible = " ".join(str(n.get(k) or "") for n in nodes
+                           for k in ("text", "content-desc", "hint", "resource-id"))
+        if safety.secret_goal(visible):
+            return
+        resume_observation.capture_failure(job.serial, path)
+        last["shot"] = name
+    except Exception as e:  # noqa: BLE001 — evidence must not change run status
+        job.add_line(f"финальный снимок недоступен ({type(e).__name__})")
+
+
 def _open_step(job: Job, index: int, labels: list) -> None:
     """Шаг `index` начался: закрыть предыдущий как выполненный, открыть новый."""
     now = time.time()
@@ -365,7 +411,7 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
     last = job.timeline[-1] if job.timeline else {}
     if "open" in last:
         last["secs"] = round(last.get("secs", 0) + time.time() - last.pop("open"), 2)
-        if job.status == PASSED:
+        if job.status == PASSED and not job.capture_final_shot_before_release:
             _step_shot(job, last)
     job.timeline.sort(key=lambda t: t["i"])   # после повторов — снова по порядку шагов
     try:
@@ -1001,6 +1047,8 @@ def _execute(job: Job) -> None:
         _record_failure(job, art_dir, idx, getattr(e, "miss", "") or "")
     finally:
         compatibility_environment.seal_run_environment(job)
+        if job.capture_final_shot_before_release:
+            _capture_ai_final_shot(job, art_dir)
         job.finished_at = time.time()
         registry.release(job.serial, job.id)
         _finish_timeline(job, art_dir)
@@ -1071,7 +1119,8 @@ class Runner:
                repeat: int = 1, start_step: int = 0, speed: float = 1.0,
                stop_step: int | None = None, batch: str | None = None,
                step_shots: bool = False, *, _scenario=None,
-               expected_version: str | None = None, _account_bindings=None) -> list[Job]:
+               expected_version: str | None = None, _account_bindings=None,
+               capture_final_shot_before_release: bool = False) -> list[Job]:
         repeat = normalize_repeat(repeat)
         serials = list(dict.fromkeys(serials))
         sc = _scenario or scenarios.get(scenario_key)
@@ -1130,6 +1179,7 @@ class Runner:
                     batch=batch,
                     speed=speed,
                     step_shots=bool(step_shots),
+                    capture_final_shot_before_release=bool(capture_final_shot_before_release),
                     _scenario=sc,
                     account_bindings=copy.deepcopy(bindings[serial]),
                     account_platforms=account_platforms,

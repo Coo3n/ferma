@@ -342,6 +342,7 @@ def run_route(payload: dict = Body(...)):
             return _trial_reply(_recover_trial(rec))
         try:
             jobs = runner.submit(key, [serial], step_shots=True, expected_version=version,
+                                 capture_final_shot_before_release=True,
                                  batch='ai-' + rec['run_id'])
         except Exception:
             # There is no transactional enqueue acknowledgement; even exceptions
@@ -354,7 +355,8 @@ def run_route(payload: dict = Body(...)):
             pass  # Positive in-process receipt remains available for recovery.
         return _trial_reply(rec)
     try:
-        jobs = runner.submit(key, [serial], step_shots=True, expected_version=version)
+        jobs = runner.submit(key, [serial], step_shots=True, expected_version=version,
+                             capture_final_shot_before_release=True)
     except ValueError as e:
         raise HTTPException(400, str(e))
     rec = versions.add_run(key, version, serial, jobs[0].id)
