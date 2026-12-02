@@ -18,6 +18,12 @@ vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/j
 const scope={total:2,online:1,offline:1,limit:500};
 const row={serial:'one/phone',name:'<img onerror=alert(1)>',status:'completed',summary:{measured:1,total:2,unknown:1,attention:0,setup_required:0},report_id:17,history_saved:true,checked_at:'date'};
 const job={id:'batch',status:'running',total:2,finished:1,counts:{queued:1,running:0,completed:1,error:0,skipped:0,cancelled:0},devices:[row,{serial:'two',name:'Second',status:'queued'}]};
+const complete={...job,status:'completed',finished:2,counts:{...job.counts,queued:0,completed:2}};
+assert(c.fdEvidenceBrief(complete).includes('допуск вашим сервисом не проверен'));
+assert(c.fdEvidenceBrief(complete).includes('Проверок без измерений: 1'));
+assert(c.fdEvidenceBrief(complete).includes('Телефонов без отчёта: 1'));
+assert(c.fdEvidenceBrief({...complete,devices:[{...row,summary:{...row.summary,attention:1}}]}).includes('требуют разбора'));
+assert(!c.fdEvidenceBrief(job),'in-progress batch must not claim a settled conclusion');
 (async()=>{
  let first=c.fleetDiagnosticsOpen();assert(c.S.active===null);assert(pending[0].url==='/api/diagnostics/fleet');
  n.fdRoot=root();let second=c.fleetDiagnosticsOpen();

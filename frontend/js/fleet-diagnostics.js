@@ -42,6 +42,18 @@ function fdRowsHtml(job){
           <div class="fd-row-actions">${summary?`<span class="fd-measured"><b>${esc(summary.measured||0)}</b><span> / ${esc(summary.total||0)}</span><small>измерено</small></span>`:`<span class="fd-state">${FD_STATES[state]}</span>`}${row.report_id?`<button id="fdReport-${index}" class="sm ghost" type="button" onclick="fdDetails(${index})">Отчёт ${ddIcon('arrow')}</button>`:''}</div></li>`;
     }).join('')}</ul>`;
 }
+function fdEvidenceBrief(job){
+    if(!job||!['completed','cancelled'].includes(job.status))return '';
+    const rows=Array.isArray(job.devices)?job.devices:[];
+    const reported=rows.filter(row=>row.summary);
+    const flagged=reported.filter(row=>Number(row.summary.attention)>0).length;
+    const missing=rows.length-reported.length+reported.reduce((n,row)=>n+
+        Number(row.summary.unknown||0)+Number(row.summary.setup_required||0),0);
+    const next=flagged?`Замечания на ${flagged} ${flagged===1?'телефоне':'телефонах'} требуют разбора.`
+        :reported.length?'В измеренных данных замечаний нет.':'Отчётов по телефонам нет.';
+    return `<section class="fd-evidence-brief" aria-label="Итог диагностики перед запуском"><strong>Перед массовым запуском</strong>
+      <p>${next}${missing?` ${missing} проверок без измерений.`:''} При этом допуск вашим сервисом не проверен: выполните пробу на одном телефоне.</p></section>`;
+}
 function fdRender(view){
     if(!fdCurrent(view))return;
     if(view.mode==='resilience'){view.root.innerHTML=fdResilienceHtml(view);return;}
@@ -60,7 +72,7 @@ function fdRender(view){
 
       ${scope&&scope.total>scope.limit?`<p class="dd-error">В списке больше ${esc(scope.limit)} телефонов. Пакет не запущен.</p>`:''}
       ${job?`<section class="fd-progress ${finished?'fd-finished':''}"><div class="fd-progress-title" role="status" aria-live="polite"><span class="fd-batch-state">${ddIcon(active?'refresh':'history')}${title}</span><span>${esc(job.finished)} из ${esc(job.total)}</span></div>${active?`<progress aria-label="Обработано телефонов" value="${esc(job.finished)}" max="${esc(job.total||1)}"></progress>`:''}
-        <div class="fd-batch-facts"><span>Отчётов: ${esc(counts.completed)}</span>${flagged?`<span class="dd-warning">${flagged} с замечаниями</span>`:''}${counts.error?`<span class="dd-warning">Ошибок: ${esc(counts.error)}</span>`:''}${counts.skipped?`<span>Пропущено: ${esc(counts.skipped)}</span>`:''}${counts.cancelled?`<span>Отменено: ${esc(counts.cancelled)}</span>`:''}<time>${esc(devCapabilityTime(job.created_at))}</time></div>${active?'<p class="fd-running-note">Начатая проверка завершится; отмена остановит оставшуюся очередь.</p>':''}</section>${fdRowsHtml(job)}`:''}`}
+        <div class="fd-batch-facts"><span>Отчётов: ${esc(counts.completed)}</span>${flagged?`<span class="dd-warning">${flagged} с замечаниями</span>`:''}${counts.error?`<span class="dd-warning">Ошибок: ${esc(counts.error)}</span>`:''}${counts.skipped?`<span>Пропущено: ${esc(counts.skipped)}</span>`:''}${counts.cancelled?`<span>Отменено: ${esc(counts.cancelled)}</span>`:''}<time>${esc(devCapabilityTime(job.created_at))}</time></div>${active?'<p class="fd-running-note">Начатая проверка завершится; отмена остановит оставшуюся очередь.</p>':''}</section>${fdEvidenceBrief(job)}${fdRowsHtml(job)}`:''}`}
       ${view.loading?'<p class="dd-progress" role="status">Загружаю состояние проверок…</p>':''}
       ${view.error?`<div class="dd-error" role="alert"><p>${esc(view.error)}</p><p>Показанный прогресс может быть устаревшим.</p><button id="fdRetry" class="sm" type="button" onclick="fdRefresh(FD_VIEW)">Обновить состояние</button></div>`:''}
 `;
