@@ -31,7 +31,7 @@ function tpOpen(scenario,options={}) {
         package:null,resultFilter:'all',error:'',busy:false,seq:0,commands:{},readiness:null,root:null,pending,grid:null,view:pending?'create':options.entry || 'create',
         requirements:{min_api:'',emulator_policy:'unspecified',apps:[]},requirementsOpen:false,
         assets:[],assetCatalog:[],assetsSupported:null,assetLoading:false,assetError:'',uploadProgress:'',assetLibraryOpen:false,assetsOpen:false,...prepared};
-    $('mTitle').textContent = TP.pending?'Восстановление запуска':TP.grid?'Запуск с разными данными':'Импорт данных из CSV';
+    $('mTitle').textContent = TP.pending?'Восстановление запуска':'Запуск с разными данными';
     $('mBody').innerHTML = '<div id="tpRoot" class="tp"></div>';
     TP.root = $('tpRoot');
     modalSheet('wide'); openModal(); tpRender();
@@ -181,10 +181,10 @@ function tpRender() {
     const fields = [{value:'serial',label:'Телефон · serial'}, {value:'account_id',label:'Аккаунт · ID'},
         ...Object.entries(sc?.params || {}).map(([name,spec]) => ({value:'param:'+name,label:spec?.label || name})),
         ...(state.assetsSupported ? tpFileParams(sc).map(([name,spec])=>({value:'file:'+name,label:'Файл → '+(spec?.label || name)})) : [])];
-    const source = state.grid?tpDraftGridHtml(state):`<details id="tpSourceOptions" class="tp-source-options"${!preview?.valid || state.sourceOpen || state.error?' open':''} ontoggle="tpSourceToggle(this)"><summary><span>${preview?.valid?'Таблица и настройки':'Добавьте таблицу'}</span><span id="tpCsvSource" role="status">${esc(tpCsvSource(state))}${preview?.valid?` · ${esc(sc?.name || state.scenario)}`:''}</span></summary><div class="tp-source-content">
+    const source = state.grid?tpDraftGridHtml(state):`<details id="tpSourceOptions" class="tp-source-options"${!preview?.valid || state.sourceOpen || state.error?' open':''} ontoggle="tpSourceToggle(this)"><summary><span>${preview?.valid?'Таблица и настройки':'Выберите CSV с данными'}</span><span id="tpCsvSource" role="status">${esc(tpCsvSource(state))}${preview?.valid?` · ${esc(sc?.name || state.scenario)}`:''}</span></summary><div class="tp-source-content">
       <div class="tp-inputs tp-import-scenario"><label>Сценарий<select id="tpScenario" onchange="tpChange('scenario',this.value)"${disabled}>${S.scenarios.map(s=>`<option value="${esc(s.key)}"${s.key===state.scenario?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
 </div>
-      <div class="tp-csv-file"><div class="tp-import-visual" aria-label="Одна строка таблицы — один запуск на телефоне"><svg viewBox="0 0 128 72" aria-hidden="true"><rect x="2" y="10" width="64" height="50" rx="6"/><path d="M2 25h64M2 42h64M24 10v50"/><path class="tp-import-arrow" d="M74 35h15m-5-5 5 5-5 5"/><rect x="99" y="3" width="26" height="66" rx="6"/><path d="M107 10h10m-9 51h8"/></svg><span><b>Одна строка — один запуск</b><small>Телефон + данные для сценария</small></span></div><div class="tp-csv-picker"><button type="button" onclick="$('tpCsvFile').click()"${disabled}>${state.csvFileName?'Заменить CSV':'Выбрать CSV'}</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Таблица CSV" onchange="tpFile(this.files[0])"${disabled} hidden></div><p class="tp-readiness-meta">Проверим автоматически. Запуск — отдельной кнопкой.</p></div>
+      <div class="tp-csv-file"><div class="tp-import-visual" aria-label="Одна строка таблицы — один запуск на телефоне"><svg viewBox="0 0 128 72" aria-hidden="true"><rect x="2" y="10" width="64" height="50" rx="6"/><path d="M2 25h64M2 42h64M24 10v50"/><path class="tp-import-arrow" d="M74 35h15m-5-5 5 5-5 5"/><rect x="99" y="3" width="26" height="66" rx="6"/><path d="M107 10h10m-9 51h8"/></svg><span><b>Разные данные для каждого телефона</b><small>Например: телефон 01 → текст А, телефон 02 → текст Б.</small></span></div><div class="tp-csv-picker"><button type="button" onclick="$('tpCsvFile').click()"${disabled}>${state.csvFileName?'Заменить CSV':'Выбрать CSV'}</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Таблица CSV" onchange="tpFile(this.files[0])"${disabled} hidden></div><p class="tp-readiness-meta">После выбора файла покажем строки. Запуск начнётся только после вашего подтверждения.</p></div>
       <details class="tp-paste"${state.delimiter!==',' || (state.csv && (!state.csvFileName || state.csvFileEdited))?' open':''}><summary>Формат и ввод вручную</summary><label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label><label class="tp-paste-label">Текст таблицы<textarea id="tpCsv" rows="5" maxlength="1048576" spellcheck="false" placeholder="serial,message&#10;PHONE-01,Первое сообщение&#10;PHONE-02,Второе сообщение" oninput="tpChange('csv',this.value,false)"${disabled}>${esc(state.csv)}</textarea></label>      <details class="tp-help"><summary>Как подготовить таблицу</summary><p>Первая строка — названия колонок. Укажите serial телефона и параметры сценария. ID аккаунта необязателен: он проверяет текущую привязку, но не переключает вход в приложении. Пароли и ключи не добавляйте.</p><p>До 200 заданий.${state.assetsSupported?' Для файла укажите точное имя с расширением, например clip.mp4; загрузите его в разделе «Файлы для заданий» и выберите для колонки «Файл → параметр».':''}</p><ul>${S.devices.slice(0,20).map(d=>`<li>${esc(d.name || d.serial)} <code>${esc(d.serial)}</code></li>`).join('')}</ul></details></details>
 
       ${preview?.headers?.length ? `<section class="tp-mapping"><h4>Назначение колонок</h4>${preview.headers.map((header,i)=>`<label>${esc(header)}<select data-column="${esc(header)}" onchange="tpMap(this.dataset.column,this.value)"${disabled}><option value="">Не использовать</option>${fields.map(f=>`<option value="${esc(f.value)}"${state.mapping[header]===f.value?' selected':''}>${esc(f.label)}</option>`).join('')}</select></label>`).join('')}</section>` : ''}
@@ -198,7 +198,7 @@ function tpRender() {
       <div id="tpPreview" tabindex="-1" aria-label="Результат проверки таблицы">${preview ? tpPreviewHtml(preview,state,launchOptions) : ''}</div>
       ${!preview?.valid?source:''}
       ${tpAssetsHtml(state,sc)}`;
-    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${state.busy || !state.csv.trim() || (state.grid && (!state.grid.rows.length || tpDraftSchemaIssue(state)))?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Запустить пробу','tpAccept'):''}`;
+    $('mActs').innerHTML = `<button id="tpPreviewButton"${preview?.valid?'':' class="primary"'} onclick="tpPreview()"${!state.csv.trim()?' hidden':''}${state.busy || !state.csv.trim() || (state.grid && (!state.grid.rows.length || tpDraftSchemaIssue(state)))?' disabled':''}>Проверить таблицу</button>${preview?.valid?tpLaunchButton(state,'accept','Запустить пробу','tpAccept'):''}`;
 }
 // Uploaded bytes are immutable. Selection belongs to this dialog; filenames
 // must be unique here, and the server is authoritative for matching/validation.
@@ -421,7 +421,7 @@ function tpChange(field,value,paint=true) {
         const launch=TP.root?.querySelector?.('.tp-launch-options');if(launch)launch.hidden=true;
         if($('tpPreview')) $('tpPreview').innerHTML='';
         if($('tpCsvSource')) $('tpCsvSource').textContent=tpCsvSource(TP);
-        const check=$('tpPreviewButton');if(check){check.disabled=!TP.csv.trim();check.classList?.add('primary');}
+        const check=$('tpPreviewButton');if(check){check.disabled=!TP.csv.trim();check.hidden=!TP.csv.trim();check.classList?.add('primary');}
     }
 }
 function tpMap(column,value) {

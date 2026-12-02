@@ -22,6 +22,9 @@ const preview={preview_id:'p',preview_revision:'r',valid:true,headers:['serial',
 async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.window.TP;}
 (async()=>{
  let s=await open();
+ assert.equal(nodes.mTitle.textContent,'Запуск с разными данными');
+ assert.ok(nodes.tpRoot.innerHTML.includes('телефон 01 → текст А, телефон 02 → текст Б'));
+ assert.match(nodes.mActs.innerHTML,/<button id="tpPreviewButton"[^>]* hidden disabled>/,'empty import must not offer a dead check button');
  nodes.mBody.scrollTop=420;
  const imported=c.tpFile({name:'tasks.csv',size:22,text:async()=> 'serial,message\nA,hello'});await tick();
  assert.equal(calls.length,1,'file selection should request a preview without another click');
@@ -112,7 +115,8 @@ async function open(){nodes.tpRoot={};c.tpOpen('demo');await tick();return c.win
  assert.ok(!nodes.mActs.innerHTML.includes('tpAccept'));
  nodes.tpPreviewButton={disabled:true};c.tpChange('csv','serial,message\nC,pasted',false);
  assert.equal(nodes.tpPreviewButton.disabled,false);assert.equal(s.preview,null);
- c.tpChange('csv','   ',false);assert.equal(nodes.tpPreviewButton.disabled,true);
+ assert.equal(nodes.tpPreviewButton.hidden,false);
+ c.tpChange('csv','   ',false);assert.equal(nodes.tpPreviewButton.disabled,true);assert.equal(nodes.tpPreviewButton.hidden,true);
  // Optional attachments collapse by default; meaningful state and user choice stay visible.
  const asset={id:'a'.repeat(32),name:'clip.mp4',size:4,sha256:'b'.repeat(64)};
  s.assetsSupported=true;s.assets=[];s.assetError='';s.assetsOpen=false;s.uploadProgress='';

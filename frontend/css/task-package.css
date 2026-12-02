@@ -333,5 +333,12 @@
 
 .tp-csv-file {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s2) var(--s3)}
 .tp-csv-file>.tp-readiness-meta {grid-column:1/-1}
+@media(max-width:680px){
+ .tp-csv-file {grid-template-columns:minmax(0,1fr)}
+ .tp-csv-picker {justify-content:flex-start}
+ .tp-csv-file>.tp-readiness-meta {grid-column:1}
+}
+#mActs #tpPreviewButton[hidden] {display:none}
 .tp-csv-file .tp-csv-picker {justify-content:flex-end}
+@media(max-width:680px){.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
 @media(max-width:480px){.tp-csv-file{grid-template-columns:minmax(0,1fr)}.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
