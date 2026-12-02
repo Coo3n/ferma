@@ -11,10 +11,10 @@ let reads=[];
 const node={hidden:false,classList:{remove(){}}};
 const ctx={t:k=>k,esc:String,$:()=>node,window:{},clearTimeout(){},
  api:async path=>{reads.push(path);return recipe()},
- S:{scenarios:[{key:'A'}]},loadScenarios:()=>reload(),openRunDialog:o=>opened.push(o)};
+ S:{scenarios:[{key:'A'}],devices:[{serial:'p',name:'Probe',online:true},{serial:'q',name:'Other',online:true}]},loadScenarios:()=>reload(),openRunDialog:o=>opened.push(o)};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel};`,ctx);
+ aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone};`,ctx);
 const {W,aiFarmReadiness:ready,aiOpenFarmRun:open,aiRunPanel:panel}=ctx.f;
 function reset(){opened=[];reads=[];recipe=async()=>({revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'});reload=async()=>{};ctx.S.scenariosError=false;ctx.S.scenarios=[{key:'A'}];
  Object.assign(W,{open:true,saved:true,dirty:false,key:'A',version:'vA',serial:'p',session:1,
@@ -25,6 +25,30 @@ function reset(){opened=[];reads=[];recipe=async()=>({revision:'aaaaaaaaaaaaaaaa
 }
 async function main(){
  reset();assert(ready().ready);assert.equal(ready().outcome,'unset');
+ let screen=ctx.f.aiStage2()[0];
+ assert(screen.indexOf('data-act="farm"')<screen.indexOf('class="ai-tl"'),'handoff precedes completed step details');
+ assert(screen.indexOf('data-act="farm"')<screen.indexOf('data-ai-disclosure="repeat-trial"'),'successful result comes before phone picker');
+ assert(screen.indexOf('data-ai-disclosure="repeat-trial"')<screen.indexOf('data-act="run"'),'repeat trial is an explicit secondary disclosure');
+ assert(!/data-ai-disclosure="repeat-trial"[^>]*open/.test(screen));
+ assert(screen.includes('>Выбрать телефоны</button>'));
+ assert(!screen.includes('class="primary" data-act="run"'));
+ W.runMsg='Не удалось подтвердить ревизию';screen=ctx.f.aiStage2()[0];
+ assert(screen.indexOf(W.runMsg)<screen.indexOf('data-ai-disclosure="repeat-trial"'),'handoff errors stay visible');W.runMsg='';
+ for(const status of ['failed','running','held']){
+  reset();W.run.status=status;screen=ctx.f.aiStage2()[0];
+  assert(!screen.includes('data-ai-disclosure="repeat-trial"'),'unfinished/failed trial stays in normal flow');
+  assert(!screen.includes('data-act="farm"'));assert(screen.includes('class="primary" data-act="run"'));
+ }
+ reset();W.run.version='old';screen=ctx.f.aiStage2()[0];
+ assert(!screen.includes('data-act="farm"')&&!screen.includes('data-ai-disclosure="repeat-trial"'));
+ reset();ctx.f.aiSelectPhone('q');screen=ctx.f.aiStage2()[0];
+ assert(!ready().ready);assert(!screen.includes('data-ai-disclosure="repeat-trial"'),'selecting another trial phone restores ordinary trial flow');
+ assert(screen.includes('class="primary" data-act="run"'));
+ reset();ctx.localStorage={getItem:()=>JSON.stringify([{command_id:'pending',scenario_key:'A',version:'vA',serial:'p'}])};
+ screen=ctx.f.aiStage2()[0];assert(screen.includes('Восстановить проверку'));
+ assert(!screen.includes('data-ai-disclosure="repeat-trial"'),'pending command recovery cannot be collapsed');delete ctx.localStorage;
+ reset();
+
  assert(panel().includes('data-act="farm"'),'success has no visible handoff');
  assert(panel().includes('не подтверждён'),'execution was presented as a confirmed outcome');
  for(const change of [()=>W.dirty=true,()=>W.saved=false,()=>W.run.version='old',()=>W.run.serial='other',

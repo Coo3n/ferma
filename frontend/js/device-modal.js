@@ -49,10 +49,11 @@ function modalActions(device) {
         : `<button type="button" class="sm ghost" onclick="hideDevice(${serial})">
              <svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg>Скрыть из списка</button>`;
     return `
-    <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
-      <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
-    ${visibility}
-    <span class="sp"></span>
+    <details class="recmore device-info-more"><summary class="btn sm">Действия с телефоном</summary><div class="recmore-pop">
+      <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
+        <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
+      ${visibility}
+    </div></details>
     ${device.online
         ? `<button type="button" class="primary" onclick="closeModal();openDevice(${serial})">Открыть телефон</button>`
         : ''}`;

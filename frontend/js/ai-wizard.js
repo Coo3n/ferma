@@ -885,21 +885,22 @@ function aiStage2() {
     const busy = W.busy.run;
     const needSave = !W.saved || W.dirty;
     const pending = aiPendingTrials().find(r => r.scenario_key === W.key && r.serial === W.serial);
+    const showHandoff = aiFarmReadiness().ready && !pending && !W.risky;
     const risky = W.risky ? `<div class="ai-card ai-risky" role="alertdialog" aria-labelledby="aiRiskT">
         <h3 id="aiRiskT">Есть рискованные шаги</h3>
         <ul>${aiRiskyText(W.risky).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         <p class="ai-note">Могут оплатить, удалить, отправить или ввести пароль. Запустить?</p>
         <div class="ai-row"><button data-act="risk-no" data-focus="riskno">Отмена</button>
         <button class="danger" data-act="risk-yes">Да, запустить</button></div></div>` : '';
-    const main = `<section class="ai-card">
+    const phone = `<section class="ai-card">
       <h3>Телефон</h3>
       ${devs.length ? `<label>${esc(t('ai.phone_search'))}<input type="search" data-in="phoneQuery" value="${esc(W.phoneQuery || '')}" autocomplete="off"></label>` : ''}
       <div class="ai-phone-choice">
         <p class="ai-note" role="status">${esc(selected ? t('ai.phone_selected', {name: selected.name || selected.serial}) : t('ai.phone_choose'))}</p>
         ${selected?.busy_job ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_queued'))}</p>` : ''}
         ${selected && !selected.online ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.phone_offline'))}</p>` : ''}
-        ${aiErr(W.runMsg)}${aiExpectedSummary()}
-        <div class="ai-row"><button class="primary" data-act="run" data-focus="run" ${busy || (!canRun && !pending) ? 'disabled' : ''}>
+        ${showHandoff ? '' : aiErr(W.runMsg)}${aiExpectedSummary()}
+        <div class="ai-row"><button class="${showHandoff ? 'sm' : 'primary'}" data-act="run" data-focus="run" ${busy || (!canRun && !pending) ? 'disabled' : ''}>
           ${busy ? 'Проверяю…' : pending ? 'Восстановить проверку' : W.run ? 'Новая проверка' : needSave ? 'Сохранить и запустить' : esc(t('ai.check_phone'))}</button>
           ${pending ? `<button data-act="new-trial" ${busy || !canRun ? 'disabled' : ''}>Новая проверка</button>` : ''}</div>
       </div>
@@ -908,7 +909,10 @@ function aiStage2() {
           ${W.serial === d.serial ? 'checked' : ''} ${d.online ? '' : 'disabled'}>
           <span><b>${esc(d.name)}</b><small>${d.online ? (d.busy_job ? t('run.zanyat') : 'в сети') : 'не в сети'}</small></span></label>`).join('')}</div>${shown.length ? '' : `<p class="ai-note" role="status">${esc(t('ai.phone_not_found'))}</p>`}`
         : '<p class="ai-msg" data-kind="warn">Нет телефонов. Подключите по USB.</p>'}
-    </section>${risky}${aiRunPanel()}`;
+    </section>`;
+    const main = showHandoff
+        ? `${aiRunPanel()}<details class="ai-disclosure" data-ai-disclosure="repeat-trial"><summary data-focus="repeat-trial">Проверить ещё раз</summary>${phone}</details>`
+        : `${phone}${risky}${aiRunPanel()}`;
     return [main, aiSideSteps() + aiHistory()];
 }
 
@@ -992,6 +996,11 @@ function aiRunPanel() {
       ${off ? '<p class="ai-msg" data-kind="bad" role="alert">Телефон не в сети. Проверьте кабель и запустите снова.</p>' : ''}
       ${r.error ? `<p class="ai-msg" data-kind="bad">${esc(r.error)}</p>` : ''}
       ${r.status === 'held' ? '<p class="ai-msg" data-kind="warn">Ферма ждёт решения. Остановите или решите в «Запусках».</p>' : ''}
+      ${farm.ready ? `<p class="ai-note">${farm.outcome === 'found'
+        ? 'Ожидаемый текст найден на проверенном телефоне. Результат на других телефонах ещё не проверен.'
+        : 'Шаги выполнены. Ожидаемый результат не задан и отдельно не подтверждён.'}</p>
+        <p class="ai-note">Далее — выбор телефонов и проверка готовности перед запуском.</p>` : ''}
+      ${farm.ready ? `${aiErr(W.runMsg)}<div class="ai-row"><button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны'}</button></div><details class="ai-disclosure" data-ai-disclosure="trial-evidence"><summary data-focus="trial-evidence">Ход проверки</summary>` : ''}
       <p class="ai-note">Шаг ${r.step_index == null ? '—' : Number(r.step_index) + 1} из ${total || '—'}${r.is_current === false ? ' · старая версия' : ''}</p>
       ${tl.length ? `<ol class="ai-tl">${tl.map((x, k) => {
         const idx = x.i != null ? x.i : (x.index != null ? x.index : k);
@@ -1005,12 +1014,10 @@ function aiRunPanel() {
             <small>${esc(AI_STATUS[stt] || stt)}${x.error ? ': ' + esc(x.error) : ''}</small></span>
           ${shot ? `<a href="${esc(shot)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(shot)}" alt="Экран после шага ${Number(idx) + 1}"></a>` : ''}</li>`;
       }).join('')}</ol>` : '<p class="ai-note">Пока без подробностей.</p>'}
-      ${farm.ready ? `<p class="ai-note">${farm.outcome === 'found'
-        ? 'Ожидаемый текст найден на проверенном телефоне. Результат на других телефонах ещё не проверен.'
-        : 'Шаги выполнены. Ожидаемый результат не задан и отдельно не подтверждён.'}</p>
-        <p class="ai-note">Далее — выбор телефонов и проверка готовности перед запуском.</p>` : ''}
+      ${farm.ready ? '</details>' : ''}
+
       <div class="ai-row">
-        ${farm.ready ? `<button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны и запустить'}</button>` : ''}
+
         ${active ? '<button class="danger" data-act="stop">Остановить</button>' : ''}
         ${!active ? '<button data-act="stage" data-i="3">Улучшения</button>' : ''}
       </div></div>`;

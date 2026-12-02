@@ -493,33 +493,29 @@
 .tile .metrics .link { grid-column: 3; grid-row: 1; }
 .tile .metrics .sn { grid-column: 1 / -1; }
 
-/* Reserve three independent rows so account warnings never compete with
-   the group and tags. Every card keeps the same caption height. */
+/* Show only the rows that contain information. The tile grid itself keeps
+   cards aligned; empty label slots must not push the metrics down. */
 .tile .labels {
-    display: grid;
-    grid-template-rows: 20px 44px;
+    display: flex;
+    flex-direction: column;
     gap: var(--s1);
-    height: calc(64px + var(--s1));
-    flex: 0 0 calc(64px + var(--s1));
     min-width: 0;
 }
+.tile .labels:has(.accflag[hidden]):has(.device-labels:empty),
+.tile .device-labels:empty { display: none; }
 .tile .labels .accflag {
-    grid-row: 1;
-    justify-self: start;
-    align-self: center;
+    align-self: flex-start;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .tile .device-labels {
-    grid-row: 2;
-    display: grid;
-    grid-template-rows: 20px 20px;
+    display: flex;
+    flex-direction: column;
     gap: var(--s1);
     min-width: 0;
 }
 .tile .device-labels .device-group {
-    grid-row: 1;
     display: flex;
     align-items: center;
     gap: var(--s1);
@@ -578,7 +574,6 @@
 }
 
 .tile .device-labels .tags {
-    grid-row: 2;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -1013,7 +1008,7 @@ body > header > .icon .ic, body > header .farm-tools > summary .ic { width: 18px
 .fleet-listbar > .sect { display: flex; align-items: center; gap: var(--s4); }
 
 /* Small density keeps its existing compact state indicators. */
-.tiles[data-density="s"] .tile .labels { height: 14px; flex-basis: 14px; grid-template-rows: 14px; }
+.tiles[data-density="s"] .tile .labels { min-height: 14px; }
 .tiles[data-density="s"] .tile .device-labels { display: none; }
 .tiles[data-density="s"] .tile .labels:has(.accflag[hidden]) { display: none; }
 
