@@ -354,7 +354,7 @@ function scRunBarHtml(key, editable, recorded = false) {
       <button class="primary" onclick="openRunDialog({scenario: '${esc(key)}'})">
          <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Запустить</button>
       ${editable ? `<button onclick="editScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить</button>` : ''}
-      ${recorded ? `<details class="sc-menu"><summary aria-label="Другие действия со сценарием"><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary><div><button class="ghost danger sc-delete" onclick="deleteScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить сценарий</button></div></details>` : ''}
+      ${recorded ? `<button class="sm ghost danger sc-delete" onclick="deleteScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить</button>` : ''}
     </div>`;
 }
 

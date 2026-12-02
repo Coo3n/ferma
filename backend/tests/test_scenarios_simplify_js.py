@@ -11,7 +11,8 @@ assert(!card.includes('<button'),'list is for choosing, not duplicate management
 vm.runInContext('renderParams()',ctx);const html=nodes.scParams.innerHTML;
 assert(html.includes('editScenario('),'selected recipe remains directly editable');
 assert(html.includes('deleteScenario('),'deletion still available');
-assert(html.includes('<details'),'rare settings are disclosed');
+    assert(html.includes('>Удалить</button>'),'the third scenario action is visible and named');
+    assert(!html.includes('aria-label="Другие действия со сценарием"'),'no unlabeled chevron hides deletion');
 assert(!html.includes('Repeated description'),'template does not repeat the list description');
 assert(!html.includes('scToSchedule('),'schedule action belongs in schedule tab');
 assert.equal(vm.runInContext('scTemplateInfo({params:{}})',ctx),'','no empty settings panel');
