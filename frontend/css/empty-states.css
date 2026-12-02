@@ -21,6 +21,20 @@
 #view-scen.sc-empty > .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 #view-scen.sc-empty > .split > .pad-box { display: none; }
 #view-scen.sc-empty #scList { border-right: 0; flex: 1; width: 100%; }
+#view-scen.sc-empty #btnScenRecord { display: none; }
+#view-scen.sc-empty .start-actions button.primary {
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--accent);
+    font-weight: 500;
+}
+#view-scen.sc-empty .start-actions button.primary:hover:not(:disabled) {
+    background: transparent;
+    border: 0;
+    text-decoration: underline;
+}
 #view-accounts.acc-empty #accList { display: block; }
 #view-fleet.fleet-empty #fleetEmpty { display: block; }
 #view-deviations.dvn-empty #deviationFilters { display: none; }

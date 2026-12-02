@@ -7,6 +7,26 @@ from _node import require_node
 JS = Path(__file__).resolve().parents[2] / "frontend" / "js" / "schedule.js"
 
 
+def test_card_reads_from_name_to_next_run_then_timing_and_keeps_actions_accessible():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const c={esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
+ t:k=>k,declOfNum:()=> 'раз',S:{scheduleTimezone:'MSK'},document:{querySelectorAll:()=>[]}};
+c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+const card=c.schCardHtml({id:'s',name:'Утро',scenario_name:'Демо',scenario_missing:false,
+ enabled:true,next_at:100,next_label:'10:00',window:{from:'09:00',to:'12:00'},days:[0,1,2,3,4],
+ target:{kind:'all'},runs_per_day:1});
+assert(card.indexOf('Утро') < card.indexOf('sch-next'));
+assert(card.indexOf('sch-next') < card.indexOf('sch-timing'));
+assert(card.includes('aria-label="Расписание «Утро»"'));
+assert(card.includes('aria-expanded="false"') && card.includes('aria-controls="schPlan-s"'));
+assert(card.includes('План и настройки'));
+assert(card.includes("schEdit('s')") && card.includes("schDelete('s', this)"));
+"""
+    result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_overview_uses_real_enabled_times_and_paused_edit_has_no_side_effect():
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');

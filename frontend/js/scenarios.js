@@ -104,7 +104,7 @@ function scRenderList() {
             image: 'assets/illustrations/farm-ready.png', eyebrow: 'Первый сценарий',
             title: t('scen.empty_title'),
             text: t('scen.empty_hint'),
-            actions: [{label: 'Выбрать готовый', onClick: "showView('gallery')"}, {label: t('scen.create'), onClick: 'scenarioCreateOpen()'}],
+            actions: [{label: 'Посмотреть готовые сценарии →', onClick: "showView('gallery')"}],
             options: [
                 {title: 'Описать задачу ИИ', text: 'Помощник составит черновик шагов для вашей задачи.', onClick: 'aiOpen()'},
                 {title: 'Записать на телефоне', text: 'Покажите действия один раз и сохраните их как сценарий.', onClick: "scenarioCreateChoose('record')"},

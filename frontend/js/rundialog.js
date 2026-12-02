@@ -272,8 +272,13 @@ function rdFlowSummary() {
     const box = $('rdFlowSummary');
     if (!RD.flow || !box) return;
     const scenario = rdScenario();
+    const targetCount = rdTargets().length;
+    const tested = $('rdScen')?._rdTested;
     setHTML(box, `<strong>${esc(scenario?.name || '')}</strong><span>${esc(t('runflow.summary', {
-        n: rdTargets().length, repeat: $('rdRepeat')?.value || 1}))}</span>${RD.parameterSetReview ? `<p class="rd-err" role="status">${esc(t('runflow.preset_review'))}</p>` : ''}`);
+        n: targetCount, repeat: $('rdRepeat')?.value || 1}))}</span>
+        ${tested ? `<p class="rd-flow-proof">Версия сценария проверена на одном телефоне.${targetCount > 1
+            ? ' Результат для всего выбранного состава ещё не подтверждён.' : ''}</p>` : ''}
+        ${RD.parameterSetReview ? `<p class="rd-err" role="status">${esc(t('runflow.preset_review'))}</p>` : ''}`);
 }
 
 function openRunDialog(opts) {

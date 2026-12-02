@@ -9,6 +9,49 @@ const JOB_FILTER = {query: '', status: ''};
 const JOB_PENDING = new Set();
 let jobsRequest = 0;
 let jobReplayState = {job: null, seq: 0, busy: false, data: null, error: ''};
+let jobLocalAiState = {job: null, busy: false, result: null, error: ''};
+
+function jobLocalAiHtml(job) {
+    if (job.status !== 'failed' || (job.timeline || []).some(step => step.private_screen)
+        || ['account_screen_check', 'operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return '';
+    const state = jobLocalAiState.job === job.id ? jobLocalAiState : {};
+    const result = state.result;
+    return `<section class="job-local-ai"><button type="button" class="sm" onclick="jobLocalAiAnalyze('${esc(job.id)}')"${state.busy ? ' disabled' : ''}>
+      ${state.busy ? 'Разбираю…' : result ? 'Повторить ИИ-разбор' : 'Разобрать с локальным ИИ'}</button>
+      <p class="dim">Журнал и шаги отправятся только в Ollama на этом компьютере. Снимки не отправляются.</p>
+      ${state.error ? `<p role="alert" class="bad">${esc(state.error)}</p>` : ''}
+      ${result ? `<div class="job-local-ai-result"><b>Подсказки ИИ · требуют проверки</b>
+        ${(result.observations || []).filter(o => o.basis !== 'confirmed').slice(0, 3).map(o => `<p>${esc(o.text)}</p>`).join('')}
+        ${(result.suggestions || []).slice(0, 3).map(o => `<p>${esc(o.title)} · ${esc(o.why)}</p>`).join('')}
+        ${!(result.observations || []).some(o => o.basis !== 'confirmed') && !(result.suggestions || []).length
+            ? '<p>ИИ не предложил дополнительных объяснений. Проверьте сохранённые факты запуска.</p>' : ''}
+        <small>Подтверждённые факты смотрите в ходе запуска. ИИ не менял сценарий и не повторял действие.</small></div>` : ''}</section>`;
+}
+
+async function jobLocalAiAnalyze(id) {
+    if (S.job !== id || jobLocalAiState.busy) return;
+    jobLocalAiState = {job: id, busy: true, result: null, error: ''};
+    const request = jobLocalAiState;
+    if (jobStepView.data?.id === id) paintJobSteps(jobStepView.data);
+    try {
+        const settings = await api('/api/vlm');
+        if (S.job !== id || jobLocalAiState !== request) return;
+        if (!(settings.enabled && settings.url === 'http://127.0.0.1:11434/v1' && settings.model)) {
+            jobLocalAiState.error = 'Подключите локальную Ollama в настройках ИИ.';
+            if (typeof aiSettings === 'function') aiSettings();
+            return;
+        }
+        const result = await api(`/api/jobs/${encodeURIComponent(id)}/local-ai-analysis`, {method: 'POST'});
+        if (S.job === id && jobLocalAiState === request) jobLocalAiState.result = result;
+    } catch (error) {
+        if (S.job === id && jobLocalAiState === request) jobLocalAiState.error = String(error.message || error);
+    } finally {
+        if (S.job === id && jobLocalAiState === request) {
+            jobLocalAiState.busy = false;
+            if (jobStepView.data?.id === id) paintJobSteps(jobStepView.data);
+        }
+    }
+}
 
 function jobReplayReset() {
     jobReplayState = {job: null, seq: jobReplayState.seq + 1, busy: false, data: null, error: ''};
@@ -31,9 +74,9 @@ function jobReplayHtml(id) {
         ? `<p class="job-replay-step">${esc(t('jobs.replay_step', {n:data.step.index + 1, label:data.step.label || ''}))}</p>` : '';
     const meaning = data.step && data.step.kind === 'wait_gone' ? t('jobs.replay_disappearance')
         : data.step && ['wait', 'expect'].includes(data.step.kind) ? t('jobs.replay_presence') : '';
-    return `<section class="job-replay-result" aria-live="polite"><details><summary><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> ${esc(title)}</summary>
-      ${data.message ? `<p>${esc(data.message)}</p>` : ''}${step}<p>Разбор сохранённого экрана. Телефон не изменён.</p><p>${esc(t('jobs.replay_snapshot'))}</p>${meaning ? `<p>${esc(meaning)}</p>` : ''}
-      ${rows ? `<ul>${rows}</ul><p class="job-replay-limit">${esc(t('jobs.replay_limits'))}</p>` : ''}</details></section>`;
+    return `<section class="job-replay-result" aria-live="polite"><p class="job-replay-title"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> ${esc(title)}</p>
+      ${data.message ? `<p>${esc(data.message)}</p>` : ''}${step}<p>${esc(t('jobs.replay_snapshot'))}</p>${meaning ? `<p>${esc(meaning)}</p>` : ''}
+      ${rows ? `<details><summary>Проверенные селекторы</summary><ul>${rows}</ul><p class="job-replay-limit">${esc(t('jobs.replay_limits'))}</p></details>` : ''}</section>`;
 }
 
 function jobDiagnosticsVisibility(panel) {
@@ -516,8 +559,8 @@ function rerunFailedButton(batch, jobs) {
     /* Пока решается пробный запуск, у полосы проверки свои кнопки. */
     const trial = (jobs || []).map(j => j.trial).find(Boolean);
     if (!batch || !plan || (window.rdTrialPending && rdTrialPending(trial))) return '';
-    return `<button class="sm rg-retry" title="Запустить весь сценарий заново на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
-      <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Сценарий заново · ${plan.serials.length} тел.</button>`;
+    return `<button class="sm rg-retry" title="Повторить весь сценарий только на телефонах со сбоем" onclick="event.stopPropagation();rerunFailed('${esc(batch)}')">
+      <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Повторить сценарий · ${plan.serials.length} тел. со сбоем</button>`;
 }
 
 /* Через окно запуска, а не напрямую: сводка готовности покажет, если
@@ -1034,8 +1077,9 @@ function jobVisualStepsHtml(job) {
         ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>`
         : jobStepEvidenceHtml(job, selectedStep, selectedLabel);
     const technical = job.status === 'failed' ? jobErrorDetails(job) : '';
-    const diagnosticContent = secondaryRepair + comparison + replay + technical;
-    const hasDiagnostics = secondaryRepair || technical || (comparison && jobComparisonHtml(job.id)) || (replay && jobReplayHtml(job.id));
+    const localAi = jobLocalAiHtml(job);
+    const diagnosticContent = secondaryRepair + comparison + replay + localAi + technical;
+    const hasDiagnostics = secondaryRepair || technical || localAi || (comparison && jobComparisonHtml(job.id)) || (replay && jobReplayHtml(job.id));
     const diagnosticError = (jobComparisonState.job === job.id && jobComparisonState.error)
         || (jobReplayState.job === job.id && jobReplayState.error);
     const diagnostics = diagnosticContent
@@ -1224,6 +1268,7 @@ async function refreshJobLog() {
 function resetJobView() {
     jobComparisonReset();
     jobReplayReset();
+    jobLocalAiState = {job: null, busy: false, result: null, error: ''};
     jobStepView = {job: null, index: null, manual: false, data: null};
     S.job = null;
     if ($('jobSummary')) { $('jobSummary').hidden = true; setHTML($('jobSummary'), ''); }

@@ -820,13 +820,11 @@ function aiStage1() {
 function aiExpectedEditor() {
     const form = aiExpectedForm(), error = aiExpectedError(form);
     return `<section class="ai-expected" aria-labelledby="aiExpectedTitle">
-      <div class="ai-expected-title"><h3 id="aiExpectedTitle">${esc(t('ai.expected_title'))}</h3><span class="ai-note">${esc(t('ai.expected_optional'))}</span></div>
+      <h3 id="aiExpectedTitle">${esc(t('ai.expected_title'))}</h3>
       <p class="ai-note" id="aiExpectedHint">${esc(t('ai.expected_hint'))}</p>
-      <div class="ai-expected-fields">
-        <label>${esc(t('ai.expected_text'))}<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
-        <label>${esc(t('ai.expected_app'))}<input data-in="expectedApp" value="${esc(form.package)}" placeholder="com.example.app" autocomplete="off" spellcheck="false" aria-invalid="${!!error}" aria-describedby="aiExpectedAppHint${error ? ' aiExpectedError' : ''}"></label>
-      </div>
-      <p class="ai-note" id="aiExpectedAppHint">${esc(t('ai.expected_app_hint'))}</p>
+      <label>${esc(t('ai.expected_text'))}<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
+      ${form.text.trim() ? `<label>${esc(t('ai.expected_app'))}<input data-in="expectedApp" value="${esc(form.package)}" placeholder="com.example.app" autocomplete="off" spellcheck="false" aria-invalid="${!!error}" aria-describedby="aiExpectedAppHint${error ? ' aiExpectedError' : ''}"></label>
+      <p class="ai-note" id="aiExpectedAppHint">${esc(t('ai.expected_app_hint'))}</p>` : ''}
       ${error ? `<p class="ai-msg" data-kind="bad" role="alert" id="aiExpectedError">${esc(error)}</p>` : ''}
     </section>`;
 }
@@ -834,7 +832,7 @@ function aiExpectedEditor() {
 function aiExpectedSummary() {
     const error = aiExpectedError(), expected = aiExpectedRead(W.steps);
     if (error) return aiErr(error);
-    if (!expected) return '';
+    if (!expected) return aiFarmReadiness().ready ? '' : `<p class="ai-note">${esc(t('ai.expected_unverified_hint'))}</p>`;
     const status = aiExpectedStatus(W.run);
     return `<section class="ai-expected-summary" aria-label="${esc(t('ai.expected_title'))}">
       <h3>${esc(t('ai.expected_title'))}</h3><p>${esc(t('ai.expected_step', {text: expected.text}))}</p>

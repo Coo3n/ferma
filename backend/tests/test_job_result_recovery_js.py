@@ -14,9 +14,11 @@ const ctx={document:{},S:{job:'aaaaaa',deviations:[{job_id:'aaaaaa',kind:'fail'}
  setHTML:(n,h)=>n.innerHTML=h,setText:(n,h)=>n.textContent=h,
  deviationRepairButton:()=>'<button class="sm accent" onclick="repair()">Repair</button>'};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
-const job={id:'aaaaaa',scenario_name:'Demo',scenario_key:'demo',status:'failed',step_index:1,
+const job={id:'aaaaaa',serial:'phone',scenario_name:'Demo',scenario_key:'demo',status:'failed',step_index:1,
  error_info:{kind:'not_found'},artifacts:['99_failure.jpg','failure_hierarchy.xml','failure_size.json'],
  timeline:[{i:0,status:'ok',label:'Open'},{i:1,status:'failed',label:'Continue',shot:'99_failure.jpg'}]};
+const retry=ctx.rerunFailedButton('batch',[job,{status:'passed',serial:'other'}]);
+assert(retry.includes('Повторить сценарий · 1 тел. со сбоем'),'repeat scope is visible in the action');
 let html=ctx.jobVisualStepsHtml(job);
 const repair=html.indexOf('onclick="repair()"'),evidence=html.indexOf('id="job-step-evidence-1"');
 assert(repair>html.indexOf('class="jerr') && repair<evidence,'cause and recovery precede evidence');
@@ -63,6 +65,7 @@ ctx.jobReplayPaint('aaaaaa');assert(group.open,'async replay errors reveal their
 
 vm.runInContext("jobReplayState={job:'aaaaaa',data:{state:'absent',step:{index:1,label:'Continue'},checks:[{label:'secret-selector',matches:0}]}}",ctx);
 html=ctx.jobReplayHtml('aaaaaa');
+assert(html.indexOf('jobs.replay_absent')<html.indexOf('<details>'),'screen finding appears without another disclosure');
 assert(html.indexOf('<details>')<html.indexOf('secret-selector'),'selector analysis starts collapsed');
 assert(!/<details[^>]* open/.test(html));
 ctx.jobStatusWord=s=>s;ctx.api=async()=>job;ctx.syncJobLive=()=>{};ctx.paintJobSteps=()=>{};ctx.jobReplaySync=()=>{};ctx.jobComparisonSync=()=>{};

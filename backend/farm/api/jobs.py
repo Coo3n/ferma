@@ -275,6 +275,51 @@ def failure_analysis(job_id: str):
         raise HTTPException(e.status, str(e)) from None
 
 
+@router.post('/{job_id}/local-ai-analysis')
+def local_ai_failure_analysis(job_id: str):
+    """Explicit text-only review by Ollama on this computer; no device actions."""
+    from ..localmodel.ollama import V1_URL
+    from ..vlm import analyze as model_analyze, review, safety, settings
+    if not JOB_ID_RE.fullmatch(job_id):
+        raise HTTPException(400, 'Недопустимый идентификатор запуска.')
+    cfg = settings.get()
+    if not (cfg.enabled and cfg.url == V1_URL and cfg.model and not cfg.key):
+        raise HTTPException(409, 'Для разбора подключите локальную Ollama.')
+    job = runner.get(job_id)
+    if job is None or job.status != 'failed':
+        raise HTTPException(409, 'Разбор доступен для завершившегося сбоя из журнала.')
+    if (getattr(job, 'failure_kind', '') in {'account_screen_check', 'operation_uncertain', 'operation_unavailable'}
+            or any(t.get('private_screen') for t in job.timeline)):
+        raise HTTPException(409, 'Этот запуск содержит защищённые данные; ИИ-разбор отключён.')
+    scenario = getattr(job, '_scenario', None)
+    recipe = getattr(scenario, 'execution_recipe', None)
+    if not isinstance(recipe, dict) or not isinstance(recipe.get('steps'), list):
+        raise HTTPException(409, 'Принятая версия сценария недоступна.')
+    path = Path(config.ARTIFACTS_DIR) / job_id / 'report.json'
+    if path.is_symlink() or path.parent.is_symlink():
+        raise HTTPException(409, 'Сохранённый отчёт недоступен.')
+    try:
+        report = json.loads(path.read_text('utf-8'))
+    except (OSError, ValueError):
+        raise HTTPException(409, 'Сохранённый отчёт недоступен.') from None
+    if (report.get('job') != job_id
+            or report.get('execution_revision') != getattr(scenario, 'execution_revision', '')
+            or report.get('execution_bundle_revision') != getattr(scenario, 'execution_bundle_revision', '')
+            or recipe.get('code_sha256') != getattr(scenario, 'sha256', None)):
+        raise HTTPException(409, 'Версия отчёта и сценария не совпадает.')
+    steps = recipe['steps']
+    if safety.secret_goal(json.dumps(steps, ensure_ascii=False),
+                          json.dumps(report.get('steps', []), ensure_ascii=False), job.error):
+        raise HTTPException(409, 'В запуске могут быть данные входа; ИИ-разбор отключён.')
+    try:
+        result = model_analyze.run(steps, report, {}, job.error,
+                                   timeline=[dict(t) for t in job.timeline], status=job.status, cfg=cfg)
+    except review.ModelReplyError as exc:
+        raise HTTPException(502, str(exc)) from None
+    result['suggestions'] = [{**item, 'fix': None} for item in result['suggestions']]
+    return result
+
+
 @router.get('/{job_id}/failure-comparison')
 def failure_comparison(job_id: str):
     from itertools import islice

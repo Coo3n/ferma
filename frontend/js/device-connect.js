@@ -218,13 +218,15 @@ function dcRender() {
         <input id="dcLabel" value="${esc(DC.label)}" maxlength="80" autocomplete="off" oninput="dcInput('label',this.value)" ${DC.busy ? 'disabled' : ''}>
         <div class="dc-actions"><button type="submit" class="primary" ${DC.busy ? 'disabled' : ''}>${esc(dcIsRetry() ? t('connect.retry') : t('connect.submit'))}</button>
           ${DC.address.trim() ? `<button type="button" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.check_state'))}</button>` : ''}</div>
-      </form>`) : `<div class="dc-usb-guide"><img class="dc-usb-illustration" src="assets/illustrations/farm-connect.png" alt="" width="104" height="104">
+      </form>`) : `<p class="dc-usb-intro">${esc(t('connect.usb_intro'))}</p>
+        <div class="dc-usb-guide"><img class="dc-usb-illustration" src="assets/illustrations/farm-connect.png" alt="" width="220" height="220">
         <ol class="dc-instructions" role="list">
           <li><span class="dc-step-number" aria-hidden="true">1</span><div><b>${esc(t('connect.usb_cable_title'))}</b><p>${esc(t('connect.usb_cable'))}</p></div></li>
           <li><span class="dc-step-number" aria-hidden="true">2</span><div><b>${esc(t('connect.usb_debug_title'))}</b><p>${esc(t('connect.usb_debug'))}</p></div></li>
           <li><span class="dc-step-number" aria-hidden="true">3</span><div><b>${esc(t('connect.usb_allow_title'))}</b><p>${esc(t('connect.usb_allow'))}</p></div></li>
         </ol></div>
-        <div class="dc-actions dc-usb-actions"><button type="button" id="dcScanButton" class="primary" onclick="dcScan()" title="${esc(t('connect.all_devices'))}" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.scan'))}</button></div>`}
+        <div class="dc-usb-check"><p class="dc-note">${esc(t('connect.all_devices'))}</p>
+          <div class="dc-actions"><button type="button" id="dcScanButton" class="primary" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.scan'))}</button></div></div>`}
       <div class="dc-results" aria-busy="${DC.busy}">${dcResultHtml()}</div>`;
     if (focusId) {
         const el = $(focusId);

@@ -8,10 +8,11 @@ JS = Path(__file__).resolve().parents[2] / "frontend" / "js" / "ai-wizard.js"
 
 SCRIPT = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
-const ctx = {t: key => key};
+const ctx = {t: key => key, esc: value => String(value)};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + `;this.f={aiApplyFix,aiFindingValid,
-  aiShiftFindings,aiAccept,aiRunBadge,aiGroupObs,aiProgress,aiVisionText,aiRiskyText,aiStepLabel,aiIsActive}`, ctx);
+  aiShiftFindings,aiAccept,aiRunBadge,aiGroupObs,aiProgress,aiVisionText,aiRiskyText,aiStepLabel,aiIsActive,
+  aiExpectedEditor,aiExpectedSummary,W}`, ctx);
 const f = ctx.f;
 const J = x => JSON.parse(JSON.stringify(x));
 const S = (...k) => k.map(kind => ({kind, args: {}}));
@@ -102,6 +103,19 @@ assert.deepStrictEqual(J(f.aiRiskyText([{index: 2, reason: 'оплата'}])), [
 assert.ok(f.aiIsActive('running') && f.aiIsActive('held') && !f.aiIsActive('passed') && !f.aiIsActive('failed'));
 assert.strictEqual(f.aiStepLabel({kind: 'type', args: {text: 'привет'}}), 'Ввести текст «привет»');
 assert.strictEqual(f.aiStepLabel({kind: 'zzz', args: {}}), 'zzz');
+
+// Пустое условие не просит новичка вводить технический идентификатор приложения.
+f.W.steps = [{kind: 'key', args: {name: 'home'}}];
+f.W.expectedForm = {text: '', package: 'com.example.app'};
+f.W.run = null;
+assert.ok(f.aiExpectedEditor().includes('data-in="expectedText"'));
+assert.ok(!f.aiExpectedEditor().includes('data-in="expectedApp"'));
+assert.ok(f.aiExpectedSummary().includes('ai.expected_unverified_hint'));
+f.W.expectedForm.text = 'Готово';
+assert.ok(f.aiExpectedEditor().includes('data-in="expectedApp"'));
+f.W.steps.push({kind: 'wait', args: {timeout: 20, on_fail: 'fail'},
+  any: ['text="Готово", packageName="com.example.app"']});
+assert.ok(f.aiExpectedSummary().includes('ai.expected_pending'));
 """
 
 

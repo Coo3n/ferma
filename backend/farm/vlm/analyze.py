@@ -38,8 +38,8 @@ def _useful(text: str) -> bool:
 
 @purpose("analyze")
 def run(steps: list, report: dict, shots: dict, job_error: str, timeline: list | None = None,
-        status: str = "") -> dict:
-    cfg = settings.get()
+        status: str = "", cfg: settings.Settings | None = None) -> dict:
+    cfg = cfg or settings.get()
     rep_steps = [{k: s.get(k) for k in ("i", "label", "status", "secs", "n")}
                  for s in (report.get("steps") or [])][:80]
     use_images = cfg.vision == "yes" and bool(shots)
@@ -59,7 +59,7 @@ def run(steps: list, report: dict, shots: dict, job_error: str, timeline: list |
               + "\nError: " + (job_error or "none"))
     images = list(shots.values())[-MAX_SHOTS:] if use_images else None
     try:
-        reply = client.chat([{"role": "user", "content": prompt}], images=images, max_tokens=2000)
+        reply = client.chat([{"role": "user", "content": prompt}], cfg=cfg, images=images, max_tokens=2000)
     except client.VlmError as e:
         raise review.ModelReplyError(f"нейросеть не ответила: {e}")
     data = review.parse_json(reply)

@@ -147,26 +147,26 @@ function schCardHtml(s) {
         ? t('schedule.missing_hint') : t('schedule.no_phones_hint');
     const runs = `${s.runs_per_day} ${declOfNum(s.runs_per_day, ['раз', 'раза', 'раз'])}`;
     return `<article class="sch-card" data-id="${esc(s.id)}" data-state="${s.scenario_missing ? 'attention' : s.enabled ? 'enabled' : 'paused'}">
-      <div class="sch-timing"><span class="sch-window" title="${esc(schTimezoneLabel())}">${esc(s.window.from)}–${esc(s.window.to)}</span><span>${schDaysText(s.days)}</span></div>
       <div class="sch-head">
         <div class="sch-title">
           <b>${esc(s.name)}</b>
           <span class="dim">${esc(s.scenario_name)}${s.scenario_missing ? ' <em class="sch-bad">— сценарий удалён</em>' : ''}</span>
         </div>
-        <p class="sch-meta"><span>${schTargetText(s.target)}</span><span aria-hidden="true">·</span><span title="${esc(t('schedule.per_phone'))}">${runs}/день на телефон</span></p>
+        <p class="sch-meta"><span>${schTargetText(s.target)}</span><span aria-hidden="true">·</span><span title="${esc(t('schedule.per_phone'))}">${runs} в день на телефон</span></p>
       </div>
       ${s.enabled || s.scenario_missing ? `<div class="sch-next${hasNext ? '' : ' dim'}${s.scenario_missing ? ' sch-needs-attention' : ''}">
         ${hasNext ? `<span>${esc(t('schedule.next_run'))}</span><b class="sch-when" data-at="${esc(s.next_at)}" data-label="${esc(s.next_label || '')}"></b>${s.next_label ? '<small class="sch-date"></small>' : ''}`
             : `<b>${esc(next)}</b><small>${esc(hint)}</small>`}
       </div>` : ''}
+      <div class="sch-timing"><span class="sch-window" title="${esc(schTimezoneLabel())}">${esc(s.window.from)}–${esc(s.window.to)}</span><span>${schDaysText(s.days)}</span></div>
       <div class="sch-acts">
         <label class="sch-toggle" title="${s.enabled ? 'Выключить расписание' : 'Включить расписание'}">
           <span class="sch-switch"><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="schToggle('${esc(s.id)}', this)"
-                 aria-label="Расписание «${esc(s.name)}» включено"><span></span></span>
+                 aria-label="Расписание «${esc(s.name)}»"><span></span></span>
           <span>${esc(s.enabled ? t('schedule.enabled') : t('schedule.disabled'))}</span></label>
         <button class="sm" onclick="schTogglePlan('${esc(s.id)}')" aria-expanded="${open}" aria-controls="schPlan-${esc(s.id)}">
           <svg class="ic" aria-hidden="true"><use href="#i-${open ? 'up' : 'down'}"/></svg>
-          Подробнее</button>
+          План и настройки</button>
       </div>
       <div class="sch-plan" id="schPlan-${esc(s.id)}"${open ? '' : ' hidden'}><div class="sch-detail-actions"><button class="sm" onclick="schEdit('${esc(s.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить расписание</button><button class="sm danger" onclick="schDelete('${esc(s.id)}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить расписание</span></button></div><div id="schPlanContent-${esc(s.id)}">${open ? (SCH.plans[s.id] ? schPlanHtml(SCH.plans[s.id], s.id) : '<div class="skel-list" aria-busy="true"><span class="sk sk-line" style="--w:70%"></span><span class="sk sk-line" style="--w:55%"></span><span class="sk sk-line" style="--w:62%"></span></div>') : ''}</div></div>
     </article>`;
@@ -343,13 +343,12 @@ function schEdit(id, scenarioKey) {
             `<label class="sch-phone-choice"><input type="checkbox" value="${esc(d.serial)}"${sel.has(d.serial) ? ' checked' : ''}><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span><b>${esc(d.name || d.serial)}</b><small>${d.online ? 'В сети' : 'Не в сети'}${d.group ? ` · ${esc(d.group)}` : ''}</small></span></label>`).join('')
             || '<span class="dim">телефонов не видно</span>'}</div>
       </div></section>
-      <section class="sch-form-section sch-form-timing"><h3>Когда запускать</h3>
+      <section class="sch-form-section sch-form-timing"><div class="sch-form-timing-head"><h3>Когда запускать</h3><span class="sch-hint dim" id="schTimezone">${esc(schTimezoneLabel())}</span></div>
       <div class="bulk-row">Дни
         <div class="sch-days" id="schDays" tabindex="-1" role="group" aria-label="Дни недели">${SCH_DAYS.map((w, i) =>
             `<button type="button" class="sm${cur.days.includes(i) ? ' on' : ''}" aria-pressed="${cur.days.includes(i)}"
                      data-day="${i}" onclick="schDay(this)">${w}</button>`).join('')}</div>
       </div>
-      <p class="sch-hint dim" id="schTimezone">${esc(schTimezoneLabel())}</p>
       <div class="sch-inline">
         <label class="bulk-row">С <input type="time" id="schFrom" value="${esc(cur.window.from)}"></label>
         <label class="bulk-row">До <input type="time" id="schTo" value="${esc(cur.window.to)}"></label>

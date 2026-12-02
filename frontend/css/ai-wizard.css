@@ -94,12 +94,8 @@
 .ai-acts button { min-width: 32px; }
 
 .ai-expected { display: grid; gap: var(--s2); border-top: 1px solid var(--panel3); padding-top: var(--s4); }
-.ai-expected-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2); }
-.ai-expected-fields { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s3); }
-.ai-expected-fields label, .ai-expected-fields input { min-width: 0; }
 .ai-expected-summary { display: grid; gap: var(--s2); padding: var(--s3); background: var(--well); border-radius: var(--r2); overflow-wrap: anywhere; }
 .ai-expected-summary .ai-msg { padding: 0; background: transparent; }
-@container (max-width: 600px) { .ai-expected-fields { grid-template-columns: minmax(0, 1fr); } }
 
 .ai-finds { display: grid; gap: var(--s3); }
 .ai-find { background: var(--well); border-radius: var(--r2); padding: var(--s3); display: grid; gap: var(--s2); }

@@ -64,25 +64,22 @@ function compatibilityRowHtml(row, index) {
     const versionReview = compatibilityVersionReviewHtml(row);
     const canMeasure = !!(CM.package || row.environment?.combinations?.[0]?.package);
     const extra = profileHtml || environment || versionReview || error || canMeasure;
-    return `<article class="cm-device-row" role="listitem"><details class="cm-device-details"${CM.expandedRows.has(row.serial) ? ' open' : ''} ontoggle="compatibilityRememberDetails(${index},this.open)"><summary>
+    return `<article class="cm-device-row" role="listitem"><div class="cm-device-main">
       <span class="cm-device-link">
         <span class="cm-device-icon" aria-hidden="true"><svg class="ic"><use href="#i-phone"/></svg></span>
         <span><span class="cm-device-name">${esc(row.name)}</span><span class="cm-note">${row.online ? 'В сети' : 'Не в сети'}</span></span>
       </span>
       <span class="cm-result"><strong class="cm-status" data-tone="${state[1]}">${state[0]}</strong>
         ${row.evidence ? `<span class="cm-note">${esc(compatibilityDate(row.evidence.finished_at, true))}</span>` : ''}
-      </span><svg class="ic chev cm-chevron" aria-hidden="true"><use href="#i-down"/></svg>
-      </summary><div class="cm-device-data">
-        <div class="cm-row-actions"><button type="button" class="sm primary cm-check" onclick="compatibilityRun(${index})"${row.online ? '' : ' disabled title="Подключите устройство для проверки"'}><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Проверить сценарий</button></div>
-        <p class="cm-note">${!row.online ? 'Подключите телефон, чтобы запустить проверку.' : row.evidence ? row.tested_current ? 'Сохранённый результат текущей версии сценария: ' + (CM_STATES[row.state]?.[0] || 'недостаточно данных') + '.' : 'Результат предыдущей или неизвестной версии. Проверьте сценарий заново.' : 'Проверка покажет, выполняется ли сценарий на этом телефоне.'}</p>
-        ${row.app_version_review?.state === 'changed' ? versionReview : ''}
-        ${error ? `<p class="cm-note cm-measure-error" role="alert">${errorText} · ${esc(compatibilityDate(error.checked_at))}</p>` : ''}
-        ${extra ? `<details class="cm-diagnostics"><summary>Данные устройства и замеры</summary><div class="cm-diagnostics-body">
+      </span><button type="button" class="sm cm-check" aria-label="${esc(t('cm.check_phone', {name: row.name}))}" onclick="compatibilityRun(${index})"${row.online ? '' : ` disabled title="${esc(t('cm.connect_hint'))}"`}>${esc(t('cm.check'))}</button></div>
+      ${row.app_version_review?.state === 'changed' ? versionReview : ''}
+      ${!row.online ? `<p class="cm-note cm-row-message">${esc(t('cm.connect_hint'))}</p>` : row.evidence && !row.tested_current ? `<p class="cm-note cm-row-message">${esc(t('cm.old_result'))}</p>` : ''}
+      ${error ? `<p class="cm-note cm-measure-error cm-row-message" role="alert">${errorText} · ${esc(compatibilityDate(error.checked_at))}</p>` : ''}
+      ${extra ? `<details class="cm-diagnostics"><summary>Данные устройства и замеры</summary><div class="cm-diagnostics-body cm-device-data">
           ${row.app_version_review?.state === 'changed' ? '' : versionReview}${environment}
           ${profileHtml ? `<div class="cm-profile"><h4>Системный профиль</h4>${profileHtml}</div>` : ''}
           <div class="cm-row-actions"><button type="button" class="sm" onclick="compatibilityMeasure(${index})"${row.online && !CM.measuring ? '' : ' disabled'}>${error ? 'Повторить замер' : 'Измерить среду'}</button><button type="button" class="sm ghost" onclick="compatibilityDevice(${index})">Об устройстве</button></div>
         </div></details>` : ''}
-      </div></details>
     </article>`;
 }
 

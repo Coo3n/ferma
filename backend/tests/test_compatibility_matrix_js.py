@@ -9,10 +9,12 @@ def test_matrix_filters_actions_and_stale_response():
     root = Path(__file__).resolve().parents[2]
     script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const strings=JSON.parse(fs.readFileSync(process.argv[1]+'/frontend/strings/ru.json','utf8'));
+const t=(key,vars={})=>(strings[key]||key).replace(/\{(\w+)\}/g,(_,name)=>String(vars[name]??''));
 const body={innerHTML:''},rows={innerHTML:''},count={textContent:''};
 let owner={dataset:{scenario:'a'},open:true,querySelector:s=>s==='[data-cm-body]'?body:null};
 const pending=[],opened=[];
-const c={Date,encodeURIComponent,esc:x=>String(x??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
+const c={Date,encodeURIComponent,t,esc:x=>String(x??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
 $:id=>id==='compatibilityMatrix'?owner:id==='cmRows'?rows:id==='cmCount'?count:null,
 api:url=>new Promise((resolve,reject)=>pending.push({url,resolve,reject})),
 openRunDialog:opts=>opened.push(opts),deviceInfo:serial=>opened.push(serial)};
@@ -35,8 +37,9 @@ const untested={serial:'new',name:'New phone',online:true,state:'untested',teste
 let compact=c.compatibilityRowHtml(untested,0);
 assert(compact.includes('Проверить сценарий'));
 assert.equal((compact.match(/<button /g)||[]).length,1,'no-result state has one useful next action');
-assert.equal((compact.match(/<details/g)||[]).length,1,'no empty diagnostic accordion inside the device row');
-assert.equal((compact.match(/<p /g)||[]).length,1,'no-result state has one short explanation');
+assert.equal((compact.match(/<details/g)||[]).length,0,'no-result row has no disclosure before its primary action');
+assert(compact.includes('cm-device-main'),'phone and action are presented together');
+assert(!compact.includes('Проверка покажет'),'the action does not need a duplicate explanation');
 assert(!compact.includes('Профиль ещё не измерен')&&!compact.includes('ещё не измерены'));
 assert(!c.compatibilityRowHtml({...untested,profile:{checked_at:100,values:{android:null,api:null,security_patch:null}}},0).includes('cm-diagnostics'),'all-unknown profile is not useful diagnostic content');
 compact=c.compatibilityRowHtml({...untested,online:false},0);
@@ -50,9 +53,9 @@ vm.runInContext("CM.package=''",c);
 (async()=>{
  assert.ok(c.compatibilityMatrixHtml('a').includes('Проверки на телефонах'));
  const warning=c.compatibilityRowHtml(updated,0);
- const summary=warning.split('</summary>')[0];
- assert.ok(summary.includes('Версия приложения изменилась'));
- assert.ok(!summary.includes('Чистый прогон'),'past success must not appear as current readiness');
+ const heading=warning.split('cm-device-data')[0];
+ assert.ok(heading.includes('Версия приложения изменилась'));
+ assert.ok(!heading.includes('Чистый прогон'),'past success must not appear as current readiness');
  assert.ok(warning.includes('Нужна повторная проверка'));
  assert.ok(warning.includes('v1 (10) → v2 (20)'));
  assert.ok(warning.includes('compatibilityRun(0)'),'reuse existing one-phone run dialog');
@@ -60,9 +63,10 @@ vm.runInContext("CM.package=''",c);
  assert.equal(c.compatibilityFilterRows([updated],'','clean').length,0);
  for (const state of ['same','unknown','stale']) {
    const unchanged={...updated,app_version_review:{state,apps:[{...updated.app_version_review.apps[0],state}]}};
-   assert.ok(!c.compatibilityRowHtml(unchanged,0).split('</summary>')[0].includes('Версия приложения изменилась'));
+   assert.ok(!c.compatibilityRowHtml(unchanged,0).split('cm-device-data')[0].includes('Версия приложения изменилась'));
  }
  const html=c.compatibilityRowHtml(row,0);
+ assert(html.includes('cm-device-main')&&html.includes('cm-diagnostics'),'measured data remains accessible after the primary action');
  assert.ok(html.includes('&lt;img'));
  assert.ok(!html.includes('<img'));
  assert.ok(!html.includes('Обновление безопасности'),'unknown profile fields do not add empty rows');

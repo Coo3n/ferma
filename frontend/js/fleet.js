@@ -229,8 +229,9 @@ function tileCreate(serial) {
       <span class="open"><svg class="ic"><use href="#i-expand"/></svg>Открыть</span>
     </div>
     <div class="cap">
-      <div class="top"><span class="dot"></span><span class="nm"></span><span class="os" hidden></span></div>
-      <div class="labels"><span class="accflag" hidden></span><div class="device-labels"></div></div>
+      <div class="top"><span class="nm"></span><span class="os" hidden></span></div>
+      <div class="health"><span class="state"><span class="dot"></span><span class="state-text"></span></span><span class="accflag" hidden></span></div>
+      <div class="labels"><div class="device-labels"></div></div>
       <div class="metrics tnum"></div>
       <div class="alert" hidden><svg class="ic"><use href="#i-alert"/></svg><span></span></div>
     </div>`;
@@ -315,6 +316,7 @@ function tileUpdate(el, device, ghost) {
 
     el.querySelector('.dot').className = 'dot ' + status;
     el.dataset.st = status;   // рамка и полоса состояния: норма тихая, исключения громкие
+    setText(el.querySelector('.state-text'), statusWord(device));
     tileName(el.querySelector('.nm'), device.name);
     el.removeAttribute('title');
     delete el.dataset.tip;
@@ -437,10 +439,10 @@ function tileLabels(box, device) {
     const tags = device.tags || [];
     if (tags.length) {
         bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${
-            tags.slice(0, 2).map(tg => `<span class="tagchip" role="button" tabindex="-1"
+            tags.slice(0, 1).map(tg => `<span class="tagchip" role="button" tabindex="-1"
                 title="${esc(t('fleet.pokazat_tolko_teg', {teg: tg}))}"
                 onclick="event.stopPropagation();fleetShowTag(this.textContent)">${esc(tg)}</span>`).join('')}${
-            tags.length > 2 ? `<span class="tagmore">+${tags.length - 2}</span>` : ''}</span>`);
+            tags.length > 1 ? `<span class="tagmore">+${tags.length - 1}</span>` : ''}</span>`);
     }
     const key = bits.join('');
     if (box.dataset.key === key) return;
@@ -453,8 +455,8 @@ function tileMetrics(box, device) {
         const key = 'sn:' + device.serial;
         if (box.dataset.key !== key) {
             box.dataset.key = key;
-            /* Серийный номер человеку ничего не говорит — только в подсказке. */
-            box.innerHTML = `<span class="m sn" title="${esc(device.serial)}">${esc(statusWord(device))}</span>`;
+            /* Состояние уже видно рядом с именем; слот метрик остаётся на месте. */
+            box.innerHTML = '';
         }
         return;
     }
@@ -525,7 +527,9 @@ function renderFleet() {
     if (!box) return;
     if (!S.devicesLoaded) return;   // ждём первый ответ фермы — см. pollDevices
     $('view-fleet')?.classList.toggle('fleet-empty', S.devices.length === 0);
-    $('fleetConnectBtn')?.classList.toggle('primary', S.devices.length === 0);
+    // В блоке первого запуска уже есть основная кнопка подключения.
+    const connectButton = $('fleetConnectBtn');
+    if (connectButton) connectButton.hidden = S.devices.length === 0 && !S.devicesError;
 
     /* Фокус внутри сетки переживает опрос: перестановка плитки
        (insertBefore) и пропажа телефона роняют фокус на body, и человек

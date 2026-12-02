@@ -51,8 +51,8 @@ assert(held.indexOf('held.skip_step')>heldMenu,'skip is secondary to direct reco
 assert(ctx.heldChoiceHtml({id:'h',held_kind:'miss'},{}).includes('held.skip_consequence'));
 nodes.jobArts={hidden:true,style:{}};
 ctx.renderArtifacts({id:'finished',status:'passed',artifacts:[]});
-assert.equal(nodes.jobArts.hidden,false,'report links must override original hidden attribute');
-assert(nodes.jobArts.innerHTML.includes('report.html'));
+assert.equal(nodes.jobArts.hidden,true,'empty files panel stays hidden');
+assert(ctx.reportLinks({id:'finished',status:'passed'}).includes('report.html'),'completed report stays available in the run heading');
 ctx.renderArtifacts({id:'unknown',status:'unknown',artifacts:[]});
 assert.equal(nodes.jobArts.hidden,true);
 ctx.S.jobs=[{id:'f',status:'failed',finished_at:Date.now()/1000,serial:'phone',error:'technical stack trace'}];

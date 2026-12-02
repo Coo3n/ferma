@@ -11,8 +11,8 @@ def reset(monkeypatch, tmp_path):
     j.clear()
     monkeypatch.setattr(j.runner, 'get', lambda key: None)
 
-def start():
-    return j.start(j.Start(variant='baseline', case='screen-result'))['id']
+def start(variant='baseline', case='screen-result'):
+    return j.start(j.Start(variant=variant, case=case))['id']
 
 def event(key, kind, **kw):
     return j.event(key, j.Event(event_id=str(uuid.uuid4()), kind=kind, **kw))
@@ -159,6 +159,41 @@ def test_repeated_recovery_receipt_keeps_one_submitted_job(monkeypatch):
     event(key, 'submitted', job_id='recovered')
     event(key, 'submitted', job_id='recovered')
     assert j.export()['summary'][0]['submitted_jobs'] == 1
+
+
+def test_case_report_separates_accepted_from_confirmed_and_counts_work(monkeypatch):
+    baseline = start(case='recover-run')
+    candidate = start(variant='candidate', case='recover-run')
+    start(case='screen-result')  # Another case must not dilute recover-run.
+    started = j._rows[baseline]['started_at']
+    jobs = {
+        'accepted': SimpleNamespace(created_at=started + 1, status='running',
+            finished_at=None, operator_actions=['retry'], error=None),
+        'proven': SimpleNamespace(created_at=started + 1, status='passed',
+            finished_at=started + 2, operator_actions=['inspect', 'resume'], error=None),
+    }
+    monkeypatch.setattr(j.runner, 'get', lambda key: jobs[key])
+    monkeypatch.setattr(j.expected_outcome, 'for_job', lambda job: {'state': 'confirmed'})
+    for _ in range(3):
+        event(baseline, 'click')
+    event(baseline, 'submitted', job_id='accepted')
+    for _ in range(2):
+        event(candidate, 'change')
+    event(candidate, 'submitted', job_id='proven')
+
+    report = j.export()
+    recover = {item['variant']: item for item in report['by_case'] if item['case'] == 'recover-run'}
+    assert recover['baseline']['started_journeys'] == 1
+    assert recover['baseline']['submitted_jobs'] == 1
+    assert recover['baseline']['confirmed_jobs'] == 0
+    assert recover['baseline']['confirmed_journeys'] == 0
+    assert recover['baseline']['received_actions'] == 3
+    assert recover['baseline']['runner_interventions'] == 1
+    assert recover['candidate']['confirmed_journeys'] == 1
+    assert recover['candidate']['confirmed_jobs'] == 1
+    assert recover['candidate']['received_actions'] == 2
+    assert recover['candidate']['runner_interventions'] == 2
+    assert report['summary'][0]['confirmed_journeys'] == 0
 
 
 def captured_journey(monkeypatch):

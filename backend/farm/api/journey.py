@@ -138,6 +138,20 @@ def refresh(row):
 def public(row):
     refresh(row)
     return {k:v for k,v in row.items() if k not in ('events', 'action_times', 'action_bounds')}
+
+def summarize(rows, variant):
+    selected = [r for r in rows if r['variant'] == variant and r.get('synthetic') is False]
+    jobs = [job for row in selected for job in row['jobs'].values()]
+    confirmed_journeys = sum(any(job.get('confirmed') for job in row['jobs'].values()) for row in selected)
+    interventions = sum(job.get('interventions', 0) for job in jobs)
+    return dict(variant=variant, started_journeys=len(selected), submitted_jobs=len(jobs),
+        confirmed_journeys=confirmed_journeys, unconfirmed_journeys=len(selected) - confirmed_journeys,
+        confirmed_jobs=sum(bool(job.get('confirmed')) for job in jobs),
+        failed_jobs=sum(job.get('status') == 'failed' for job in jobs),
+        unknown_or_pending_jobs=sum(not job.get('terminal') for job in jobs),
+        received_actions=sum(row['actions'] for row in selected),
+        runner_interventions=interventions, interventions=interventions)
+
 @router.post('/{key}/events')
 def event(key: str, body: Event):
     with _lock:
@@ -174,17 +188,12 @@ def export():
     with _lock:
         load()
         rows = [public(r) for r in _rows.values()]
-        summary = []
-        for variant in ('baseline', 'candidate'):
-            selected = [r for r in rows if r['variant'] == variant and r.get('synthetic') is False]
-            jobs = [j for r in selected for j in r['jobs'].values()]
-            summary.append(dict(variant=variant, started_journeys=len(selected), submitted_jobs=len(jobs),
-                confirmed_jobs=sum(bool(j.get('confirmed')) for j in jobs),
-                failed_jobs=sum(j.get('status') == 'failed' for j in jobs),
-                unknown_or_pending_jobs=sum(not j.get('terminal') for j in jobs),
-                interventions=sum(j.get('interventions', 0) for j in jobs)))
+        summary = [summarize(rows, variant) for variant in ('baseline', 'candidate')]
+        by_case = [dict(case=case, **summarize([row for row in rows if row['case'] == case], variant))
+            for case in ('screen-result', 'repeat-run', 'recover-run')
+            for variant in ('baseline', 'candidate')]
         save()
-        return {'schema':2, 'action_counts_scope':'received-events', 'scope':'screen-only', 'summary_scope':'real-device-only', 'storage':'local-bounded-json', 'rows':rows, 'summary':summary}
+        return {'schema':2, 'action_counts_scope':'received-events', 'scope':'screen-only', 'summary_scope':'real-device-only', 'storage':'local-bounded-json', 'rows':rows, 'summary':summary, 'by_case':by_case}
 @router.delete('')
 def clear():
     with _lock:
