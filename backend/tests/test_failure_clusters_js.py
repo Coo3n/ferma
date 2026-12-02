@@ -66,6 +66,7 @@ const ctx={window:{},S:{view:'deviations',job:null},Date,encodeURIComponent,
  $:id=>nodes[id],document:{querySelectorAll:selector=>selector==='.view'?[nodes['view-jobs'],nodes['view-deviations']]:[]},
  location:{hash:'#deviations'},history:{pushState:()=>{},replaceState:()=>{}},
  esc:v=>String(v??''),setHTML:(n,h)=>{if(n)n.innerHTML=h;},setText:(n,h)=>{if(n)n.textContent=h;},t:key=>key,
+ syncAreaNav:()=>{},
  toast:message=>{throw Error(message)},api:async url=>{requests.push(url);return url.endsWith('/failure-analysis')?{basis:'saved_snapshot',checks:[],state:'unknown'}:job;}};
 ctx.window=ctx;vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1]+'/jobs.js','utf8'),ctx);

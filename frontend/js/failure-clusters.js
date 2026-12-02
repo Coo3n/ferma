@@ -66,6 +66,11 @@ function failureClusterSelect(id) {
     failureClustersPaint();
 }
 
+function failureClusterNoun(n, one, few, many) {
+    const lastTwo = n % 100, last = n % 10;
+    return lastTwo >= 11 && lastTwo <= 14 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many;
+}
+
 function failureClustersPaint() {
     const state = FAILURE_CLUSTERS, box = $('failureClustersBody');
     const data = state.data;
@@ -84,30 +89,34 @@ function failureClustersPaint() {
       <option value="repeated"${state.mode === 'repeated' ? ' selected' : ''}>Повторяющиеся (${repeated.length})</option>
       <option value="all"${state.mode === 'all' ? ' selected' : ''}>Все случаи (${data.failed_count})</option></select></label>
       ${typeof repairRolloutResumeButton === 'function' ? repairRolloutResumeButton() : ''}</div>`;
-    const scope = `<details class="failure-clusters-method"><summary>Что вошло в разбор</summary><p class="failure-clusters-note">Проверены последние запуски: ${data.scanned}. ${data.truncated ? 'Более ранние запуски не вошли. ' : ''}
-      ${data.ungrouped_count ? `Без достаточных данных: ${data.ungrouped_count}; они показаны отдельно в «Все случаи».` : ''}</p></details>`;
+    const scope = `<p class="failure-clusters-scope">По последним ${data.scanned} запускам${data.truncated ? ' · более ранние не учтены' : ''}${data.ungrouped_count ? ` · без данных: ${data.ungrouped_count}` : ''}</p>`;
     if (!group) {
-        setHTML(box, filters + `<p>${state.mode === 'repeated' ? 'Подтверждённых повторяющихся сбоев пока нет.' : 'В этой части журнала нет упавших запусков.'}</p>` + scope);
+        setHTML(box, filters + `<div class="failure-clusters-empty"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><p>${state.mode === 'repeated' ? 'Повторяющихся сбоев пока нет' : 'Здесь нет упавших запусков'}</p></div>` + scope);
         return;
     }
     const rep = group.representative;
-    const selector = groups.length < 2 ? '' : `<label class="failure-clusters-select">Группа <select onchange="failureClusterSelect(this.value)">${groups.map(item =>
+    const selector = groups.length < 2 ? '' : `<label class="failure-clusters-select">Причина <select onchange="failureClusterSelect(this.value)">${groups.map(item =>
         `<option value="${esc(item.id)}"${item.id === group.id ? ' selected' : ''}>${esc(item.scenario_name)} — ${esc(item.error_title)} (${item.count})</option>`).join('')}</select></label>`;
     const shot = rep.shot ? `<img class="failure-cluster-shot" loading="lazy" alt="Сохранённый экран сбоя выбранного запуска"
       src="/api/jobs/${encodeURIComponent(rep.job_id)}/artifacts/${encodeURIComponent(rep.shot)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>Снимок больше недоступен</span>`
-        : '<div class="failure-no-shot"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><span>Нет снимка</span></div>';
-    setHTML(box, filters + selector + `<article class="failure-cluster-preview"><div>${shot}</div><div>
-      <h3>${esc(group.error_title)}</h3><div class="failure-cluster-counts"><span><b>${group.count}</b> сбоя</span><span><b>${group.devices.length}</b> устройства</span></div>
-      <p>${esc(group.scenario_name)}${Number.isInteger(group.step_index) ? `, шаг ${group.step_index + 1}: ${esc(group.step_label)}` : ''}</p>
-      <div class="failure-device-chips">${group.devices.map(device => `<span>${esc(device.name || device.serial)}</span>`).join('')}</div>
-      ${group.target ? `<details><summary>Цель и версия сценария</summary><code>${esc(group.target)}</code><p class="failure-clusters-note">Снимок: ${esc(group.execution_revision)}<br>Набор блоков: ${esc(group.execution_bundle_revision)}</p></details>` : ''}
-      ${group.evidence_note ? `<details><summary>Основание группировки</summary><p>${esc(group.evidence_note)}</p></details>` : ''}
-      <details><summary>Пример сбоя: ${esc(rep.device_name)}</summary><p>${esc(rep.error)}</p></details>
+        : '<div class="failure-no-shot" role="img" aria-label="Снимок не сохранён"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><span>Нет снимка</span></div>';
+    const step = Number.isInteger(group.step_index) ? `Шаг ${group.step_index + 1}${group.step_label ? ` · ${esc(group.step_label)}` : ''}` : '';
+    const devices = group.devices.slice(0, 3).map(device => `<span>${esc(device.name || device.serial)}</span>`).join('');
+    const extraDevices = Math.max(0, group.devices.length - 3);
+    setHTML(box, filters + selector + `<article class="failure-cluster-preview${rep.shot ? '' : ' without-shot'}"><div class="failure-cluster-visual">${shot}</div><div class="failure-cluster-content">
+      <div class="failure-cluster-counts"><span><b>${group.count}</b> ${failureClusterNoun(group.count, 'сбой', 'сбоя', 'сбоев')}</span><span><b>${group.devices.length}</b> ${failureClusterNoun(group.devices.length, 'устройство', 'устройства', 'устройств')}</span></div>
+      <h3>${esc(group.error_title)}</h3><p class="failure-cluster-context">${esc(group.scenario_name)}${step ? ` · ${step}` : ''}</p>
+      <div class="failure-device-chips" aria-label="Затронутые телефоны">${devices}${extraDevices ? `<span>+${extraDevices}</span>` : ''}</div>
+      <div class="failure-cluster-actions"><button type="button" class="sm" onclick="failureClusterOpen('${esc(group.id)}')"${state.opening ? ' disabled' : ''}>${state.opening ? 'Открываем…' : 'Открыть пример'}</button>
+      ${typeof repairRolloutStart === 'function' && Number.isInteger(group.step_index) ? `<button type="button" class="sm primary" onclick="repairRolloutStart('${esc(group.id)}')">Найти исправление</button>` : ''}</div>
       ${state.notice ? `<p role="status">${esc(state.notice)}</p>` : ''}
-      <button type="button" class="sm" onclick="failureClusterOpen('${esc(group.id)}')"${state.opening ? ' disabled' : ''}>${state.opening ? 'Открываем…' : 'Открыть пример'}</button>
-      ${typeof repairRolloutStart === 'function' && Number.isInteger(group.step_index) ? `<button type="button" class="sm primary" onclick="repairRolloutStart('${esc(group.id)}')">Найти исправление</button>` : ''}
-      <p class="failure-clusters-note">Исправление сначала проверяется на одном устройстве.</p>
-      </div></article>` + scope);
+      <details class="failure-cluster-evidence"><summary>Почему эти сбои вместе</summary>
+        ${extraDevices ? `<p>Все телефоны: ${group.devices.map(device => esc(device.name || device.serial)).join(', ')}</p>` : ''}
+        ${group.target ? `<p>Искомый элемент: <code>${esc(group.target)}</code></p>` : ''}
+        ${group.evidence_note ? `<p>${esc(group.evidence_note)}</p>` : ''}
+        <p>Пример на ${esc(rep.device_name)}: ${esc(rep.error)}</p>
+        ${group.execution_revision ? `<p>Версия сценария: <code>${esc(group.execution_revision)}</code></p>` : ''}
+      </details></div></article>` + scope);
 }
 
 async function failureClusterOpen(id) {

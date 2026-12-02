@@ -2,27 +2,41 @@
 .failure-clusters-entry { display: flex; flex: none; }
 .failure-clusters-entry > button { color: var(--text2); background: transparent; }
 #view-deviations > #dvnList { flex: 1 1 0; min-height: 0; }
-.failure-clusters-panel { display: grid; gap: var(--s4); }
-.failure-clusters-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.failure-clusters-panel { display: grid; gap: var(--s3); }
+.failure-clusters-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .failure-clusters-filters label, .failure-clusters-select { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-2); color: var(--text2); }
 .failure-clusters-select select { min-width: 0; max-width: 100%; flex: 1; }
-.failure-cluster-preview { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s4); align-items: start; padding: var(--s4); border-radius: var(--r2); background: var(--panel); }
-.failure-cluster-preview h3 { font-size: var(--fs-4); margin: 0 0 var(--s2); }
+.failure-cluster-preview { display: grid; grid-template-columns: minmax(128px, 28%) minmax(0, 1fr); gap: var(--s4); align-items: start; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); }
+.failure-cluster-visual { display: grid; place-items: center; min-height: 180px; border-radius: var(--r1); background: var(--well); overflow: hidden; }
+.failure-cluster-preview.without-shot { grid-template-columns: 80px minmax(0, 1fr); }
+.failure-cluster-preview.without-shot .failure-cluster-visual, .failure-cluster-preview.without-shot .failure-no-shot { min-height: 80px; }
+.failure-cluster-preview.without-shot .failure-no-shot span { display: none; }
+.failure-cluster-content { min-width: 0; }
+.failure-cluster-preview h3 { font-size: var(--fs-4); line-height: 1.25; margin: var(--s2) 0 0; }
 .failure-cluster-preview p { margin: var(--s2) 0; overflow-wrap: anywhere; max-width: 64ch; }
+.failure-cluster-context { color: var(--text2); }
 .failure-cluster-preview code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: var(--s2); }
-.failure-cluster-shot { display: block; max-height: 190px; max-width: 100%; object-fit: contain; border-radius: var(--r1); }
-.failure-no-shot { min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); border-radius: var(--r2); background: var(--well); color: var(--dim); font-size: var(--fs-1); }
+.failure-cluster-shot { display: block; max-height: 240px; max-width: 100%; object-fit: contain; border-radius: var(--r1); }
+.failure-no-shot { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); color: var(--dim); font-size: var(--fs-1); }
 .failure-no-shot .ic { width: 32px; height: 32px; }
-.failure-cluster-counts, .failure-device-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0; }
-.failure-cluster-counts > span, .failure-device-chips > span { padding: var(--s1) var(--s2); background: var(--panel2); border-radius: var(--r1); font-size: var(--fs-2); }
-.failure-cluster-preview details { margin: var(--s3) 0; color: var(--text2); font-size: var(--fs-2); }
+.failure-cluster-counts, .failure-device-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
+.failure-cluster-counts > span { padding: var(--s1) var(--s2); background: var(--panel2); border-radius: var(--r1); font-size: var(--fs-2); }
+.failure-cluster-counts b { color: var(--text); font-size: var(--fs-3); }
+.failure-device-chips { margin-top: var(--s3); }
+.failure-device-chips > span { padding: var(--s1) var(--s2); background: var(--well); border-radius: var(--r1); font-size: var(--fs-2); color: var(--text2); }
+.failure-cluster-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.failure-cluster-preview details { margin-top: var(--s4); color: var(--text2); font-size: var(--fs-2); }
+.failure-cluster-preview details p { margin: var(--s2) 0; }
 .failure-clusters-panel summary { cursor: pointer; }
-.failure-cluster-preview button { margin: var(--s2) var(--s1) 0 0; }
-.failure-clusters-note, .failure-clusters-method { color: var(--text2); font-size: var(--fs-2); }
-.failure-clusters-method p { margin-bottom: 0; }
+.failure-clusters-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.failure-clusters-scope { margin: 0; color: var(--dim); font-size: var(--fs-1); }
+.failure-clusters-empty { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); background: var(--panel); border-radius: var(--r2); }
+.failure-clusters-empty .ic { color: var(--ok); width: 24px; height: 24px; }
+.failure-clusters-empty p { margin: 0; }
 @media (max-width:560px) {
-  .failure-cluster-preview { grid-template-columns: minmax(0,1fr); }
-  .failure-no-shot { min-height: 56px; flex-direction: row; }
+  .failure-cluster-preview:not(.without-shot) { grid-template-columns: minmax(0,1fr); }
+  .failure-cluster-visual, .failure-no-shot { min-height: 96px; }
+  .failure-no-shot { flex-direction: row; }
   .failure-clusters-select { display: block; }
   .failure-clusters-select select { display: block; width: 100%; margin-top: var(--s1); }
 }
