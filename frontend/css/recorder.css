@@ -51,6 +51,8 @@
    галочка + номер + значок с промежутками. */
 .rs-body { padding-left: var(--rs-lead, 92px); }
 .rs-body:empty { display: none; }
+.rec-command-repeat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.rec-command-repeat input { width: 84px; min-width: 0; }
 @container build (max-width: 600px) { .rs-body { padding-left: 0; } }
 
 /* Кнопки строки проявляются на наведении и фокусе. Восемнадцать шагов ×

@@ -668,6 +668,63 @@ function recBlockSet(id, field, value, typing) {
 
 /* ------------------------------------------------------------ обернуть, убрать */
 
+function blockCanRepeat(step) {
+    return !!step && !blockIsHead(step) && !['branch', 'break', 'finish'].includes(step.kind);
+}
+
+/* A visible, single-command count loop. General loops keep their full editor.
+   No private recipe marker: loading, copying and draft runs use parent/span. */
+function blockRepeatHead(step) {
+    if (!blockCanRepeat(step)) return null;
+    const head = recFind(step.parent), a = head?.args;
+    if (head?.kind !== 'loop' || !a || a.minutes != null || a.watch
+        || Object.keys(a).some(key => !['times', 'pause_min', 'pause_max', 'watch'].includes(key))) return null;
+    const count = Number(a.times), children = blockInside(head);
+    return Number.isSafeInteger(count) && count >= 1 && count <= 100
+        && children.length === 1 && children[0] === step ? head : null;
+}
+
+function recSetRepeat(id, value, input = null) {
+    const step = recFind(id);
+    if (!blockCanRepeat(step)) return false;
+    const text = String(value ?? '').trim(), count = Number(text);
+    const head = blockRepeatHead(step);
+    const reject = message => {
+        if (input) {
+            input.value = head?.args.times ?? 1;
+            input.setCustomValidity?.(message);
+            input.reportValidity?.();
+        }
+        toast(message, 'bad');
+        return false;
+    };
+    if (!/^[0-9]{1,3}$/.test(text) || !Number.isSafeInteger(count) || count < 1 || count > 100)
+        return reject('Сколько раз: целое число от 1 до 100');
+    if (!head && count > 1 && blockDepth(step) + 1 > BLOCK_DEPTH_MAX)
+        return reject(t('rec.slishkom_gluboko', {n: BLOCK_DEPTH_MAX}));
+    input?.setCustomValidity?.('');
+    if (Number(head?.args.times ?? 1) === count) return true;
+    if (head && count === 1) {
+        step.parent = head.parent ?? null;
+        REC.steps = REC.steps.filter(item => item !== head);
+        if (REC.insertAfter === head.id) REC.insertAfter = step.id;
+        if (REC.open === head.id) REC.open = step.id;
+        if (REC.sel?.delete(head.id)) REC.sel.add(step.id);
+        REC.fold?.delete(head.id);
+    } else if (head) {
+        head.args.times = count; // Preserve explicit between-iteration pauses.
+    } else {
+        const wrapper = {id: REC.nextId++, kind: 'loop', args: {times: count},
+            param: null, note: '', warn: '', parent: step.parent ?? null};
+        step.parent = wrapper.id;
+        REC.steps.splice(REC.steps.indexOf(step), 0, wrapper);
+    }
+    REC.open = step.id;
+    recRender();
+    recSave();
+    return true;
+}
+
 /* Обернуть шаги в блок. Берётся отрезок от первого до последнего из
    выбранных; задетый блок попадает в отрезок целиком; все шаги верхнего
    уровня отрезка обязаны лежать в одном блоке — рамка не может резать
@@ -750,7 +807,7 @@ function blockPlace(step, enter) {
 /* Дубль заголовка — дубль всего блока со всеми вложенными. */
 const blockOrigDup = window.recDup;
 window.recDup = function (id) {
-    const head = recFind(id);
+    const selected = recFind(id), head = blockRepeatHead(selected) || selected;
     if (!blockIsHead(head)) return blockOrigDup.apply(this, arguments);
     const block = blockOf(head);
     const ids = new Map();

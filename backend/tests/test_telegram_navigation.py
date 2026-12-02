@@ -188,3 +188,70 @@ assert.equal(calls.length,0);console.log('DONE');
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
     assert 'DONE' in result.stdout
+
+
+@pytest.mark.parametrize('mode,channel,kind,title', [
+    ('ok', '@private invalid', 'telegram_channel_input', 'Проверьте имя канала'),
+    ('missing', '@example_channel', 'telegram_channel_not_found', 'Канал не найден'),
+    ('ambiguous', '@example_channel', 'telegram_channel_ambiguous', 'Найдено несколько совпадений'),
+    ('unchanged', '@example_channel', 'telegram_channel_unconfirmed', 'Открытие канала не подтверждено'),
+    ('wrong', '@example_channel', 'telegram_channel_unconfirmed', 'Открытие канала не подтверждено'),
+    ('group', '@example_channel', 'telegram_channel_unconfirmed', 'Открытие канала не подтверждено'),
+])
+def test_real_navigation_failure_has_private_typed_explanation(mode, channel, kind, title):
+    from farm.context import DeviceContext, StepFailed
+    from farm.explain import explain
+    from farm.telegram_navigation import open_channel
+    phone = Phone(mode, channel)
+    # Keep the actual exception protocol; only the phone I/O is synthetic.
+    phone.fail = DeviceContext.fail.__get__(phone)
+    with pytest.raises(StepFailed) as caught:
+        open_channel(phone, channel)
+    assert caught.value.failure_kind == kind
+    result = explain('StepFailed: ' + str(caught.value), kind=caught.value.failure_kind)
+    assert result['kind'] == kind and result['title'] == title
+    assert result['timeout'] is False and result['hint']
+    assert channel not in json.dumps(result, ensure_ascii=False)
+    assert 'swipe' not in phone.actions
+    assert phone.actions.count('tap') <= 2
+    assert phone.reads <= 32
+
+
+@pytest.mark.parametrize('failure', ['transport', 'xml'])
+def test_navigation_observation_error_is_not_channel_not_found(failure):
+    from farm.context import DeviceContext
+    from farm.adb import AdbError
+    from farm.explain import explain
+    from farm.telegram_navigation import open_channel
+    from farm.ui.tree import InspectError
+    phone = Phone('missing')
+    phone.fail = DeviceContext.fail.__get__(phone)
+    read = phone.dump_hierarchy
+    transport = AdbError('device offline')
+    def broken_search():
+        if phone.query:
+            if failure == 'transport':
+                raise transport
+            return '<malformed'
+        return read()
+    phone.dump_hierarchy = broken_search
+    with pytest.raises(AdbError if failure == 'transport' else InspectError) as caught:
+        open_channel(phone, '@example_channel')
+    if failure == 'transport':
+        assert caught.value is transport
+    kind = getattr(caught.value, 'failure_kind', '')
+    assert kind == ''
+    assert not explain(str(caught.value), kind=kind)['kind'].startswith('telegram_channel_')
+    assert phone.actions == ['tap', 'type']
+
+
+def test_telegram_explanation_requires_exact_kind_and_never_echoes_message():
+    from farm.explain import explain
+    raw = 'private-target token=secret'
+    for kind in ('telegram_channel_input', 'telegram_channel_not_found',
+                 'telegram_channel_ambiguous', 'telegram_channel_unconfirmed'):
+        result = explain(raw, kind=kind)
+        assert result['kind'] == kind
+        assert 'private-target' not in json.dumps(result) and 'secret' not in json.dumps(result)
+        assert explain(kind + ': ' + raw)['kind'] == 'other'
+    assert explain(raw, kind='operation_uncertain')['kind'] == 'operation_uncertain'

@@ -367,6 +367,15 @@ _META = {
 }
 for _p in PRESETS:
     _p["group"], _p["keywords"] = _META[_p["key"]]
+    # Plain command packs repeat as a whole. Existing control-flow presets
+    # (including the scroll count) retain their own iteration settings.
+    if not any(s['kind'] in {'loop', 'until', 'if_seen', 'if_phone', 'chance', 'branch', 'break', 'finish'}
+               for s in _p['steps']):
+        _p['inputs'] = [*_p.get('inputs', []), {
+            'name': 'repetitions',
+            'label': 'Сколько раз' if len(_p['steps']) == 1 else 'Сколько раз выполнить набор',
+            'number': True, 'integer': True, 'min': 1, 'max': 100, 'default': 1,
+        }]
 
 
 def fill(preset: dict, values: dict) -> list:
@@ -391,4 +400,6 @@ def fill(preset: dict, values: dict) -> list:
                     lambda m: str(values.get(m.group(1), "")), value)
             args[name] = value
         out.append({"kind": step["kind"], "args": args})
+    if any(field['name'] == 'repetitions' for field in preset.get('inputs', [])) and int(values['repetitions']) > 1:
+        out.insert(0, {'kind': 'loop', 'args': {'span': len(out), 'times': int(values['repetitions'])}})
     return out

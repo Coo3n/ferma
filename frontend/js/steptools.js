@@ -19,6 +19,7 @@ const ST_SPEEDS = [['1', 'Обычная скорость'], ['0.5', 'Вдвое
 REC.sel = new Set();
 REC.run = null;        // {id, job, active, hSig, timer}
 REC.runOpen = false;
+REC.runSettings = null;
 REC.base = null;       // снимок сохранённой версии — для «Изменения»
 REC.savedSig = null;   // подпись сохранённой версии — чтобы знать, «грязный» ли сценарий
 REC.issues = new Map();
@@ -229,6 +230,10 @@ function stClipboardHasOrphanBreak(steps) {
 }
 function recStepsCopy() {
     const ids = new Set(stSelected().map(s => s.id));
+    REC.steps.forEach(step => {
+        const head = ids.has(step.id) && typeof blockRepeatHead === 'function' && blockRepeatHead(step);
+        if (head) ids.add(head.id);
+    });
     REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) blockInside(s).forEach(c => ids.add(c.id)); });
     const chosen = REC.steps.filter(s => ids.has(s.id));
     if (!chosen.length || chosen.some(s => !Number.isSafeInteger(s.id) || typeof s.kind !== 'string')) return;
@@ -843,6 +848,11 @@ function stStepLabel(step, index) {
     return `${index + 1}. ${recLabel(step)}`;
 }
 
+function stRunSettingsCurrent(settings = REC.runSettings) {
+    return settings && settings.edit === REC.edit && settings.teach === REC.teach
+        && settings.request === REC.editRequest && settings.serial === S.active;
+}
+
 function recRunOpen() {
     if (!S.active) {
         toast('сначала откройте телефон', 'bad');
@@ -852,31 +862,32 @@ function recRunOpen() {
         toast('ещё нет ни одного шага', 'bad');
         return;
     }
-    REC.runOpen = true;
-    stRunBuild();
+    if (!REC.runOpen || !stRunSettingsCurrent()) {
+        REC.runOpen = true;
+        stRunBuild();
+    }
     if (typeof recStepControlsSync === 'function') recStepControlsSync();
 }
 
-/* «Проверить» в тулбаре: идущую проверку просто показываем, а если панель
-   уже открыта — запускаем с её настроек. Иначе стартуем с начала сразу,
-   без отдельного шага «открыть меню». */
+/* Проба из тулбара использует выбранные настройки. Активную пробу только показываем. */
 function recRunQuick() {
     if (REC.run && REC.run.active) {
         recRunOpen();
         return;
     }
-    const wasOpen = REC.runOpen;
     recRunOpen();
     if (!REC.runOpen) return;
-    if (!wasOpen) {
-        if ($('runFrom')) $('runFrom').value = '0';
-        if ($('runOnly')) $('runOnly').checked = false;
-        stRunNote();
-    }
     recRunGo();
 }
 
 function recRunClose() {
+    const from = $('runFrom');
+    if (REC.runOpen && from) {
+        REC.runSettings = {...REC.runSettings,
+            stepId: from.value === '' ? REC.runSettings?.stepId : REC.steps[Number(from.value)]?.id,
+            only: !!$('runOnly')?.checked, shots: !!$('runShots')?.checked,
+            expanded: !!$('runSettings')?.open};
+    }
     REC.runOpen = false;
     if (typeof recStepControlsSync === 'function') recStepControlsSync();
     const box = $('recRun');
@@ -891,34 +902,48 @@ function stRunBuild() {
     if (!box) return;
     box.hidden = false;
     box.setAttribute('role', 'region');
-    box.setAttribute('aria-label', 'Проверка на телефоне');
-    /* Одна строка, без отдельного заголовка: панель занимала треть списка,
-       а нужна ради одной кнопки и пары настроек. */
+    box.setAttribute('aria-label', 'Пробный запуск');
+    const previous = REC.runSettings;
+    const settings = stRunSettingsCurrent(previous) ? previous : null;
+    REC.runSettings = {edit: REC.edit, teach: REC.teach, request: REC.editRequest, serial: S.active,
+        stepId: settings?.stepId};
     box.innerHTML = `
-    <div id="runStatus" role="status" aria-live="polite"></div>
-    <div class="run-ctl">
-      <button class="primary" id="btnRunGo" onclick="recRunGo()"
+    <div class="run-main">
+      <div id="runStatus" role="status" aria-live="polite"></div>
+      <div class="run-ctl"><button class="primary" id="btnRunGo" onclick="recRunGo()"
               title="Проверить текущие шаги без сохранения сценария">
-        ${recIcon('play')} Запустить на телефоне</button>
-      <span class="run-opt"><span class="run-lbl">с шага</span>
-        <select id="runFrom" aria-label="Начать с шага" onchange="stRunNote()"></select></span>
+        ${recIcon('play')} Пробный запуск</button></div>
+      <button class="sm ghost run-close" onclick="recRunClose()" aria-label="Закрыть панель пробы">${recIcon('x')}</button>
+    </div>
+    <div class="run-note" id="runNote" hidden></div>
+    <details class="run-settings" id="runSettings" ${settings?.expanded ? 'open' : ''}>
+      <summary>Настройки пробы</summary>
+      <div class="run-settings-body">
+      <label class="run-opt run-from"><span class="run-lbl">С шага</span>
+        <select id="runFrom" onchange="stRunNote()"></select></label>
       <label class="run-opt inline-check" title="Только этот шаг — с текущего экрана">
         <input type="checkbox" id="runOnly" onchange="stRunNote()"> только этот шаг</label>
       <label class="run-opt inline-check" title="${esc(t('rec.snimki_shagov_title'))}">
         <input type="checkbox" id="runShots" ${store.get(ST_SHOTS_KEY, true) ? 'checked' : ''}
-               onchange="store.set(ST_SHOTS_KEY, this.checked)"> ${recIcon('camera')}${esc(t('rec.snimki_shagov'))}</label>
+               onchange="store.set(ST_SHOTS_KEY, this.checked);stRunNote()"> ${recIcon('camera')}${esc(t('rec.snimki_shagov'))}</label>
       <span class="run-opt"><span class="run-lbl">скорость</span>
         <span class="seg" role="group" aria-label="Скорость">${ST_SPEEDS.map(([v, t]) =>
         `<button type="button" class="${REC.runSpeed === v ? 'on' : ''}" aria-pressed="${REC.runSpeed === v}"
           data-speed="${v}" onclick="stSetSpeed('${v}')" title="${esc(t)}">${v}×</button>`).join('')}</span></span>
-      <span class="sp"></span>
-      <button class="sm ghost icon-only" onclick="recValidate()" title="Найти ошибки — проверить шаги без запуска"
-              aria-label="Найти ошибки">${recIcon('check')}</button>
-      <button class="sm ghost" onclick="recRunClose()" aria-label="Закрыть панель">${recIcon('x')}</button>
-    </div>
-    <div class="run-note" id="runNote" hidden></div>
+      <button class="sm ghost run-validate" onclick="recValidate()">${recIcon('check')} Проверить шаги без запуска</button>
+      </div>
+    </details>
     <div id="runIssues"></div>`;
     stRunSyncOptions();
+    if (settings) {
+        const index = REC.steps.findIndex(step => String(step.id) === String(settings.stepId));
+        if (index >= 0) $('runFrom').value = String(index);
+        $('runOnly').checked = index >= 0 && !!settings.only;
+        $('runShots').checked = settings.shots;
+        if (settings.stepId != null && index < 0 && $('runFrom').value !== '')
+            stRunMissingStep($('runFrom'), settings.stepId);
+        stRunNote();
+    }
     stRunRenderStatus();
     stRenderIssues();
 }
@@ -930,6 +955,13 @@ function stSetSpeed(value) {
         btn.classList.toggle('on', on);
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    stRunNote();
+}
+
+function stRunRepeatHeadAt(index) {
+    const head = REC.steps[index], child = REC.steps[index + 1];
+    if (typeof blockRepeatHead !== 'function') return null;
+    return blockRepeatHead(head) || (head && child && blockRepeatHead(child) === head ? head : null);
 }
 
 /* Подсказка появляется только когда она нужна: запуск не с начала. */
@@ -937,10 +969,31 @@ function stRunNote() {
     const note = $('runNote'), from = Number(($('runFrom') || {}).value) || 0;
     const only = ($('runOnly') || {}).checked;
     if (!note) return;
-    note.hidden = !from && !only;
-    note.textContent = only
-        ? `Только шаг ${from + 1} — с текущего экрана.`
-        : from ? `Шаги 1–${from} пропустятся — начнём с текущего экрана.` : '';
+    const missing = $('runFrom')?.value === '';
+    const go = $('btnRunGo');
+    if (go) go.disabled = !!(missing || REC.runStarting || REC.run?.active);
+    if (missing) {
+        note.hidden = false;
+        note.textContent = 'Предыдущий шаг удалён. Выберите шаг в настройках пробы.';
+        return;
+    }
+    const parts = [];
+    const repeat = only && stRunRepeatHeadAt(from);
+    if (repeat) parts.push(`Повторить команду ${repeat.args.times} раз · с текущего экрана`);
+    else if (only) parts.push(`Только шаг ${from + 1} · с текущего экрана`);
+    else if (from) parts.push(`С шага ${from + 1} · с текущего экрана`);
+    if (REC.runSpeed !== '1') parts.push(`Скорость ${REC.runSpeed}×`);
+    if ($('runShots') && !$('runShots').checked) parts.push('Без снимков');
+    note.hidden = !parts.length;
+    note.textContent = parts.join(' · ');
+}
+
+function stRunMissingStep(select, id) {
+    select.innerHTML = '<option value="" disabled>Выберите шаг</option>' + select.innerHTML;
+    select.value = '';
+    if ($('runOnly')) $('runOnly').checked = false;
+    if ($('runSettings')) $('runSettings').open = true;
+    if (REC.runSettings) REC.runSettings.stepId = id;
 }
 
 function stRunSyncOptions() {
@@ -948,11 +1001,14 @@ function stRunSyncOptions() {
     if (!select) return;
     /* Помним шаг, а не позицию: вставили шаг выше — выбор не должен
        молча переехать на соседний. */
-    const keepId = select.selectedOptions[0] && select.selectedOptions[0].dataset.id;
+    const keepId = select.selectedOptions[0]?.dataset.id
+        || (select.value === '' && stRunSettingsCurrent() && REC.runSettings.stepId != null
+            ? String(REC.runSettings.stepId) : null);
     select.innerHTML = REC.steps.map((step, i) =>
         `<option value="${i}" data-id="${step.id}">${esc(stStepLabel(step, i))}</option>`).join('');
     const at = keepId ? REC.steps.findIndex(s => String(s.id) === keepId) : -1;
     if (at >= 0) select.value = String(at);
+    else if (keepId) stRunMissingStep(select, keepId);
     stRunNote();
 }
 
@@ -1086,12 +1142,15 @@ function recRunFrom(index) {
     if (select) select.value = String(index);
     const only = $('runOnly');
     if (only) only.checked = false;
+    stRunNote();
     recRunGo();
 }
 
 /* Проверить один шаг: телефон уже на нужном экране — выполняем только
    этот шаг и видим, попал ли он, не прогоняя сценарий с начала. */
 function recRunStep(index) {
+    const repeat = typeof blockRepeatHead === 'function' && blockRepeatHead(REC.steps[index]);
+    if (repeat) index = REC.steps.indexOf(repeat);
     recRunOpen();
     const select = $('runFrom');
     if (select) select.value = String(index);
@@ -1136,10 +1195,12 @@ async function recRunGo() {
         return;
     }
     REC.runStarting = true;
+    stRunRenderStatus();
     try {
         await recRunStart();
     } finally {
         REC.runStarting = false;
+        stRunRenderStatus();
     }
 }
 
@@ -1152,6 +1213,7 @@ async function recRunStart() {
     const panel = $('recRun'), fromInput = $('runFrom'), onlyInput = $('runOnly'), shotsInput = $('runShots');
     if (!REC.runOpen || !panel || !fromInput || !onlyInput || !shotsInput) return;
     const fromValue = fromInput.value, from = Number(fromValue), only = !!onlyInput.checked;
+    const repeat = only && stRunRepeatHeadAt(from), start = repeat ? REC.steps.indexOf(repeat) : from;
     const speed = Number(REC.runSpeed), shots = !!shotsInput.checked;
     if (fromInput.value === '' || !Number.isInteger(from) || from < 0 || from >= REC.steps.length
         || !Number.isFinite(speed) || speed <= 0) return;
@@ -1188,7 +1250,7 @@ async function recRunStart() {
         REC.runPending = {command_id: commandId, source: 'builder'};
         result = await post('/api/run', {draft_recipe: draftRecipe, serials: [serial],
             ...(edit?.key ? {source_scenario: edit.key} : {}),
-            start_step: from, stop_step: only ? from + 1 : null, speed: speed,
+            start_step: start, stop_step: only ? start + (repeat ? 2 : 1) : null, speed: speed,
             step_shots: shots, command_id: commandId});
         if (!rdCommandReceipt(result, commandId)) {
             throw Error('Сервер не подтвердил результат проверки. Проверьте отправленный запуск.');
@@ -1201,7 +1263,7 @@ async function recRunStart() {
             if (REC.runPending?.command_id === commandId) REC.runPending = null;
         }
         if (current()) toast(commandId && REC.runPending
-            ? 'Результат отправки неизвестен. Нажмите «Проверить», чтобы найти отправленный запуск без повторной отправки.'
+            ? 'Результат отправки неизвестен. Нажмите «Пробный запуск», чтобы найти отправленный запуск без повторной отправки.'
             : rdCommandErrorMessage(e), 'bad');
         return;
     }
@@ -1212,7 +1274,7 @@ async function recRunStart() {
         return;
     }
     const job = result.jobs[0];
-    REC.run = {id: job.id, job: job, active: true, stale: !editorCurrent(), from: from, only: only,
+    REC.run = {id: job.id, job: job, active: true, stale: !editorCurrent(), from: start, only: only,
         hSig: hSig, timer: null};
     stRunRenderStatus();
     stRunPoll();
@@ -1250,6 +1312,7 @@ function stRunReset() {
     REC.run = null;
     stRunPaint();
     recRunClose();
+    REC.runSettings = null;
 }
 
 const ST_RUN_CLASSES = ['run-ok', 'run-now', 'run-fail', 'run-skip', 'run-retry', 'run-blind', 'run-todo', 'has-issue', 'has-warn'];
@@ -1298,6 +1361,15 @@ function stRunRenderStatus() {
     const box = $('runStatus');
     if (!box) return;
     const run = REC.run;
+    const go = $('btnRunGo');
+    if (go) {
+        go.hidden = !!(REC.runStarting || run?.active);
+        go.disabled = go.hidden || $('runFrom')?.value === '';
+    }
+    if (REC.runStarting && !run?.active) {
+        setHTML(box, '<span class="run-step">Подготовка пробы…</span>');
+        return;
+    }
     if (!run) {
         setHTML(box, '');
         return;
@@ -1329,7 +1401,6 @@ function stRunRenderStatus() {
       <div class="runprog-row">${head}</div>${typeof jobRetryHtml === 'function' ? jobRetryHtml(job) : ''}${stRunChips(run)}</div>`);
     /* Одна главная кнопка на панель: когда в итоге уже есть «Повторить…» или
        «Следующий шаг», «Запустить на телефоне» становится обычной. */
-    const go = $('btnRunGo');
     if (go) go.classList.toggle('primary', !box.querySelector('.primary'));
 }
 

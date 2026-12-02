@@ -14,6 +14,9 @@ ctx.S.active='';ctx.S.selected=new Set();ctx.S.devices=[{serial:'A',name:'Мой
 ctx.REC.lib=[JSON.parse(process.argv[3])];
 Object.defineProperty(node('mBody'),'innerHTML',{configurable:true,get(){return this.html||''},set(html){
  this.html=html;
+ const repeats=nodes.lib_repetitions=element('lib_repetitions');
+ repeats.value=html.match(/id="lib_repetitions"[^>]*value="([^"]*)"/)?.[1]||'';
+ repeats.removeAttribute=()=>{};
  const field=picker();delete nodes.app;nodes.lib_package=field.box;field.box.id='lib_package';field.box.dataset.installedOnly='true';
  field.select.removeAttribute=()=>{};
  field.box.children['.apppick-status']=element();field.box.children['.apppick-retry']=element();
@@ -33,7 +36,7 @@ reply('/api/devices/A/apps',[{package:'org.telegram.messenger',label:'Telegram'}
 const box=nodes.lib_package,select=box.children.select;
 assert(select.innerHTML.includes('Telegram'));assert.equal(box.children.input.hidden,true);
 select.value='org.telegram.messenger';ctx.recLibSubmit(0);
-assert.deepEqual(added,[{preset:'launch_app',values:{package:'org.telegram.messenger'}}]);
+assert.deepEqual(added,[{preset:'launch_app',values:{package:'org.telegram.messenger',repetitions:'1'}}]);
 assert(calls.every(c=>c.url.endsWith('/apps')),'adding the step must not launch an app');
 ctx.S.devices.push({serial:'B',name:'Другой телефон',online:true});ctx.recLibPick(0);await tick();
 assert.equal(nodes.recLibPhone.value,'','multiple phones must not be silently selected');

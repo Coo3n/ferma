@@ -2980,7 +2980,7 @@ function recFill(preset, values) {
         const error = recLibValueError(input, values[input.name]);
         if (error) throw Error(error);
     }
-    return preset.steps.map(step => ({
+    const filled = preset.steps.map(step => ({
         kind: step.kind,
         args: Object.fromEntries(Object.entries(step.args).map(([key, raw]) => {
             let value = raw;
@@ -2992,6 +2992,10 @@ function recFill(preset, values) {
             return [key, value];
         })),
     }));
+    if ((preset.inputs || []).some(input => input.name === 'repetitions') && Number(values.repetitions) > 1) {
+        filled.unshift({kind: 'loop', args: {span: filled.length, times: Number(values.repetitions)}});
+    }
+    return filled;
 }
 
 function recLibAdd(preset, values) {
@@ -3634,7 +3638,7 @@ function recRow(step, index) {
 function recStepBody(step, index) {
     const main = recThumb(step) + recHowHtml(step) + recAnchorEditor(step) + recBranchEditor(step)
         + recAccountEditor(step) + recValueEditor(step) + recEnsureEditor(step) + recBudgetEditor(step) + recCallEditor(step) + recBlockEditor(step) + recScrollEditor(step, index)
-        + recFlexEditor(step) + recNewKindEditor(step);
+        + recRepeatEditor(step) + recFlexEditor(step) + recNewKindEditor(step);
     /* «Дополнительно» закрыто всегда: запасные способы — для того, кто их
        ищет, остальным в раскрытом шаге нужны только его настройки. Что внутри
        уже задано — видно по числу в заголовке. Код строки — последним и
@@ -3645,6 +3649,14 @@ function recStepBody(step, index) {
       ${recAlts(step)}
       <div class="rs-code">${esc(recCode(step, index))}</div>
     </details>`;
+}
+
+function recRepeatEditor(step) {
+    if (!blockCanRepeat(step)) return '';
+    const count = blockRepeatHead(step)?.args.times ?? 1;
+    return `<div class="rec-command-repeat"><label for="recRepeat${step.id}">Сколько раз</label>
+      <input id="recRepeat${step.id}" type="number" min="1" max="100" step="1" value="${esc(count)}"
+        oninput="this.setCustomValidity('')" onchange="recSetRepeat(${step.id}, this.value, this)"></div>`;
 }
 
 /* Подписи — t() прямо здесь, а не ключи: test_strings ищет ключи по t('…'). */

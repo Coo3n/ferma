@@ -85,24 +85,29 @@ def open_channel(ctx, channel):
     Navigation itself may mark posts read. At most two observed Back operations
     reach the chat list; all polling is bounded by both count and elapsed time.
     """
+    def fail(message, kind='telegram_channel_unconfirmed'):
+        # Only known navigation branches get an app-specific diagnosis.
+        # Transport, cancellation and XML parsing exceptions pass through.
+        ctx.fail(message, failure_kind=kind)
+
     try:
         target = _target(channel)
     except ValueError as exc:
-        ctx.fail(str(exc))
+        fail(str(exc), 'telegram_channel_input')
 
     def snapshot():
         ctx.check_cancel()
         if ctx.current_app() != PACKAGE:
-            ctx.fail('Telegram не на экране. Откройте приложение и повторите запуск.')
+            fail('Telegram не на экране. Откройте приложение и повторите запуск.')
         xml = ctx.dump_hierarchy()
         if len(xml) > 2_000_000:
-            ctx.fail('Не удалось проверить экран Telegram: слишком большой ответ.')
+            fail('Не удалось проверить экран Telegram: слишком большой ответ.')
         nodes = tree.parse(xml, *ctx.size)
         if len(nodes) > 4096:
-            ctx.fail('Не удалось проверить экран Telegram: слишком много элементов.')
+            fail('Не удалось проверить экран Telegram: слишком много элементов.')
         return [n for n in nodes if n.package == PACKAGE and n.enabled]
 
-    def poll(test, message):
+    def poll(test, message, kind='telegram_channel_unconfirmed'):
         deadline = time.monotonic() + 12
         for _ in range(25):
             result = test(snapshot())
@@ -111,7 +116,7 @@ def open_channel(ctx, channel):
             if time.monotonic() >= deadline:
                 break
             ctx.sleep(.5)
-        ctx.fail(message)
+        fail(message, kind)
 
     def tap(node):
         x1, y1, x2, y2 = node.bounds
@@ -122,14 +127,14 @@ def open_channel(ctx, channel):
         if any(s.lower() in COMPOSE for n in nodes for s in _labels(n)):
             break
         if back == 2 or not (_header(nodes) or _search_field(nodes)):
-            ctx.fail('Откройте список чатов Telegram: текущий экран не распознан.')
+            fail('Откройте список чатов Telegram: текущий экран не распознан.')
         ctx.back()
         ctx.sleep(.5)
         nodes = snapshot()
     search = [n for n in nodes if n.bounds[1] < .2 and
               any(s.lower() in SEARCH for s in _labels(n) + [n.hint])]
     if len(search) != 1:
-        ctx.fail('Не удалось найти единственную кнопку поиска Telegram. Откройте список чатов.')
+        fail('Не удалось найти единственную кнопку поиска Telegram. Откройте список чатов.')
     tap(search[0])
     poll(lambda ns: len(_search_field(ns)) == 1, 'Поиск Telegram не открылся. Проверьте экран телефона.')
     ctx.type(target, clear=True)
@@ -137,18 +142,20 @@ def open_channel(ctx, channel):
 
     def result(ns):
         if not _search_field(ns):
-            ctx.fail('Экран поиска изменился. Откройте список чатов и повторите запуск.')
+            fail('Экран поиска изменился. Откройте список чатов и повторите запуск.')
         matches = _candidates(ns, target)
         if len(matches) > 1:
-            ctx.fail('Найдено несколько совпадений. Укажите точное @имя канала.')
+            fail('Найдено несколько совпадений. Укажите точное @имя канала.',
+                 'telegram_channel_ambiguous')
         return matches[0] if matches else None
 
-    candidate, title = poll(result, 'Канал не найден точно. Проверьте @имя и доступ к каналу в Telegram.')
+    candidate, title = poll(result, 'Канал не найден точно. Проверьте @имя и доступ к каналу в Telegram.',
+                            'telegram_channel_not_found')
     # Re-read before the only result tap: a late second result must not win.
     ctx.sleep(.5)
     current = result(snapshot())
     if current is None or current[0].bounds != candidate.bounds or current[1] != title:
-        ctx.fail('Результаты поиска изменились. Проверьте @имя канала и повторите запуск.')
+        fail('Результаты поиска изменились. Проверьте @имя канала и повторите запуск.')
     tap(current[0])
     poll(lambda ns: not _search_field(ns) and _header(ns) == title,
          'Открытие нужного канала не подтверждено. Проверьте экран; прокрутка не начата.')

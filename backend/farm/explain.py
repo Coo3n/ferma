@@ -12,6 +12,21 @@ import re
 TIMEOUT, NOT_FOUND, WRONG_SCREEN, DEVICE, BLOCK, RETRIES, OTHER = (
     "timeout", "not_found", "wrong_screen", "device", "block", "retries", "other")
 
+_TELEGRAM = {
+    "telegram_channel_input": (
+        "Проверьте имя канала",
+        "Укажите точное название, @имя или ссылку t.me/имя без дополнительных параметров."),
+    "telegram_channel_not_found": (
+        "Канал не найден",
+        "Проверьте @имя и доступ к каналу на экране Telegram."),
+    "telegram_channel_ambiguous": (
+        "Найдено несколько совпадений",
+        "Укажите точное @имя канала вместо названия."),
+    "telegram_channel_unconfirmed": (
+        "Открытие канала не подтверждено",
+        "Проверьте экран Telegram и переход в нужный канал. Прокрутка не начата."),
+}
+
 _RULES = [
     (re.compile(r"не найден элемент (.+?) за ([\d.]+) с"), TIMEOUT,
      "Элемент не появился за {1} с",
@@ -44,6 +59,9 @@ def explain(message: str, *, kind: str = "") -> dict:
     """{kind, title, hint, timeout}: по сообщению исключения."""
     # Explicit provenance from the caught exception, never inferred from a
     # previous operation or arbitrary exception text.
+    if kind in _TELEGRAM:
+        title, hint = _TELEGRAM[kind]
+        return {"kind": kind, "title": title, "hint": hint, "timeout": False}
     if kind == "resume_guarded":
         return {"kind": kind, "timeout": False,
                 "title": "Сценарий остановлен для проверки",

@@ -409,7 +409,11 @@ function openRunDialog(opts) {
     openModal();
     if (typeof rdMatchReset === 'function') rdMatchReset(sel);
     rdScenarioChanged();
-    rdFlowShow(RD.flowStartStep, false);
+    // An explicit ready scenario needs no initial parameter page. Keep the
+    // ordinary flow's lower bound at zero so Back can still change it.
+    const readyScenario = RD.flow && opts.scenario && !opts.expected_revision && pinnedScenario
+        && !Object.keys(pinnedScenario.params || {}).length;
+    rdFlowShow(readyScenario ? 1 : RD.flowStartStep, false);
 }
 
 function rdScenarioChanged() {

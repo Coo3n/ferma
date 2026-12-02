@@ -566,6 +566,44 @@ function jobErrorDetails(job) {
     return job.error ? `<details class="job-error-details"><summary>${esc(t('job.technical_details'))}</summary><pre>${esc(job.error)}</pre></details>` : '';
 }
 
+function jobTelegramFailure(job) {
+    return ['telegram_channel_input', 'telegram_channel_not_found',
+        'telegram_channel_ambiguous', 'telegram_channel_unconfirmed'].includes(job?.error_info?.kind);
+}
+
+/* A navigation diagnosis opens a relevant view. It never issues a run,
+   retries a click, or changes the historical run's parameters. */
+function jobTelegramRecoveryPlan(job) {
+    if (job?.status !== 'failed' || !jobTelegramFailure(job)) return null;
+    const scenario = (S.scenarios || []).find(item => item.key === job.scenario_key);
+    if (['telegram_channel_input', 'telegram_channel_ambiguous'].includes(job.error_info.kind)
+        && job.origin !== 'recorder_draft' && job.scenario_available !== false
+        && !job.task_package_id && !job.resume?.enabled
+        && scenario && ['channel', 'channels'].some(key => Object.hasOwn(scenario.params || {}, key))) {
+        return {kind: 'parameters', options: {scenario: scenario.key,
+            params: {...(job.params || {})}, serials: [job.serial]}};
+    }
+    return (S.devices || []).some(device => device.serial === job.serial && device.online)
+        ? {kind: 'phone', serial: job.serial} : null;
+}
+
+function jobTelegramRecoveryHtml(job) {
+    const plan = jobTelegramRecoveryPlan(job);
+    if (!plan) return '';
+    return `<div class="job-repair-unavailable"><button type="button" class="sm"
+      data-job="${esc(job.id)}" onclick="jobTelegramRecoveryOpen(this.dataset.job)">
+      <svg class="ic" aria-hidden="true"><use href="#i-${plan.kind === 'phone' ? 'phone' : 'pencil'}"/></svg>
+      ${plan.kind === 'phone' ? 'Открыть телефон' : 'Проверить параметры'}</button></div>`;
+}
+
+function jobTelegramRecoveryOpen(id) {
+    const job = jobStepView.data;
+    if (S.job !== id || job?.id !== id) return;
+    const plan = jobTelegramRecoveryPlan(job);
+    if (plan?.kind === 'parameters') openRunDialog(plan.options);
+    else if (plan?.kind === 'phone') openDevice(plan.serial);
+}
+
 /* «Перезапустить упавшие»: тот же сценарий с теми же параметрами, только на
    телефонах, где задача этого запуска упала. Повтор — по одному разу. */
 function rerunFailedPlan(jobs) {
@@ -812,6 +850,7 @@ function renderBatchBar(jobs) {
 /* «Починить шаг» у упавшей задачи — та же кнопка, что на карточке
    «Проблем»: падение уже лежит там отклонением со скрином и шагом. */
 function jobRepairHtml(job) {
+    if (jobTelegramFailure(job)) return jobTelegramRecoveryHtml(job);
     if (job.origin === 'recorder_draft' || job.scenario_available === false
         || job.status !== 'failed' || !window.deviationRepairButton
         || ['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return '';
