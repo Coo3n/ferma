@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse
@@ -247,6 +248,30 @@ def _saved_steps(key: str) -> list:
     return _steps(data.get("steps"))
 
 
+def _final_trial_frame(job, rec: dict) -> dict | None:
+    """Return only a retained frame captured before this trial released its phone."""
+    if (not job or getattr(job, 'id', None) != rec['job_id']
+            or getattr(job, 'serial', None) != rec['serial']
+            or getattr(job, 'scenario_key', None) != rec.get('scenario_key')
+            or job.status != 'passed' or not getattr(job, 'finished_at', None)
+            or not getattr(job, '_execution_returned', False)
+            or not getattr(job, 'capture_final_shot_before_release', False)
+            or not getattr(job, 'timeline', None)):
+        return None
+    last = next((step for step in job.timeline if step.get('i') == getattr(job, 'step_index', None)), None)
+    if last is None:
+        return None
+    name = last.get('shot')
+    if (last.get('private_screen') or last.get('open') or last.get('status') not in ('ok', 'passed')
+            or not isinstance(name, str) or not re.fullmatch(r'step_\d{2,3}\.jpg', name)):
+        return None
+    directory = Path(config.ARTIFACTS_DIR).resolve() / rec['job_id']
+    path = directory / name
+    if directory.is_symlink() or path.is_symlink() or not path.is_file() or path.resolve().parent != directory:
+        return None
+    return {'artifact': name, 'step_index': last['i']}
+
+
 def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> dict:
     job = runner.get(rec["job_id"])
     if current is None:
@@ -264,7 +289,7 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
     review_required = bool(not job or partial or actions or flags or any(
         t.get("degraded") or t.get("status") in ("skipped", "blind")
         for t in getattr(job, "timeline", [])))
-    d = {"run_id": rec["run_id"], "job_id": rec["job_id"], "version": rec["version"],
+    d = {"run_id": rec["run_id"], "job_id": rec["job_id"], "scenario_key": rec.get("scenario_key"), "version": rec["version"],
          "serial": rec["serial"], "started_at": rec["started_at"],
          "status": job.status if job else "unknown",
          "execution_revision": getattr(getattr(job, "_scenario", None), "execution_revision", ""),
@@ -279,6 +304,7 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
     if detail:
         dev = registry.get(rec["serial"])
         d["timeline"] = list(job.timeline) if job else []
+        d["final_frame"] = _final_trial_frame(job, rec)
         d["expected_outcome"] = expected_outcome.for_job(job) if job and hasattr(job, "_expected_outcome") else {
             "state": "unknown", "scope": "screen"}
         d["trial_finalizing"] = bool(job and job.status == "passed"

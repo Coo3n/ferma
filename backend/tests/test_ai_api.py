@@ -187,6 +187,47 @@ def test_run_detail_exposes_server_confirmed_screen_outcome(monkeypatch):
     assert ai._run_view(rec, current="v", detail=True)["trial_finalizing"] is True
 
 
+def test_run_detail_exposes_only_retained_final_frame_of_its_trial(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, 'ARTIFACTS_DIR', tmp_path)
+    job_id = 'abcdef123456'
+    shot = tmp_path / job_id / 'step_01.jpg'
+    shot.parent.mkdir()
+    shot.write_bytes(b'jpeg')
+    job = SimpleNamespace(id=job_id, serial='phone', scenario_key='demo', status='passed', step_index=0,
+                          step_total=1, start_step=0, stop_step=None,
+                          operator_actions=[], review_flags=[], error='', finished_at=1,
+                          capture_final_shot_before_release=True,
+                          _execution_returned=True,
+                          artifacts=[str(shot)],
+                          timeline=[{'i': 0, 'status': 'ok', 'shot': shot.name}])
+    monkeypatch.setattr(ai.runner, 'get', lambda key: job)
+    monkeypatch.setattr(ai.registry, 'get', lambda serial: None)
+    rec = {'run_id': 'r', 'job_id': job_id, 'scenario_key': 'demo', 'version': 'v',
+           'serial': 'phone', 'started_at': 'now'}
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] == {'artifact': 'step_01.jpg', 'step_index': 0}
+    job.artifacts = []  # runner publishes the list after finished_at and the frame file.
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] == {'artifact': 'step_01.jpg', 'step_index': 0}
+    job.artifacts = [str(shot)]
+    assert ai._run_view({**rec, 'scenario_key': 'other'}, current='v', detail=True)['final_frame'] is None
+    assert ai._run_view({**rec, 'scenario_key': None}, current='v', detail=True)['final_frame'] is None
+    # Repeated scenarios sort timeline entries after capture; the last executed
+    # step can therefore be earlier than the last row in the sorted list.
+    other = shot.with_name('step_02.jpg')
+    other.write_bytes(b'older jpeg')
+    job.timeline.append({'i': 1, 'status': 'ok', 'shot': other.name})
+    job.artifacts.append(str(other))
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] == {'artifact': 'step_01.jpg', 'step_index': 0}
+    job.timeline.pop()
+    shot.unlink()
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] is None
+    shot.write_bytes(b'jpeg')
+    job.timeline[0]['private_screen'] = True
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] is None
+    job.timeline[0].pop('private_screen')
+    job.finished_at = None
+    assert ai._run_view(rec, current='v', detail=True)['final_frame'] is None
+
+
 def test_run_risky_requires_confirm(api, monkeypatch):
     risky = STEPS + [{"kind": "type", "args": {"value": "мой пароль 1234"}}]
     _saved(monkeypatch, risky)

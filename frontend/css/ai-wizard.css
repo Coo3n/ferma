@@ -100,8 +100,6 @@
 .ai-outcome-picker h4 { margin: 0 0 var(--s1); }
 .ai-outcome-content { display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); gap: var(--s3); align-items: start; }
 .ai-outcome-content img { display: block; width: 100%; max-height: 270px; object-fit: contain; border-radius: var(--r1); }
-.ai-outcome-options { display: grid; gap: var(--s1); }
-.ai-outcome-options button { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 @container (max-width: 430px) { .ai-outcome-content { grid-template-columns: minmax(0, 1fr); } .ai-outcome-content img { max-height: 190px; width: auto; } }
 
 .ai-finds { display: grid; gap: var(--s3); }

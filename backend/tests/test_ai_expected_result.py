@@ -19,8 +19,7 @@ let network=0;
 const c={t:k=>k,esc:String,api:()=>{network++;throw Error('unexpected request')},document:{querySelector:()=>null}};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
  aiRender=()=>{};aiRefreshHead=()=>{};
- this.f={W,aiExpectedRead,aiExpectedInput,aiExpectedError,aiExpectedStatus,aiExpectedEditor,aiChange,aiSave,aiInput,aiSelectPhone,
-   aiOutcomeCandidates,aiOutcomeApply};`,c);
+ this.f={W,aiExpectedRead,aiExpectedInput,aiExpectedError,aiExpectedStatus,aiExpectedEditor,aiChange,aiSave,aiInput,aiSelectPhone};`,c);
 const {W,...f}=c.f, clone=x=>JSON.parse(JSON.stringify(x));
 const launch={kind:'launch_app',args:{package:'com.example.own'}};
 (async()=>{
@@ -73,21 +72,6 @@ const launch={kind:'launch_app',args:{package:'com.example.own'}};
  f.aiExpectedInput('text','Успех');
  editor=f.aiExpectedEditor();
  assert(editor.includes('com.example.own') && editor.includes('com.example.second'));
- const screen=[
-   {text:'Готово',package:'com.example.own',textDynamic:false},
-   {text:'Готово',package:'com.example.own',textDynamic:false},
-   {text:'12:41',package:'com.example.own',textDynamic:true},
-   {text:'Уведомления',package:'com.android.systemui',textDynamic:false},
- ];
- assert.deepEqual(clone(f.aiOutcomeCandidates(screen)),[{text:'Готово',package:'com.example.own'}]);
- assert.deepEqual(clone(f.aiOutcomeCandidates([...screen,{text:'Пароль',package:'com.example.own',password:true}])),[],
-   'password input must suppress suggestions from the entire screen');
- assert.deepEqual(clone(f.aiOutcomeCandidates([...screen,{focused:true,hint:'Код подтверждения'}])),[],
-   'secret input must suppress suggestions from the entire screen');
- W.steps=[launch];W.expectedForm=null;W.dirty=false;W.version='v4';
- f.aiOutcomeApply({text:'Готово',package:'com.example.own'});
- assert.equal(f.aiExpectedRead(W.steps).text,'Готово');
- assert.equal(W.version,null,'suggestion is a new unverified version');
  // An arbitrary user assertion is preserved, not silently adopted/replaced.
  const custom={kind:'wait',args:{timeout:45,on_fail:'fail'},any:['resourceId="com.example.own:id/receipt"']};
  W.steps=[launch,custom];W.expectedForm=null;f.aiExpectedInput('text','Публикация сохранена');

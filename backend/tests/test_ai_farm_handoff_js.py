@@ -14,12 +14,12 @@ const ctx={t:k=>k,esc:String,$:()=>node,window:{},clearTimeout(){},
  S:{scenarios:[{key:'A'}],devices:[{serial:'p',name:'Probe',online:true},{serial:'q',name:'Other',online:true}]},loadScenarios:()=>reload(),openRunDialog:o=>opened.push(o)};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone,aiTrialRecoveryPanel,aiOutcomeOpen};`,ctx);
+ aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone,aiTrialRecoveryPanel,aiExpectedEditor};`,ctx);
 const {W,aiFarmReadiness:ready,aiOpenFarmRun:open,aiRunPanel:panel}=ctx.f;
 function reset(){opened=[];reads=[];recipe=async()=>({revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'});reload=async()=>{};ctx.S.scenariosError=false;ctx.S.scenarios=[{key:'A'}];
  Object.assign(W,{open:true,saved:true,dirty:false,key:'A',version:'vA',serial:'p',session:1,
- editSeq:0,req:{},busy:{},expectedForm:null,outcomePick:null,returnView:null,recoveredJob:null,recoveryMsg:'',
- steps:[{kind:'key',args:{name:'home'}}],run:{run_id:'r',job_id:'abc123',execution_revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:'passed',version:'vA',serial:'p',
+ editSeq:0,req:{},busy:{},expectedForm:null,returnView:null,recoveredJob:null,recoveryMsg:'',
+ steps:[{kind:'key',args:{name:'home'}}],run:{run_id:'r',job_id:'abc123',scenario_key:'A',execution_revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:'passed',version:'vA',serial:'p',
  is_current:true,partial_run:false,review_required:false,operator_actions:[],review_flags:[],
  timeline:[{i:0,status:'ok',degraded:false}]}});
 }
@@ -59,19 +59,39 @@ async function main(){
  reset();
 
  assert(panel().includes('data-act="expected-editor"'),'completed steps need a visible result choice');
- assert(panel().includes('data-act="outcome-open"'),'completed steps should suggest a result from the phone screen');
+ assert(!panel().includes('data-act="outcome-open"'),'completed steps should have one result action');
  assert(panel().includes('итог не проверен'),'execution was presented as a confirmed outcome');
- let releaseScreen;recipe=()=>new Promise(r=>releaseScreen=r);
- const staleScreen=ctx.f.aiOutcomeOpen();ctx.f.aiSelectPhone('q');
- releaseScreen({nodes:[{text:'Готово',package:'org.example.app'}]});await staleScreen;
- assert.equal(W.outcomePick,null,'late screen from another phone must not appear');
- reset();recipe=async()=>({nodes:[{text:'Готово',package:'org.example.app'}],screenshot:'data:image/jpeg;base64,abc'});
- await ctx.f.aiOutcomeOpen();assert.equal(W.outcomePick.candidates[0].text,'Готово');
- assert(panel().includes('data-act="outcome-choose"'),'screen text must be selectable');
- reset();recipe=async()=>({nodes:[{text:'Пароль',package:'org.example.app',password:true}],
-   screenshot:'data:image/jpeg;base64,private'});
- await ctx.f.aiOutcomeOpen();assert.equal(W.outcomePick.candidates.length,0);
- assert(!panel().includes('private'),'secret screen must not appear in the suggestion panel');
+ assert(!reads.includes('/api/devices/p/inspect'),'result choice must not read a later live screen');
+ W.run.job_id='abcdef123456';W.run.final_frame={artifact:'step_01.jpg',step_index:0};
+ let editor=ctx.f.aiExpectedEditor();
+ assert(editor.includes('/api/jobs/abcdef123456/artifacts/step_01.jpg'),'editor shows this trial’s retained frame');
+ assert(editor.includes('Кадр пробного запуска'));
+ W.run.version='old';
+ editor=ctx.f.aiExpectedEditor();
+ assert(editor.includes('/api/jobs/abcdef123456/artifacts/step_01.jpg')
+   && editor.includes('Кадр предыдущей пробы'),
+   'old version can guide editing but must be labelled as previous evidence');
+ W.run.version='vA';W.dirty=true;
+ editor=ctx.f.aiExpectedEditor();
+ assert(editor.includes('/api/jobs/abcdef123456/artifacts/step_01.jpg')
+   && editor.includes('Кадр предыдущей пробы'),
+   'frame must stay visible while the user writes the new condition');
+ W.dirty=false;
+ W.run.scenario_key='other';
+ editor=ctx.f.aiExpectedEditor();
+ assert(!editor.includes('/api/jobs/abcdef123456/artifacts/step_01.jpg')
+   && !editor.includes('Кадр пробы недоступен'),
+   'another scenario must not show this trial’s frame');
+ W.run.scenario_key='A';
+ ctx.f.aiSelectPhone('q');
+ editor=ctx.f.aiExpectedEditor();
+ assert(!editor.includes('/api/jobs/abcdef123456/artifacts/step_01.jpg')
+   && !editor.includes('Кадр пробы недоступен'),
+   'another phone must not show the old phone’s frame');
+ reset();W.run.timeline[0].shot='step_01.jpg';W.run.final_frame=null;
+ editor=ctx.f.aiExpectedEditor();
+ assert(editor.includes('Кадр пробы недоступен'),'a timeline label alone cannot imply a saved frame');
+ assert(!editor.includes('/api/jobs/abc123/artifacts/step_01.jpg'));
  reset();
  for(const change of [()=>W.dirty=true,()=>W.saved=false,()=>W.run.version='old',()=>W.run.serial='other',
  ()=>W.run.is_current=false,()=>W.run.partial_run=true,()=>delete W.run.review_required,()=>delete W.run.execution_revision,()=>delete W.run.job_id,

@@ -110,46 +110,6 @@ function aiExpectedInput(field, value) {
     aiRender();
 }
 
-/* A live screen is only a suggestion. The selected text becomes a new final
-   wait, and only a fresh trial of that version can confirm the outcome. */
-function aiOutcomeCandidates(nodes) {
-    if (!Array.isArray(nodes) || nodes.some(n => n?.password || (n?.focused
-        && /парол|код|подтвержден|password|passcode|otp|pin\b|verify|verification/i
-            .test([n.hint, n.text, n.description, n.resourceId].filter(Boolean).join(' '))))) return [];
-    const seen = new Set(), result = [];
-    for (const n of nodes) {
-        const label = typeof n?.text === 'string' ? n.text.trim().replace(/\s+/g, ' ') : '';
-        const app = typeof n?.package === 'string' ? n.package.trim() : '';
-        if (n?.password || n?.textDynamic || /EditText|TextField/i.test(n?.class || '')
-            || label.length < 3 || label.length > 80
-            || !/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(app)
-            || app.startsWith('com.android.') || app.startsWith('android.')
-            || app === 'com.google.android.googlequicksearchbox') continue;
-        const key = `${app}\n${label}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        result.push({text: label, package: app});
-        if (result.length === 5) break;
-    }
-    return result;
-}
-
-function aiOutcomeApply(candidate) {
-    if (!candidate || !aiOutcomeCandidates([candidate]).length) return false;
-    const previous = aiExpectedRead(W.steps), form = aiExpectedForm();
-    form.text = candidate.text;
-    form.package = candidate.package;
-    W.steps = (previous ? W.steps.slice(0, -1) : W.steps.slice()).concat({
-        kind: 'wait', args: {timeout: 20, on_fail: 'fail'},
-        any: [`text=${JSON.stringify(form.text)}, packageName=${JSON.stringify(form.package)}`],
-    });
-    aiTouch(true);
-    W.outcomePick = null;
-    W.stage = 1;
-    aiRender();
-    return true;
-}
-
 function aiExpectedStatus(run) {
     const pending = {kind: 'need', text: t('ai.expected_pending')};
     if (!run || W.dirty || run.is_current !== true || !W.version || run.version !== W.version
@@ -318,7 +278,7 @@ const W = {
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
     trialPollRunId: null, trialPollCount: 0,
-    expectedForm: null, outcomePick: null,
+    expectedForm: null,
     useBlocks: false, blocks: null, blockKeys: [], blocksMsg: '',
     set: null, setTimer: null, local: null, task2: null,
 };
@@ -435,20 +395,16 @@ function aiCurrent(tok) {
 function aiInvalidate() {
     W.session++;
     aiPollStop();
-    for (const ch of ['blocks', 'draft', 'load', 'save', 'snapshot', 'review', 'runs', 'run', 'openRun', 'poll', 'analyze', 'stop', 'builder', 'outcome']) {
+    for (const ch of ['blocks', 'draft', 'load', 'save', 'snapshot', 'review', 'runs', 'run', 'openRun', 'poll', 'analyze', 'stop', 'builder']) {
         W.req[ch] = (W.req[ch] || 0) + 1;
     }
     W.busy = {};
     W.risky = null;
-    W.outcomePick = null;
 }
 
 function aiSelectPhone(serial) {
     if (serial === W.serial) return;
     W.serial = serial;
-    W.outcomePick = null;
-    W.req.outcome = (W.req.outcome || 0) + 1;
-    W.busy.outcome = false;
     aiInputDraftSave();
     W.phoneSeq++;
     for (const ch of ['draft', 'run']) {
@@ -621,8 +577,6 @@ function aiTouch(clearFindings) {
     W.dirty = true;
     W.version = null;
     W.analysis = null;
-    W.outcomePick = null;
-    W.req.outcome = (W.req.outcome || 0) + 1;
     if (clearFindings) {
         W.findings = null;
         W.reviewMsg = t('ai.steps_changed');
@@ -886,9 +840,16 @@ function aiExpectedEditor() {
     const form = aiExpectedForm(), error = aiExpectedError(form);
     const apps = aiExpectedApps();
     const known = apps.includes(form.package);
+    const trial = W.run?.status === 'passed' && W.run?.serial === W.serial
+        && W.run?.scenario_key === W.key;
+    const frame = aiFinalFrameUrl();
+    const previous = W.dirty || W.run?.version !== W.version || W.run?.is_current !== true;
     return `<section class="ai-expected" aria-labelledby="aiExpectedTitle">
       <h3 id="aiExpectedTitle">Как понять, что задача выполнена?</h3>
       <p class="ai-note" id="aiExpectedHint">Необязательно. Без этого проверим только шаги.</p>
+      ${trial ? `<div class="ai-outcome-picker"><h4>${previous ? 'Кадр предыдущей пробы' : 'Кадр пробного запуска'}</h4>
+        ${frame ? `<div class="ai-outcome-content"><a href="${esc(frame)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(frame)}" alt="Экран в конце пробного запуска"></a><p class="ai-note">Посмотрите, какой текст означает успех. Кадр сам не подтверждает результат; после правки нужна новая проба.</p></div>`
+            : '<p class="ai-note" role="status">Кадр пробы недоступен. Укажите ожидаемый текст вручную и проверьте снова.</p>'}</div>` : ''}
       <label>Что должно появиться в конце?<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
       ${form.text.trim() ? `${apps.length ? `<label>Где искать текст?<select data-in="expectedAppChoice" aria-describedby="aiExpectedAppHint">
         ${apps.map(pkg => `<option value="${esc(pkg)}" ${pkg === form.package ? 'selected' : ''}>${esc(typeof recApp === 'function' ? recApp(pkg) : pkg)}</option>`).join('')}
@@ -1076,12 +1037,10 @@ function aiRunPanel() {
       ${r.trial_finalizing && !aiExpectedRead(W.steps) ? '<p class="ai-note" role="status">Завершаем пробу на телефоне…</p>' : ''}
       ${farm.stepsReady ? `<p class="ai-note">${farm.ready
         ? 'Итоговый экран подтверждён на этом телефоне. На остальных телефонах результат ещё не проверен.'
-        : 'Шаги прошли, но итог не проверен. Добавьте, что должно быть видно, и повторите пробу.'}</p>` : ''}
+        : 'Шаги прошли, но итог не проверен. Укажите ожидаемый результат и повторите пробу.'}</p>` : ''}
       ${farm.stepsReady ? `${aiErr(W.runMsg)}${farm.ready
         ? `<div class="ai-row"><button class="primary" data-act="farm" data-focus="farm" ${W.busy.farm ? 'disabled' : ''}>${W.busy.farm ? 'Открываю…' : 'Выбрать телефоны'}</button></div>`
-        : `<div class="ai-row"><button class="primary" data-act="outcome-open" ${W.busy.outcome ? 'disabled' : ''}>${W.busy.outcome ? 'Читаю экран…' : 'Выбрать результат с экрана'}</button>
-            <button class="sm" data-act="expected-editor" data-focus="expected-editor">Ввести вручную</button></div>
-          ${aiOutcomePicker()}
+        : `<div class="ai-row"><button class="primary" data-act="expected-editor" data-focus="expected-editor">Указать результат</button></div>
           <details class="ai-disclosure" data-ai-disclosure="unverified-run"><summary>Запуск без проверки результата</summary>
             <button class="sm" data-act="farm-unverified" ${W.busy.farm ? 'disabled' : ''}>Выбрать телефоны без проверки</button></details>`}
         <details class="ai-disclosure" data-ai-disclosure="trial-evidence"><summary data-focus="trial-evidence">Ход проверки</summary>` : ''}
@@ -1107,39 +1066,12 @@ function aiRunPanel() {
       </div></div>`;
 }
 
-function aiOutcomePicker() {
-    const pick = W.outcomePick;
-    if (!pick || pick.serial !== W.serial || pick.runId !== W.run?.job_id) return '';
-    const options = pick.candidates || [];
-    return `<section class="ai-outcome-picker" aria-label="Результат с экрана телефона">
-      <div><h4>Текущий экран телефона</h4><p class="ai-note">Экран мог измениться после пробы. Выберите текст, который означает успех, затем повторите проверку.</p></div>
-      ${options.length ? `<div class="ai-outcome-content">${pick.screenshot ? `<img src="${esc(pick.screenshot)}" alt="Текущий экран выбранного телефона">` : ''}
-        <div class="ai-outcome-options">${options.map((item, i) => `<button class="sm" data-act="outcome-choose" data-i="${i}" title="${esc(item.package)}">${esc(item.text)}</button>`).join('')}</div></div>`
-        : `<p class="ai-note" role="status">${esc(pick.message || 'На этом экране подходящий текст не найден. Введите результат вручную.')}</p>`}
-    </section>`;
-}
-
-async function aiOutcomeOpen() {
-    if (W.busy.outcome || !W.serial || !aiFarmReadiness().stepsReady || aiExpectedRead(W.steps)) return;
-    const serial = W.serial, run = W.run, tok = aiBegin('outcome', {serial, runId: run?.job_id});
-    const current = () => aiCurrent(tok) && W.serial === serial && W.run === run && W.editSeq === tok.seq
-        && aiFarmReadiness().stepsReady;
-    W.busy.outcome = true;
-    W.outcomePick = null;
-    aiRender();
-    try {
-        const screen = await api('/api/devices/' + encodeURIComponent(serial) + '/inspect');
-        if (!current()) return;
-        const candidates = aiOutcomeCandidates(screen?.nodes);
-        const screenshot = candidates.length && typeof screen?.screenshot === 'string'
-            && screen.screenshot.startsWith('data:image/jpeg;base64,') ? screen.screenshot : '';
-        W.outcomePick = {serial, runId: run.job_id, candidates, screenshot};
-    } catch (e) {
-        if (current()) W.outcomePick = {serial, runId: run.job_id, candidates: [],
-            message: 'Не удалось прочитать экран: ' + e.message};
-    } finally {
-        if (aiCurrent(tok)) { W.busy.outcome = false; aiRender(); }
-    }
+function aiFinalFrameUrl() {
+    const run = W.run, artifact = run?.final_frame?.artifact;
+    if (run?.status !== 'passed' || run?.serial !== W.serial || run?.scenario_key !== W.key
+        || !/^[0-9a-f]{12}$/.test(run?.job_id || '')
+        || typeof artifact !== 'string' || !/^step_\d{2,3}\.jpg$/.test(artifact)) return '';
+    return `/api/jobs/${encodeURIComponent(run.job_id)}/artifacts/${encodeURIComponent(artifact)}`;
 }
 
 /* started_at приходит секундами (число) или строкой ISO — показываем «12 нояб., 14:05». */
@@ -1290,12 +1222,6 @@ function aiClick(e) {
             aiRender();
             document.querySelector?.('#aiWiz [data-in="expectedText"]')?.focus();
             return;
-        case 'outcome-open': return aiOutcomeOpen();
-        case 'outcome-choose': {
-            const pick = W.outcomePick;
-            if (pick?.serial !== W.serial || pick?.runId !== W.run?.job_id || !aiFarmReadiness().stepsReady) return;
-            return aiOutcomeApply(pick.candidates?.[i]);
-        }
         case 'recover-trial': return aiRecoverTrial(id);
         case 'trial-job': showRuns(); return pickJob(id);
         case 'new-trial':
