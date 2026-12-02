@@ -802,6 +802,9 @@ button.armed {
 }
 
 .rd-who select { width: auto; }
+@media (max-width: 540px) {
+    .rd-who .rd-recipient-editor > select { width: 100%; min-width: 0; max-width: 100%; }
+}
 .rd-who .rd-group-mode { flex-basis: 100%; justify-content: flex-start; padding-inline: 0; color: var(--accent-hi); }
 
 .rd-who > .seg { flex-wrap: wrap; min-width: 0; max-width: 100%; }

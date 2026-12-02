@@ -29,7 +29,7 @@ const RD_RUNNABLE = new Set(['ready', 'busy', 'login']);
 
 const RD = window.RD = {mode: 'devices', who: 'phones', picked: new Set(), query: '',
     group: '', tag: '', check: null, checkKey: null, submitting: false, timer: null, seq: 0,
-    recipientEditor: true,
+    recipientEditor: true, flowStartStep: 0,
     autobindRequests: new Set(), parameterSet: '', parameterSetReview: false,
     parameterSetSchema: '', parameterSetEditor: false, parameterSetName: ''};
 
@@ -249,13 +249,13 @@ function rdPresetReady() {
 function rdFlowShow(step, focus = true) {
     if (!RD.flow || RD.submitting || !$('rdFlowPanel0')) return;
     if (rdUnconfirmedCommand() && !$('rdScen')?._rdRetryCommand) step = 2;
-    step = Math.max(0, Math.min(2, step));
+    step = Math.max(RD.flowStartStep || 0, Math.min(2, step));
     RD.flowStep = step;
     for (let i = 0; i < 3; i++) {
         $('rdFlowPanel' + i).hidden = i !== step;
         $('rdFlowMark' + i)?.setAttribute('aria-current', i === step ? 'step' : 'false');
     }
-    $('rdFlowBack').hidden = step === 0;
+    $('rdFlowBack').hidden = step <= (RD.flowStartStep || 0);
     $('rdFlowNext').hidden = step === 2;
     $('rdGo').hidden = step !== 2;
     $('rdFlowNext').textContent = step === 0 ? t('runflow.to_phones') : t('runflow.to_review');
@@ -300,10 +300,16 @@ function openRunDialog(opts) {
     RD.dataMode = opts.dataMode === true;
     RD.flow = RD.mode === 'devices' && !RD.dataMode;
     RD.flowStep = 0;
+    RD.flowStartStep = 0;
     clearTimeout(RD.timer); ++RD.seq;
     if (RD.mode === 'groups') return rdGroupsOpen();
 
     const key = opts.scenario || store.get(RD_LAST_KEY, '') || S.scenario || S.scenarios[0].key;
+    const pinnedScenario = S.scenarios.find(s => s.key === key);
+    // The verified handoff already fixed the scenario and its revision. When
+    // there are no parameters to enter, begin with recipient selection.
+    RD.flowStartStep = RD.flow && opts.expected_revision && pinnedScenario
+        && !Object.keys(pinnedScenario.params || {}).length && !opts.params ? 1 : 0;
     /* Сохраняем явный состав. Без него предлагаем открытый телефон или
        единственный в сети. Несколько телефонов — только явным выбором. */
     RD.who = 'phones';
@@ -330,7 +336,9 @@ function openRunDialog(opts) {
     $('mTitle').textContent = RD.mode === 'accounts' ? 'Сценарий для выбранных аккаунтов' : RD.dataMode ? 'Запуск с разными данными' : 'Запуск сценария';
     $('mBody').innerHTML = `<div class="rd${RD.flow ? ' rd-flow' : ''}">
       ${RD.flow ? `<ol class="rd-flow-progress" id="rdFlowProgress" aria-label="${esc(t('runflow.progress'))}">
-        <li id="rdFlowMark0">1. ${esc(t('runflow.scenario'))}</li><li id="rdFlowMark1">2. ${esc(t('runflow.phones'))}</li><li id="rdFlowMark2">3. ${esc(t('runflow.review'))}</li></ol>
+        <li id="rdFlowMark0"${RD.flowStartStep ? ' hidden' : ''}>1. ${esc(t('runflow.scenario'))}</li>
+        <li id="rdFlowMark1">${RD.flowStartStep ? 1 : 2}. ${esc(t('runflow.phones'))}</li>
+        <li id="rdFlowMark2">${RD.flowStartStep ? 2 : 3}. ${esc(t('runflow.review'))}</li></ol>
         <section id="rdFlowPanel0" class="rd-flow-panel"><h3 id="rdFlowTitle0" tabindex="-1">${esc(t('runflow.scenario'))}</h3>` : ''}
       ${RD.mode === 'accounts' || RD.dataMode ? '<p class="rd-need">Подготовка ничего не запускает. Выберите сценарий и перейдите к данным для каждой строки.</p>' : ''}
       <label class="bulk-row">Сценарий
@@ -353,7 +361,7 @@ function openRunDialog(opts) {
         <div class="rd-who" id="rdWho"></div></section>
       ${RD.flow ? `</section><section id="rdFlowPanel2" class="rd-flow-panel" hidden><h3 id="rdFlowTitle2" tabindex="-1">${esc(t('runflow.review'))}</h3>
         <div id="rdFlowSummary" class="rd-flow-summary"></div>
-        <button type="button" class="sm ghost" onclick="rdFlowShow(0)">${esc(t('runflow.edit_settings'))}</button>
+        <button type="button" class="sm ghost" onclick="rdFlowShow(${RD.flowStartStep})">${RD.flowStartStep ? esc(t('runflow.phones')) : esc(t('runflow.edit_settings'))}</button>
         <details class="rd-flow-options"><summary>${esc(t('runflow.repeats'))}</summary>` : ''}
       <label class="bulk-row rd-repeat">Повторов на каждом
         <input type="number" id="rdRepeat" value="1" min="1" max="200" oninput="rdReadinessChanged()"></label>
@@ -384,7 +392,7 @@ function openRunDialog(opts) {
     openModal();
     if (typeof rdMatchReset === 'function') rdMatchReset(sel);
     rdScenarioChanged();
-    rdFlowShow(0, false);
+    rdFlowShow(RD.flowStartStep, false);
 }
 
 function rdScenarioChanged() {
