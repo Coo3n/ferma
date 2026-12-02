@@ -14,11 +14,11 @@ const ctx={t:k=>k,esc:String,$:()=>node,window:{},clearTimeout(){},
  S:{scenarios:[{key:'A'}],devices:[{serial:'p',name:'Probe',online:true},{serial:'q',name:'Other',online:true}]},loadScenarios:()=>reload(),openRunDialog:o=>opened.push(o)};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone,aiTrialRecoveryPanel};`,ctx);
+ aiRender=()=>{}; this.f={W,aiFarmReadiness,aiOpenFarmRun,aiRunPanel,aiStage2,aiSelectPhone,aiTrialRecoveryPanel,aiOutcomeOpen};`,ctx);
 const {W,aiFarmReadiness:ready,aiOpenFarmRun:open,aiRunPanel:panel}=ctx.f;
 function reset(){opened=[];reads=[];recipe=async()=>({revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'});reload=async()=>{};ctx.S.scenariosError=false;ctx.S.scenarios=[{key:'A'}];
  Object.assign(W,{open:true,saved:true,dirty:false,key:'A',version:'vA',serial:'p',session:1,
- editSeq:0,req:{},busy:{},expectedForm:null,returnView:null,recoveredJob:null,recoveryMsg:'',
+ editSeq:0,req:{},busy:{},expectedForm:null,outcomePick:null,returnView:null,recoveredJob:null,recoveryMsg:'',
  steps:[{kind:'key',args:{name:'home'}}],run:{run_id:'r',job_id:'abc123',execution_revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:'passed',version:'vA',serial:'p',
  is_current:true,partial_run:false,review_required:false,operator_actions:[],review_flags:[],
  timeline:[{i:0,status:'ok',degraded:false}]}});
@@ -59,7 +59,20 @@ async function main(){
  reset();
 
  assert(panel().includes('data-act="expected-editor"'),'completed steps need a visible result choice');
+ assert(panel().includes('data-act="outcome-open"'),'completed steps should suggest a result from the phone screen');
  assert(panel().includes('итог не проверен'),'execution was presented as a confirmed outcome');
+ let releaseScreen;recipe=()=>new Promise(r=>releaseScreen=r);
+ const staleScreen=ctx.f.aiOutcomeOpen();ctx.f.aiSelectPhone('q');
+ releaseScreen({nodes:[{text:'Готово',package:'org.example.app'}]});await staleScreen;
+ assert.equal(W.outcomePick,null,'late screen from another phone must not appear');
+ reset();recipe=async()=>({nodes:[{text:'Готово',package:'org.example.app'}],screenshot:'data:image/jpeg;base64,abc'});
+ await ctx.f.aiOutcomeOpen();assert.equal(W.outcomePick.candidates[0].text,'Готово');
+ assert(panel().includes('data-act="outcome-choose"'),'screen text must be selectable');
+ reset();recipe=async()=>({nodes:[{text:'Пароль',package:'org.example.app',password:true}],
+   screenshot:'data:image/jpeg;base64,private'});
+ await ctx.f.aiOutcomeOpen();assert.equal(W.outcomePick.candidates.length,0);
+ assert(!panel().includes('private'),'secret screen must not appear in the suggestion panel');
+ reset();
  for(const change of [()=>W.dirty=true,()=>W.saved=false,()=>W.run.version='old',()=>W.run.serial='other',
  ()=>W.run.is_current=false,()=>W.run.partial_run=true,()=>delete W.run.review_required,()=>delete W.run.execution_revision,()=>delete W.run.job_id,
  ()=>W.run.operator_actions=[{}],()=>W.run.review_flags=['fallback'],()=>W.run.timeline=[],
