@@ -47,12 +47,13 @@ function fdEvidenceBrief(job){
     const rows=Array.isArray(job.devices)?job.devices:[];
     const reported=rows.filter(row=>row.summary);
     const flagged=reported.filter(row=>Number(row.summary.attention)>0).length;
-    const missing=rows.length-reported.length+reported.reduce((n,row)=>n+
+    const unreportedPhones=rows.length-reported.length;
+    const unknownChecks=reported.reduce((n,row)=>n+
         Number(row.summary.unknown||0)+Number(row.summary.setup_required||0),0);
     const next=flagged?`Замечания на ${flagged} ${flagged===1?'телефоне':'телефонах'} требуют разбора.`
         :reported.length?'В измеренных данных замечаний нет.':'Отчётов по телефонам нет.';
     return `<section class="fd-evidence-brief" aria-label="Итог диагностики перед запуском"><strong>Перед массовым запуском</strong>
-      <p>${next}${missing?` ${missing} проверок без измерений.`:''} При этом допуск вашим сервисом не проверен: выполните пробу на одном телефоне.</p></section>`;
+      <p>${next}${unknownChecks?` Проверок без измерений: ${unknownChecks}.`:''}${unreportedPhones?` Телефонов без отчёта: ${unreportedPhones}.`:''} При этом допуск вашим сервисом не проверен: выполните пробу на одном телефоне.</p></section>`;
 }
 function fdRender(view){
     if(!fdCurrent(view))return;
