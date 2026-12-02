@@ -273,7 +273,7 @@ const W = {
     saved: false, dirty: false, version: null, editSeq: 0, req: {}, rid: 0, session: 0, phoneSeq: 0,
     task: '', serial: '', questions: null, answers: [], needsScreen: false, notes: [],
     draftInputSeq: 0, draftFailure: null, settingsRecovery: null,
-    draftOperation: null, connectionSeq: 0,
+    draftOperation: null, connectionSeq: 0, draftRecoveryWarning: '',
     findings: null, dropped: 0, reviewMsg: '',
     runs: [], run: null, runMsg: '', risky: null, poll: null,
     analysis: null, analysisMsg: '', busy: {},
@@ -291,9 +291,11 @@ let aiInputDraftRestored = false;
 // Runtime-only ownership: newer edits can outlive the first save's reply.
 // The key itself is never included in the reload scratch.
 let aiInputDraftScratchKey = null;
+let aiDraftReload = null;
 
 function aiInputDraftClear() {
     aiInputDraftScratchKey = null;
+    aiDraftReload = null;
     try { sessionStorage.removeItem(AI_INPUT_DRAFT_KEY); } catch (_) { /* storage may be disabled */ }
 }
 
@@ -343,6 +345,8 @@ function aiInputDraftData(draft) {
         steps: draft.steps, questions: draft.questions, answers: draft.answers,
         expectedForm: draft.expectedForm === null ? null : {text: draft.expectedForm.text, package: draft.expectedForm.package},
         notes: draft.notes, needsScreen: draft.needsScreen};
+    const generation = aiDraftDescriptor(draft.generation);
+    if (generation) clean.generation = generation;
     return aiInputDraftJSON(clean) ? clean : null;
 }
 
@@ -352,7 +356,7 @@ function aiInputDraftSave() {
     try {
         const draft = aiInputDraftData({version: 2, task: W.task, serial: W.serial, name: W.name,
             steps: W.steps, questions: W.questions, answers: Array.from(W.answers, answer => answer === undefined ? '' : answer), expectedForm: W.expectedForm,
-            notes: W.notes, needsScreen: W.needsScreen});
+            notes: W.notes, needsScreen: W.needsScreen, generation: aiDraftStoredDescriptor()});
         if (!draft) return aiInputDraftClear();
         const raw = JSON.stringify(draft);
         if (!aiInputDraftSize(raw)) return aiInputDraftClear();
@@ -377,9 +381,100 @@ function aiInputDraftRestore() {
         W.dirty = W.steps.length > 0;
         W.saved = false; W.key = null; W.recipe = null; W.version = null;
         W.run = null; W.runs = []; W.draftOperation = null;
+        aiDraftReload = draft.generation ? {descriptor: draft.generation, scope: aiDraftReloadScope()} : null;
         W.draftInputSeq++;
         aiInputDraftSave();
     } catch (_) { aiInputDraftClear(); }
+}
+
+function aiDraftDescriptor(value) {
+    if (!value || value.version !== 1 || typeof value.command_id !== 'string'
+        || !/^[A-Za-z0-9_-]{1,128}$/.test(value.command_id)
+        || typeof value.scope !== 'string' || !/^[a-f0-9]{64}$/.test(value.scope)
+        || typeof value.withAnswers !== 'boolean') return null;
+    // At most one small descriptor; never persist tokens, settings or input copies.
+    return {version: 1, command_id: value.command_id, scope: value.scope, withAnswers: value.withAnswers};
+}
+
+function aiDraftReloadScope() {
+    // Stable editable scope only: phoneSeq/session/editSeq are runtime counters.
+    return JSON.stringify([W.task, W.serial, W.name, W.steps, W.questions,
+        Array.from(W.answers, answer => answer === undefined ? '' : answer),
+        W.expectedForm, W.notes, W.needsScreen]);
+}
+
+function aiDraftStoredDescriptor() {
+    if (W.key || W.useBlocks) return null;
+    const scope = aiDraftReloadScope(), op = W.draftOperation;
+    if (op?.pending && op.reloadScope === scope && op.connection === W.connectionSeq)
+        return op.descriptor;
+    return aiDraftReload?.scope === scope ? aiDraftReload.descriptor : null;
+}
+
+async function aiDraftScopeHash(scope) {
+    try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope));
+        return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    } catch (_) { return null; }
+}
+
+function aiDraftClearPrevious() {
+    let previous;
+    try { previous = aiDraftDescriptor(JSON.parse(sessionStorage.getItem(AI_INPUT_DRAFT_KEY))?.generation); }
+    catch (_) { /* Unavailable storage still permits an in-memory operation. */ }
+    aiInputDraftSave(); // New op has no descriptor yet: clear A before hashing B.
+    if (!previous) return true;
+    try {
+        if (aiDraftDescriptor(JSON.parse(sessionStorage.getItem(AI_INPUT_DRAFT_KEY))?.generation))
+            sessionStorage.removeItem(AI_INPUT_DRAFT_KEY);
+        return !aiDraftDescriptor(JSON.parse(sessionStorage.getItem(AI_INPUT_DRAFT_KEY))?.generation);
+    } catch (_) { return false; }
+}
+
+async function aiDraftPersist(op) {
+    if (W.key || W.useBlocks) return false;
+    const scope = await aiDraftScopeHash(op.reloadScope);
+    if (!scope || !aiDraftOwned(op) || op.reloadScope !== aiDraftReloadScope()) return false;
+    op.descriptor = {version: 1, command_id: op.id, scope, withAnswers: op.withAnswers};
+    aiInputDraftSave();
+    try {
+        const saved = aiInputDraftData(JSON.parse(sessionStorage.getItem(AI_INPUT_DRAFT_KEY)));
+        if (saved?.generation?.command_id === op.id && saved.generation.scope === scope) return true;
+    } catch (_) { /* Editor and in-memory GET recovery remain usable. */ }
+    op.descriptor = null;
+    return false;
+}
+
+async function aiDraftRestoreOnOpen() {
+    if (!W.open || W.key || W.useBlocks || W.busy.draft || aiDraftPending()) return;
+    const scope = aiDraftReloadScope(), previous = W.draftOperation;
+    const local = previous?.pending && previous.reloadScope === scope && previous.connection === W.connectionSeq;
+    const descriptor = local ? previous.descriptor : aiDraftReload?.descriptor;
+    if (!local && !descriptor) return;
+    const tok = aiBegin('draft');
+    const op = {id: local ? previous.id : descriptor.command_id, tok, input: aiDraftInputSnapshot(),
+        inputSeq: W.draftInputSeq, connection: W.connectionSeq, task: W.task,
+        withAnswers: local ? previous.withAnswers : descriptor.withAnswers,
+        pending: true, reloadScope: scope, descriptor, restored: true};
+    W.draftOperation = op;
+    aiDraftReload = null;
+    W.stage = 0; // Keep existing steps, but expose the pending generation's status.
+    W.busy.draft = true;
+    try {
+        if (descriptor && await aiDraftScopeHash(scope) !== descriptor.scope) {
+            if (aiDraftOwned(op)) {
+                op.pending = false;
+                W.draftMsg = 'Сохранённый запрос не соответствует текущему вводу. Старый ответ не применён.';
+                aiInputDraftSave();
+            }
+            return;
+        }
+        if (!aiDraftOwned(op) || scope !== aiDraftReloadScope()) return;
+        W.busy.draft = false;
+        await aiRecoverDraft(); // One GET on opening; never dispatch a new draft.
+    } finally {
+        if (aiCurrent(tok)) { W.busy.draft = false; aiRender(); }
+    }
 }
 
 function aiBegin(ch, extra) {
@@ -631,6 +726,7 @@ function aiOpen(options = {}) {
             if (!document.hidden && W.open && W.run && aiIsActive(W.run.status)) aiPollStart();
         });
     }
+    void aiDraftRestoreOnOpen();
     aiRender();
     if (W.run && aiIsActive(W.run.status) && W.stage >= 2) aiPollStart();
     return W.open && !$('aiWiz').hidden;
@@ -784,6 +880,7 @@ function aiStage0() {
         ${aiBlocksForm()}
       </details>
       ${aiErr(W.draftMsg)}
+      ${W.draftRecoveryWarning ? `<p class="ai-note" role="status">${esc(W.draftRecoveryWarning)}</p>` : ''}
       ${aiDraftConnectionError({message: W.draftMsg}) ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
       ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : ` ${W.questions ? '<details class="ai-disclosure" data-ai-disclosure="restart"><summary data-focus="restart-draft">' + esc(t('ai.restart_draft')) + '</summary>' : ''}<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>${W.questions ? '</details>' : ''}`}
     </section>${qs}`;
@@ -1284,10 +1381,11 @@ function aiDraftApply(op, r) {
     if (r.connection_current === false) {
         op.pending = false;
         W.draftMsg = 'Подключение ИИ изменилось. Старый результат не применён; составьте новый черновик.';
+        aiInputDraftSave();
         return;
     }
     if (r.state && r.state !== 'completed') {
-        if (r.state === 'expired') op.pending = false;
+        if (r.state === 'expired') { op.pending = false; aiInputDraftSave(); }
         W.draftMsg = r.state === 'inflight' ? 'Черновик ещё составляется. Получите результат позже.'
             : r.state === 'expired' ? 'Срок хранения результата истёк. Повторного запроса к модели не было.'
             : 'Исход генерации неизвестен. Получение результата не запускает модель повторно.';
@@ -1332,6 +1430,11 @@ async function aiRecoverDraft() {
         const rec = await aiGet('/drafts/' + encodeURIComponent(op.id));
         if (!aiDraftOwned(op)) return;
         if (rec.command_id && rec.command_id !== op.id) return;
+        if (op.restored && (rec.command_id !== op.id
+            || (rec.state === 'completed' && typeof rec.connection_current !== 'boolean'))) {
+            W.draftMsg = 'Не удалось подтвердить запрос и подключение. Ответ не применён; повторите получение результата.';
+            return;
+        }
         aiDraftApply(op, rec.state === 'completed'
             ? {...rec.result, connection_current: rec.connection_current} : rec);
     } catch (e) {
@@ -1359,6 +1462,7 @@ async function aiDraft(withAnswers, newGeneration = false) {
     W.busy.draft = true;
     W.draftMsg = '';
     W.draftFailure = null;
+    W.draftRecoveryWarning = '';
     aiRender();
     aiLive('Составляю шаги');
     const commandId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
@@ -1372,9 +1476,22 @@ async function aiDraft(withAnswers, newGeneration = false) {
     if (withAnswers) body.clarify_answers = (W.questions || []).map((_, i) => W.answers[i] || '');
     const attempted = {session: W.session, request: W.req.draft, editSeq: W.editSeq,
         inputSeq: W.draftInputSeq, input: aiDraftInputSnapshot(), withAnswers: !!withAnswers};
-    const op = {id: commandId, tok, input: aiDraftInputSnapshot(), inputSeq: W.draftInputSeq, connection: W.connectionSeq, task, withAnswers: !!withAnswers, pending: true};
+    const op = {id: commandId, tok, input: aiDraftInputSnapshot(), inputSeq: W.draftInputSeq, connection: W.connectionSeq, task, withAnswers: !!withAnswers, pending: true,
+        reloadScope: aiDraftReloadScope(), descriptor: null};
+    aiDraftReload = null;
     W.draftOperation = op;
     try {
+        if (!aiDraftClearPrevious()) {
+            op.pending = false;
+            W.draftMsg = 'Не удалось очистить прежний запрос в хранилище; новая генерация не отправлена.';
+            return;
+        }
+        const stored = await aiDraftPersist(op);
+        if (!aiDraftOwned(op) || op.reloadScope !== aiDraftReloadScope()) return;
+        if (!stored) {
+            W.draftRecoveryWarning = 'После перезагрузки этот ответ восстановить не получится.';
+            aiRender();
+        }
         const r = await aiPost('/draft', body);
         if (!aiDraftOwned(op) || !aiAccept(W, tok, r)) return;
         aiDraftApply(op, r);

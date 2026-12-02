@@ -117,7 +117,9 @@ stop_old() {
   for pid in $(pgrep -f 'farm\.server' 2>/dev/null || true); do
     [ "$pid" = "$$" ] && continue
     [ "$(proc_cwd "$pid")" = "$ROOT/backend" ] || continue
-    ports="$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n.*://p')"
+    # lsof возвращает 1, если слушающих сокетов нет: это ожидаемо для
+    # зависшего сервера. Прочие ошибки не разрешают остановку процесса.
+    ports="$({ lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn 2>/dev/null || [ "$?" -eq 1 ]; } | sed -n 's/^n.*://p')"
     # слушает, но не наш порт — это другая ферма
     if [ -n "$ports" ] && ! printf '%s\n' "$ports" | grep -qx "$PORT"; then continue; fi
     old="$old $pid"

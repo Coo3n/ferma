@@ -1,8 +1,11 @@
 .rd-flow-progress { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); list-style: none; padding: 0 0 var(--s4); margin: 0; border-bottom: 1px solid var(--line); color: var(--dim); }
 .rd-flow-progress [aria-current="step"] { color: var(--text); font-weight: 600; }
-.rd-flow-panel { min-width: 0; }
-.rd-flow-panel > h3 { font-size: var(--fs-5); margin: var(--s4) 0; }
+.rd-flow-panel { position: relative; min-width: 0; padding-top: var(--s4); }
+/* The progress row already names the step. Keep its heading as the semantic
+   focus destination without repeating the same title in the visible panel. */
+.rd-flow-panel > h3 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .rd-flow-panel > h3:focus { outline: none; }
+.rd-flow:has(.rd-flow-panel > h3:focus-visible) .rd-flow-progress [aria-current="step"] { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r1); }
 .rd-flow-options { margin-block: var(--s4); }
 .rd-flow-options > summary { cursor: pointer; color: var(--text2); padding-block: var(--s2); }
 .rd-flow-options > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

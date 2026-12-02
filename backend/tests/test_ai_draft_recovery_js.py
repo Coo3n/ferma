@@ -27,8 +27,8 @@ async function main(){
  route=()=>({status:'steps',steps});await f.aiDraft(false,true);assert.notEqual(calls[2].body.command_id,previous);assert.equal(W.stage,1);
  reset();route=()=>{throw Error('lost')};await f.aiDraft(false);
  route=()=>({state:'completed',connection_current:false,result:{status:'steps',steps}});await f.aiRecoverDraft();assert.equal(W.stage,0);assert.equal(W.steps.length,0);
- reset();let resolve;route=()=>new Promise(r=>resolve=r);let pending=f.aiDraft(false);W.task='Другой ввод';resolve({status:'steps',steps});await pending;assert.equal(W.stage,0);
- reset();route=()=>new Promise(r=>resolve=r);pending=f.aiDraft(false);f.aiRecoveryInvalidate();resolve({status:'steps',steps});await pending;assert.equal(W.stage,0);
+ reset();let resolve;route=()=>new Promise(r=>resolve=r);let pending=f.aiDraft(false);await new Promise(setImmediate);assert(resolve);W.task='Другой ввод';resolve({status:'steps',steps});await pending;assert.equal(W.stage,0);
+ reset();resolve=null;route=()=>new Promise(r=>resolve=r);pending=f.aiDraft(false);await new Promise(setImmediate);assert(resolve);f.aiRecoveryInvalidate();resolve({status:'steps',steps});await pending;assert.equal(W.stage,0);
  reset();route=()=>{throw Error('lost')};await f.aiDraft(false);route=()=>new Promise(r=>resolve=r);pending=f.aiRecoverDraft();W.serial='other';resolve({state:'completed',result:{status:'steps',steps}});await pending;assert.equal(W.stage,0);
 }
 main().catch(e=>{console.error(e);process.exit(1)});
