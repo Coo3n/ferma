@@ -207,6 +207,27 @@ def captured_journey(monkeypatch):
     return key, clock
 
 
+def test_complete_capture_only_after_confirmation_and_delivered_actions(monkeypatch):
+    key, clock = captured_journey(monkeypatch)
+    with pytest.raises(j.HTTPException) as error:
+        j.complete(key)
+    assert error.value.status_code == 409
+    clock[0] = 112
+    event(key, 'click', elapsed_ms=3000, anchor_rtt_ms=100)
+    event(key, 'submitted', job_id='job')
+    row = j.complete(key)
+    assert row['capture_complete'] is True
+    assert row['first_confirmed_actions'] == 1
+    assert j.complete(key)['first_confirmed_actions'] == 1
+    assert j.export()['summary'][0]['complete_confirmed_journeys'] == 1
+    with pytest.raises(j.HTTPException) as error:
+        event(key, 'click', elapsed_ms=4000, anchor_rtt_ms=100)
+    assert error.value.status_code == 409
+    j._loaded_path = None
+    j._rows = {}
+    assert j.current(key)['capture_complete'] is True
+
+
 @pytest.mark.parametrize('elapsed,rtt,received,want_min,want_max,want_scalar', [
     (8000, 1000, 112, 1, 1, 1),    # delayed, definitely before completion
     (10500, 1000, 112, 0, 1, None), # anchor interval straddles completion
@@ -301,12 +322,14 @@ def test_legacy_saved_timestamps_recount_conservatively(monkeypatch, stamps, min
     key, clock = captured_journey(monkeypatch)
     row = j._rows[key]
     row.pop('action_bounds', None)
+    row.pop('capture_complete', None)
     row.update(actions=2, action_times=stamps, first_confirmed_seconds=10,
                first_confirmed_actions=2)
     j.save()
     j._loaded_path = None
     j._rows = {}
     restored = j.current(key)
+    assert restored['capture_complete'] is False
     assert restored['first_confirmed_actions_min'] == minimum
     assert restored['first_confirmed_actions_max'] == 2
     assert restored['first_confirmed_actions'] is None

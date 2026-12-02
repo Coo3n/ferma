@@ -2,7 +2,7 @@
 (() => {
     const q = new URLSearchParams(location.search), variant = q.get('measure'), task = q.get('case');
     if (!['baseline', 'candidate'].includes(variant) || !['screen-result', 'repeat-run', 'recover-run'].includes(task)) return;
-    let id = null, stopped = false;
+    let id = null, stopped = false, captureStopped = false;
     const send = (path, body) => api('/api/journey' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), keepalive:true});
     const label = document.createElement('span');
     label.textContent = 'Замер сценария · запуск';
@@ -18,6 +18,7 @@
     })
         .catch(() => {stopped=true;label.textContent='Замер недоступен';});
     function record(kind, job_id) {
+        if (captureStopped) return;
         // Capture before entering the serial network queue, including before ack.
         const elapsed = kind === 'click' || kind === 'change' ? performance.now() - anchor : null;
         chain = chain.then(async () => {
@@ -29,6 +30,17 @@
             }
             if (job_id) event.job_id=job_id;
             await send('/'+id+'/events', event);
+        }).catch(() => {stopped=true;label.textContent='Замер прерван · данные неполные';});
+    }
+    function completeCapture() {
+        if (captureStopped || stopped || !id) return;
+        captureStopped = true;
+        // All actions captured before server proof remain in the serial queue.
+        // Only its acknowledgement makes the action count final.
+        chain = chain.then(async () => {
+            if (stopped) return;
+            await send('/'+id+'/complete', {});
+            label.textContent='Замер завершён · действия доставлены';
         }).catch(() => {stopped=true;label.textContent='Замер прерван · данные неполные';});
     }
     document.addEventListener('click', e => {
@@ -48,10 +60,12 @@
         for (const value of ids) if(typeof value==='string')record('submitted',value);
     };
     window.addEventListener('pagehide', () => {
-        if(id && !stopped)send('/'+id+'/events',{event_id:crypto.randomUUID(),kind:'abandoned'}).catch(()=>{});
+        if(id && !stopped && !captureStopped)send('/'+id+'/events',{event_id:crypto.randomUUID(),kind:'abandoned'}).catch(()=>{});
     });
     const timer=setInterval(()=>{
-        if(stopped){clearInterval(timer);return;}
-        if(id)api('/api/journey/'+id).catch(()=>{});
+        if(stopped || captureStopped){clearInterval(timer);return;}
+        if(id)api('/api/journey/'+id).then(row=>{
+            if(row?.first_confirmed_seconds != null)completeCapture();
+        }).catch(()=>{});
     },3000);
 })();

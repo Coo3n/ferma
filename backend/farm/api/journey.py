@@ -85,7 +85,8 @@ def start(body: Start):
         key = str(uuid.uuid4())
         _rows[key] = dict(id=key, variant=body.variant, case=body.case, code_revision=code_revision(), synthetic=bool(os.environ.get("FARM_PREVIEW_PORT")), started_at=time.time(),
             actions=0, action_bounds=[], events=set(), jobs={}, abandoned=False, first_confirmed_seconds=None,
-            first_confirmed_actions=None, first_confirmed_actions_min=None, first_confirmed_actions_max=None)
+            first_confirmed_actions=None, first_confirmed_actions_min=None, first_confirmed_actions_max=None,
+            capture_complete=False)
         save()
         return {'id': key}
 def action_interval(row, body):
@@ -137,7 +138,8 @@ def refresh(row):
     recount_actions(row)
 def public(row):
     refresh(row)
-    return {k:v for k,v in row.items() if k not in ('events', 'action_times', 'action_bounds')}
+    return {**{k:v for k,v in row.items() if k not in ('events', 'action_times', 'action_bounds')},
+            'capture_complete': bool(row.get('capture_complete'))}
 
 def summarize(rows, variant):
     selected = [r for r in rows if r['variant'] == variant and r.get('synthetic') is False]
@@ -146,6 +148,8 @@ def summarize(rows, variant):
     interventions = sum(job.get('interventions', 0) for job in jobs)
     return dict(variant=variant, started_journeys=len(selected), submitted_jobs=len(jobs),
         confirmed_journeys=confirmed_journeys, unconfirmed_journeys=len(selected) - confirmed_journeys,
+        complete_confirmed_journeys=sum(bool(row.get('capture_complete')) and
+            any(job.get('confirmed') for job in row['jobs'].values()) for row in selected),
         confirmed_jobs=sum(bool(job.get('confirmed')) for job in jobs),
         failed_jobs=sum(job.get('status') == 'failed' for job in jobs),
         unknown_or_pending_jobs=sum(not job.get('terminal') for job in jobs),
@@ -162,6 +166,8 @@ def event(key: str, body: Event):
         refresh(row)
         if body.event_id in row['events']:
             return public(row)
+        if row.get('capture_complete'):
+            raise HTTPException(409, 'Запись действий уже завершена')
         if len(row['events']) >= 2000:
             raise HTTPException(409, 'Лимит событий')
         if (body.kind == 'submitted') != (body.job_id is not None):
@@ -180,6 +186,22 @@ def event(key: str, body: Event):
             row.setdefault('action_bounds', []).append(bounds)
         row['abandoned'] |= body.kind == 'abandoned' and row['first_confirmed_seconds'] is None
         row['events'].add(body.event_id)
+        result = public(row)
+        save()
+        return result
+
+@router.post('/{key}/complete')
+def complete(key: str):
+    """The browser claims its ordered event queue has drained after proof."""
+    with _lock:
+        load()
+        row = _rows.get(key)
+        if row is None:
+            raise HTTPException(404, 'Замер не найден')
+        refresh(row)
+        if row['first_confirmed_seconds'] is None:
+            raise HTTPException(409, 'Подтверждённый запуск ещё не завершён')
+        row['capture_complete'] = True
         result = public(row)
         save()
         return result
