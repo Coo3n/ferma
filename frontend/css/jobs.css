@@ -173,6 +173,7 @@
 #view-jobs .job-name { display: block; font-weight: 600; line-height: 1.4; }
 #view-jobs .job-device { display: block; color: var(--text2); margin-top: var(--s1); font-size: var(--fs-2); }
 #view-jobs .job-state { grid-area: state; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+#view-jobs .job-steps-only { background: var(--panel3); color: var(--text2); }
 #view-jobs .job .jdur { grid-area: duration; font-size: var(--fs-1); white-space: nowrap; }
 #view-jobs .job .jwhy { grid-area: reason; white-space: normal; }
 #view-jobs .rg-rows > .job {

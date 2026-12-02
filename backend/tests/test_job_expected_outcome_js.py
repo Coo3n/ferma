@@ -8,7 +8,8 @@ def test_expected_screen_summary_states_and_escaping():
     source = Path(__file__).resolve().parents[2] / 'frontend/js/jobs.js'
     script = r'''
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
-const ctx={document:{},esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')};
+const ctx={document:{},jobStatusWord:status=>({failed:'сбой',passed:'готово'}[status]||status),
+ esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 for(const [state,label] of [
  ['confirmed','Ожидаемый текст найден'],
@@ -47,6 +48,25 @@ for(const outcome of [undefined,{scope:'backend',coverage:'full',state:'confirme
  assert(!resumed.includes('#i-check'));
 }
 assert(ctx.jobExpectedOutcomeHtml({status:'passed',resume:{enabled:false},expected_outcome:{scope:'screen',state:'confirmed'}}).includes('Ожидаемый текст найден'));
+const passed={status:'passed',finished_at:100,expected_outcome:{scope:'screen',state:'confirmed'}};
+assert(ctx.jobResultBadge(passed).includes('Экран подтверждён'));
+assert(ctx.jobResultBadge({...passed,expected_outcome:{scope:'screen',state:'not_requested'}}).includes('Шаги прошли'));
+assert(ctx.jobResultBadge({...passed,expected_outcome:undefined}).includes('Шаги прошли'));
+assert(!ctx.jobResultBadge({...passed,expected_outcome:undefined}).includes('b-passed'));
+assert(ctx.jobResultBadge({...passed,finished_at:null}).includes('Шаги прошли'));
+assert(ctx.jobResultBadge({status:'failed'}).includes('сбой'));
+const resumed={...passed,expected_outcome:{scope:'screen',state:'unknown'},
+ resume:{enabled:true,outcome:{scope:'screen',coverage:'full',state:'confirmed'}}};
+assert(ctx.jobResultBadge(resumed).includes('Экран подтверждён'));
+for(const resume of [
+ {enabled:true,outcome:{scope:'screen',coverage:'suffix',state:'confirmed'}},
+ {enabled:true,outcome:{scope:'screen',coverage:'full',state:'not_confirmed'}},
+ {enabled:false,outcome:{scope:'screen',coverage:'full',state:'confirmed'}},
+]) assert(ctx.jobResultBadge({...resumed,resume}).includes('Шаги прошли'));
+assert(ctx.jobResultBadge({...resumed,finished_at:null}).includes('Шаги прошли'));
+assert(ctx.jobResultBadge({...resumed,expected_outcome:{scope:'screen',state:'confirmed'},
+ resume:{enabled:true,outcome:{scope:'screen',coverage:'suffix',state:'not_confirmed'}}}).includes('Шаги прошли'),
+ 'partial resume must not inherit generic full-run proof');
 
 '''
     result = subprocess.run([require_node(), '-e', script, str(source)], capture_output=True, text=True)

@@ -466,6 +466,26 @@ function jobDegradedBadge(job) {
     return `<span class="degraded" title="Кнопка нашлась запасным способом — проверьте результат" aria-label="Есть предупреждение">⚠</span>`;
 }
 
+/* PASSED describes execution, not the result on the final screen. Use the
+   backend's explicit screen proof for the stronger list/heading label. */
+function jobResultWord(job) {
+    if (job.status !== 'passed') return jobStatusWord(job.status);
+    if (job.finished_at == null) return 'Шаги прошли';
+    // A resumed suffix proves only its remaining actions; never inherit a
+    // generic full-run condition when the resume record is the authority.
+    const confirmed = job.resume?.enabled
+        ? job.resume.outcome?.scope === 'screen' && job.resume.outcome.coverage === 'full'
+            && job.resume.outcome.state === 'confirmed'
+        : job.expected_outcome?.scope === 'screen' && job.expected_outcome.state === 'confirmed';
+    return confirmed ? 'Экран подтверждён' : 'Шаги прошли';
+}
+
+function jobResultBadge(job) {
+    const confirmed = job.status === 'passed' && jobResultWord(job) === 'Экран подтверждён';
+    const cls = job.status === 'passed' && !confirmed ? 'job-steps-only' : `b-${job.status}`;
+    return `<span class="badge ${cls}">${esc(jobResultWord(job))}</span>`;
+}
+
 /* Отмена одной задачи — прямо в карточке. Раньше она жила только в строке
    артефактов справа (и то без queued), и из списка оставалось лишь
    «Отменить всё». В CANCELLING кнопки нет: второе нажатие ничего не даст. */
@@ -484,10 +504,10 @@ function jobCardAction(job) {
 function jobCard(job, grouped = false) {
     const remove = jobCardAction(job);
     return `<div class="job ${S.job === job.id ? 'on' : ''}" data-kbd tabindex="0" role="button"
-         aria-label="${esc(job.device_name + ' · ' + job.scenario_name + ' · ' + jobStatusWord(job.status))}"
+         aria-label="${esc(job.device_name + ' · ' + job.scenario_name + ' · ' + jobResultWord(job))}"
          onclick="pickJob('${job.id}')">
     <span class="nm" title="${esc(job.device_name + ' · ' + job.scenario_name)}"><span class="job-name">${esc(grouped ? (job.device_name || job.serial) : job.scenario_name)}</span>${grouped ? '' : `<span class="job-device">${esc(job.device_name || job.serial)}</span>`}</span>
-    <span class="job-state"><span class="badge b-${job.status}">${jobStatusWord(job.status)}</span>${jobDegradedBadge(job)}${window.jobProgressHtml ? jobProgressHtml(job) : ''}</span>
+    <span class="job-state">${jobResultBadge(job)}${jobDegradedBadge(job)}${window.jobProgressHtml ? jobProgressHtml(job) : ''}</span>
     <span class="jdur" data-job="${esc(job.id)}" style="color:var(--dim)"></span>
     ${remove}${jobWhyHtml(job)}
   </div>`;
@@ -1251,7 +1271,7 @@ async function refreshJobLog() {
     const summary = $('jobSummary');
     if (summary) {
         summary.hidden = false;
-        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : reportLinks(job) ? `<a class="btn sm job-summary-report" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : ''}</div><p>${esc(job.device_name || job.serial)} <span class="badge b-${job.status}">${jobStatusWord(job.status)}</span></p>${jobExpectedOutcomeHtml(job)}`);
+        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${isActive(job.status) && !isCancelling(job.status) ? cancelLink(job, 'Остановить запуск') : reportLinks(job) ? `<a class="btn sm job-summary-report" href="/api/jobs/${encodeURIComponent(job.id)}/report.html" target="_blank">${esc(t('jobs.otchet'))}</a>` : ''}</div><p>${esc(job.device_name || job.serial)} ${jobResultBadge(job)}</p>${jobExpectedOutcomeHtml(job)}`);
     }
     syncJobLive(job);
 
