@@ -55,6 +55,15 @@ def test_idle_and_missing_worker_job():
     assert result['devices'][1]['blocked']
 
 
+def test_failed_power_observation_blocks_new_work_and_hides_eta():
+    for code in ('power_poll_failed', 'power_observation_incomplete'):
+        result = forecast(history() + [job()], [phone(power_observation_error=code)], now=100)
+        row = result['devices'][0]
+        assert row['state'] == 'blocked' and row['blocked']
+        assert row['eta'] is None and result['eta'] is None
+        assert 'заряд' in row['reason']
+
+
 def test_partial_timeline_and_unknown_cleanliness_are_not_samples():
     for change in ({'step_total':2, 'timeline':[{'i':0, 'status':'ok'}]},
                    {'step_total':1, 'timeline':[{'i':0, 'status':'skipped'}]},

@@ -274,9 +274,15 @@ def run(identifier, runner):
         draft['submission'] = {'batch': uuid.uuid4().hex, 'revision': draft['revision'] + 1}
         draft['job_id'] = ''
         _write(draft)
-        jobs = runner.submit(draft['scenario_key'], [draft['target_serial']], repeat=1,
-                             start_step=0, stop_step=None, step_shots=True,
-                             _scenario=sc, batch=draft['submission']['batch'])
+        from .devices.runner import QueueCapacityError
+        try:
+            jobs = runner.submit(draft['scenario_key'], [draft['target_serial']], repeat=1,
+                                 start_step=0, stop_step=None, step_shots=True,
+                                 _scenario=sc, batch=draft['submission']['batch'])
+        except QueueCapacityError:
+            draft.pop('submission', None)
+            _write(draft)  # Only a persisted refusal permits another explicit action.
+            raise
         if len(jobs) != 1:
             raise FlowError('Не удалось создать проверку на одном телефоне')
         draft['job_id'] = jobs[0].id

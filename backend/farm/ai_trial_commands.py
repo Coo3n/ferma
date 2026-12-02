@@ -79,6 +79,14 @@ def accept(rec, job_id):
     return accepted
 
 
+def reject_capacity(rec):
+    """Only a typed, pre-publication refusal can close an unknown claim."""
+    rejected = {**rec, 'state': 'rejected_capacity', 'job_id': None}
+    with _connect() as db:
+        db.execute('UPDATE commands SET record=? WHERE id=?', (json.dumps(rejected), rec['command_id']))
+    return rejected
+
+
 def remember_accepted(rec, job_id):
     accepted = {**rec, 'state': 'accepted', 'job_id': job_id}
     _accepted[(str(_path()), rec['command_id'])] = accepted

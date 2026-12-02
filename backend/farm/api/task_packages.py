@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from ..package_insights import results_csv
 from ..task_packages import get_service, PackageError
+from ..devices.runner import QueueCapacityError
 
 router=APIRouter(prefix='/api/task-packages')
 
@@ -29,6 +30,8 @@ def call(method,*args):
         return getattr(get_service(),method)(*args)
     except PackageError as exc:
         raise HTTPException(exc.status,str(exc)) from None
+    except QueueCapacityError as exc:
+        raise HTTPException(429,exc.detail()) from None
     except (ValueError,TypeError,KeyError):
         raise HTTPException(400,'Некорректные данные пакета. Проверьте таблицу заново.') from None
     except (OSError,sqlite3.Error):

@@ -27,10 +27,22 @@ function showOncePhone(serial) {
     return device ? (device.name || device.model || serial) : serial;
 }
 function showOnceError(error) {
-    SO.error = error.message || String(error);
+    SO.error = showOnceErrorMessage(error);
     const el = $('soError');
     if (el) { el.textContent = SO.error; el.hidden = false; }
     else toast(SO.error, 'bad');
+}
+function showOnceCapacityRefusal(error) {
+    let detail = error.body?.detail;
+    if (!detail) try { detail = JSON.parse(error.message); } catch (_) {}
+    return error.status === 429 && detail?.code === 'queue_capacity_exceeded'
+        && detail.submission_state === 'not_enqueued' && !detail.command_consumed && !error.command_consumed;
+}
+function showOnceErrorMessage(error) {
+    if (typeof rdCommandErrorMessage === 'function') return rdCommandErrorMessage(error);
+    return showOnceCapacityRefusal(error)
+        ? 'Очередь заполнена. Проверка не запущена. Дождитесь завершения задач и повторите проверку.'
+        : error.message || String(error);
 }
 function showOnceStart() {
     if (REC.steps.length) return showOnceOpen();
@@ -188,7 +200,13 @@ async function showOnceRun() {
         if (window.pollJobs) pollJobs();
     } catch (error) {
         if (SO.draft?.id !== id || SO.generation !== generation) return;
-        SO.error = error.message || String(error);
+        SO.error = showOnceErrorMessage(error);
+        if (showOnceCapacityRefusal(error)) {
+            Object.assign(SO.draft, edits);
+            showOnceRemember();
+            if (panel && $('showOnce') === panel) showOnceRender();
+            return;
+        }
         try {
             const current = await api('/api/show-once/' + id);
             if (SO.draft?.id !== id || SO.generation !== generation) return;

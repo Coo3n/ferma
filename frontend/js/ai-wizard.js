@@ -12,7 +12,7 @@ const AI_ACTIVE = ['queued', 'running', 'held', 'cancelling'];
 const AI_STATUS = {
     queued: 'в очереди', running: 'идёт', held: 'ждёт человека', cancelling: 'останавливается',
     passed: 'прошёл', failed: 'упал', cancelled: 'остановлен', canceled: 'остановлен',
-    unknown: 'исход неизвестен',
+    unknown: 'исход неизвестен', rejected: 'не запущено: очередь заполнена',
 };
 const AI_BASIS = {analysis: 'по анализу', result: 'по результату запуска', assumption: 'предположение'};
 const AI_SEV = {high: 'важно', med: 'средне', low: 'мелочь'};
@@ -552,6 +552,12 @@ function aiApplyTrialReply(body, r, recovered = false) {
     aiLive(recovered ? 'Проверка восстановлена' : 'Проверка запущена');
 }
 
+function aiCapacityRefusal(error) {
+    const detail = error.body?.detail;
+    return error.status === 429 && detail?.code === 'queue_capacity_exceeded'
+        && detail.submission_state === 'not_enqueued' && !detail.command_consumed;
+}
+
 async function aiRecoverTrial(commandId) {
     if (!W.open || W.busy.run) return;
     const body = aiPendingTrials().find(r => r.command_id === commandId);
@@ -566,6 +572,7 @@ async function aiRecoverTrial(commandId) {
         const r = await aiPost('/run', body);
         if (aiCurrent(tok)) aiApplyTrialReply(body, r, true);
     } catch (e) {
+        if (aiCapacityRefusal(e)) aiRememberTrial(body, true);
         if (aiCurrent(tok)) W.runMsg = W.recoveryMsg = 'Не удалось восстановить проверку: ' + e.message;
     } finally {
         if (aiCurrent(tok)) { W.busy.run = false; aiRender(); }
@@ -1024,6 +1031,8 @@ async function aiOpenFarmRun(allowUnverified = false) {
 function aiRunPanel() {
     const r = W.run;
     if (!r) return '';
+    if (r.status === 'rejected' && !r.job_id) return `<section class="ai-card" aria-label="Проверка не запущена">
+      <p class="ai-msg" data-kind="warn" role="status">Не запущено: очередь заполнена.</p></section>`;
     const active = aiIsActive(r.status);
     const tl = Array.isArray(r.timeline) ? r.timeline : [];
     const total = r.step_total || W.steps.length;
@@ -1096,9 +1105,11 @@ function aiHistory() {
 function aiStage3() {
     const last = W.run && !aiIsActive(W.run.status) ? W.run : (W.runs.find(r => !aiIsActive(r.status)) || null);
     const a = W.analysis;
-    const needsAnalysis = last && (!a || a.stale);
+    const rejected = last?.status === 'rejected' && !last.job_id;
+    const needsAnalysis = last && !rejected && (!a || a.stale);
     let body;
     if (!last) body = '<p class="ai-note">Сначала проверьте на телефоне.</p>';
+    else if (rejected) body = '<p class="ai-msg" data-kind="warn" role="status">Не запущено: очередь заполнена.</p>';
     else {
         const stale = a && (a.stale);
         body = `<p class="ai-note">Последняя: ${esc([AI_STATUS[last.status] || last.status, aiWhen(last.started_at)].filter(Boolean).join(", "))}</p>
@@ -1112,7 +1123,7 @@ function aiStage3() {
               <h4>Правки</h4>${aiFindingsBlock(a.suggestions, '', stale)}`;
         }
     }
-    const main = `<section class="ai-card"><h3>Улучшения</h3>${aiErr(W.analysisMsg)}${aiErr(W.saveMsg)}${body}
+    const main = `<section class="ai-card"><h3>Улучшения</h3>${rejected ? '' : aiErr(W.analysisMsg)}${aiErr(W.saveMsg)}${body}
       <div class="ai-row ai-stage-actions">
         <button data-act="save" ${W.dirty && !W.busy.save ? '' : 'disabled'}>Сохранить</button>
         <button class="${needsAnalysis ? '' : 'primary'}" data-act="stage" data-i="2">${esc(last ? t('ai.check_again') : t('ai.check_phone'))}</button>
@@ -1581,7 +1592,7 @@ async function aiRun(confirmRisky, newTrial = false) {
         catch (error) {
             // These statuses are pre-enqueue validation failures. Transport and
             // server failures retain the exact body, including risky consent.
-            if ([400, 404, 409].includes(error.status)) aiRememberTrial(body, true);
+            if ([400, 404, 409].includes(error.status) || aiCapacityRefusal(error)) aiRememberTrial(body, true);
             throw error;
         }
         if (!current() || W.key !== key || W.version !== version || W.dirty) return;

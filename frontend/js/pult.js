@@ -437,11 +437,11 @@ async function pultCommandRun(key) {
         if (PULT.cmdPending?.command_id === commandId) PULT.cmdPending = null;
         if (current()) toast(t('cmd.zapusheno', {name: scenario.name || scenario.key}), 'ok');
     } catch (error) {
-        if (commandId && error.status === 400 && rdCommandErrorCode(error) === 'run_command_rejected') {
+        if (commandId && rdCommandRejected(error)) {
             await rdCommandClear(commandId);
             if (PULT.cmdPending?.command_id === commandId) PULT.cmdPending = null;
         }
-        if (current()) toast(error.message, 'bad');
+        if (current()) toast(rdCommandErrorMessage(error), 'bad');
     } finally {
         PULT.cmdBusy = false;
         pultCommands();

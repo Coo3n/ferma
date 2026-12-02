@@ -29,19 +29,26 @@ def parse_battery(text) -> dict:
             continue
         key, _, value = line.strip().partition(':')
         key, value = key.strip(), value.strip()
-        if key == 'level' and value.isdigit():
-            out['level'] = int(value)
-        elif key == 'temperature' and value.lstrip('-').isdigit():
-            out['temperature'] = int(value) / 10.0
-        elif key == 'status' and value.isdigit():
-            out['status'] = {1: 'unknown', 2: 'charging', 3: 'discharging',
-                             4: 'not charging', 5: 'full'}.get(int(value), value)
-        elif key in ('AC powered', 'USB powered') and value == 'true':
-            out['plugged'] = key.split()[0]
+        try:
+            if key == 'level' and value.isdigit():
+                level = int(value)
+                if 0 <= level <= 100:
+                    out['level'] = level
+            elif key == 'temperature' and value.lstrip('-').isdigit():
+                out['temperature'] = int(value) / 10.0
+            elif key == 'status' and value.isdigit():
+                out['status'] = {1: 'unknown', 2: 'charging', 3: 'discharging',
+                                 4: 'not charging', 5: 'full'}.get(int(value), value)
+            elif key in ('AC powered', 'USB powered', 'Wireless powered') and value == 'true':
+                out['plugged'] = key.split()[0]
+        except (ValueError, OverflowError):
+            # One malformed numeric field must not hide a measured danger in
+            # another field (isdigit also accepts non-integer glyphs like ²).
+            continue
     return out
 
 
-def parse_poll_snapshot(text) -> tuple[dict, str | None]:
+def parse_poll_observation(text) -> dict:
     """Only a complete, uniquely delimited, successful section is usable.
 
 This also handles partial stdout after a transport timeout. Never parse an
@@ -59,7 +66,23 @@ from an adjacent section. Resource subfields retain their existing semantics.
         if status != '0' or '__FARM_' in body:
             return None
         return body.strip()
-    return parse_battery(section('BATTERY')), section('RESOURCES')
+    battery_text = section('BATTERY')
+    flags = dict(re.findall(r'^\s*(AC|USB|Wireless) powered:\s*(true|false)\s*$',
+                            battery_text or '', re.M))
+    # One positive source proves power; one negative source cannot prove that
+    # another (e.g. missing USB) is unplugged. Wireless is honored when present.
+    charging_known = ('true' in flags.values()
+                      or (flags.get('AC') == flags.get('USB') == 'false'
+                          and flags.get('Wireless', 'false') == 'false'))
+    return {'battery': parse_battery(battery_text), 'resources': section('RESOURCES'),
+            'battery_valid': battery_text is not None,
+            'charging_known': charging_known}
+
+
+def parse_poll_snapshot(text) -> tuple[dict, str | None]:
+    """Compatibility view for callers that only need the measured values."""
+    observation = parse_poll_observation(text)
+    return observation['battery'], observation['resources']
 
 
 def split_sections(out) -> dict:

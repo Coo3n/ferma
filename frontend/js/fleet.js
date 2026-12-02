@@ -626,6 +626,8 @@ function powerReason(device) {
     const p = device.online && device.power;
     if (!p) return '';
     if (p.state === 'rest') return t('power.otdyhaet', {n: p.resume});
+    if (device.power_observation_error || (p.state === 'critical' && !Number.isFinite(p.level)))
+        return 'Не удалось проверить заряд и температуру';
     if (p.state === 'critical') {
         if (p.acked) return t('power.batareya', {n: p.level});
         const m = Math.ceil((p.grace_left || 0) / 60);

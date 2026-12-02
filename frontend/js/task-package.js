@@ -164,6 +164,16 @@ async function tpAutoRefresh(state) {
 function tpErrorText(errors) {
     return (errors || []).map(e => typeof e === 'string' ? e : `${e.column ? e.column + ': ' : ''}${e.message}`).join(' · ');
 }
+function tpCapacityRefusal(error) {
+    let detail=error.body?.detail;
+    if(!detail)try{detail=JSON.parse(error.message);}catch(_){}
+    return error.status===429 && detail?.code==='queue_capacity_exceeded'
+        && detail.submission_state==='not_enqueued' && !detail.command_consumed && !error.command_consumed;
+}
+function tpCommandErrorMessage(error) {
+    if(typeof rdCommandErrorMessage==='function')return rdCommandErrorMessage(error);
+    return tpCapacityRefusal(error)?'Очередь заполнена. Этот запуск не отправлен. Дождитесь завершения задач или уменьшите число повторов.':error.message;
+}
 function tpStatus(status) {
     return ({pending:'Не запускалась',queued:'В очереди',preparing:'Подготовка',running:'Выполняется',
         executing:'Выполняется',cancelling:'Останавливается',passed:'Завершена',failed:'Ошибка',cancelled:'Отменена',
@@ -933,9 +943,9 @@ async function tpSend(state,pending) {
         tpHydratePackage(state,result);state.pending=null;state.commands={};state.review=null;state.reviewError='';
     }catch(e){
         // A definitive validation rejection before acceptance is safe to edit.
-        const rejected=!accepted && e.status>=400 && e.status<500;
+        const rejected=!accepted && ((e.status>=400 && e.status<500 && e.status!==429) || tpCapacityRefusal(e));
         if(rejected)tpPendingClear(pending);
-        if(tpCurrent(state)){if(rejected){state.pending=null;state.commands={};}state.error=e.message;}
+        if(tpCurrent(state)){if(rejected){state.pending=null;state.commands={};}state.error=tpCommandErrorMessage(e);}
     } finally {if(tpCurrent(state)){
         const restoreCancelFocus=pending.action==='cancel' && typeof document!=='undefined' && document.activeElement?.id==='tpRecoveryHeading';
         state.busy=false;tpRender();

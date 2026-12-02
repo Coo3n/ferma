@@ -12,7 +12,7 @@ from fastapi.responses import PlainTextResponse
 from .. import block_catalog, config, execution, guards, obstacle, scenarios, steps_text
 from ..run_commands import CommandError, RunCommands, command_id, uncertain
 from ..run_recommend import recommend
-from ..devices.runner import runner
+from ..devices.runner import runner, QueueCapacityError
 from ..recorder import save as saver
 from .detours import scan_obstacles
 
@@ -154,7 +154,8 @@ def run_scenario(payload: dict = Body(...)):
             except HTTPException as exc:
                 if set(runner.jobs) != before:
                     raise uncertain(cid, batch, 503) from None
-                store.reject(cid, exc.status_code)
+                store.reject(cid, exc.status_code, capacity=isinstance(exc.detail, dict)
+                             and exc.detail.get('code') == QueueCapacityError.code)
                 raise
             except Exception:
                 # A partial enqueue or lost response from submission cannot be
@@ -206,6 +207,8 @@ def _submit_run(payload: dict):
                              batch=batch,
                              step_shots=bool(payload.get("step_shots")),
                              **({"_scenario": frozen} if frozen is not None else {}))
+    except QueueCapacityError as e:
+        raise HTTPException(429, e.detail()) from None
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "jobs": [j.to_dict() for j in jobs],
@@ -228,6 +231,8 @@ def _run_trial(key: str, serials: list, payload: dict, batch: str | None, frozen
                                           payload.get("repeat", 1),
                                           trial_serial=trial_serial, batch=batch,
                                           **({"_scenario": frozen} if frozen is not None else {}))
+    except QueueCapacityError as e:
+        raise HTTPException(429, e.detail()) from None
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "jobs": [runner.job_dict(j) for j in jobs], "batch": trial.batch,

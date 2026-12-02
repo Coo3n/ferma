@@ -203,7 +203,7 @@ def needs_accounts(source: str | bytes) -> list[str]:
     return sorted(found)
 
 
-PREFLIGHT_STATUSES = ("ready", "offline", "busy", "no_account", "banned", "login", "resting", "disabled")
+PREFLIGHT_STATUSES = ("ready", "offline", "busy", "no_account", "banned", "login", "resting", "disabled", "power_unknown")
 
 
 def preflight(sc, serials: list[str], *, platforms: list[str] | None = None) -> dict:
@@ -223,6 +223,9 @@ def preflight(sc, serials: list[str], *, platforms: list[str] | None = None) -> 
             info["status"] = "disabled"
         elif getattr(dev, "rest", ""):
             info = {"status": "resting", "reason": dev.rest}
+        elif getattr(dev, 'power_observation_error', ''):
+            info = {'status': 'power_unknown', 'reason': dev.start_block_reason,
+                    'reason_code': dev.power_observation_error}
         else:
             for platform in required or []:
                 acc = accounts.for_device(serial, platform)

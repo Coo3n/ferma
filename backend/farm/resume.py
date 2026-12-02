@@ -270,6 +270,8 @@ class ResumeService:
         dev = registry.get(serial)
         if dev is None or not dev.online or not dev.enabled or dev.rest:
             raise ResumeError('Телефон недоступен, отключён оператором или отдыхает.')
+        if reason := getattr(dev, 'start_block_reason', ''):
+            raise ResumeError(reason)
 
     def _check(self, data, index):
         self._device_ready(data['serial'])
@@ -292,6 +294,7 @@ class ResumeService:
                 raise ResumeError('Нет доказанного сбоя до отправки действия; неизвестный эффект повторять нельзя.')
             if cp['consumed']:
                 raise ResumeError('Продолжение уже принято; повторная отправка запрещена.')
+            self._device_ready(data['serial'])
             from .devices.registry import registry
             owner = 'resume-preview-' + uuid.uuid4().hex
             if not registry.acquire(data['serial'], owner):
@@ -323,17 +326,23 @@ class ResumeService:
         if not fresh:
             return {**result, 'attempt': self.store.attempt(receipt['attempt_id'])}
         from .devices.runner import Job
-        sc = self.bundles.restore(source_id, data['bundle'])
-        job = Job(id=receipt['attempt_id'], scenario_key=data['scenario_key'],
-                  scenario_name=data['scenario_name'], serial=data['serial'], device_name=data['device_name'],
-                  params=copy.deepcopy(data['params']), account_bindings=copy.deepcopy(data['bindings']),
-                  account_platforms=[], speed=data['speed'], _scenario=sc)
-        job._resume_source, job._resume_service = source_id, self
-        job._resume_attempt, job._resume_boundary = receipt['attempt_id'], receipt['boundary']
-        with runner._lock:
-            runner.jobs[job.id] = job
-            runner.order.append(job.id)
-            runner._queue_for(job.serial).put(job.id)
+        sc = None
+        try:
+            sc = self.bundles.restore(source_id, data['bundle'])
+            job = Job(id=receipt['attempt_id'], scenario_key=data['scenario_key'],
+                      scenario_name=data['scenario_name'], serial=data['serial'], device_name=data['device_name'],
+                      params=copy.deepcopy(data['params']), account_bindings=copy.deepcopy(data['bindings']),
+                      account_platforms=[], speed=data['speed'], _scenario=sc)
+            job._resume_source, job._resume_service = source_id, self
+            job._resume_attempt, job._resume_boundary = receipt['attempt_id'], receipt['boundary']
+            runner.submit_resume_rows([job], lambda: self.store.fail_claimed(job.id, 'queue-unavailable'))
+        except Exception:
+            try:
+                self.store.fail_claimed(receipt['attempt_id'], 'delivery-failed')
+            finally:
+                if sc is not None:
+                    sc.execution_scenarios.release()
+            raise
         return {**result, 'attempt': self.store.attempt(receipt['attempt_id'])}
 
     def accept_batch(self, runner, payload):
@@ -413,6 +422,8 @@ class ResumeService:
         jobs = []
         for receipt in pending:
             source_id = receipt['source_job_id']
+            if runner.get(receipt['attempt_id']) is not None:
+                continue
             sc = None
             try:
                 data, _ = self.load(source_id)
@@ -437,7 +448,7 @@ class ResumeService:
             return []
         try:
             runner.submit_resume_rows(jobs, lambda: [self.store.fail_claimed(job.id, 'queue-unavailable-at-startup')
-                                                      for job in jobs])
+                                                      for job in jobs], _recovering=True)
         except Exception:
             for job in jobs:
                 self.store.fail_claimed(job.id, 'queue-unavailable-at-startup')

@@ -1,7 +1,7 @@
 """Record-once workflow endpoints; all proof decisions stay server-side."""
 from fastapi import APIRouter, Body, HTTPException
 from .. import show_once as flow
-from ..devices.runner import runner
+from ..devices.runner import runner, QueueCapacityError
 from ..recorder import save, steps
 router = APIRouter(prefix='/api/show-once')
 
@@ -10,6 +10,8 @@ def _call(fn, *args):
     try:
         draft = fn(*args)
         return dict(draft, proof=flow.status(draft, runner))
+    except QueueCapacityError as error:
+        raise HTTPException(429, error.detail()) from None
     except save.SaveIOError as error:
         raise HTTPException(500, str(error)) from error
     except (flow.FlowError, save.SaveError, save.Conflict, steps.StepError) as error:

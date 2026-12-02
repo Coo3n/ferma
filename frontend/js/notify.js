@@ -39,7 +39,11 @@ const POWER_SEEN = {};
 function notifyPower(devices) {
     const first = !Object.keys(POWER_SEEN).length;
     (devices || []).forEach(d => {
-        const st = d.online && d.power ? d.power.state : 'ok';
+        // A disconnect or missing measurement is not evidence of recovery.
+        if (!d.online || !d.power) return;
+        const st = d.power.state;
+        if (d.power_observation_error && st !== 'rest') return;
+        if ((st === 'low' || st === 'critical') && !Number.isFinite(d.power.level)) return;
         const was = POWER_SEEN[d.serial];
         POWER_SEEN[d.serial] = st;
         if (first || was === undefined || was === st) return;

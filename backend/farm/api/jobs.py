@@ -404,12 +404,15 @@ def resume_batch(payload: dict = Body(...)):
     try:
         return service.accept_batch(runner, payload)
     except (ResumeError, ValueError) as exc:
+        from ..devices.runner import QueueCapacityError
         from fastapi.responses import JSONResponse
         try:
             consumed = service.store.command_receipt(payload.get('command_id')) is not None
         except Exception:
             consumed = None
-        return JSONResponse({'detail': str(exc), 'command_consumed': consumed}, status_code=409)
+        return JSONResponse({'detail': exc.detail() if isinstance(exc, QueueCapacityError) else str(exc),
+                             'command_consumed': consumed},
+                            status_code=429 if isinstance(exc, QueueCapacityError) else 409)
 
 
 @router.post("/{job_id}/resume-preview")
@@ -424,9 +427,12 @@ def resume_job(job_id: str, payload: dict = Body(...)):
     try:
         return service.accept(runner, job_id, payload)
     except (ResumeError, ValueError) as exc:
+        from ..devices.runner import QueueCapacityError
         from fastapi.responses import JSONResponse
         try:
             consumed = service.store.command_receipt(payload.get('command_id')) is not None
         except Exception:
             consumed = None
-        return JSONResponse({'detail': str(exc), 'command_consumed': consumed}, status_code=409)
+        return JSONResponse({'detail': exc.detail() if isinstance(exc, QueueCapacityError) else str(exc),
+                             'command_consumed': consumed},
+                            status_code=429 if isinstance(exc, QueueCapacityError) else 409)

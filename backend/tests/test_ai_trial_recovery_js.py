@@ -94,3 +94,26 @@ main().catch(e=>{console.error(e);process.exitCode=1});
 def test_ai_trial_response_loss_and_reload():
     run = subprocess.run([require_node(), '-e', SCRIPT, str(JS)], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_ai_capacity_refusal_clears_only_known_rejection():
+    script = HARNESS.split('async function main(){')[0] + r'''
+async function main(){
+ reset();
+ const refusal=()=>Object.assign(Error('Очередь заполнена'),{status:429,body:{detail:{code:'queue_capacity_exceeded',submission_state:'not_enqueued'}}});
+ route=r=>r.path==='/api/ai/run'?Promise.reject(refusal()):undefined;
+ await f.aiRun(false);const first=requests.find(r=>r.path==='/api/ai/run').body.command_id;
+ await f.aiRun(false);assert.notEqual(requests.filter(r=>r.path==='/api/ai/run').at(-1).body.command_id,first);
+ reset();route=r=>r.path==='/api/ai/run'?Promise.reject(Error('lost')):undefined;
+ await f.aiRun(false);const pending=requests.find(r=>r.path==='/api/ai/run').body.command_id;
+ route=r=>r.path==='/api/ai/run'?Promise.reject(refusal()):undefined;
+ await f.aiRun(false);assert.equal(requests.filter(r=>r.path==='/api/ai/run').at(-1).body.command_id,pending);
+ await f.aiRun(false);assert.notEqual(requests.filter(r=>r.path==='/api/ai/run').at(-1).body.command_id,pending);
+ reset();route=r=>r.path==='/api/ai/run'?Promise.reject(Object.assign(Error('rate limited'),{status:429})):undefined;
+ await f.aiRun(false);const unknown=requests.find(r=>r.path==='/api/ai/run').body.command_id;
+ await f.aiRun(false);assert.equal(requests.filter(r=>r.path==='/api/ai/run').at(-1).body.command_id,unknown);
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    run = subprocess.run([require_node(), '-e', script, str(JS)], capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr

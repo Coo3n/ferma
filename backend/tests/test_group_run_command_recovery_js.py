@@ -71,6 +71,19 @@ def test_group_rejection_after_partial_acceptance_never_replays_previous_group()
 ''')
 
 
+def test_group_capacity_rejection_retains_only_unaccepted_selection():
+    run_js(GROUPS + r'''
+(async()=>{const a=make();const groups=groupDialog(a);const run=start(a);await tick();
+ requests[0].resolve(receipt(requests[0].data.command_id));await tick();
+ requests[1].reject(Object.assign(Error(JSON.stringify({code:'queue_capacity_exceeded',submission_state:'not_enqueued'})),{status:429}));await run;
+ assert.equal(groups[0].value,'');assert.equal(groups[1].value,'demo');assert.equal(requests.length,2);
+ assert.equal(a.c.rdPendingCommand(),null);assert.ok(a.nodes.rdFormError.textContent.includes('Очередь заполнена'));
+ const next=start(a);await tick();assert.equal(requests.length,3);assert.deepEqual(requests[2].data.serials,['b']);
+ requests[2].resolve(receipt(requests[2].data.command_id));await next;
+ console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+
 def test_source_recovery_after_reload_and_owner_change_only_queries_receipt():
     run_js(r'''
 (async()=>{for(const source of ['groups','builder']){storage.clear();const a=make();

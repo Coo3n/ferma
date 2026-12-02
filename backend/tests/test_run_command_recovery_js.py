@@ -88,6 +88,37 @@ def test_rejected_receipt_allows_correction_and_invalid_success_stays_pending():
 ''')
 
 
+def test_capacity_refusal_preserves_form_and_allows_only_explicit_new_command():
+    run_js(r'''
+(async()=>{const a=make();a.open();const before={...a.values};
+ let run=a.c.rdGo();await tick();const first=requests[0].data.command_id;
+ const refusal=()=>Object.assign(Error(JSON.stringify({code:'queue_capacity_exceeded',submission_state:'not_enqueued',message:'Очередь заполнена. Повторите позже.'})),{status:429});
+ requests[0].reject(refusal());await run;
+ assert.equal(a.c.rdPendingCommand(),null,'confirmed refusal must not keep an unknown send');
+ assert.deepEqual(a.values,before);assert.equal(requests.length,1);assert.equal(a.closed(),0);
+ assert.ok(a.nodes.rdFormError.textContent.includes('Очередь заполнена'));
+ run=a.c.rdGo();await tick();assert.equal(requests.length,2);assert.notEqual(requests[1].data.command_id,first);
+ requests[1].reject(Error('lost'));await run;
+ const check=a.c.rdGo();await tick();gets.at(-1).reject(refusal());await check;
+ assert.equal(a.c.rdPendingCommand(),null);assert.equal(requests.length,2);
+ console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+
+def test_untyped_rate_limit_keeps_pending_and_power_unknown_renders_safely():
+    run_js(r'''
+(async()=>{const a=make();a.open();let run=a.c.rdGo();await tick();requests[0].reject(Object.assign(Error('limited'),{status:429}));await run;
+ assert.ok(a.c.rdPendingCommand(),'HTTP status alone cannot prove non-dispatch');
+ await a.c.rdCommandClear(a.c.rdPendingCommand().command_id);a.nodes.rdScen._rdCommandId=null;
+ for(const status of ['power_unknown','future_unknown']){
+ a.c.window.RD.check={counts:{[status]:1},devices:{a:{status,reason:'Не удалось проверить заряд и температуру'}}};
+ a.c.rdRenderCheck();assert.ok(a.nodes.rdCheck.innerHTML.includes('Не удалось проверить заряд'));
+ assert.equal(a.nodes.rdGo.disabled,true);
+ }
+ console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+
 def test_another_tab_receipt_does_not_make_old_owner_create_new_command():
     run_js(r'''
 (async()=>{const a=make();a.open();const first=a.c.rdGo();await tick();const id=requests[0].data.command_id;requests[0].reject(Error('lost'));await first;

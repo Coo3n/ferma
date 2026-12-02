@@ -54,12 +54,12 @@ def test_warm_fleet_uses_one_shell_per_phone_and_retains_cpu_delta(count, monkey
 
 
 @pytest.mark.parametrize('raw,expected', [
-    (envelope(battery_status=1), (50, 25, '', 60, 20)),
+    (envelope(battery_status=1), (None, None, '', 60, 20)),
     (envelope(resource_status=1), (75, 31.5, 'USB', None, None)),
     (section('BATTERY', BATTERY) + '__FARM_RESOURCES_BEGIN__\n' + RESOURCES, (75, 31.5, 'USB', None, None)),
-    (section('RESOURCES', RESOURCES), (50, 25, '', 60, 20)),
+    (section('RESOURCES', RESOURCES), (None, None, '', 60, 20)),
     (envelope(resources='MemTotal: 100000 kB\nMemAvailable: 60000 kB'), (75, 31.5, 'USB', 60, None)),
-    ('incomplete or unsupported shell output', (50, 25, '', None, None)),
+    ('incomplete or unsupported shell output', (None, None, '', None, None)),
 ])
 def test_subsystem_failure_or_partial_output_cannot_erase_other_measurement(monkeypatch, raw, expected):
     monkeypatch.setattr(adb, 'shell', lambda *args, **kwargs: raw)
@@ -71,8 +71,8 @@ def test_subsystem_failure_or_partial_output_cannot_erase_other_measurement(monk
 
 @pytest.mark.parametrize('partial,expected', [
     (section('BATTERY', BATTERY).encode(), (75, 31.5, 'USB')),
-    (('__FARM_BATTERY_BEGIN__\n' + BATTERY).encode(), (50, 25, '')),
-    (None, (50, 25, '')),
+    (('__FARM_BATTERY_BEGIN__\n' + BATTERY).encode(), (None, None, '')),
+    (None, (None, None, '')),
 ])
 def test_timeout_keeps_only_closed_sections_without_transport_retry(monkeypatch, partial, expected):
     calls = []
@@ -100,7 +100,7 @@ def test_transport_failure_has_no_automatic_fallback_or_stale_resource_success(m
     phone = device()
     Registry()._read_health(phone)
     assert len(calls) == 1
-    assert (phone.battery, phone.temperature, phone.charging) == (50, 25, '')
+    assert (phone.battery, phone.temperature, phone.charging) == (None, None, '')
     assert (phone.ram_free, phone.rom_used, phone.cpu) == (None, None, None)
 
 
@@ -126,7 +126,7 @@ def test_poll_frequency_and_measurement_start_timestamp_are_unchanged(monkeypatc
     monkeypatch.setattr(adb, 'list_devices', lambda: [type('Found', (), {'serial': 'one', 'state': 'device', 'props': {}})()])
     monkeypatch.setattr(module.net, 'all', lambda: [])
     monkeypatch.setattr(module.streaming, 'is_live', lambda serial: live)
-    monkeypatch.setattr(registry, '_apply_power', lambda phone: None)
+    monkeypatch.setattr(registry, '_apply_power', lambda phone, **kwargs: False)
     def shell(*args, **kwargs):
         calls.append(now[0])
         now[0] += 1

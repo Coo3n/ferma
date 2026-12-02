@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 import uuid
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -50,6 +50,17 @@ ACTIVE = (QUEUED, RUNNING, HELD, CANCELLING)
 DONE = (PASSED, FAILED, CANCELLED)
 
 MAX_REPEAT = 200
+
+
+class QueueCapacityError(ValueError):
+    """Definitive rejection: no job from this submission was published."""
+    code = 'queue_capacity_exceeded'
+
+    def __init__(self):
+        super().__init__('Очередь заполнена. Задачи этого запроса не добавлены. Дождитесь завершения задач и повторите запуск.')
+
+    def detail(self):
+        return {'code': self.code, 'submission_state': 'not_enqueued', 'message': str(self)}
 
 
 def normalize_repeat(value) -> int:
@@ -875,13 +886,28 @@ def _execute(job: Job) -> None:
         if job._resume_attempt and job._resume_service is not None:
             job._resume_service.store.fail_claimed(job._resume_attempt, reason)
 
-    dev = registry.get(job.serial)
-    if dev is not None and dev.rest:
-        close_unstarted_resume('device-rest-before-start')
-        job.status = FAILED
-        job.error = f"телефон отдыхает: {dev.rest}"
-        job.add_line(job.error)
-        job.finished_at = time.time()
+    def reject_start_block() -> bool:
+        dev = registry.get(job.serial)
+        reason = getattr(dev, 'start_block_reason', '')
+        code = getattr(dev, 'start_block_code', '')
+        if not reason and getattr(dev, 'rest', ''):
+            reason, code = f"телефон отдыхает: {dev.rest}", 'device-rest-before-start'
+        with job._state_lock:
+            if job._cancel.is_set():
+                close_unstarted_resume('cancelled-before-device-acquire')
+                job.status = CANCELLED
+                job.finished_at = time.time()
+                return True
+            if not reason:
+                return False
+            close_unstarted_resume(code or 'device-blocked-before-start')
+            job.status = FAILED
+            job.error = reason
+            job.add_line(job.error)
+            job.finished_at = time.time()
+            return True
+
+    if reject_start_block():
         return
     # ждём освобождения устройства (например, оно отвалилось и переподключается)
     deadline = time.monotonic() + 120
@@ -890,6 +916,8 @@ def _execute(job: Job) -> None:
             close_unstarted_resume('cancelled-before-device-acquire')
             job.status = CANCELLED
             job.finished_at = time.time()
+            return
+        if reject_start_block():
             return
         if time.monotonic() > deadline:
             close_unstarted_resume('device-unavailable-before-start')
@@ -907,6 +935,16 @@ def _execute(job: Job) -> None:
         job.status = CANCELLED
         job.finished_at = time.time()
         job.add_line("отменено до старта")
+        registry.release(job.serial, job.id)
+        return
+
+    # The observation may change just after acquisition; no scenario has run yet.
+    try:
+        blocked = reject_start_block()
+    except BaseException:
+        registry.release(job.serial, job.id)
+        raise
+    if blocked:
         registry.release(job.serial, job.id)
         return
 
@@ -1121,6 +1159,21 @@ class Runner:
                step_shots: bool = False, *, _scenario=None,
                expected_version: str | None = None, _account_bindings=None,
                capture_final_shot_before_release: bool = False) -> list[Job]:
+        prepared = self._prepare_submission(
+            scenario_key, serials, params, repeat, start_step, speed, stop_step,
+            batch, step_shots, _scenario=_scenario, expected_version=expected_version,
+            _account_bindings=_account_bindings,
+            capture_final_shot_before_release=capture_final_shot_before_release)
+        self.submit_rows(prepared, lambda: None)
+        return prepared
+
+    def _prepare_submission(self, scenario_key: str, serials: list[str], params: dict | None = None,
+                            repeat: int = 1, start_step: int = 0, speed: float = 1.0,
+                            stop_step: int | None = None, batch: str | None = None,
+                            step_shots: bool = False, *, _scenario=None,
+                            expected_version: str | None = None, _account_bindings=None,
+                            capture_final_shot_before_release: bool = False) -> list[Job]:
+        """Prepare the entire request before publishing its first job."""
         repeat = normalize_repeat(repeat)
         serials = list(dict.fromkeys(serials))
         sc = _scenario or scenarios.get(scenario_key)
@@ -1186,21 +1239,41 @@ class Runner:
                 )
                 from ..resume import service as resume_service
                 resume_service.prepare(job)
-                if not resume_mode:
-                    with self._lock:
-                        self.jobs[job.id] = job
-                        self.order.append(job.id)
-                        # Workers cannot retire between lookup and enqueue.
-                        self._queue_for(serial).put(job.id)
                 created.append(job)
                 log.info("задача %s: %s → %s", job.id, sc.name, dev.name)
-        if resume_mode:
-            # Every accepted snapshot and initial screen is ready BEFORE any
-            # job is visible/queued. Failed preparation cannot partially launch.
-            self.submit_rows(created, lambda: None)
-        with self._lock:
-            self._prune()   # раз на запуск: проход по журналу, а не по задаче
         return created
+
+    def _check_admission(self, requested: Counter) -> None:
+        """Caller holds _lock through claim/publication; no reserved state to leak."""
+        used = Counter(job.serial for job in self.jobs.values() if job.status in ACTIVE)
+        for trial in self.trials.values():
+            if not trial._launch_pending or trial.state == TRIAL_DROPPED:
+                continue
+            used[trial.serial] += max(0, trial.repeat - 1)
+            for serial in trial.rest:
+                if serial not in trial._cancelled_serials:
+                    used[serial] += trial.repeat
+        if (sum(used.values()) + sum(requested.values()) > config.QUEUE_ACTIVE_TOTAL
+                or any(used[serial] + count > config.QUEUE_ACTIVE_PER_DEVICE
+                       for serial, count in requested.items())):
+            raise QueueCapacityError()
+
+    def _compact_queues(self) -> None:
+        """Cancelled IDs must not accumulate while a running job holds its lane."""
+        for q in self._queues.values():
+            if not isinstance(q, queue.Queue):
+                continue
+            with q.mutex:
+                kept = [jid for jid in q.queue
+                        if (job := self.jobs.get(jid)) is not None and job.status == QUEUED]
+                removed = len(q.queue) - len(kept)
+                if removed:
+                    q.queue.clear()
+                    q.queue.extend(kept)
+                    q.unfinished_tasks -= removed
+                    if not q.unfinished_tasks:
+                        q.all_tasks_done.notify_all()
+                    q.not_full.notify_all()
 
     def submit_rows(self, prepared: list[Job], before_enqueue) -> None:
         """Register a fully validated, durably claimed package without serial dedupe.
@@ -1209,23 +1282,47 @@ class Runner:
         The package service holds this same lock across durable claim/register.
         """
         with self._lock:
+            ids = {job.id for job in prepared}
+            if len(ids) != len(prepared) or ids.intersection(self.jobs):
+                raise ValueError('Задачи этой передачи уже зарегистрированы.')
+            self._check_admission(Counter(job.serial for job in prepared))
+            self._compact_queues()
             queues = {job.serial: self._queue_for(job.serial) for job in prepared}
             before_enqueue()  # All worker creation succeeded; durable claim precedes jobs.
-            for job in prepared:
-                self.jobs[job.id] = job
-                self.order.append(job.id)
-            for job in prepared:
-                queues[job.serial].put(job.id)
-            self._prune()
-
-    def submit_resume_rows(self, prepared: list[Job], on_delivery_error) -> None:
-        """All-or-terminal handoff for already claimed resume attempts."""
-        with self._lock:
-            queues = {job.serial: self._queue_for(job.serial) for job in prepared}
             try:
                 for job in prepared:
                     self.jobs[job.id] = job
                     self.order.append(job.id)
+                for job in prepared:
+                    queues[job.serial].put(job.id)
+                self._prune()
+            except Exception:
+                # Workers need this same lock before reading a queued ID. A
+                # transport failure cannot leave a partially executable batch.
+                # Durable claim failure remains uncertain, never a 429 refusal.
+                for jid in ids:
+                    self.jobs.pop(jid, None)
+                self.order = deque(jid for jid in self.order if jid not in ids)
+                raise
+
+    def submit_resume_rows(self, prepared: list[Job], on_delivery_error, *, _recovering=False) -> None:
+        """All-or-terminal handoff for already claimed resume attempts."""
+        with self._lock:
+            # Existing IDs are already delivered, even if they have since ended.
+            # Startup only passes durable never-started claims, never unknown work.
+            prepared = [job for job in prepared if job.id not in self.jobs]
+            if not prepared:
+                return
+            registered = set()
+            try:
+                if not _recovering:
+                    self._check_admission(Counter(job.serial for job in prepared))
+                self._compact_queues()
+                queues = {job.serial: self._queue_for(job.serial) for job in prepared}
+                for job in prepared:
+                    self.jobs[job.id] = job
+                    self.order.append(job.id)
+                    registered.add(job.id)
                 self._prune()
                 for job in prepared:
                     queues[job.serial].put(job.id)
@@ -1233,10 +1330,9 @@ class Runner:
                 try:
                     on_delivery_error()
                 finally:
-                    for job in prepared:
-                        self.jobs.pop(job.id, None)
-                    ids = {job.id for job in prepared}
-                    self.order = deque(jid for jid in self.order if jid not in ids)
+                    for jid in registered:
+                        self.jobs.pop(jid, None)
+                    self.order = deque(jid for jid in self.order if jid not in registered)
                 raise
 
     # ---------------------------------------------------------------- проба
@@ -1261,6 +1357,7 @@ class Runner:
             if registry.get(serial) is None:
                 raise ValueError(f"устройство {serial} не подключено")
         with self._lock:
+            self._check_admission(Counter({serial: repeat for serial in serials}))
             bindings = accounts.snapshot_bindings(serials)
             jobs = self.submit(scenario_key, [first], params, 1, batch=batch,
                                _account_bindings=bindings, _scenario=_scenario)
@@ -1314,14 +1411,18 @@ class Runner:
                       and (d := registry.get(s)) is not None and d.online]
             trial.skipped = len(trial.rest) - len(online)
             try:
+                prepared = []
                 if online:
-                    self.submit(trial.scenario_key, online, trial.params, trial.repeat,
-                                batch=trial.batch, _scenario=trial._scenario,
-                                _account_bindings=trial._account_bindings)
+                    prepared.extend(self._prepare_submission(
+                        trial.scenario_key, online, trial.params, trial.repeat,
+                        batch=trial.batch, _scenario=trial._scenario,
+                        _account_bindings=trial._account_bindings))
                 if trial.repeat > 1:
-                    self.submit(trial.scenario_key, [trial.serial], trial.params,
-                                trial.repeat - 1, batch=trial.batch, _scenario=trial._scenario,
-                                _account_bindings=trial._account_bindings)
+                    prepared.extend(self._prepare_submission(
+                        trial.scenario_key, [trial.serial], trial.params,
+                        trial.repeat - 1, batch=trial.batch, _scenario=trial._scenario,
+                        _account_bindings=trial._account_bindings))
+                self.submit_rows(prepared, lambda: None)
                 trial.started = len(online)
             except (ValueError, TypeError) as e:
                 # Часть задач могла встать; повторная постановка их удвоит.
@@ -1535,10 +1636,12 @@ class Runner:
         лишних = len(self.order) - config.JOB_HISTORY
         if лишних <= 0:
             return
+        pending_roots = {trial.job_id for trial in self.trials.values()
+                         if trial._launch_pending and trial.state != TRIAL_DROPPED}
         keep: deque[str] = deque()
         for jid in self.order:
             job = self.jobs.get(jid)
-            if лишних > 0 and (job is None or job.status not in ACTIVE):
+            if лишних > 0 and jid not in pending_roots and (job is None or job.status not in ACTIVE):
                 self.jobs.pop(jid, None)
                 лишних -= 1
                 continue

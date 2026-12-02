@@ -23,6 +23,7 @@ const RD_STATUS = {
     offline: ['не в сети', 'off'],
     resting: [t('run.device_resting'), 'warn'],
     disabled: [t('run.device_disabled'), 'off'],
+    power_unknown: ['заряд и температура не проверены', 'warn'],
 };
 /* Кого запускаем: занятые встают в очередь, «нужен вход» — пробуем. */
 const RD_RUNNABLE = new Set(['ready', 'busy', 'login']);
@@ -804,8 +805,8 @@ function rdRenderCheck() {
           <svg class="ic"><use href="#i-phone"/></svg>Раздать аккаунты ${PLATFORM_NAMES[p] || p}</button>`).join(' ')}
       ${problems.length ? `<details class="rd-list"${problems.length <= 5 ? ' open' : ''}>
           <summary>${problems.length} требуют внимания</summary>
-          <ul>${problems.map(([s, d]) => `<li><span class="rd-c rd-c--${RD_STATUS[d.status][1]}">●</span>
-            ${esc(name(s))} — ${d.reason ? esc(d.reason) : RD_STATUS[d.status][0]}${d.platform ? ' ' + (PLATFORM_NAMES[d.platform] || d.platform) : ''}
+          <ul>${problems.map(([s, d]) => `<li><span class="rd-c rd-c--${(RD_STATUS[d.status] || ['Статус не определён', 'warn'])[1]}">●</span>
+            ${esc(name(s))} — ${d.reason ? esc(d.reason) : (RD_STATUS[d.status] || ['Статус не определён'])[0]}${d.platform ? ' ' + (PLATFORM_NAMES[d.platform] || d.platform) : ''}
             ${RD_RUNNABLE.has(d.status) ? '' : '<small>(пропустим)</small>'}</li>`).join('')}</ul></details>` : ''}`);
 
     const k = rdRunnable().length;
@@ -1215,6 +1216,25 @@ function rdCommandErrorCode(error) {
     try { return JSON.parse(error.message).code || ''; } catch (_) { return ''; }
 }
 
+function rdCapacityRefusal(error) {
+    try {
+        const detail = JSON.parse(error.message);
+        return error.status === 429 && detail.code === 'queue_capacity_exceeded'
+            && detail.submission_state === 'not_enqueued' && !detail.command_consumed && !error.command_consumed;
+    } catch (_) { return false; }
+}
+
+function rdCommandRejected(error) {
+    return rdCapacityRefusal(error) || ([400, 409].includes(error.status)
+        && rdCommandErrorCode(error) === 'run_command_rejected');
+}
+
+function rdCommandErrorMessage(error) {
+    return rdCapacityRefusal(error)
+        ? 'Очередь заполнена. Этот запуск не отправлен. Дождитесь завершения задач или отмените ожидающие запуски.'
+        : error.message;
+}
+
 function rdCommandReceipt(res, commandId) {
     return res?.ok === true && res.command_id === commandId
         && typeof res.batch === 'string' && res.batch
@@ -1292,7 +1312,7 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
         if (error.status === 404 && !pending.source && !select._rdRecoveryOnly) {
             select._rdRetryCommand = pending.command_id;
             select._rdCommandMessage = 'Сервер пока не нашёл команду. Проверьте параметры и нажмите запуск для повторной отправки с тем же ID. Новая команда не создаётся.';
-        } else if ([400, 409].includes(error.status) && rdCommandErrorCode(error) === 'run_command_rejected') {
+        } else if (rdCommandRejected(error)) {
             // The server retains a rejected receipt only when no job was queued.
             await rdCommandClear(pending.command_id);
             select._rdCommandId = null;
@@ -1301,7 +1321,8 @@ async function rdRecoverCommand(pending, select = $('rdScen')) {
             select._rdAcceptReceipt = null;
             select._rdAcceptReceiptId = null;
             if (!current()) return;
-            select._rdCommandMessage = 'Сервер отклонил запуск до постановки задач. Исправьте данные и повторите запуск.';
+            select._rdCommandMessage = rdCapacityRefusal(error) ? rdCommandErrorMessage(error)
+                : 'Сервер отклонил запуск до постановки задач. Исправьте данные и повторите запуск.';
         } else {
             select._rdCommandMessage = 'Исход отправки пока неизвестен. Повторная отправка заблокирована. Проверьте запуск ещё раз или откройте «Запуски».';
         }
@@ -1450,9 +1471,19 @@ async function rdGo() {
         else await acceptReceipt(res);
     } catch (e) {
         if (!isCurrent()) return;
+        if (submitted.command_id && rdCommandRejected(e)) {
+            await rdCommandClear(submitted.command_id);
+            select._rdCommandId = null;
+            select._rdRecoveryCommand = null;
+            select._rdRecoveryPending = null;
+            select._rdAcceptReceipt = null;
+            select._rdAcceptReceiptId = null;
+            select._rdCommandMessage = '';
+            if (!isCurrent()) return;
+        }
         if (error) {
             error.hidden = false;
-            error.textContent = e.message;
+            error.textContent = rdCommandErrorMessage(e);
             if (rdPendingCommand()) select._rdCommandMessage = 'Ответ на отправку не получен или не подтверждён. Сначала проверьте отправленный запуск; повторной отправки не будет.';
         } else toast(e.message, 'bad');
 
@@ -1640,11 +1671,16 @@ async function rdGroupsGo(ev) {
         }
     } catch (e) {
         if (!current()) return;
+        if (repeatInput._rdGroupPending && rdCapacityRefusal(e)) {
+            await rdCommandClear(repeatInput._rdGroupPending.command_id);
+            repeatInput._rdGroupPending = null;
+            if (!current()) return;
+        }
         if (error) {
             error.hidden = false;
             error.textContent = repeatInput._rdGroupPending
                 ? `Принято групп: ${acceptedGroups}. Исход последней отправки неизвестен. Остальные группы остановлены. Проверьте отправленный запуск; повторной отправки не будет.`
-                : e.message;
+                : rdCommandErrorMessage(e);
         } else toast(e.message, 'bad');
     } finally {
         repeatInput._groupSubmitting = false;

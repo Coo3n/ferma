@@ -95,6 +95,8 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
             state, reason = 'offline', 'Телефон недоступен'
         elif not device.get('enabled', True) or device.get('rest'):
             state, reason = 'blocked', 'Телефон выведен из работы или отдыхает'
+        elif device.get('power_observation_error'):
+            state, reason = 'blocked', 'Не удалось проверить заряд и температуру'
         elif device.get('busy_action'):
             state, reason = 'blocked', 'Телефон занят другим действием'
         elif any(j.get('status') == 'held' for j in work):

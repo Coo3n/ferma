@@ -92,6 +92,10 @@ ESCAPE = os.getenv("FARM_ESCAPE", "1") != "0"
 # Сколько задач хранить в журнале
 ARTIFACT_KEEP_DAYS = float(os.getenv("FARM_ARTIFACT_KEEP_DAYS", "14"))  # снимки и отчёты старше — удаляются
 JOB_HISTORY = int(os.getenv("FARM_JOB_HISTORY", "1000"))  # запуск на 100 телефонов × повторы
+# Safety ceilings for accepted active work, not measured hardware capacity or
+# a worker-concurrency limit. Defaults preserve an empty-fleet 40 × 200 batch.
+QUEUE_ACTIVE_PER_DEVICE = max(1, int(os.getenv("FARM_QUEUE_ACTIVE_PER_DEVICE", "1000")))
+QUEUE_ACTIVE_TOTAL = max(1, int(os.getenv("FARM_QUEUE_ACTIVE_TOTAL", "10000")))
 
 # Остановка на человеке: шаг промахнулся, но вместо падения задача встаёт и
 # ждёт решения, не отпуская устройство. Смысл в том, что экран на телефоне ещё

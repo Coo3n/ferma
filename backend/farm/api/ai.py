@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 
 from .. import ai_blocks, ai_draft_commands, ai_trial_commands, config, expected_outcome, versions
 from ..devices import registry
-from ..devices.runner import runner
+from ..devices.runner import runner, QueueCapacityError
 from ..recorder import save as saver, steps as schema
 from ..vlm import analyze, client, plan as vlm_plan, probe, review, settings
 
@@ -301,6 +301,8 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
          "is_current": rec["version"] == current}
     if rec.get('command_id'):
         d.update(command_id=rec['command_id'], command_state=rec['state'])
+    if rec.get('state') == 'rejected_capacity':
+        d.update(status='rejected', submission_state='not_enqueued', review_required=False)
     if detail:
         dev = registry.get(rec["serial"])
         d["timeline"] = list(job.timeline) if job else []
@@ -309,7 +311,7 @@ def _run_view(rec: dict, current: str | None = None, detail: bool = False) -> di
             "state": "unknown", "scope": "screen"}
         d["trial_finalizing"] = bool(job and job.status == "passed"
             and (job.finished_at is None or any("open" in step for step in job.timeline)))
-        d["error"] = job.error if job else ('Исход команды неизвестен. Проверьте телефон и журнал запусков; автоматического повтора не будет.'
+        d["error"] = str(QueueCapacityError()) if rec.get('state') == 'rejected_capacity' else job.error if job else ('Исход команды неизвестен. Проверьте телефон и журнал запусков; автоматического повтора не будет.'
             if rec.get('state') == 'unknown' else "задача больше не в журнале фермы")
         d["phone_state"] = "online" if dev is not None and dev.online else "offline"
     return d
@@ -330,6 +332,8 @@ def _recover_trial(rec):
 
 
 def _trial_reply(rec):
+    if rec['state'] == 'rejected_capacity':
+        raise HTTPException(429, QueueCapacityError().detail())
     return {k: rec[k] for k in ('command_id', 'run_id', 'job_id', 'state')}
 
 
@@ -370,6 +374,13 @@ def run_route(payload: dict = Body(...)):
             jobs = runner.submit(key, [serial], step_shots=True, expected_version=version,
                                  capture_final_shot_before_release=True,
                                  batch='ai-' + rec['run_id'])
+        except QueueCapacityError:
+            try:
+                rec = ai_trial_commands.reject_capacity(rec)
+            except (OSError, ai_trial_commands.sqlite3.Error):
+                # The durable claim is still unknown; never authorize a new ID.
+                return _trial_reply(_recover_trial(rec))
+            return _trial_reply(rec)
         except Exception:
             # There is no transactional enqueue acknowledgement; even exceptions
             # may occur after enqueue. Never delete the claim or blindly resubmit.
@@ -383,6 +394,8 @@ def run_route(payload: dict = Body(...)):
     try:
         jobs = runner.submit(key, [serial], step_shots=True, expected_version=version,
                              capture_final_shot_before_release=True)
+    except QueueCapacityError as e:
+        raise HTTPException(429, e.detail()) from None
     except ValueError as e:
         raise HTTPException(400, str(e))
     rec = versions.add_run(key, version, serial, jobs[0].id)

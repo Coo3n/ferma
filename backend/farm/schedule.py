@@ -507,11 +507,18 @@ class Scheduler:
                             st.update(before_claim)
                             raise
                         try:
+                            from .devices.runner import QueueCapacityError
                             jobs = self.runner.submit(sched["scenario"], [serial],
                                                       params=dict(sched.get("params") or {}),
                                                       batch=batch)
                             if len(jobs) != 1:
                                 raise RuntimeError("планировщик не получил одну принятую задачу")
+                        except QueueCapacityError as e:
+                            # Unlike unknown delivery, this typed refusal proves
+                            # that no task entered the lane. Preserve normal pacing.
+                            st.update(status=WAIT, note=str(e), retry=ts + RETRY_S)
+                            changed = True
+                            break
                         except Exception as e:  # noqa: BLE001
                             st.update(status=UNKNOWN, note=f"Исход передачи задачи неизвестен: {e}. "
                                       "Автоматический повтор отключён.")

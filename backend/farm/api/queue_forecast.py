@@ -27,5 +27,6 @@ def queue_forecast():
             jobs.append(data)
     devices = [{'serial': d.serial, 'name': d.name, 'state': d.state,
                 'enabled': d.enabled, 'rest': d.rest, 'busy_job': d.busy_job,
+                'power_observation_error': getattr(d, 'power_observation_error', ''),
                 'busy_action': d.busy_action} for d in registry.all()]
     return forecast(jobs, devices)

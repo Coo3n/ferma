@@ -31,6 +31,11 @@ const filter=ctx.fleetStats().find(card=>card.key==='online');
 assert.equal(filter.label,'Свободны');assert.equal(filter.num,1);
 assert.equal(ctx.statusWord(ready),'свободен');
 assert.equal(ctx.statusWord(busy),'занято запуском');
+const missing={...base,power:{state:'critical',level:null,grace_left:0}};
+assert.ok(ctx.powerReason(missing).includes('проверить заряд'),'reconnect must not announce an unmeasured countdown');
+assert.equal(ctx.fleetAvailable(missing),false);
+assert.ok(ctx.powerReason({...missing,power_observation_error:'power_poll_failed'}).includes('проверить заряд'));
+assert.equal(ctx.powerReason({...missing,power:{state:'rest',level:null}}),'power.otdyhaet');
 """
 
 

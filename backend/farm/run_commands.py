@@ -90,12 +90,15 @@ class RunCommands:
         with self.connect() as db:
             db.execute('UPDATE commands SET response=? WHERE id=?', (encoded(receipt), cid))
 
-    def reject(self, cid, status):
+    def reject(self, cid, status, *, capacity=False):
         # Validation before any job registration is safe to correct with a new
         # command ID. Reusing the rejected ID still describes the old request.
         # Exception messages may echo raw parameters (e.g. int conversion).
         # Persist only a fixed rejection category, never the original detail.
         detail = {'code': 'run_command_rejected',
                   'message': 'Запуск отклонён до постановки задач. Исправьте параметры и отправьте новую команду.'}
+        if capacity:
+            from .devices.runner import QueueCapacityError
+            detail = QueueCapacityError().detail()
         with self.connect() as db:
             db.execute('UPDATE commands SET rejection=? WHERE id=?', (encoded({'status': status, 'detail': detail}), cid))

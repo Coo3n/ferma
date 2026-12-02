@@ -317,7 +317,7 @@ def battery(serial: str) -> dict:
     return health.parse_battery(raw_out)
 
 
-def polling_health_snapshot(serial: str) -> tuple[dict, str | None]:
+def polling_health_observation(serial: str) -> dict:
     """One poll transport with the previous two-call total budget (20 seconds).
 
 There are no per-stage ten-second deadlines or automatic transport retries.
@@ -332,7 +332,12 @@ Standalone battery()/health_snapshot() retain their own ten-second contracts.
         output = cause.stdout if isinstance(cause, subprocess.TimeoutExpired) else None
     if isinstance(output, bytes):
         output = output.decode('utf-8', 'replace')
-    return health.parse_poll_snapshot(output)
+    return health.parse_poll_observation(output)
+
+
+def polling_health_snapshot(serial: str) -> tuple[dict, str | None]:
+    observation = polling_health_observation(serial)
+    return observation['battery'], observation['resources']
 
 
 _LOCK_RE = re.compile(r"\b(mshowinglockscreen|iskeyguardshowing|mkeyguardshowing|mdreaminglockscreen)=(true|false)")

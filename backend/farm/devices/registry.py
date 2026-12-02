@@ -64,6 +64,9 @@ class Device:
     first_seen: float = field(default_factory=time.time)
     error: str = ""
     rest: str = ""  # причина «отдыха» (разряд/перегрев); пусто — телефон в строю, см. power.py
+    power_observation_error: str = ""
+    power_observed_at: float | None = None
+    _power_known_fields: tuple[str, ...] = ()
 
     @property
     def online(self) -> bool:
@@ -71,7 +74,25 @@ class Device:
 
     @property
     def available(self) -> bool:
-        return self.online and self.enabled and not self.rest and self.busy_job is None and not self.busy_action
+        return self.online and not self.start_block_reason and self.busy_job is None and not self.busy_action
+
+    @property
+    def start_block_code(self) -> str:
+        if not self.enabled:
+            return "device_disabled"
+        if self.rest:
+            return "device_resting"
+        return self.power_observation_error
+
+    @property
+    def start_block_reason(self) -> str:
+        if not self.enabled:
+            return "Телефон выведен из работы."
+        if self.rest:
+            return self.rest
+        if self.power_observation_error:
+            return "Не удалось проверить заряд и температуру. Дождитесь следующей проверки."
+        return ""
 
     @property
     def name(self) -> str:
@@ -105,6 +126,8 @@ class Device:
                 w.append(f"мало оперативной памяти: свободно {self.ram_free}%")
         if self.rest:
             w.append(self.rest)
+        elif self.power_observation_error:
+            w.append(self.start_block_reason)
         if self.state == "unauthorized":
             # У платы без монитора подтвердить ключ пальцем негде — только
             # прописать публичный ключ хоста в образ.
@@ -117,6 +140,7 @@ class Device:
 
     def to_dict(self) -> dict:
         d = asdict(self)
+        d.pop('_power_known_fields', None)
         d["online"] = self.online
         d["available"] = self.available
         d["name"] = self.name
@@ -125,6 +149,9 @@ class Device:
         d["network"] = self.network
         d["transport"] = "tcp" if self.network else "usb"
         d["power"] = power.guard.view(self.serial)
+        # Guard state survives missing readings; its remembered level is not a
+        # new observation and must not reach UI/notifications as current charge.
+        d["power"]["level"] = self.battery if self.online else None
         from .. import accounts   # registry грузится раньше accounts — импорт по месту
         d["accounts"] = accounts.summary_for(self.serial)
         # {"on", "locked"} или None — ещё не проверяли (кадров не просили).
@@ -288,7 +315,7 @@ class Registry:
     def acquire(self, serial: str, job_id: str) -> bool:
         with self._lock:
             d = self._devices.get(serial)
-            if d is None or not d.online or d.busy_job is not None or serial in self._actions:
+            if d is None or not d.online or d.start_block_reason or d.busy_job is not None or serial in self._actions:
                 return False
             d.busy_job = job_id
             return True
@@ -360,7 +387,6 @@ class Registry:
                 continue
             self._last_health[d.serial] = now
             self._read_health(d)
-            self._apply_power(d)
 
     def _read_health(self, d: Device) -> None:
         try:
@@ -374,33 +400,56 @@ class Registry:
                 size = adb.screen_size(d.serial)
                 if size:
                     d.width, d.height = size
-            b, resources = adb.polling_health_snapshot(d.serial)
-            d.battery = b.get("level", d.battery)
-            d.temperature = b.get("temperature", d.temperature)
-            d.charging = b.get("plugged", "")
-            try:
-                metrics, sample = health.read(resources, self._cpu_prev.get(d.serial))
-                d.ram_free, d.rom_used, d.cpu = (metrics["ram_free"], metrics["rom_used"], metrics["cpu"])
-                if sample:
-                    self._cpu_prev[d.serial] = sample
-            except Exception:  # noqa: BLE001 — память не повод помечать телефон ошибкой
-                d.ram_free = d.rom_used = d.cpu = None
-            d.error = ""
+            observed_at = time.time()
+            observation = adb.polling_health_observation(d.serial)
+            b, resources = observation['battery'], observation['resources']
+            # Publish the observation, its admission state and power transition
+            # together with lease acquisition. ADB itself never holds this lock.
+            with self._lock:
+                known = set(d._power_known_fields)
+                known.update(key for key, value in (('level', d.battery), ('temperature', d.temperature))
+                             if value is not None)
+                current = {key for key in ('level', 'temperature') if key in b}
+                if observation['charging_known']:
+                    current.add('charging')
+                missing = known - current
+                d._power_known_fields = tuple(sorted(known | current))
+                d.battery, d.temperature = b.get('level'), b.get('temperature')
+                d.charging = b.get('plugged', '')
+                if not observation['battery_valid']:
+                    d.power_observation_error = 'power_poll_failed'
+                elif missing or (d.power_observation_error and not (current - {'charging'})):
+                    d.power_observation_error = 'power_observation_incomplete'
+                else:
+                    d.power_observation_error = ''
+                if current - {'charging'}:
+                    d.power_observed_at = observed_at
+                try:
+                    metrics, sample = health.read(resources, self._cpu_prev.get(d.serial))
+                    d.ram_free, d.rom_used, d.cpu = (metrics["ram_free"], metrics["rom_used"], metrics["cpu"])
+                    if sample:
+                        self._cpu_prev[d.serial] = sample
+                except Exception:  # noqa: BLE001 — resources cannot suppress a measured danger
+                    d.ram_free = d.rom_used = d.cpu = None
+                # Partial observations may still prove overheating or low power.
+                entered_rest = (self._apply_power(d, charging_known=observation['charging_known'])
+                                if observation['battery_valid'] else False)
+                d.error = ""
+            if entered_rest:
+                from .runner import runner
+                try:
+                    runner.stop_for_power(d.serial, d.rest)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("не удалось снять запуски с %s: %s", d.serial, e)
         except Exception as e:  # noqa: BLE001
             d.error = str(e)[:200]
 
-    def _apply_power(self, d: Device) -> None:
-        """Заряд/температура → стейт-машина power.py; при уходе на отдых снимает запуски."""
-        if d.battery is None:
-            return
-        res = power.guard.update(d.serial, d.battery, d.temperature, bool(d.charging))
+    def _apply_power(self, d: Device, *, charging_known: bool = True) -> bool:
+        """Caller holds _lock and supplies only this poll's measured values."""
+        res = power.guard.update(d.serial, d.battery, d.temperature,
+                                 bool(d.charging) if charging_known else None)
         d.rest = res["rest_reason"]
-        if res["entered_rest"]:
-            from .runner import runner   # runner импортирует registry — по месту
-            try:
-                runner.stop_for_power(d.serial, d.rest)
-            except Exception as e:  # noqa: BLE001
-                log.warning("не удалось снять запуски с %s: %s", d.serial, e)
+        return res['entered_rest']
 
     def recover(self, serial: str) -> str:
         """Попытка вернуть отвалившееся устройство в строй."""

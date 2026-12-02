@@ -1106,13 +1106,13 @@ async function recRunStart() {
         await rdCommandClear(commandId);
         if (REC.runPending?.command_id === commandId) REC.runPending = null;
     } catch (e) {
-        if (commandId && e.status === 400 && rdCommandErrorCode(e) === 'run_command_rejected') {
+        if (commandId && rdCommandRejected(e)) {
             await rdCommandClear(commandId);
             if (REC.runPending?.command_id === commandId) REC.runPending = null;
         }
         if (current()) toast(commandId && REC.runPending
             ? 'Результат отправки неизвестен. Нажмите «Проверить», чтобы найти отправленный запуск без повторной отправки.'
-            : e.message, 'bad');
+            : rdCommandErrorMessage(e), 'bad');
         return;
     }
     // The scope was already sent. Edits or a closed panel must not forget the
