@@ -25,7 +25,7 @@ function fn(source, name) {
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true});
   try {
-    for (const width of [1160, 390]) {
+    for (const width of [1676, 1160, 390]) {
       const page = await browser.newPage({viewport: {width, height: 900}});
       await page.setContent('<div class="tiles" id="fleet"></div>');
       for (const css of ['design/tokens.css', 'css/base.css', 'css/fleet.css', 'css/bulk.css'])
@@ -35,9 +35,10 @@ function fn(source, name) {
         function esc(x){return String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')}
         function setText(n,x){n.textContent=x} function t(x){return x}
         function thumbArm(){} function thumbStop(){} function setHref(n,x){if(n)n.setAttribute('href',x)}
+        function fleetAvailable(d){return d.online && !d.busy_job}
         function tileScreenState(){} function openDevice(){} function toggleSel(){} function renderFleet(){}
         function selectRange(){} function deviceInfo(){} function tileEdit(){} function fleetShowTag(){}`;
-      const names = ['tileAccountFlag','tileCreate','tileName','tileUpdate','statusWord','tileLabels','tileMetrics'];
+      const names = ['tileAccountFlag','tileCreate','tileName','tileUpdate','statusWord','tileStatusWord','tileLabels','tileMetrics'];
       await page.addScriptTag({content: setup + '\n' + fn(devices,'deviceHeld') + '\n' + fn(devices,'statusClass') + '\n' + names.map(n => fn(fleet,n)).join('\n')});
       const rows = await page.evaluate(() => {
         const base = {online:true,android:14,battery:75,temperature:25,charging:false,
@@ -76,11 +77,25 @@ function fn(source, name) {
       for (const r of rows) {
         if (!r.state || !r.stateBox || r.stateBox.w < 35 || r.stateClipped) throw Error(width + ': hidden state ' + JSON.stringify(r));
         if (r.accountBox && (r.accountBox.w < 40 || r.accountBox.right > r.cap.right + 1 || r.accountClipped)) throw Error(width + ': clipped account ' + JSON.stringify(r));
+        if (r.accountBox && Math.abs((r.accountBox.y + r.accountBox.h/2) - (r.stateBox.y + r.stateBox.h/2)) > 2)
+          throw Error(width + ': account badge wraps below state ' + JSON.stringify(r));
         if (r.tags && r.tags.right > r.cap.right + 1) throw Error(width + ': overflowing tags ' + JSON.stringify(r));
+        if (r.group && r.tags && Math.abs(r.group.y - r.tags.y) > 2) throw Error(width + ': group and tag drift apart ' + JSON.stringify(r));
         const lastMeta = Math.max(r.stateBox.y + r.stateBox.h, ...[r.accountBox,r.group,r.tags].filter(Boolean).map(x => x.y + x.h));
         if (r.metrics.y - lastMeta > 12) throw Error(width + ': empty rows before metrics ' + JSON.stringify(r));
         if (r.alert && r.alert.y - (r.metrics.y + r.metrics.h) > 12) throw Error(width + ': empty row before warning ' + JSON.stringify(r));
       }
+      const onlineMetrics = rows.filter(r => r.metrics.h > 0).map(r => r.metrics.y - r.cap.y);
+      if (Math.max(...onlineMetrics) - Math.min(...onlineMetrics) > 36)
+        throw Error(width + ': charge/connection metrics drift down across cards ' + JSON.stringify(rows));
+      await page.evaluate(() => {document.getElementById('fleet').dataset.density = 'm'});
+      const mediumBadges = await page.evaluate(() => [...document.querySelectorAll('.tile .accflag:not([hidden])')].map(badge => {
+        const chip = badge.getBoundingClientRect(), cap = badge.closest('.cap').getBoundingClientRect();
+        return {right:chip.right,capRight:cap.right,width:chip.width};
+      }));
+      if (mediumBadges.some(row => row.right > row.capRight + 1 || row.width < 28))
+        throw Error(width + ': medium tile account badge escapes card ' + JSON.stringify(mediumBadges));
+      await page.evaluate(() => {document.getElementById('fleet').dataset.density = 'l'});
       if (process.env.FLEET_SCREENSHOT_DIR) await page.screenshot({path: process.env.FLEET_SCREENSHOT_DIR + '/fleet-' + width + '.png', fullPage: true});
       await page.close();
     }

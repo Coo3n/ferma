@@ -316,7 +316,7 @@ function tileUpdate(el, device, ghost) {
 
     el.querySelector('.dot').className = 'dot ' + status;
     el.dataset.st = status;   // рамка и полоса состояния: норма тихая, исключения громкие
-    setText(el.querySelector('.state-text'), statusWord(device));
+    setText(el.querySelector('.state-text'), tileStatusWord(device));
     tileName(el.querySelector('.nm'), device.name);
     el.removeAttribute('title');
     delete el.dataset.tip;
@@ -425,6 +425,15 @@ function statusWord(device) {
     if (deviceHeld(device)) return 'ждёт вашего решения';
     if (device.busy_job) return 'занято запуском';
     return device.warnings.length ? 'есть тревоги' : fleetAvailable(device) ? 'свободен' : 'в сети';
+}
+
+/* In a narrow tile the full status already lives in its accessible name.
+   Keep the visible word short so the account badge stays beside it. */
+function tileStatusWord(device) {
+    if (!device.online) return device.state === 'unauthorized' ? 'нет доступа' : 'офлайн';
+    if (deviceHeld(device)) return 'ждёт';
+    if (device.busy_job) return 'занят';
+    return device.warnings.length ? 'тревога' : fleetAvailable(device) ? 'свободен' : 'в сети';
 }
 
 /* Строка метаданных в виде значков: заряд, температура, способ подключения.
