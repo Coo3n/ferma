@@ -315,3 +315,88 @@ def test_observation_age_includes_cached_time_and_wait_for_other_devices(setup, 
 def test_failed_observation_has_no_freshness_age(setup):
     result = check(['offline', 'missing', 'bad'])['devices']
     assert all(item.get('age_ms') is None for item in result.values())
+
+
+@pytest.mark.parametrize('removed', [False, True])
+def test_disconnect_during_probe_cannot_return_or_cache_measured_profile(setup, monkeypatch, removed):
+    checker, _, devices, calls = setup
+    original = cap.adb.shell
+    connected = devices['one']
+    def disconnect(serial, *args, **kwargs):
+        result = original(serial, *args, **kwargs)
+        if removed:
+            devices.pop(serial)
+        else:
+            devices[serial].online = False
+        return result
+    monkeypatch.setattr(cap.adb, 'shell', disconnect)
+    result = check(['one'])['devices']['one']
+    assert result['error']['code'] == ('not_found' if removed else 'offline')
+    assert result['report'] is None
+    assert result.get('age_ms') is None
+    connected.online = True
+    devices['one'] = connected
+    monkeypatch.setattr(cap.adb, 'shell', original)
+    fresh = check(['one'])['devices']['one']
+    assert fresh['status'] == 'measured' and fresh['cached'] is False
+    assert calls.count('one') == 2
+
+
+def test_observed_disconnect_invalidates_inflight_even_after_reconnect(setup, monkeypatch):
+    checker, _, devices, calls = setup
+    started, release = threading.Event(), threading.Event()
+    original = cap.adb.shell
+    def shell(*args, **kwargs):
+        started.set()
+        assert release.wait(3)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(cap.adb, 'shell', shell)
+    with ThreadPoolExecutor(max_workers=1) as callers:
+        first = callers.submit(check, ['one'])
+        try:
+            assert started.wait(2)
+            devices['one'].online = False
+            disconnected = checker._future('one', checker._clock() + 20, False,
+                lambda *args, **kwargs: {'saved': False, 'error_code': 'not_collected'})
+            assert disconnected.done(), 'Offline request must not wait for an old transport call'
+            assert disconnected.result()[1]['error']['code'] == 'offline'
+            devices['one'].online = True
+        finally:
+            release.set()
+        stale = first.result(3)['devices']['one']
+    assert stale['error']['code'] == 'connection_changed'
+    assert stale['report'] is None
+    fresh = check(['one'])['devices']['one']
+    assert fresh['status'] == 'measured' and fresh['cached'] is False
+    assert calls.count('one') == 2
+
+
+def test_disconnect_invalidates_completed_read_while_batch_waits_for_another_phone(setup, monkeypatch):
+    checker, _, devices, _ = setup
+    completed, release = threading.Event(), threading.Event()
+    original_shell, original_finished = cap.adb.shell, checker._finished
+    def finished(key, future):
+        original_finished(key, future)
+        if key[0] == 'one':
+            completed.set()
+    def shell(serial, *args, **kwargs):
+        if serial == 'two':
+            assert release.wait(3)
+        return original_shell(serial, *args, **kwargs)
+    monkeypatch.setattr(checker, '_finished', finished)
+    monkeypatch.setattr(cap.adb, 'shell', shell)
+    with ThreadPoolExecutor(max_workers=1) as callers:
+        batch = callers.submit(check, ['one', 'two'])
+        try:
+            assert completed.wait(2)
+            devices['one'].online = False
+            disconnected = checker._future('one', checker._clock() + 20, False,
+                lambda *args, **kwargs: {'saved': False, 'error_code': 'not_collected'})
+            assert disconnected.result()[1]['error']['code'] == 'offline'
+            devices['one'].online = True
+        finally:
+            release.set()
+        result = batch.result(3)['devices']
+    assert result['one']['error']['code'] == 'connection_changed'
+    assert result['one']['report'] is None
+    assert result['two']['status'] == 'measured'

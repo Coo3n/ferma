@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import threading
 import time
+import weakref
 
 from . import device_capabilities as capabilities
 from . import compatibility_environment
@@ -30,6 +31,7 @@ def _error(code: str, *, history: dict | None = None) -> dict:
         'read_error': 'Не удалось прочитать профиль. Проверьте подключение и повторите.',
         'timeout': 'Время проверки истекло. Повторите проверку этого устройства.',
         'busy': 'Очередь диагностики заполнена. Повторите проверку позже.',
+        'connection_changed': 'Подключение изменилось во время проверки. Повторите проверку.',
     }
     return {'status': 'offline' if code == 'offline' else 'error', 'checked_at': _now(),
             'report': None, 'error': {'code': code, 'message': messages[code]},
@@ -48,6 +50,10 @@ class ReadinessChecker:
         self._pool = ThreadPoolExecutor(max_workers=CONCURRENCY, thread_name_prefix='readiness')
         self._lock = threading.RLock()
         self._inflight: dict[tuple[str, tuple[str, ...]], Future] = {}
+        # Keep invalidation for callers holding a completed future, without
+        # retaining every historical observation in this long-lived checker.
+        self._invalidated: weakref.WeakSet[Future] = weakref.WeakSet()
+        self._observations: weakref.WeakKeyDictionary[Future, str] = weakref.WeakKeyDictionary()
         self._cache: OrderedDict[tuple[str, tuple[str, ...]], tuple[float, dict]] = OrderedDict()
         self._clock = time.monotonic
 
@@ -90,9 +96,12 @@ class ReadinessChecker:
 
     def _finished(self, key: tuple[str, tuple[str, ...]], future: Future):
         with self._lock:
+            device = registry.get(key[0])
+            if device is None or not device.online:
+                self._invalidate(key[0])
             if self._inflight.get(key) is future:
                 del self._inflight[key]
-            if future.cancelled() or future.exception() is not None:
+            if future in self._invalidated or future.cancelled() or future.exception() is not None:
                 return
             started, result = future.result()
             if result['status'] in {'measured', 'partial'} and self._clock() - started < CACHE_SECONDS:
@@ -100,6 +109,15 @@ class ReadinessChecker:
                 self._cache.move_to_end(key)
                 while len(self._cache) > MAX_DEVICES:
                     self._cache.popitem(last=False)
+
+    def _invalidate(self, serial: str):
+        """Caller holds _lock. A measured disconnect invalidates in-flight reads."""
+        for key in [key for key in self._cache if key[0] == serial]:
+            self._cache.pop(key, None)
+        # A completed read can still be waiting for another phone in a batch.
+        for future, observed_serial in list(self._observations.items()):
+            if observed_serial == serial:
+                self._invalidated.add(future)
 
     @staticmethod
     def _resolved(result: dict, started: float = 0) -> Future:
@@ -109,30 +127,38 @@ class ReadinessChecker:
 
     def _future(self, serial: str, deadline: float, force: bool, save, packages: tuple[str, ...] = ()) -> Future:
         key = (serial, packages)
+        device = registry.get(serial)
+        if device is None or not device.online:
+            with self._lock:
+                self._invalidate(serial)
+            if device is None:
+                return self._resolved(_error('not_found'))
+            try:
+                history = save(serial, error_code='offline')
+            except Exception:
+                history = {'saved': False, 'error_code': 'storage_unavailable'}
+            return self._resolved(_error('offline', history=history))
         with self._lock:
-            # Check presence/connection before accepting any cached observation.
-            device = registry.get(serial)
-            connected = device is not None and device.online
-            if not connected:
-                for cached_key in [candidate for candidate in self._cache if candidate[0] == serial]:
-                    self._cache.pop(cached_key, None)
             cached = self._cache.get(key)
-            if force or not connected or (cached and self._clock() - cached[0] >= CACHE_SECONDS):
+            if force or (cached and self._clock() - cached[0] >= CACHE_SECONDS):
                 self._cache.pop(key, None)
                 cached = None
-            if not force and connected and cached:
+            if not force and cached:
                 result = deepcopy(cached[1])
                 result['cached'] = True
                 self._cache.move_to_end(key)
-                return self._resolved(result, cached[0])
+                future = self._resolved(result, cached[0])
+                self._observations[future] = serial
+                return future
             if key in self._inflight:
+                if self._inflight[key] in self._invalidated:
+                    return self._resolved(_error('connection_changed'))
                 return self._inflight[key]
-            if device is None:
-                return self._resolved(_error('not_found'))
             if len(self._inflight) >= MAX_DEVICES:
                 return self._resolved(_error('busy'))
             future = self._pool.submit(self._observe, serial, deadline, save, packages)
             self._inflight[key] = future
+            self._observations[future] = serial
             future.add_done_callback(lambda completed: self._finished(key, completed))
             return future
 
@@ -161,7 +187,17 @@ class ReadinessChecker:
             except Exception:
                 devices[serial] = _error('read_error')
         evaluated_at = time.time()
-        for item in devices.values():
+        for serial, item in devices.items():
+            # A device may disconnect while another device in this batch is
+            # still being read. Never present the pre-disconnect result as fresh.
+            with self._lock:
+                device = registry.get(serial)
+                if device is None or not device.online:
+                    self._invalidate(serial)
+                    item = _error('not_found' if device is None else 'offline', history=item.get('history'))
+                elif futures[serial] in self._invalidated:
+                    item = _error('connection_changed', history=item.get('history'))
+                devices[serial] = item
             apps = item.pop('_app_observations', {})
             app_error = item.pop('_app_error', None) or (item.get('error') or {}).get('code')
             item['requirements_check'] = evaluate_requirements(
