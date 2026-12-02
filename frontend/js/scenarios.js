@@ -50,6 +50,7 @@ async function loadScenarios(reload) {
         list = await api('/api/scenarios' + (reload ? '?reload=true' : ''));
     } catch (e) {
         S.scenariosError = true;
+        if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
         if (S.view === 'start' && window.startRender) startRender();
         if (!S.scenariosLoaded) setHTML($('scList'), emptyBig({
             art: 'scenario', title: t('common.load_error'), text: t('common.load_error_hint'),
@@ -62,11 +63,15 @@ async function loadScenarios(reload) {
     S.scenariosError = false;
     if (S.view === 'start' && window.startRender && S.scenariosLoaded) startRender();
     const sig = JSON.stringify(list);
-    if (sig === scSig && !reload) return;
+    if (sig === scSig && !reload) {
+        if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
+        return;
+    }
     scSig = sig;
     scRecipeCache.clear();
     S.scenarios = list;
     S.scenariosLoaded = true;
+    if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
     if (S.view === 'start' && window.startRender) startRender();
 
     scRenderList();

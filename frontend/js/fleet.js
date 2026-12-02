@@ -526,6 +526,7 @@ function renderFleet() {
     const box = $('fleet');
     if (!box) return;
     if (!S.devicesLoaded) return;   // ждём первый ответ фермы — см. pollDevices
+    if (window.fleetFirstTaskRender) fleetFirstTaskRender();
     $('view-fleet')?.classList.toggle('fleet-empty', S.devices.length === 0);
     // В блоке первого запуска уже есть основная кнопка подключения.
     const connectButton = $('fleetConnectBtn');

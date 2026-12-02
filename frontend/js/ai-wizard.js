@@ -587,7 +587,7 @@ function aiOpen(options = {}) {
         if (!W.serial && options.serial) aiSelectPhone(options.serial);
         aiInputDraftSave();
     }
-    W.returnView = options.returnView === 'start' ? 'start' : null;
+    W.returnView = ['start', 'fleet'].includes(options.returnView) ? options.returnView : null;
     W.open = true;
     const sec = $('view-scen');
     sec.classList.add('ai-on');
@@ -609,6 +609,7 @@ function aiOpen(options = {}) {
     }
     aiRender();
     if (W.run && aiIsActive(W.run.status) && W.stage >= 2) aiPollStart();
+    return W.open && !$('aiWiz').hidden;
 }
 
 function aiClose() {
@@ -618,9 +619,10 @@ function aiClose() {
     W.open = false;
     $('view-scen').classList.remove('ai-on');
     $('aiWiz').hidden = true;
-    if (W.returnView === 'start') {
+    if (W.returnView) {
+        const target = W.returnView;
         W.returnView = null;
-        showView('start');
+        showView(target);
     }
 }
 

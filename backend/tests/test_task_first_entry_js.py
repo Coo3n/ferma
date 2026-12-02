@@ -37,8 +37,9 @@ ctx.W.key=null;ctx.W.questions=[];ctx.W.answers=[];ctx.W.dirty=false;ctx.W.stage
 assert(!ctx.aiHasDraft(),'empty questions must not count as a draft');
 ctx.aiOpen({task:'  exact task  '});assert.equal(ctx.W.task,'  exact task  ');assert.equal(ctx.W.serial,'phone');
 ctx.aiOpen();ctx.S.view='scen';ctx.aiClose();assert.equal(ctx.S.view,'scen');
+ctx.aiOpen({returnView:'fleet'});ctx.S.view='scen';ctx.aiClose();assert.equal(ctx.S.view,'fleet');
 // A rejected close stays in the wizard, preserving the return destination.
-ctx.aiOpen({returnView:'start'});ctx.W.dirty=true;ctx.confirm=()=>false;
+ctx.aiOpen({returnView:'start'});ctx.S.view='scen';ctx.W.dirty=true;ctx.confirm=()=>false;
 ctx.aiClose();assert(ctx.W.open);assert.equal(ctx.S.view,'scen');
 ctx.confirm=()=>true;ctx.aiClose();assert.equal(ctx.S.view,'start');
 ctx.S.devicesError=true;const before=calls.length;ctx.startTaskOpen();assert.equal(calls.length,before);ctx.S.devicesError=false;

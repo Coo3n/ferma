@@ -2,13 +2,24 @@
 
 /* A task-first entrance. Rendering is read-only; existing owners handle actions.
    Entry text stays in memory until the wizard takes ownership; the wizard can recover tab-local input. */
-let startTask = '';
-function startTaskInput(value) { startTask = value; }
+const START_TASK_KEY = 'farm.start.task.v1';
+let startTask = (() => {
+    try { return sessionStorage.getItem(START_TASK_KEY) || ''; }
+    catch (_) { return ''; }
+})();
+function startTaskInput(value) {
+    startTask = value;
+    try {
+        if (value) sessionStorage.setItem(START_TASK_KEY, value);
+        else sessionStorage.removeItem(START_TASK_KEY);
+    } catch (_) { /* The in-memory draft still survives polling. */ }
+}
 function startHasDraft() {
     if (typeof aiInputDraftRestore === 'function') aiInputDraftRestore();
     return typeof aiHasDraft === 'function' && aiHasDraft();
 }
-function startTaskOpen() {
+function startTaskOpen(origin = 'start') {
+    if (origin === 'fleet' && !fleetFirstTaskEligible()) return;
     const state = startState();
     if (state === 'connect') return deviceConnectOpen();
     if (state === 'loading' || state.endsWith('_error')) return;
@@ -16,8 +27,49 @@ function startTaskOpen() {
     const phones = S.devices.filter(d => d.online && d.enabled !== false && !S.hidden.has(d.serial));
     const selected = phones.filter(d => S.selected?.has(d.serial));
     const candidates = selected.length ? selected : phones;
-    aiOpen({task: startTask, serial: candidates.length === 1 ? candidates[0].serial : '', returnView: 'start'});
-    startTask = ''; // The wizard now owns the text, including later edits or clearing it.
+    let opened = false;
+    try {
+        opened = aiOpen({task: startTask, serial: candidates.length === 1 ? candidates[0].serial : '',
+            returnView: origin === 'fleet' ? 'fleet' : 'start'});
+    } catch (error) {
+        if (typeof toast === 'function') toast(error.message || 'Не удалось открыть мастер сценария.', 'bad');
+    }
+    if (!opened) {
+        showView(origin === 'fleet' ? 'fleet' : 'start');
+        return;
+    }
+    startTaskInput(''); // The wizard now owns the text, including later edits or clearing it.
+    if ($('fleetFirstTaskInput')) $('fleetFirstTaskInput').value = '';
+}
+
+function fleetFirstTaskEligible() {
+    return S.devicesLoaded && S.scenariosLoaded && !S.devicesError && !S.scenariosError
+        && !S.scenarios.length && S.devices.some(d => d.online && d.enabled !== false && !S.hidden?.has(d.serial));
+}
+
+function fleetFirstTaskRecord() {
+    if (fleetFirstTaskEligible()) scenarioCreateChoose('record');
+}
+
+function fleetFirstTaskRender() {
+    const box = $('fleetFirstTask');
+    if (!box) return;
+    const eligible = fleetFirstTaskEligible();
+    box.hidden = !eligible;
+    if (!eligible) { delete box.dataset.mode; return; }
+    const draft = startHasDraft();
+    const mode = draft ? 'draft' : 'new';
+    if (box.dataset.mode === mode) return; // A device poll must never replace a focused textarea.
+    box.dataset.mode = mode;
+    setHTML(box, `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
+        <h3 id="fleetFirstTaskTitle">Что сделать на телефоне?</h3></div>
+      <div class="fleet-first-task-body">${draft
+          ? '<p>Есть незавершённый черновик. Продолжите его с того же места.</p>'
+          : `<label for="fleetFirstTaskInput">${esc(t('start.task_label'))}</label>
+             <textarea id="fleetFirstTaskInput" rows="2" oninput="startTaskInput(this.value)"
+               placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>`}</div>
+      <div class="fleet-first-task-actions"><button type="button" class="primary" onclick="startTaskOpen('fleet')">${draft ? 'Продолжить черновик' : 'Составить с ИИ'}</button>
+        <button type="button" class="sm" onclick="fleetFirstTaskRecord()">Записать действия</button></div>`);
 }
 
 function startState() {
