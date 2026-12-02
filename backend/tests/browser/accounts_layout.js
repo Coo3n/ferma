@@ -34,6 +34,7 @@ const root = path.resolve(__dirname, '../../..');
         {serial:'fixture-2',name:'Телефон 2',group:'Вечерняя смена',online:true},
         {serial:'fixture-3',name:'Телефон 3',group:'Резерв',online:false}]};
       window.setInterval=()=>0;
+      window.modalSheet=(...classes)=>{$('modal').querySelector('.sheet').className=['sheet',...classes].join(' ')};
       window.openModal=()=>{$('modal').classList.add('on');$('accPhoneSearch')?.focus()};
       window.closeModal=()=>{$('modal').classList.remove('on')};
       window.armConfirm=button=>{if(button.dataset.armed)return true;button.dataset.armed='true';return false};
@@ -53,8 +54,9 @@ const root = path.resolve(__dirname, '../../..');
     await page.screenshot({path:path.join(root,`output/playwright/accounts-row-${capture}-1160.png`)});
     await page.evaluate(()=>accPickPhone('fixture-account'));
     await page.screenshot({path:path.join(root,`output/playwright/accounts-picker-${capture}-1160.png`)});
-    check(await page.locator('.acc-phone-pick button').count()===3,'unlink is rendered as a phone');
-    check(await page.locator('#mActs button').filter({hasText:'Отвязать'}).count()===1,'unlink is not a separate footer action');
+    check(await page.locator('.acc-phone-pick button').count()===3,'three available phones are visible');
+    check(await page.locator('.acc-phone-context button').count()===1,'the current phone has a clear unbind action');
+    check(await page.locator('#mActs button').count()===0,'the header cross needs no duplicate footer action');
     check(await page.locator('#mBody').innerText().then(x=>x.includes('Телефон 1 — основной рабочий')),'current assignment is missing');
     await page.locator('#accPhoneSearch').fill('вечерняя');
     check(await page.locator('[data-phone-search]:visible').count()===1,'phone search did not filter by group');
@@ -63,7 +65,7 @@ const root = path.resolve(__dirname, '../../..');
     await duplicate.click();check(await page.evaluate(()=>bindingCalls[0]?.serial)==='fixture-2','confirmed choice assigned the wrong phone');
     await page.evaluate(()=>accPickPhone('fixture-account'));
     await page.locator('#accPhoneSearch').fill('нет совпадений');check(await page.locator('#accPhoneEmpty').isVisible(),'empty search has no feedback');
-    const unlink=page.locator('#mActs button').filter({hasText:'Отвязать'});
+    const unlink=page.locator('.acc-phone-context button').filter({hasText:'Без телефона'});
     if(await unlink.count()){await unlink.click();check(await page.evaluate(()=>bindingCalls.at(-1)?.serial)==='','unlink changed binding semantics');}
     for(const width of [390,760,1160]){
       await page.setViewportSize({width,height:850});await page.evaluate(()=>accPickPhone('fixture-account'));
@@ -75,6 +77,18 @@ const root = path.resolve(__dirname, '../../..');
       });check(!overlap,'phone name/group overlap at '+width);
       if(width===390)await page.screenshot({path:path.join(root,`output/playwright/accounts-picker-${capture}-390.png`)});
     }
+    await page.evaluate(()=>{
+      closeModal();
+      const view=document.getElementById('view-accounts');
+      Object.assign(view.style,{display:'flex',flexDirection:'column',height:'850px'});
+      document.querySelector('.acc-detail').innerHTML='<div class="acc-detail-empty"><h2>Откройте аккаунт</h2><p>Выберите аккаунт в списке.</p></div>';
+    });
+    const empty=await page.locator('.acc-detail-empty').evaluate(el=>{
+      const parent=el.parentElement.getBoundingClientRect(),box=el.getBoundingClientRect();
+      return {delta:Math.abs((parent.top+parent.bottom-box.top-box.bottom)/2),parent:parent.height};
+    });
+    check(empty.parent>300&&empty.delta<8,'empty account detail is not vertically centred');
+    await page.screenshot({path:path.join(root,`output/playwright/accounts-empty-${capture}-1160.png`)});
     assert.deepEqual(failures,[]);
     console.log('Account layout: hover stability; phone search, empty state, duplicate confirmation and unlink; 390/760/1160 overflow checks passed.');
   } finally {await browser.close()}

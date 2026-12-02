@@ -79,8 +79,6 @@
     margin-bottom: var(--s1);
     border: 1px solid transparent;
     border-radius: var(--r2);
-    content-visibility: auto;
-    contain-intrinsic-size: auto 64px;
 }
 #view-accounts .acc-item:hover { background-color: var(--panel2); }
 #view-accounts .acc-item.sel { background-color: var(--panel3); border-color: var(--line-hover); }
@@ -222,8 +220,10 @@
 #view-accounts #accSaveState { color: var(--dim); font-size: var(--fs-1); }
 #view-accounts #accSave { min-height: 40px; padding-inline: var(--s4); }
 #view-accounts .acc-list-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--s5); min-height: 240px; text-align: center; color: var(--text2); }
-@media (min-width: 641px) { #view-accounts .acc-detail:has(> .acc-detail-empty) { display: flex; } }
-#view-accounts .acc-detail-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: var(--s6); text-align: center; }
+@media (min-width: 641px) {
+    #view-accounts .acc-detail:has(> .acc-detail-empty) { display: grid; place-items: center; max-height: none; }
+}
+#view-accounts .acc-detail-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; padding: var(--s6); text-align: center; }
 #view-accounts .acc-list-empty h2 { font-size: var(--fs-5); color: var(--text); margin: 0 0 var(--s2); }
 #view-accounts .acc-list-empty p { margin: 0; }
 #view-accounts.acc-empty .acc-workspace { grid-template-columns: 1fr; }
@@ -242,12 +242,14 @@
 #view-accounts :is(input, select, textarea):focus { box-shadow: none; }
 #view-accounts .acc-item-open:focus-visible { outline-offset: -2px; }
 #view-accounts [hidden] { display: none; }
-/* Phone binding is a compact list; unlink is an action, never a device. */
-.acc-phone-dialog { display: grid; gap: var(--s3); min-width: 0; }
-.acc-phone-context { display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
-.acc-phone-context > strong { font-weight: 600; }
-.acc-phone-context > span { color: var(--text2); font-size: var(--fs-2); }
-.acc-phone-context b { font-weight: 500; }
+/* The picker starts with search; the current binding is a compact side action. */
+.sheet.acc-phone-sheet { width: min(560px, calc(100vw - 32px)); }
+.acc-phone-sheet .mbody { padding: var(--s3) var(--s4); }
+.acc-phone-dialog { display: grid; gap: var(--s2); min-width: 0; }
+.acc-phone-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-width: 0; color: var(--text2); font-size: var(--fs-2); }
+.acc-phone-context > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.acc-phone-context b { color: var(--text); font-weight: 500; }
+.acc-phone-context button { flex: 0 0 auto; min-height: 36px; }
 .acc-phone-search { display: grid; gap: var(--s1); margin: 0; color: var(--text2); font-size: var(--fs-2); }
 .acc-phone-search input { width: 100%; min-width: 0; }
 .acc-phone-dialog #accPhoneEmpty { margin: 0; color: var(--text2); }
@@ -264,7 +266,6 @@
 .acc-phone-copy .acc-hint:empty { display: none; }
 .acc-phone-pick .acc-dup .acc-hint { color: var(--warn); }
 .acc-phone-selected { color: var(--accent); font-size: var(--fs-1); padding-top: var(--s1); }
-.acc-phone-unlink { margin-right: auto; }
 #accImpResult, #accNewError { color: var(--bad); overflow-wrap: anywhere; }
 #view-accounts .acc-bulk-result { flex-basis: 100%; margin: 0; color: var(--text2); overflow-wrap: anywhere; }
 #view-accounts .acc-bulk-error { color: var(--bad); }

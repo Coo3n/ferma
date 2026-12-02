@@ -712,10 +712,11 @@ function accPickPhone(id) {
     const devices = S.devices.filter(d => !S.hidden.has(d.serial));
     const taken = new Set(ACC.items
         .filter(a => a.id !== id && a.platform === item.platform && a.serial).map(a => a.serial));
-    $('mTitle').textContent = t('accounts.binding_section');
+    $('mTitle').textContent = `Телефон для ${item.login}`;
     $('mBody').innerHTML = `<div class="acc-phone-dialog">
-      <div class="acc-phone-context"><strong>${esc(item.login)}</strong><span>Текущий телефон: <b>${esc(accDeviceName(item.serial) || t('accounts.ne_privyazan'))}</b></span></div>
       <label class="acc-phone-search" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
+      ${item.serial ? `<div class="acc-phone-context"><span>Сейчас привязан: <b>${esc(accDeviceName(item.serial) || item.serial)}</b></span>
+        <button type="button" class="sm ghost" onclick="closeModal();accBind('${id}', '')">Без телефона</button></div>` : ''}
       <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p>
       <div class="acc-phone-pick">
       ${devices.map(d => {
@@ -728,7 +729,8 @@ function accPickPhone(id) {
         <span class="acc-phone-copy"><b>${esc(d.name)}</b><span class="acc-hint">${esc(hint)}</span></span>
         ${current ? '<span class="acc-phone-selected">Выбран</span>' : ''}</button>`;
     }).join('')}</div></div>`;
-    $('mActs').innerHTML = `${item.serial ? `<button type="button" class="ghost acc-phone-unlink" onclick="closeModal();accBind('${id}', '')">${t('accounts.otvyazat')}</button>` : ''}<button onclick="closeModal()">${t('accounts.otmena')}</button>${devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`}`;
+    $('mActs').innerHTML = devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`;
+    if (typeof modalSheet === 'function') modalSheet('acc-phone-sheet');
     openModal();
 }
 
