@@ -36,6 +36,7 @@ function deviceConnectOpen(mode = 'usb') {
     modalSheet('device-connect-sheet');
     openModal();
     if (DC.mode === 'network') return dcLoadNetwork();
+    return dcScan();
 }
 
 function deviceConnectMode(mode) {
@@ -44,6 +45,7 @@ function deviceConnectMode(mode) {
     Object.assign(DC, {mode, scan: null, devices: [], target: null, error: '', busy: false});
     dcRender();
     if (mode === 'network' && DC.networkPath === 'configured') return dcLoadNetwork();
+    if (mode === 'usb') return dcScan();
 }
 
 function dcNetworkPath(path) {
@@ -259,7 +261,7 @@ function dcRender() {
           <li><span class="dc-step-number" aria-hidden="true">3</span><div><b>${esc(t('connect.usb_allow_title'))}</b><p>${esc(t('connect.usb_allow'))}</p></div></li>
         </ol></div>
         <div class="dc-usb-check"><p class="dc-note">${esc(t('connect.all_devices'))}</p>
-          <div class="dc-actions"><button type="button" id="dcScanButton" class="primary" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.scan'))}</button></div></div>`}
+          ${DC.busy ? '' : `<div class="dc-actions"><button type="button" id="dcScanButton" onclick="dcScan()">${esc(t('connect.scan_again'))}</button></div>`}</div>`}
       <div class="dc-results" aria-busy="${DC.busy}">${dcResultHtml()}</div>`;
     if (focusId) {
         const el = $(focusId);

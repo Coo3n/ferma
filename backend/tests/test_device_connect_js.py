@@ -8,6 +8,7 @@ JS = Path(__file__).resolve().parents[2] / "frontend/js/device-connect.js"
 SCRIPT = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let panel={},opened=[],calls=[],route=()=>undefined,on=true;
+const modalTitle={textContent:''},modalBody={innerHTML:''},modalActions={innerHTML:''};
 const later=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {resolve,promise}};
 const scan=devices=>({checked_at:1,scan_ok:true,error_code:null,message:'',devices});
 function api(path,options={}){
@@ -16,11 +17,12 @@ function api(path,options={}){
  return Promise.resolve(path==='/api/network'?{port:5555,targets:[]}:path==='/api/devices'?[]:scan([]));
 }
 const c={api,t:k=>k,esc:s=>String(s),document:{activeElement:null},
- $:id=>id==='deviceConnect'?panel:id==='modal'?{classList:{contains:()=>on}}:null,
+ $:id=>id==='deviceConnect'?panel:id==='modal'?{classList:{contains:()=>on}}:id==='mTitle'?modalTitle:id==='mBody'?modalBody:id==='mActs'?modalActions:null,
+ modalSheet:()=>{},openModal:()=>on=true,
  closeModal:()=>on=false,openDevice:s=>{assert(c.S.devices.some(d=>d.serial===s),'device record must exist before opening the pult');opened.push(s)},pollDevices:()=>{},S:{devices:[]},
  startTaskOpen:(origin,serial)=>opened.push(['task',origin,serial]),startHasDraft:()=>false};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
- this.render=dcRender;dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectMode,dcOpenDevice,dcStartTask,dcNetworkPath,dcResultHtml};`,c);
+ this.render=dcRender;dcRender=()=>{};this.f={DC,dcScan,dcSubmit,dcReady,dcInput,deviceConnectOpen,deviceConnectMode,dcOpenDevice,dcStartTask,dcNetworkPath,dcResultHtml};`,c);
 const {DC,...f}=c.f;
 function reset(mode='usb'){
  panel={contains:()=>false};on=true;calls=[];route=()=>undefined;opened=[];c.S.devices=[];c.S.hidden=new Set();c.startHasDraft=()=>false;
@@ -28,6 +30,30 @@ function reset(mode='usb'){
    scan:null,devices:[],targets:[],target:null,error:'',busy:false,port:5555});
 }
 (async()=>{
+ reset();let openingScan=later();
+ route=r=>r.path==='/api/connection/status'?openingScan.promise:
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb1',online:true}]):undefined;
+ f.deviceConnectOpen();
+ assert.deepEqual(calls.map(r=>r.path),['/api/connection/status'],
+   'opening USB help should inspect connected devices without an extra click');
+ assert(DC.busy,'automatic check should show an in-progress state');
+ c.render();assert(!panel.innerHTML.includes('id="dcScanButton"'),
+   'the first automatic check should not show a disabled duplicate action');
+ openingScan.resolve(scan([{serial:'usb1',state:'device'}]));
+ await new Promise(setImmediate);
+ assert(f.dcReady('usb1'),'automatic check should reveal the ready phone');
+ c.render();assert(panel.innerHTML.includes('id="dcScanButton"')
+   && panel.innerHTML.includes('connect.scan_again'),
+   'manual retry should be available after the automatic result');
+
+ reset('network');
+ route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb2',state:'device'}])):
+   r.path==='/api/devices'?Promise.resolve([{serial:'usb2',online:true}]):undefined;
+ await f.deviceConnectMode('usb');
+ assert.deepEqual(calls.map(r=>r.path),['/api/connection/status','/api/devices'],
+   'switching to USB should inspect devices without an extra click');
+ assert(f.dcReady('usb2'));
+
  reset();route=r=>r.path==='/api/connection/status'?Promise.resolve({scan_ok:false,error_code:'adb_timeout',message:'ADB timeout',devices:[]}):undefined;
  await f.dcScan();assert.equal(DC.scan.scan_ok,false);assert(!calls.some(r=>r.path==='/api/devices'));
  route=r=>r.path==='/api/connection/status'?Promise.resolve(scan([{serial:'usb1',state:'unauthorized',model:'Phone'}])):undefined;
