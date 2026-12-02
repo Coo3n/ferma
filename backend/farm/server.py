@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -26,24 +26,27 @@ async def lifespan(app: FastAPI):
     security.validate_network()
     from .resume import service as resume_service
     from .devices.runner import runner
-    registry.start()
-    try:
-        resume_service.recover_delivery(runner)
-    except Exception:
-        # A damaged ledger or queue must not take down unrelated farm work.
-        # No resume worker is issued unless its durable claim was restored.
-        log.exception("не удалось восстановить принятые продолжения")
-    net.start()
-    scheduler.start()
-    log.info("ADB: %s", registry.adb_version)
-    log.info("API: %s/api", tls.browser_url())
-    if config.SERVE_FRONTEND:
-        log.info("Сайт: %s", tls.browser_url())
-    log.info("Данные: %s", config.DATA_DIR)
-    yield
-    scheduler.stop()
-    net.stop()
-    registry.stop()
+    # Register before start so even a partially started worker is signalled to
+    # stop. ExitStack also runs the remaining cleanup if one stop call fails.
+    with ExitStack() as workers:
+        workers.callback(registry.stop)
+        registry.start()
+        try:
+            resume_service.recover_delivery(runner)
+        except Exception:
+            # A damaged ledger or queue must not take down unrelated farm work.
+            # No resume worker is issued unless its durable claim was restored.
+            log.exception("не удалось восстановить принятые продолжения")
+        workers.callback(net.stop)
+        net.start()
+        workers.callback(scheduler.stop)
+        scheduler.start()
+        log.info("ADB: %s", registry.adb_version)
+        log.info("API: %s/api", tls.browser_url())
+        if config.SERVE_FRONTEND:
+            log.info("Сайт: %s", tls.browser_url())
+        log.info("Данные: %s", config.DATA_DIR)
+        yield
 
 
 def create_app() -> FastAPI:

@@ -4242,6 +4242,41 @@ function recExpectedFormValue() {
         ? {text: text.trim(), package: app.trim()} : undefined;
 }
 
+async function recExpectedUsePhone() {
+    const form = $('recSaveDialogForm'), input = $('recExpectedApp');
+    const button = $('recExpectedPhone'), status = $('recExpectedAppStatus');
+    if (!form || !input || !button || !status || button.disabled) return;
+    const serial = form.dataset.serial;
+    if (!serial || S.active !== serial || !S.devices.some(d => d.serial === serial && d.online)) {
+        status.textContent = 'Откройте подключённый телефон и снова откройте сохранение.';
+        return;
+    }
+    const owner = {view: S.view, steps: REC.steps, edit: REC.edit, value: input.value, edits: input.dataset.edits};
+    const current = () => $('recSaveDialogForm') === form && $('recExpectedApp') === input
+        && $('modal').classList.contains('on') && S.active === serial && S.view === owner.view
+        && REC.steps === owner.steps && REC.edit === owner.edit;
+    button.disabled = true;
+    status.textContent = 'Читаем приложение, открытое на телефоне…';
+    try {
+        const device = await api('/api/devices/' + encodeURIComponent(serial));
+        if (!current()) return;
+        if (input.value !== owner.value || input.dataset.edits !== owner.edits) {
+            status.textContent = 'Поле изменено — введённое значение сохранено.';
+            return;
+        }
+        if (device?.serial !== serial || device.online !== true || typeof device.current_app !== 'string'
+            || !/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(device.current_app)) throw Error('unmeasured');
+        input.value = device.current_app;
+        status.textContent = 'Взято приложение, открытое на телефоне сейчас. Проверьте, что это нужное приложение.';
+    } catch (_) {
+        if (current()) status.textContent = input.value !== owner.value || input.dataset.edits !== owner.edits
+            ? 'Поле изменено — введённое значение сохранено.'
+            : 'Не удалось определить приложение. Откройте его на телефоне и повторите или укажите код вручную.';
+    } finally {
+        if ($('recSaveDialogForm') === form) button.disabled = false;
+    }
+}
+
 function recExpectedError(expected, steps, meta) {
     const marked = recExpectedRead(steps);
     if (!expected?.text) return meta?.resume && marked
@@ -4388,7 +4423,7 @@ function recSaveForm() {
 
     $('mTitle').textContent = правка ? 'Сохранить изменения' : 'Сохранить сценарий';
     $('mBody').innerHTML = `
-    <form id="recSaveDialogForm" class="rec-save-form" onsubmit="event.preventDefault();recSubmit(${правка ? 'true' : 'false'})">
+    <form id="recSaveDialogForm" class="rec-save-form" data-serial="${esc(S.active || '')}" onsubmit="event.preventDefault();recSubmit(${правка ? 'true' : 'false'})">
     <div class="rec-save-field rec-save-name"><label for="recName">Название</label>
       <input type="text" id="recName" value="${esc(имя)}" autocomplete="off"
              ${правка ? '' : `oninput="$('recKey').value = recSlug(this.value)"`}></div>
@@ -4404,7 +4439,10 @@ function recSaveForm() {
         <div class="rec-save-field"><label for="recExpectedText">Текст на экране</label>
           <input type="text" id="recExpectedText" value="${esc(expected.text)}" maxlength="500" autocomplete="off" placeholder="Например: Готово"></div>
         <div class="rec-save-field"><label for="recExpectedApp">Код приложения</label>
-          <input type="text" id="recExpectedApp" value="${esc(expected.package)}" autocomplete="off" spellcheck="false" placeholder="com.example.app"></div>
+          <div class="rec-save-app"><input type="text" id="recExpectedApp" value="${esc(expected.package)}" autocomplete="off" spellcheck="false" placeholder="com.example.app"
+            aria-describedby="recExpectedAppStatus" oninput="this.dataset.edits = String(Number(this.dataset.edits || 0) + 1)">
+            <button type="button" class="sm" id="recExpectedPhone" onclick="recExpectedUsePhone()">Взять с телефона</button></div>
+          <small id="recExpectedAppStatus" role="status" aria-live="polite">Откройте нужное приложение на выбранном телефоне, затем нажмите «Взять с телефона».</small></div>
       </div>
     </details>
     <details class="rec-save-options">

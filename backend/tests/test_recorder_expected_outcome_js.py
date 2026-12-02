@@ -99,6 +99,56 @@ assert.match(node('recSaveError').textContent,/код приложения/);
 """)
 
 
+def test_expected_app_reads_phone_explicitly_and_rejects_unmeasured_values():
+    run_js(["recorder.js"], r"""
+const form=node('recSaveDialogForm'), input=node('recExpectedApp');
+form.dataset={serial:'phone-a'};input.dataset={};input.value='';
+node('modal').classList.contains=()=>true;
+S.devices=[{serial:'phone-a',online:true}];
+let calls=[];api=async path=>{calls.push(path);return {serial:'phone-a',online:true,current_app:'com.android.settings'}};
+await recExpectedUsePhone();
+assert.deepEqual(calls,['/api/devices/phone-a']);
+assert.equal(input.value,'com.android.settings');
+assert.equal(recExpectedError({text:'Готово',package:input.value},[],{}),'');
+for(const bad of [{serial:'phone-b',online:true,current_app:'org.wrong'},
+ {serial:'phone-a',online:false,current_app:'org.cached'},
+ {serial:'phone-a',online:true,current_app:'— (sensitive transport error)'},
+ {serial:'phone-a',online:true,current_app:''}]) {
+ input.value='org.keep';api=async()=>bad;await recExpectedUsePhone();
+ assert.equal(input.value,'org.keep');
+ assert.match(node('recExpectedAppStatus').textContent,/Не удалось/);
+ assert(!node('recExpectedAppStatus').textContent.includes('sensitive'));
+}
+api=async()=>{throw Error('sensitive raw output')};await recExpectedUsePhone();
+assert(!node('recExpectedAppStatus').textContent.includes('sensitive'));
+assert.equal(node('recExpectedPhone').disabled,false);
+""")
+
+
+def test_expected_app_late_read_preserves_edits_and_rejects_stale_owners():
+    run_js(["recorder.js"], r"""
+const form=node('recSaveDialogForm'),input=node('recExpectedApp');
+form.dataset={serial:'phone-a'};input.dataset={};input.value='org.initial';
+node('modal').classList.contains=()=>true;
+S.devices=[{serial:'phone-a',online:true}];
+let resolve;api=()=>new Promise(r=>resolve=r);
+const reply=()=>resolve({serial:'phone-a',online:true,current_app:'org.measured'});
+let p=recExpectedUsePhone();input.value='org.edited';reply();await p;
+assert.equal(input.value,'org.edited');
+p=recExpectedUsePhone();input.dataset.edits='1';reply();await p;
+assert.equal(input.value,'org.edited','edit then undo must keep user ownership');
+let reject;api=()=>new Promise((_,r)=>reject=r);
+p=recExpectedUsePhone();input.value='org.after.failure';reject(Error('private raw output'));await p;
+assert.equal(input.value,'org.after.failure');
+assert.match(node('recExpectedAppStatus').textContent,/введённое значение сохранено/);
+assert(!node('recExpectedAppStatus').textContent.includes('Читаем'));
+input.value='org.edited';api=()=>new Promise(r=>resolve=r);
+p=recExpectedUsePhone();S.active='phone-b';reply();await p;assert.equal(input.value,'org.edited');
+S.active='phone-a';p=recExpectedUsePhone();nodes.set('recSaveDialogForm',{dataset:{serial:'phone-a'}});reply();await p;
+assert.equal(input.value,'org.edited','old form reply must be ignored');
+""")
+
+
 def test_finish_before_screen_check_refuses_save():
     run_js(["blocks.js", "recorder.js"], r"""
 REC.steps=[{id:1,kind:'finish',args:{result:'ok'}}];REC.params={};

@@ -623,7 +623,7 @@ function aiTrialRecoveryPanel() {
       ${pending.map(r => `<div class="ai-row"><span>${esc(r.scenario_key)} · ${esc(r.serial)} · версия ${esc(r.version)}</span>
         <button data-act="recover-trial" data-id="${esc(r.command_id)}" ${W.busy.run ? 'disabled' : ''}>Восстановить проверку</button></div>`).join('')}
       </section>` : '') + (W.recoveryMsg && !finishedCurrent ? `<div class="ai-card" role="status">${esc(W.recoveryMsg)}
-        ${W.recoveredJob ? `<button data-act="trial-job" data-id="${esc(W.recoveredJob)}">Открыть запуск</button>` : ''}</div>` : '');
+        ${W.recoveredJob && !(W.stage === 2 && aiHeldTrialJob()?.job_id === W.recoveredJob) ? `<button data-act="trial-job" data-id="${esc(W.recoveredJob)}">Открыть запуск</button>` : ''}</div>` : '');
 }
 
 function aiApplyTrialReply(body, r, recovered = false) {
@@ -1125,6 +1125,12 @@ async function aiOpenFarmRun(allowUnverified = false) {
     }
 }
 
+function aiHeldTrialJob() {
+    const r = W.run;
+    return W.open && !W.dirty && r?.status === 'held' && r.is_current === true
+        && [r.run_id, r.job_id].every(id => typeof id === 'string' && id.trim()) ? r : null;
+}
+
 function aiRunPanel() {
     const r = W.run;
     if (!r) return '';
@@ -1139,7 +1145,8 @@ function aiRunPanel() {
       <h3>Пробный запуск <span class="ai-chip" data-kind="${r.status === 'passed' ? 'ok' : r.status === 'failed' ? 'bad' : ''}">${esc(AI_STATUS[r.status] || r.status)}</span></h3>
       ${off ? '<p class="ai-msg" data-kind="bad" role="alert">Телефон не в сети. Проверьте кабель и запустите снова.</p>' : ''}
       ${r.error ? `<p class="ai-msg" data-kind="bad">${esc(r.error)}</p>` : ''}
-      ${r.status === 'held' ? '<p class="ai-msg" data-kind="warn">Ферма ждёт решения. Остановите или решите в «Запусках».</p>' : ''}
+      ${r.status === 'held' ? `<p class="ai-msg" data-kind="warn">Ферма ждёт решения в «Запусках».</p>
+        ${aiHeldTrialJob() ? `<div class="ai-row"><button class="primary" data-act="trial-job" data-id="${esc(r.job_id)}" data-run="${esc(r.run_id)}">Открыть запуск</button></div>` : ''}` : ''}
       ${r.trial_finalizing && !aiExpectedRead(W.steps) ? '<p class="ai-note" role="status">Завершаем пробу на телефоне…</p>' : ''}
       ${farm.stepsReady ? `<p class="ai-note">${farm.ready
         ? 'Итоговый экран подтверждён на этом телефоне. На остальных телефонах результат ещё не проверен.'
@@ -1331,7 +1338,14 @@ function aiClick(e) {
             document.querySelector?.('#aiWiz [data-in="expectedText"]')?.focus();
             return;
         case 'recover-trial': return aiRecoverTrial(id);
-        case 'trial-job': showRuns(); return pickJob(id);
+        case 'trial-job': {
+            if (!W.open || typeof id !== 'string' || !id.trim()) return;
+            if (b.dataset.run !== undefined) {
+                const run = aiHeldTrialJob();
+                if (!run || run.run_id !== b.dataset.run || run.job_id !== id) return;
+            } else if (W.recoveredJob !== id) return;
+            showRuns(); return pickJob(id);
+        }
         case 'new-trial':
             if (!confirm('Предыдущая проверка могла выполниться. Создать отдельную новую проверку на телефоне?')) return;
             return aiRun(false, true);
