@@ -11,10 +11,10 @@ router = APIRouter(prefix="/api/accounts")
 
 
 def _public(item: dict) -> dict:
-    """Без пароля: список читается целиком и висит в DOM таблицы. Пароль
-    отдаётся по одному — по явному «показать»."""
-    out = {k: v for k, v in item.items() if k != "password"}
+    """Секреты получают отдельно: список целиком хранится в браузере."""
+    out = {k: v for k, v in item.items() if k not in {"password", "proxy"}}
     out["has_password"] = bool(item.get("password"))
+    out["has_proxy"] = bool(item.get("proxy"))
     return out
 
 
@@ -30,6 +30,15 @@ def account_password(account_id: str):
         raise HTTPException(404, "аккаунт не найден")
     # no-store: пароль не должен оседать в дисковом кэше браузера
     return JSONResponse({"password": item.get("password", "")},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{account_id}/proxy")
+def account_proxy(account_id: str):
+    item = accounts.get(account_id)
+    if item is None:
+        raise HTTPException(404, "аккаунт не найден")
+    return JSONResponse({"proxy": item.get("proxy", "")},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -59,6 +68,17 @@ def _ids(ids) -> list[str]:
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
         raise HTTPException(400, "нужен список ids")
     return ids
+
+
+@router.post("/export")
+def export_accounts(ids: list = Body(..., embed=True)):
+    """Явный CSV-экспорт сохраняет прокси, но не пароли аккаунтов."""
+    selected = set(_ids(ids))
+    proxies = {item["id"]: item.get("proxy", "")
+               for item in accounts.all_accounts() if item["id"] in selected}
+    if selected != proxies.keys():
+        raise HTTPException(404, "часть аккаунтов больше недоступна; обновите список")
+    return JSONResponse({"proxies": proxies}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/delete")

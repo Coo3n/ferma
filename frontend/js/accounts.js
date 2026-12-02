@@ -3,8 +3,14 @@
 
 const ACC = window.ACC = {items: [], platform: '', query: '', status: '', sel: new Set(),
     active: '', drafts: new Map(), errors: new Map(), saving: new Set(), binding: new Set(),
-    revision: 0, loadSeq: 0, bulkBusy: false, bulkResult: null, newDraft: null, importDraft: null,
+    revision: 0, proxyEditRevision: 0, loadSeq: 0, bulkBusy: false, bulkResult: null, newDraft: null, importDraft: null,
     newRequests: new Map(), importRequests: new Map(), expanded: new Set()};
+
+function accPublicItem(item) {
+    const {password, proxy, ...publicItem} = item;
+    return {...publicItem, has_password: item.has_password ?? !!password,
+        has_proxy: item.has_proxy ?? !!proxy};
+}
 
 function accPlatformOptions() {
     return Object.entries(PLATFORM_NAMES)
@@ -28,8 +34,7 @@ const ACC_FILTERS = [
     {key: 'login', label: t('accounts.f_nuzhen_vhod'), test: a => a.status === 'login'},
 ];
 
-/* Прокси с логином/паролем — секрет: в списке показываем только адрес,
-   в редакторе поле скрыто, пока человек не нажмёт «показать». */
+/* Разбор явно переданной строки прокси. Общий список её не содержит. */
 function accProxySecret(p) {
     p = String(p || '');
     return p.includes('@') || p.split(':').length >= 4;
@@ -69,7 +74,7 @@ async function loadAccounts() {
         return toast(e.message, 'bad');
     }
     if (seq !== ACC.loadSeq || revision !== ACC.revision) return;
-    ACC.items = items;
+    ACC.items = items.map(accPublicItem);
     ACC.loaded = true;
     accLoadFeedback();
     /* Выбор переживает обновление списка; исчезнувшие ID требуют явного исключения. */
@@ -100,7 +105,7 @@ function accBaseRows() {
     const q = ACC.query;
     return ACC.items.filter(a =>
         (!ACC.platform || a.platform === ACC.platform)
-        && (!q || [a.login, a.proxy, a.phone, a.note, accDeviceName(a.serial)]
+        && (!q || [a.login, a.phone, a.note, accDeviceName(a.serial)]
             .some(v => (v || '').toLowerCase().includes(q))));
 }
 
@@ -184,7 +189,7 @@ function accRowHtml(a, index) {
         ${ACC.sel.has(a.id) ? 'checked' : ''}></label>
       <button class="acc-item-open" data-open="${a.id}" tabindex="${reachable ? 0 : -1}" aria-current="${a.id === ACC.active}" onclick="accOpen('${a.id}', true)">
         ${accSocialIcon(a.platform)}
-        <span class="acc-identity"><strong>${esc(a.login)}</strong><span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.proxy ? ' <i class="acc-dot" aria-hidden="true"></i>' : ''}${a.proxy ? `<span class="acc-row-proxy" title="${esc(t('accounts.proxy_row', {p: accProxyHost(a.proxy)}))}">${esc(accProxyHost(a.proxy))}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
+        <span class="acc-identity"><strong>${esc(a.login)}</strong><span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ' <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">Прокси задан</span>' : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
 </span>
         <span class="acc-row-facts"><span class="acc-status acc-status--${a.status}">${esc(ACC_STATUS[a.status] || a.status)}</span>
         ${a.serial ? `<span class="acc-row-phone" title="${esc(phone)}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(phone)}</span>` : ''}</span>
@@ -231,13 +236,15 @@ function accCloseDetail() {
 function accDraftSet(field, value) {
     const item = ACC.items.find(a => a.id === ACC.active);
     if (!item || ACC.saving.has(item.id) || ACC.binding.has(item.id) || ACC.bulkBusy) return;
+    if (field === 'proxy') ACC.proxyEditRevision++;
     const draft = {...ACC.drafts.get(item.id), [field]: value};
-    if (field === 'password' && !value) delete draft.password;
-    if (field !== 'password' && value === (item[field] || '')) delete draft[field];
+    if (['password', 'proxy'].includes(field) && !value) delete draft[field];
+    if (!['password', 'proxy'].includes(field) && value === (item[field] || '')) delete draft[field];
     if (Object.keys(draft).length) ACC.drafts.set(item.id, draft);
     else ACC.drafts.delete(item.id);
     ACC.errors.delete(item.id);
     accEditorFeedback();
+    if (field === 'proxy') accProxyFeedback();
     accRefreshDraftMarks();
 }
 
@@ -269,7 +276,7 @@ function renderAccDetail(force = false) {
           <span class="acc-empty-key"><kbd>↑</kbd><kbd>↓</kbd><span>${t('accounts.list_hint')}</span></span></div>`;
         return;
     }
-    const signature = JSON.stringify(item);
+    const signature = JSON.stringify(accPublicItem(item));
     if (!force && box.dataset.account === item.id && box.dataset.signature === signature) {
         setText($('accBoundName'), accDeviceName(item.serial) || t('accounts.ne_privyazan'));
         $('accOpenPhone').hidden = !item.serial || !accDevice(item.serial);
@@ -284,12 +291,11 @@ function renderAccDetail(force = false) {
     const caret = focused && typeof focused.selectionStart === 'number' ? focused.selectionStart : null;
     box.dataset.account = item.id;
     box.dataset.signature = signature;
-    const a = {...item, ...ACC.drafts.get(item.id)};
-    const secretProxy = accProxySecret(a.proxy);
+    const a = {...accPublicItem(item), ...ACC.drafts.get(item.id)};
     const extraOpen = ACC.expanded.has(item.id) || ['platform', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
     const input = (key, type = 'text') => `<input id="accEdit-${key}" name="${key}" data-edit="${key}" type="${type}"
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
-        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : ''}>`;
+        ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint"' : ''}>`;
     box.innerHTML = `<form class="acc-editor" onsubmit="event.preventDefault();accSaveDetail()" novalidate>
       <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
       <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
@@ -315,7 +321,8 @@ function renderAccDetail(force = false) {
           <label>${t('accounts.platforma')}<select name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
           <label>${t('accounts.phone_number')}${input('phone')}</label>
           <div class="acc-password-field acc-full"><label for="accEdit-proxy">${t('accounts.proksi')}</label><div class="acc-password-input">
-            ${secretProxy ? input('proxy', 'password') : input('proxy')}${secretProxy ? `<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button>` : ''}</div></div>
+            ${input('proxy', 'password')}<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
+            <small id="accProxyHint"></small><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
           <label class="acc-full">${t('accounts.zametka')}<textarea name="note" data-edit="note" rows="2">${esc(a.note || '')}</textarea></label>
           </div>
         </details>
@@ -329,6 +336,8 @@ function renderAccDetail(force = false) {
       </footer>
     </form>`;
     $('accEdit-password').placeholder = item.has_password ? '••••••••' : '';
+    $('accEdit-proxy').placeholder = item.has_proxy ? 'Сохранённый прокси скрыт' : '';
+    accProxyFeedback();
     accEditorFeedback();
     // Capture at render time, not when the request starts: a late response must
     // not pull focus back from search, another account or an open dialog.
@@ -358,13 +367,60 @@ function accResetDetail(btn) {
     toast(t('accounts.discarded'));
 }
 
-/* Прокси уже в браузере (список его отдаёт), поэтому показ — локальный. */
-function accShowProxy(btn) {
+function accProxyFeedback() {
+    const item = ACC.items.find(a => a.id === ACC.active), draft = ACC.drafts.get(ACC.active);
+    const clearing = draft?.proxy === '';
+    $('accEdit-proxy').placeholder = !clearing && item?.has_proxy ? 'Сохранённый прокси скрыт' : '';
+    setText($('accProxyHint'), clearing ? 'Прокси будет удалён после сохранения.'
+        : item?.has_proxy ? 'Оставьте поле пустым, чтобы сохранить прокси. Для удаления используйте «Удалить прокси».'
+        : 'Введите прокси, если он нужен для аккаунта.');
+    $('btnAccClearProxy').hidden = clearing || !(item?.has_proxy || draft?.proxy);
+}
+
+function accClearProxy() {
+    const id = ACC.active, item = ACC.items.find(a => a.id === id);
+    if (!item || ACC.saving.has(id) || ACC.binding.has(id) || ACC.bulkBusy) return;
+    const draft = {...ACC.drafts.get(id)};
+    if (item.has_proxy) draft.proxy = ''; else delete draft.proxy;
+    if (Object.keys(draft).length) ACC.drafts.set(id, draft); else ACC.drafts.delete(id);
+    ACC.errors.delete(id);
+    renderAccDetail(true);
+    accRefreshDraftMarks();
+    $('accEdit-proxy').focus();
+}
+
+/* Сохранённый прокси запрашивается только по явному показу одного аккаунта. */
+async function accShowProxy(btn) {
+    const id = ACC.active;
     const input = $('accEdit-proxy');
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    btn.setAttribute('aria-pressed', String(show));
-    btn.setAttribute('aria-label', (show ? t('accounts.hide_proxy') : t('accounts.show_proxy')));
+    if (input.type === 'text') {
+        input.type = 'password';
+        if (ACC.drafts.get(id)?.proxy === undefined) input.value = '';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', t('accounts.show_proxy'));
+        return;
+    }
+    const show = value => {
+        input.type = 'text'; input.value = value;
+        btn.setAttribute('aria-pressed', 'true');
+        btn.setAttribute('aria-label', t('accounts.hide_proxy'));
+    };
+    if (ACC.drafts.get(id)?.proxy !== undefined || input.value) return show(input.value);
+    if (!ACC.items.find(a => a.id === id)?.has_proxy) return show('');
+    const before = input.value, revision = ACC.proxyEditRevision;
+    const current = () => btn.isConnected && ACC.active === id && $('accEdit-proxy') === input
+        && ACC.drafts.get(id)?.proxy === undefined && input.value === before && ACC.proxyEditRevision === revision;
+    btn.disabled = true;
+    try {
+        const {proxy} = await api(`/api/accounts/${id}/proxy`);
+        if (!current()) return;
+        show(proxy);
+    } catch (e) {
+        if (!current()) return;
+        ACC.errors.set(id, e.message);
+        if (ACC.active === id) accEditorFeedback();
+        toast(e.message, 'bad');
+    } finally { btn.disabled = false; }
 }
 
 async function accSaveDetail() {
@@ -385,7 +441,7 @@ async function accSaveDetail() {
     try {
         const saved = await api(`/api/accounts/${id}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(draft)});
         const current = ACC.items.find(a => a.id === id);
-        if (current) Object.assign(current, saved);
+        if (current) Object.assign(current, accPublicItem(saved));
         ACC.drafts.delete(id);
         ACC.errors.delete(id);
         toast(t('accounts.sohraneno'), 'ok');
@@ -640,30 +696,46 @@ async function accUnbindSel(btn) {
     }
 }
 
-/* CSV — то, что сейчас на экране (с фильтрами), без паролей: файл уходит
-   из фермы, а пароль отдаётся только по явному «показать». */
-function accCsv() {
+/* CSV сохраняет прокси по явному экспорту показанных строк. Секреты
+   не попадают в общий список или редактор; пароли аккаунтов не экспортируются. */
+async function accCsv() {
+    if (ACC.exporting) return;
     const rows = accShownRows();
-    /* Ячейка с = + - @ в начале Excel считает формулой — гасим апострофом. */
-    const cell = v => {
-        let s = String(v ?? '');
-        if (/^[=+\-@]/.test(s)) s = "'" + s;
-        return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const lines = [t('accounts.csv_head')].concat(rows.map(a => [
-        PLATFORM_NAMES[a.platform] || a.platform, a.login, a.proxy,
-        ACC_STATUS[a.status] || a.status, accDeviceName(a.serial),
-    ].map(cell).join(',')));
-    /* BOM — чтобы Excel узнал UTF-8 и не показал кракозябры. */
-    const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], {type: 'text/csv;charset=utf-8'});
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'accounts.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    toast(t('accounts.csv_gotovo', {n: rows.length}), 'ok');
+    if (!rows.length) return;
+    const button = $('btnAccExport');
+    ACC.exporting = true;
+    if (button) button.disabled = true;
+    try {
+        const {proxies} = await post('/api/accounts/export', {ids: rows.map(a => a.id)});
+        if (!proxies || rows.some(a => !Object.prototype.hasOwnProperty.call(proxies, a.id) || typeof proxies[a.id] !== 'string')) {
+            throw new Error('Экспорт не выполнен: получены не все прокси. Обновите список и повторите.');
+        }
+        /* Ячейка с = + - @ в начале Excel считает формулой — гасим апострофом. */
+        const cell = v => {
+            let s = String(v ?? '');
+            if (/^[=+\-@]/.test(s)) s = "'" + s;
+            return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const lines = [t('accounts.csv_head')].concat(rows.map(a => [
+            PLATFORM_NAMES[a.platform] || a.platform, a.login, proxies[a.id],
+            ACC_STATUS[a.status] || a.status, accDeviceName(a.serial),
+        ].map(cell).join(',')));
+        /* BOM — чтобы Excel узнал UTF-8 и не показал кракозябры. */
+        const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], {type: 'text/csv;charset=utf-8'});
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'accounts.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        toast(t('accounts.csv_gotovo', {n: rows.length}), 'ok');
+    } catch (e) {
+        toast(e.message, 'bad');
+    } finally {
+        ACC.exporting = false;
+        if (button) button.disabled = false;
+    }
 }
 
 /* ------------------------------------------------------------ строка */
@@ -766,7 +838,7 @@ async function accBind(id, serial) {
             body: JSON.stringify({serial}),
         });
         const current = ACC.items.find(a => a.id === id);
-        if (current) Object.assign(current, item);
+        if (current) Object.assign(current, accPublicItem(item));
         renderAccounts();
         toast(serial ? t('accounts.privyazano') : t('accounts.otvyazano'), 'ok');
     } catch (e) {
@@ -1053,7 +1125,7 @@ async function accAddGo(btn) {
     accNewFeedback();
     fields.forEach(field => {field.disabled = true;});
     try {
-        const created = await post('/api/accounts', payload);
+        const created = accPublicItem(await post('/api/accounts', payload));
         ACC.revision++;
         if (created?.id) {
             const current = ACC.items.find(a => a.id === created.id);

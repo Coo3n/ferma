@@ -354,7 +354,7 @@
   "accounts.razdat_telefonam": "Назначить телефонам",
   "accounts.csv_gotovo": "CSV готов. Строк: {n}",
   "accounts.csv_head": "платформа,логин,прокси,статус,телефон",
-  "accounts.csv_title": "Скачать текущий список без паролей",
+  "accounts.csv_title": "Скачать текущий список с прокси, без паролей аккаунтов",
   "accounts.dobavit_n": "Добавить {n}",
   "accounts.dobavlen": "Аккаунт добавлен",
   "accounts.eshche_raz_dva": "Подтвердите: на телефоне будет два аккаунта {p}",
