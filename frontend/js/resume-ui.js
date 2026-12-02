@@ -204,6 +204,71 @@ function jobResumeCurrent(state) {
     return jobResumeState === state && $('modal')?.classList.contains('on')
         && $('jobResumePanel') === state.panel;
 }
+// Navigation context stays in memory; it never creates or replays a command.
+let jobResumePhoneReturn = null;
+function jobResumePhoneSource(id) {
+    if (typeof S === 'undefined' || S.job !== id) return null;
+    const jobs = (S.jobs || []).filter(job => job.id === id);
+    const job = jobs.length === 1 ? jobs[0] : null;
+    if (!job || typeof job.serial !== 'string' || !job.serial.trim() || !jobResumeButton(job)) return null;
+    return Object.fromEntries(['id', 'serial', 'scenario_key', 'execution_revision', 'execution_bundle_revision']
+        .map(key => [key, job[key] ?? null]));
+}
+function jobResumePhoneSame(source, job) {
+    return !!source && !!job && job.status === 'failed' && !!jobResumeButton(job)
+        && Object.keys(source).every(key => source[key] === (job[key] ?? null));
+}
+function jobResumePhoneListChanged(source) {
+    const jobs = (S.jobs || []).filter(job => job.id === source.id);
+    // Recent lists are bounded and may replace a batch; omission is not deletion.
+    return jobs.length > 1 || jobs.length === 1 && !jobResumePhoneSame(source, jobs[0]);
+}
+function jobResumePhoneReturnSync() {
+    let button = $('jobResumePhoneReturn');
+    const context = jobResumePhoneReturn;
+    if (context && (S.active !== context.source.serial || S.job !== context.source.id
+        || jobResumePhoneListChanged(context.source))) {
+        jobResumePhoneReturn = null;
+    }
+    if (!button && jobResumePhoneReturn && $('pult')) {
+        button = document.createElement('button');
+        button.id = 'jobResumePhoneReturn'; button.type = 'button'; button.className = 'sm job-resume-return';
+        button.textContent = 'Вернуться к проверке продолжения';
+        button.addEventListener('click', jobResumeReturnToCheck);
+        $('pult').prepend(button);
+    }
+    if (button) button.hidden = !jobResumePhoneReturn;
+}
+async function jobResumeOpenPhone() {
+    const state = jobResumeState;
+    if (!state || !jobResumeCurrent(state) || state.busy || state.pending || state.locked
+        || state.preview?.eligible !== false || !state.phoneSource) return;
+    const active = S.active, view = S.view;
+    const current = () => jobResumeCurrent(state) && S.job === state.id && S.active === active && S.view === view;
+    state.busy = true; state.openingPhone = true; state.error = ''; jobResumePaint(state);
+    try {
+        const job = await api('/api/jobs/' + encodeURIComponent(state.id));
+        if (!current()) return;
+        if (!jobResumePhoneSame(state.phoneSource, job) || jobResumePhoneListChanged(state.phoneSource))
+            throw Error('Данные исходного запуска изменились. Откройте его заново в «Запусках».');
+        // Another tab may have sent a continuation while its source was loading.
+        if (jobResumePending(state.id)) throw Error('Команда уже отправлялась. Откройте запуск и проверьте её состояние.');
+        jobResumePhoneReturn = {source: state.phoneSource, preview: state.preview};
+        closeModal(); openDevice(state.phoneSource.serial);
+        jobResumePhoneReturnSync();
+        $('jobResumePhoneReturn')?.focus();
+    } catch (error) {
+        if (current()) state.error = error.message || 'Не удалось подтвердить телефон исходного запуска.';
+    } finally { state.busy = false; state.openingPhone = false; jobResumePaint(state); }
+}
+function jobResumeReturnToCheck() {
+    jobResumePhoneReturnSync();
+    const context = jobResumePhoneReturn;
+    if (!context || S.view !== 'device') return;
+    jobResumePhoneReturn = null; jobResumePhoneReturnSync();
+    showView('jobs');
+    return jobResumeOpen(context.source.id, {refusal: context.preview, phoneSource: context.source});
+}
 function jobResumePaint(state) {
     if (!jobResumeCurrent(state)) return;
     const data = state.preview;
@@ -220,18 +285,22 @@ function jobResumePaint(state) {
         <div><b>Пропустим</b><ol>${list(data.skipped_steps)}</ol></div>
         <div><b>Выполним</b><ol>${list(data.remaining_steps)}</ol></div></div></details>
     </section>` : '';
-    state.panel.innerHTML = `${state.busy ? '<p role="status">' + (state.pending ? 'Проверяем отправленную команду…' : 'Проверяем текущий экран телефона…') + '</p>' : ''}
+    state.panel.innerHTML = `${state.busy ? '<p role="status">' + (state.openingPhone ? 'Проверяем исходный запуск…' : state.pending ? 'Проверяем отправленную команду…' : 'Проверяем текущий экран телефона…') + '</p>' : ''}
       ${state.error ? `<p role="alert">${esc(state.error)}</p>` : ''}
       ${state.receipt ? `<p role="status">${esc(state.receipt)}</p>` : ''}
       ${state.pending && !state.busy && !state.receipt ? '<p>Команда уже отправлялась. Проверьте её состояние — новый запуск не будет создан.</p>' : ''}
-      ${plan}${data && !state.pending && !data.eligible ? `<p role="status">${esc(data.reason || 'Продолжение сейчас недоступно.')}</p>` : ''}`;
+      ${plan}${data && !state.pending && !data.eligible ? `<p role="status">${esc(data.reason || 'Продолжение сейчас недоступно.')}</p>${!state.phoneSource ? '<p class="job-resume-caveat">Телефон исходного запуска не подтверждён. Откройте исходный запуск в «Запусках».</p>' : ''}` : ''}`;
     $('mActs').innerHTML = '<span class="sp"></span>'
+        + (data?.eligible === false && !state.pending && !state.locked && state.phoneSource
+            ? `<button type="button" class="sm primary" onclick="jobResumeOpenPhone()" ${state.busy ? 'disabled' : ''}>Открыть этот телефон</button>` : '')
         + (state.pending ? `<button type="button" class="primary" onclick="jobResumeSubmit()" ${state.busy ? 'disabled' : ''}>Проверить отправленную команду</button>`
         : data?.eligible ? `<button type="button" class="primary" onclick="jobResumeSubmit()" ${state.busy ? 'disabled' : ''}>Выполнить оставшиеся шаги</button>`
         : `<button type="button" class="sm" onclick="jobResumePreview()" ${state.busy || state.locked ? 'disabled' : ''}>Проверить телефон</button>`);
 }
-async function jobResumeOpen(id) {
-    const state = {id, busy:false, preview:null, pending:null, error:'', locked:false, receipt:''};
+async function jobResumeOpen(id, options = {}) {
+    jobResumePhoneReturn = null; jobResumePhoneReturnSync();
+    const state = {id, busy:false, preview:options.refusal || null, pending:null, error:'', locked:false, receipt:'',
+        phoneSource:options.phoneSource || jobResumePhoneSource(id)};
     jobResumeState = state;
     $('mTitle').textContent = 'Продолжить сценарий';
     $('mBody').innerHTML = '<div id="jobResumePanel" aria-live="polite"></div>';
@@ -240,7 +309,7 @@ async function jobResumeOpen(id) {
     try { state.pending = jobResumePending(id); }
     catch (e) { state.error = e.message; state.locked = true; }
     jobResumePaint(state);
-    if (!state.pending && !state.locked) await jobResumePreview();
+    if (!state.pending && !state.locked && !options.refusal) await jobResumePreview();
 }
 function jobResumeValid(data, id) {
     const rows = value => Array.isArray(value) && value.every(row => Number.isInteger(row?.index) && row.index >= 0 && (row.label === undefined || typeof row.label === 'string'));

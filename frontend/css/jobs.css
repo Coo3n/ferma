@@ -75,6 +75,8 @@
 #view-jobs #jobReplay > .job-replay-error { color: var(--warn); overflow-wrap: anywhere; }
 #modal:has(#jobResumePanel) .sheet { width: min(520px, calc(100vw - 32px)); }
 #jobResumePanel, .job-resume-plan { display: grid; gap: var(--s3); min-width: 0; }
+.job-resume-return { margin: var(--s3) var(--s4) 0; white-space: normal; }
+.job-resume-return[hidden] { display: none; }
 #jobResumePanel > p { margin: 0; overflow-wrap: anywhere; }
 .job-resume-phone { margin: 0; color: var(--text2); font-size: var(--fs-2); overflow-wrap: anywhere; }
 .job-resume-path { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }

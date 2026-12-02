@@ -24,6 +24,7 @@ function pultOn() {
 function pultSync() {
     const work = $('work');
     if (!work || !window.REC) return;
+    if (window.jobResumePhoneReturnSync) jobResumePhoneReturnSync();
     /* Правка или обучение сами по себе пульт не прячут: открыли телефон с
        фермы — показываем пульт, а к начатой правке ведёт кнопка внизу
        («Продолжить правку»). Раньше вход с фермы попадал прямо в конструктор. */
