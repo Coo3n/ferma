@@ -79,6 +79,17 @@ function aiExpectedForm() {
     return W.expectedForm;
 }
 
+function aiExpectedApps() {
+    const seen = new Set();
+    return W.steps.filter(step => step.kind === 'launch_app' && !step.param)
+        .map(step => String(step.args?.package || '').trim())
+        .filter(pkg => {
+            if (!/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(pkg) || seen.has(pkg)) return false;
+            seen.add(pkg);
+            return true;
+        });
+}
+
 function aiExpectedError(form = aiExpectedForm()) {
     if (!form.text.trim()) return '';
     return /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(form.package.trim()) ? '' : t('ai.expected_app_error');
@@ -873,12 +884,17 @@ function aiStage1() {
 
 function aiExpectedEditor() {
     const form = aiExpectedForm(), error = aiExpectedError(form);
+    const apps = aiExpectedApps();
+    const known = apps.includes(form.package);
     return `<section class="ai-expected" aria-labelledby="aiExpectedTitle">
-      <h3 id="aiExpectedTitle">${esc(t('ai.expected_title'))}</h3>
-      <p class="ai-note" id="aiExpectedHint">${esc(t('ai.expected_hint'))}</p>
-      <label>${esc(t('ai.expected_text'))}<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
-      ${form.text.trim() ? `<label>${esc(t('ai.expected_app'))}<input data-in="expectedApp" value="${esc(form.package)}" placeholder="com.example.app" autocomplete="off" spellcheck="false" aria-invalid="${!!error}" aria-describedby="aiExpectedAppHint${error ? ' aiExpectedError' : ''}"></label>
-      <p class="ai-note" id="aiExpectedAppHint">${esc(t('ai.expected_app_hint'))}</p>` : ''}
+      <h3 id="aiExpectedTitle">Как понять, что задача выполнена?</h3>
+      <p class="ai-note" id="aiExpectedHint">Необязательно. Без этого проверим только шаги.</p>
+      <label>Что должно появиться в конце?<input data-in="expectedText" value="${esc(form.text)}" maxlength="500" placeholder="${esc(t('ai.expected_placeholder'))}" aria-describedby="aiExpectedHint"></label>
+      ${form.text.trim() ? `${apps.length ? `<label>Где искать текст?<select data-in="expectedAppChoice" aria-describedby="aiExpectedAppHint">
+        ${apps.map(pkg => `<option value="${esc(pkg)}" ${pkg === form.package ? 'selected' : ''}>${esc(typeof recApp === 'function' ? recApp(pkg) : pkg)}</option>`).join('')}
+        <option value="__custom__" ${known ? '' : 'selected'}>Другое приложение…</option></select></label>` : ''}
+      ${!known ? `<label>Код другого приложения<input data-in="expectedApp" value="${esc(form.package)}" placeholder="com.example.app" autocomplete="off" spellcheck="false" aria-invalid="${!!error}" aria-describedby="aiExpectedAppHint${error ? ' aiExpectedError' : ''}"></label>` : ''}
+      <p class="ai-note" id="aiExpectedAppHint">${known ? `Проверим только в ${esc(form.package)}.` : 'Укажите код приложения, где должен появиться текст.'}</p>` : ''}
       ${error ? `<p class="ai-msg" data-kind="bad" role="alert" id="aiExpectedError">${esc(error)}</p>` : ''}
     </section>`;
 }
@@ -1204,7 +1220,9 @@ function aiRefreshHead() {
 
 function aiChange(e) {
     const el = e.target;
-    if (el.dataset.in === 'useBlocks') {
+    if (el.dataset.in === 'expectedAppChoice') {
+        aiExpectedInput('package', el.value === '__custom__' ? '' : el.value);
+    } else if (el.dataset.in === 'useBlocks') {
         W.draftInputSeq++;
         W.useBlocks = el.value === 'saved';
         W.questions = null; W.answers = []; W.draftMsg = '';

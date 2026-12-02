@@ -16,10 +16,10 @@ JS = Path(__file__).resolve().parents[2] / "frontend/js/ai-wizard.js"
 SCRIPT = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let network=0;
-const c={t:k=>k,api:()=>{network++;throw Error('unexpected request')},document:{querySelector:()=>null}};
+const c={t:k=>k,esc:String,api:()=>{network++;throw Error('unexpected request')},document:{querySelector:()=>null}};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
  aiRender=()=>{};aiRefreshHead=()=>{};
- this.f={W,aiExpectedRead,aiExpectedInput,aiExpectedError,aiExpectedStatus,aiSave,aiInput,aiSelectPhone,
+ this.f={W,aiExpectedRead,aiExpectedInput,aiExpectedError,aiExpectedStatus,aiExpectedEditor,aiChange,aiSave,aiInput,aiSelectPhone,
    aiOutcomeCandidates,aiOutcomeApply};`,c);
 const {W,...f}=c.f, clone=x=>JSON.parse(JSON.stringify(x));
 const launch={kind:'launch_app',args:{package:'com.example.own'}};
@@ -55,6 +55,24 @@ const launch={kind:'launch_app',args:{package:'com.example.own'}};
  f.aiExpectedInput('package','');assert(f.aiExpectedError());
  assert.equal(await f.aiSave(false),false);assert.equal(network,0,'invalid condition was saved');
  f.aiExpectedInput('text','');assert.equal(W.steps.length,1,'clearing text must remove only its condition');
+ W.steps=[launch];W.expectedForm=null;
+ f.aiExpectedInput('text','Готово');
+ let editor=f.aiExpectedEditor();
+ assert(editor.includes('Что должно появиться в конце?'));
+ assert(editor.includes('data-in="expectedAppChoice"'),'known app should be selected, not typed as a package');
+ assert(!editor.includes('data-in="expectedApp"'),'one known app should not require technical input');
+ f.aiChange({target:{dataset:{in:'expectedAppChoice'},value:'__custom__'}});
+ assert(f.aiExpectedError(),'custom app needs an explicit package');
+ assert(f.aiExpectedEditor().includes('data-in="expectedApp"'));
+ f.aiExpectedInput('package','com.example.other');
+ assert.equal(f.aiExpectedRead(W.steps).package,'com.example.other');
+ f.aiChange({target:{dataset:{in:'expectedAppChoice'},value:'com.example.own'}});
+ assert.equal(f.aiExpectedRead(W.steps).package,'com.example.own');
+ assert(!f.aiExpectedEditor().includes('data-in="expectedApp"'));
+ W.steps=[launch,{kind:'launch_app',args:{package:'com.example.second'}}];W.expectedForm=null;
+ f.aiExpectedInput('text','Успех');
+ editor=f.aiExpectedEditor();
+ assert(editor.includes('com.example.own') && editor.includes('com.example.second'));
  const screen=[
    {text:'Готово',package:'com.example.own',textDynamic:false},
    {text:'Готово',package:'com.example.own',textDynamic:false},
