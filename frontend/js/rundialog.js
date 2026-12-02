@@ -894,9 +894,11 @@ async function rdCheckReadiness(force = false) {
     const current = () => $('rdReadiness') === box && box._readiness === result
         && $('modal').classList.contains('on') && scope.key === rdReadinessScope()?.key;
     rdReadinessUpdate();
+    const requestedAt = Date.now();
     try {
         const data = await post('/api/devices/readiness', {serials: scope.serials, force: force === true, ...(scope.requirements ? {requirements: scope.requirements} : {})});
         if (!current()) return;
+        result.receivedAt = Date.now();
         result.raw = data;
         result.devices = scope.serials.map(serial => {
             const item = data?.devices?.[serial];
@@ -907,12 +909,12 @@ async function rdCheckReadiness(force = false) {
             return {...(valid ? item : {status: 'error', error: {message: 'Нет результата проверки. Повторите проверку.'}}), serial};
         });
         result.observationAgeMs = Math.max(0, ...result.devices.map(d =>
-            ['measured', 'partial'].includes(d.status) ? tpObservationAge(d) || 0 : 0));
+            ['measured', 'partial'].includes(d.status) ? tpReadinessResponseAge(d, data, requestedAt, result.receivedAt) || 0 : 0));
         result.hasErrors = result.devices.some(d => ['offline', 'error'].includes(d.status));
     } catch (error) {
         if (current()) { result.error = error.message || 'Проверка недоступна. Повторите запрос.'; result.hasErrors = true; }
     } finally {
-        if (current()) { result.receivedAt = Date.now(); result.loading = false; rdReadinessUpdate(); }
+        if (current()) { if (result.receivedAt === undefined) result.receivedAt = Date.now(); result.loading = false; rdReadinessUpdate(); }
     }
 }
 
@@ -1285,7 +1287,7 @@ async function rdRecoveredReceipt(res, select, isCurrent) {
     if (isCurrent()) {
         toast('Запуск найден. Результат доступен в запусках.', 'ok');
         closeModal();
-        showRuns(res.batch);
+        showRuns(res.batch, res.jobs.length === 1 ? res.jobs[0].id : null);
     }
 }
 
@@ -1419,7 +1421,7 @@ async function rdGo() {
         }
         if (!isCurrent()) return;
         closeModal();
-        showRuns(res.batch);
+        showRuns(res.batch, res.jobs.length === 1 ? res.jobs[0].id : null);
     };
     try {
         if (typeof navigator === 'undefined' || !navigator.locks?.request

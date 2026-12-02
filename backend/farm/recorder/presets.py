@@ -29,6 +29,8 @@ PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 
 _PACKAGE = {"name": "package", "label": "Приложение",
             "hint": "com.android.settings", "packages": True}
+_SCROLL_COUNT = {"name": "count", "label": "Сколько раз", "number": True,
+                 "integer": True, "min": 1, "max": 100, "default": 3}
 
 PRESETS = [
     {
@@ -97,7 +99,7 @@ PRESETS = [
     },
     {
         "key": "sleep",
-        "title": "Пауза",
+        "title": "Пауза по времени",
         "desc": "Подождать заданное число секунд",
         "inputs": [{"name": "seconds", "label": "Секунды", "hint": "1",
                     "number": True, "default": 1}],
@@ -113,27 +115,21 @@ PRESETS = [
     },
     {
         "key": "scroll_down",
-        "title": "Скролл вниз ×3",
-        "desc": "Три свайпа снизу вверх с паузой — прокрутить ленту",
-        "inputs": [],
+        "title": "Прокрутить вниз",
+        "desc": "Заданное число свайпов; между ними пауза 0,6 с",
+        "inputs": [_SCROLL_COUNT],
         "steps": [
-            {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.78, "x2": 0.5, "y2": 0.28, "duration": 0.35}},
-            {"kind": "sleep", "args": {"seconds": 0.6}},
-            {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.78, "x2": 0.5, "y2": 0.28, "duration": 0.35}},
-            {"kind": "sleep", "args": {"seconds": 0.6}},
+            {"kind": "loop", "args": {"span": 1, "times": "{count}", "pause_min": 0.6, "pause_max": 0.6}},
             {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.78, "x2": 0.5, "y2": 0.28, "duration": 0.35}},
         ],
     },
     {
         "key": "scroll_up",
-        "title": "Скролл вверх ×3",
-        "desc": "Три свайпа сверху вниз — вернуться к началу ленты",
-        "inputs": [],
+        "title": "Прокрутить вверх",
+        "desc": "Заданное число свайпов; между ними пауза 0,6 с",
+        "inputs": [_SCROLL_COUNT],
         "steps": [
-            {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.28, "x2": 0.5, "y2": 0.78, "duration": 0.35}},
-            {"kind": "sleep", "args": {"seconds": 0.6}},
-            {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.28, "x2": 0.5, "y2": 0.78, "duration": 0.35}},
-            {"kind": "sleep", "args": {"seconds": 0.6}},
+            {"kind": "loop", "args": {"span": 1, "times": "{count}", "pause_min": 0.6, "pause_max": 0.6}},
             {"kind": "swipe", "args": {"x1": 0.5, "y1": 0.28, "x2": 0.5, "y2": 0.78, "duration": 0.35}},
         ],
     },
@@ -379,6 +375,13 @@ def fill(preset: dict, values: dict) -> list:
     Ту же замену делает браузер (recFill в frontend/js/recorder.js) — здесь она
     нужна тестам, чтобы каждый пресет проверялся через normalize_step.
     """
+    values = {**{field["name"]: field["default"] for field in preset.get("inputs", []) if "default" in field}, **values}
+    for field in preset.get("inputs", []):
+        if not field.get("integer"):
+            continue
+        value = str(values.get(field["name"], "")).strip()
+        if not re.fullmatch(r"[0-9]{1,6}", value) or not field["min"] <= int(value) <= field["max"]:
+            raise ValueError(f'{field["label"]}: целое число от {field["min"]} до {field["max"]}')
     out = []
     for step in preset["steps"]:
         args = {}

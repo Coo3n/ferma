@@ -1542,6 +1542,11 @@ class DeviceContext(OperationsMixin):
             time.sleep(0.5)
         return False
 
+    def open_telegram_channel(self, channel: str) -> None:
+        """Открыть только точно найденный и подтверждённый Telegram-канал."""
+        from .telegram_navigation import open_channel
+        open_channel(self, channel)
+
     def open_url(self, url: str) -> None:
         self.check_cancel()
         control.open_url(self.serial, url)

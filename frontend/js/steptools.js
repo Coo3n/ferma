@@ -65,7 +65,8 @@ function stHistNote() {
     const sig = stSig(now);
     if (sig === stHist.lastSig) return;
     const time = Date.now();
-    if (time - stHist.at > ST_HIST_MERGE_MS) {
+    const structure = snap => JSON.stringify(snap.steps.map(s => [s.id, s.parent ?? null]));
+    if (time - stHist.at > ST_HIST_MERGE_MS || structure(now) !== structure(stHist.last)) {
         stHist.undo.push(stHist.last);
         if (stHist.undo.length > ST_HIST_MAX) stHist.undo.shift();
     }
@@ -126,14 +127,29 @@ function stSyncButtons() {
 
 /* Ctrl/⌘+Z и Ctrl/⌘+Y действуют, пока открыт конструктор и фокус не в поле
    ввода: там своя, встроенная в браузер отмена набора текста. */
-document.addEventListener('keydown', ev => {
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
-    const key = ev.key.toLowerCase();
-    if (key !== 'z' && key !== 'y') return;
-    if (S.view !== 'device' || (!REC.steps.length && !stHist.undo.length && !stHist.redo.length)) return;
+function stEditorShortcutAllowed(ev) {
+    if (S.view !== 'device' || !REC.builder || REC.teach || ev.isComposing || ev.altKey
+        || document.querySelector('#modal.on')) return false;
     const t = ev.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-        && t.type !== 'checkbox') return;
+        && t.type !== 'checkbox') return false;
+    return true;
+}
+document.addEventListener('keydown', ev => {
+    if (!stEditorShortcutAllowed(ev)) return;
+    const mod = ev.ctrlKey || ev.metaKey;
+    const key = /^Key[ZYCV]$/.test(ev.code || '') ? ev.code.slice(3).toLowerCase() : ev.key.toLowerCase();
+    if (!mod && !ev.shiftKey && (key === 'delete' || key === 'backspace') && stSelected().length) {
+        ev.preventDefault(); recSelDelete(); return;
+    }
+    if (!mod) return;
+    if ((key === 'c' || key === 'v') && !String(window.getSelection() || '').trim()) {
+        if (key === 'c' && stSelected().length) { ev.preventDefault(); recStepsCopy(); }
+        if (key === 'v' && stClipboard) { ev.preventDefault(); recStepsPaste(); }
+        return;
+    }
+    if (key !== 'z' && key !== 'y') return;
+    if (!stHist.undo.length && !stHist.redo.length) return;
     ev.preventDefault();
     if (key === 'y' || ev.shiftKey) recRedo();
     else recUndo();
@@ -193,7 +209,7 @@ document.addEventListener('scroll', () => {
    вставить в чат, в заметку, в задачу. Если выделен текст — обычное
    копирование браузера. */
 document.addEventListener('copy', ev => {
-    if (S.view !== 'device' || !REC.sel.size) return;
+    if (!stEditorShortcutAllowed(ev) || !REC.sel.size || !ev.clipboardData) return;
     if (String(window.getSelection() || '').trim()) return;
     const el = ev.target;
     if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
@@ -202,6 +218,69 @@ document.addEventListener('copy', ev => {
     ev.preventDefault();
     toast(t('rec.skopirovano_shagov', {n: lines.length}));
 });
+
+/* Private tab-local step buffer: no system clipboard reads, external JSON or
+   persistent copies of account parameters. Buttons and shortcuts use the same buffer. */
+let stClipboard = null;
+function stClipboardHasOrphanBreak(steps) {
+    const byId = new Map(steps.map(step => [step.id, step]));
+    return steps.some(step => step.kind === 'break' && !blockChain(step, byId)
+        .some(id => ['loop', 'until'].includes(byId.get(id)?.kind)));
+}
+function recStepsCopy() {
+    const ids = new Set(stSelected().map(s => s.id));
+    REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) blockInside(s).forEach(c => ids.add(c.id)); });
+    const chosen = REC.steps.filter(s => ids.has(s.id));
+    if (!chosen.length || chosen.some(s => !Number.isSafeInteger(s.id) || typeof s.kind !== 'string')) return;
+    if (stClipboardHasOrphanBreak(chosen)) {
+        toast('Выход из повтора копируйте вместе с повтором. Буфер не изменён.', 'bad');
+        return;
+    }
+    const params = Object.create(null);
+    chosen.forEach(s => { if (s.param && Object.hasOwn(REC.params, s.param)) params[s.param] = REC.params[s.param]; });
+    stClipboard = {steps: chosen.map(stClone), params: JSON.parse(JSON.stringify(params))};
+    recRender();
+    toast(`Шагов в буфере вкладки: ${chosen.length}. Вставить: Ctrl/⌘+V.`);
+}
+function recStepsPaste() {
+    if (!stClipboard || S.view !== 'device' || !REC.builder || REC.teach) return;
+    if (stClipboardHasOrphanBreak(stClipboard.steps)) {
+        toast('Вставка отменена: выход из повтора нужен вместе с повтором.', 'bad');
+        return;
+    }
+    const selected = REC.steps.filter(s => REC.sel.has(s.id));
+    const last = selected.at(-1);
+    const branch = last && blockIsHead(last) ? blockInside(last).at(-1) || last : last;
+    const at = branch ? REC.steps.indexOf(branch) + 1 : REC.steps.length;
+    const params = JSON.parse(JSON.stringify(REC.params || {})), names = new Map(), ids = new Map();
+    for (const [name, spec] of Object.entries(stClipboard.params)) {
+        let target = name, n = 2;
+        while (Object.hasOwn(params, target) && JSON.stringify(params[target]) !== JSON.stringify(spec)) {
+            const suffix = `_copy_${n++}`;
+            target = name.slice(0, 32 - suffix.length) + suffix;
+        }
+        Object.defineProperty(params, target, {value: JSON.parse(JSON.stringify(spec)), enumerable: true, writable: true, configurable: true});
+        names.set(name, target);
+    }
+    REC.nextId = Math.max(REC.nextId || 1, ...REC.steps.map(s => s.id + 1));
+    const copies = stClipboard.steps.map(s => { const c = stCopyOf(s); ids.set(s.id, c.id); return c; });
+    copies.forEach((c, i) => {
+        c.parent = ids.get(stClipboard.steps[i].parent) ?? null;
+        if (names.has(c.param)) c.param = names.get(c.param);
+    });
+    // Root-level insertion avoids silently adopting a different block's conditions.
+    let insert = at;
+    if (branch) {
+        const chain = blockChain(branch);
+        if (chain.length) { const outer = recFind(chain.at(-1)); insert = REC.steps.indexOf(blockInside(outer).at(-1) || outer) + 1; }
+    }
+    REC.params = params;
+    REC.steps.splice(insert, 0, ...copies);
+    REC.sel = new Set(copies.map(s => s.id));
+    REC.open = null;
+    recRender(); recSave();
+    toast(`Вставлено шагов: ${copies.length}`);
+}
 
 /* ----------------------------------------------------- обёртки recorder.js */
 
@@ -214,6 +293,11 @@ window.recSave = function () {
 const stOrigRender = window.recRender;
 window.recRender = function () {
     stOrigRender.apply(this, arguments);
+    if (!REC.steps.length && stClipboard) {
+        $('recSteps')?.insertAdjacentHTML('afterbegin', recSelBar());
+        const scheme = $('recSchemeSel');
+        if (scheme) scheme.innerHTML = REC.view === 'scheme' ? recSelBar() : '';
+    }
     stRunSyncOptions();
     stRunPaint();
     stSyncButtons();
@@ -402,7 +486,8 @@ function recSelAll() {
    выбрать все) — под «Ещё». Три ряда кнопок с десятком разных слов читались
    как приборная панель. */
 function recSelBar() {
-    if (!REC.sel.size) return '';
+    const paste = stClipboard ? '<button class="sm" onclick="recStepsPaste()" title="Буфер шагов этой вкладки · Ctrl/⌘+V">Вставить шаги</button>' : '';
+    if (!REC.sel.size) return paste ? `<div class="selbar" role="toolbar" aria-label="Буфер шагов">${paste}</div>` : '';
     const retries = [0, 1, 2, 3, 5].map(n =>
         `<option value="${n}">${n ? t('rec.sel_povtorov', {n}) : t('rec.sel_bez_povtorov')}</option>`).join('');
     return `<div class="selbar" role="toolbar" aria-label="${esc(t('rec.sel_aria'))}">
@@ -416,11 +501,12 @@ function recSelBar() {
         <button class="sm ghost" onclick="recSelBlock('if_seen')" title="${esc(t('rec.blok_esli_podskazka'))}">${recIcon('eye')} ${esc(t('rec.blok_esli'))}</button>
       </div>
     </details>
-    <button class="sm" onclick="recSelDup()">${recIcon('copy')} ${esc(t('rec.sel_dublirovat'))}</button>
+    <button class="sm" onclick="recStepsCopy()" title="Буфер шагов этой вкладки · Ctrl/⌘+C">${recIcon('copy')} Копировать</button>${paste}
     <button class="sm danger" onclick="recSelDelete()">${recIcon('trash')} ${esc(t('rec.sel_udalit'))}</button>
     <details class="selbar-menu">
       <summary class="sm ghost">${esc(t('rec.sel_esche'))}</summary>
       <div class="selbar-pop">
+        <button class="sm ghost" onclick="recSelDup()">${esc(t('rec.sel_dublirovat'))}</button>
         <button class="sm ghost" onclick="recSelOptional()" title="${esc(t('rec.sel_neobyaz_podskazka'))}">${recIcon('shield')} ${esc(t('rec.sel_neobyaz'))}</button>
         <select class="sm" onchange="recSelRetries(this.value)" aria-label="${esc(t('rec.sel_povtory_aria'))}">
           <option value="">${esc(t('rec.sel_povtory'))}</option>${retries}</select>

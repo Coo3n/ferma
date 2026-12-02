@@ -29,6 +29,7 @@ ARGS = {
     "unlock": ((), ()),
     "launch_app": (("package",), ()),
     "open_url": (("url",), ()),
+    "telegram_channel": (("channel",), ()),
     "stop_app": (("package",), ()),
     "shell": (("cmd",), ()),
     # seconds_max: пауза случайная от seconds до seconds_max — ровная пауза
@@ -127,7 +128,7 @@ LOOP_PAUSE_MAX = 600
 # Шаги, чьё значение можно вынести в PARAMS. Селекторы сюда не входят:
 # они хранятся готовой строкой из farm/ui/selectors.py и не разбираются.
 PARAMETRIZABLE = {"type", "launch_app", "open_url", "stop_app", "shell", "sleep",
-                  "screenshot", "ensure_app"}
+                  "screenshot", "ensure_app", "telegram_channel"}
 
 
 # Шаги, которым допустимы «пропустить при неудаче» и «повторить». Проверки
@@ -144,6 +145,7 @@ _LABELS = {
     "swipe": "Свайп", "type": "Ввод текста", "key": "Клавиша",
     "unlock": "Разблокировать", "launch_app": "Запуск приложения",
     "stop_app": "Остановка приложения", "open_url": "Открыть ссылку",
+    "telegram_channel": "Открыть Telegram-канал",
     "shell": "Команда shell", "sleep": "Пауза", "screenshot": "Скриншот",
     "expect": "Якорь экрана", "branch": "Развилка", "loop": "Повтор",
     "chance": "С шансом", "until": "Пока не найдёшь",

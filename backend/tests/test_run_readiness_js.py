@@ -143,6 +143,20 @@ async function ready(serials=['a','b'],result){open(serials);const account=tick(
  // A new modal owns the repeated IDs while a run response is still pending.
  open(['b']);resolve({ok:true,batch:'batch-late',jobs:[{id:'late',batch:'batch-late'}]});await groupRun;assert.equal(closed,1,'late group success closed new dialog');assert.equal(requests.length,groupRequests);
  groups=[];
+ await ready(['a']);scan=c.rdCheckReadiness(true);
+ const delayedSnapshot={elapsed_ms:100,devices:{a:measured()}};
+ now+=31000;resolve(delayedSnapshot);await scan;
+ assert.equal(c.rdReadinessFor(),null,'response transit time renewed a 30-second diagnostic TTL');
+ const executionBeforeTransitRetry=requests.filter(r=>r.url==='/api/run').length;
+ await c.rdGo();assert.equal(nodes.rdGo.disabled,true,'late response left execution enabled');
+ assert.ok(nodes.rdReadiness.innerHTML.includes('Проверить заново'));
+ const transitRetry=c.rdCheckReadiness(true);assert.equal(requests.at(-1).url,'/api/devices/readiness','explicit retry did not measure');
+ resolve({elapsed_ms:0,devices:{a:measured()}});await transitRetry;
+ assert.equal(requests.filter(r=>r.url==='/api/run').length,executionBeforeTransitRetry,'recheck auto-submitted');
+ scan=c.rdCheckReadiness(true);const slowBatch={elapsed_ms:19000,devices:{a:measured('measured',19000)}};
+ now+=20000;resolve(slowBatch);await scan;
+ assert.ok(c.rdReadinessFor(),'server measurement time was counted twice');
+ now+=10001;assert.equal(c.rdReadinessFor(),null,'transit delay extended remaining TTL');
  c.S.devices=Array.from({length:201},(_,i)=>({serial:'d'+i,online:true}));open(c.S.devices.map(d=>d.serial));account=tick();resolve(preflight(c.S.devices.map(d=>d.serial)));await account;const bound=requests.length;await tick();await c.rdGo();assert.equal(requests.length,bound,'oversize selection truncated or submitted');assert.ok(nodes.rdReadiness.innerHTML.includes('200'));assert.equal(nodes.rdGo.disabled,true);
  console.log('DONE');
 })().catch(e=>{console.error(e);process.exitCode=1});

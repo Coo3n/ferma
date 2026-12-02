@@ -795,9 +795,11 @@ async function tpCheckReadiness(action,force=false,automatic=false,preserveView=
         && (!automatic || (tpAutoVisible(state) && generation===state.auto?.generation && !state.auto.stopped));
     const result={...scope,action,loading:true,devices:[],error:'',hasErrors:false,acknowledged:false};
     state.readiness=result;state.busy=true;state.error='';render();
+    const requestedAt=Date.now();
     try {
         const data=await post('/api/devices/readiness',{serials:scope.serials,force:force===true,...(scope.requirements?{requirements:scope.requirements}:{})});
         if(!current())return;
+        result.receivedAt=Date.now();
         result.receipt_id=typeof data?.receipt_id==='string' && data.receipt_id.length<=128?data.receipt_id:null;
         result.receipt_saved=data?.receipt_saved===true;
         result.devices=scope.serials.map(serial=>{
@@ -808,12 +810,12 @@ async function tpCheckReadiness(action,force=false,automatic=false,preserveView=
                 return {status:'error',error:{message:'Время измерения неизвестно. Проверьте телефон заново.'},serial};
             return {...(valid?item:{status:'error',error:{message:'Нет результата проверки. Повторите проверку.'}}),serial};
         });
-        result.observationAgeMs=Math.max(0,...result.devices.map(d=>['measured','partial'].includes(d.status)?tpObservationAge(d) || 0:0));
+        result.observationAgeMs=Math.max(0,...result.devices.map(d=>['measured','partial'].includes(d.status)?tpReadinessResponseAge(d,data,requestedAt,result.receivedAt) || 0:0));
         result.hasErrors=result.devices.some(d=>['offline','error'].includes(d.status));
     } catch(e) {
         if(current()){result.error=e.message || 'Проверка недоступна. Повторите запрос.';result.hasErrors=true;}
     } finally {
-        if(current()){result.receivedAt=Date.now();result.loading=false;state.busy=false;render();if(!automatic && !preserveView)$('tpReadinessHeading')?.focus();}
+        if(current()){if(result.receivedAt===undefined)result.receivedAt=Date.now();result.loading=false;state.busy=false;render();if(!automatic && !preserveView)$('tpReadinessHeading')?.focus();}
         else if(preserveView && tpCurrent(state) && seq===state.seq && state.readiness===result && !state.pending && !state.package){
             tpDiscardChangedPreview(state);render();
         }
@@ -825,6 +827,17 @@ function tpObservationAge(item) {
     // replace missing/future timestamps with receipt time.
     const measured=Date.parse(item.checked_at),age=Date.now()-measured;
     return Number.isFinite(age) && age>=0?age:null;
+}
+function tpReadinessResponseAge(item,data,requestedAt,receivedAt) {
+    const age=tpObservationAge(item);
+    if(age===null || !Object.hasOwn(item,'age_ms'))return age;
+    const elapsed=receivedAt-requestedAt;
+    if(!Number.isFinite(elapsed) || elapsed<0)return Infinity;
+    // age_ms already includes the server's batch wait. Add the remaining
+    // round-trip time (including receipt persistence/transport), conservatively.
+    // Legacy wall-clock ages above already include transport and must not double.
+    const measured=Number.isFinite(data?.elapsed_ms) && data.elapsed_ms>=0?data.elapsed_ms:0;
+    return age+Math.max(0,elapsed-measured);
 }
 function tpReadinessTime(value) {
     const date=new Date(value);

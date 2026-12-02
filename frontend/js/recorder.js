@@ -60,7 +60,7 @@ const REC_KIND = {
 /* Шаги, у которых есть одно строковое значение: его правят и выносят в PARAMS. */
 const REC_VALUE_KEY = {
     type: 'value', launch_app: 'package', stop_app: 'package',
-    open_url: 'url', shell: 'cmd', sleep: 'seconds', screenshot: 'name', ensure_app: 'package',
+    telegram_channel: 'channel', open_url: 'url', shell: 'cmd', sleep: 'seconds', screenshot: 'name', ensure_app: 'package',
 };
 
 window.REC = {
@@ -467,6 +467,8 @@ function recLabel(step) {
             return `Открыть ${recApp(a.package)}`;
         case 'stop_app':
             return `Закрыть ${recApp(a.package)}`;
+        case 'telegram_channel':
+            return `Открыть Telegram-канал ${a.channel || ''}`;
         case 'open_url':
             return `Открыть ссылку ${a.url}`;
         case 'shell': {
@@ -475,7 +477,7 @@ function recLabel(step) {
         }
         case 'sleep':
             return a.seconds_max != null && Number(a.seconds_max) > Number(a.seconds)
-                ? t('rec.pauza_ot_do', {a: recNum(a.seconds), b: recNum(a.seconds_max)}) : `Подождать ${a.seconds} с`;
+                ? t('rec.pauza_ot_do', {a: recNum(a.seconds), b: recNum(a.seconds_max)}) : `Пауза ${a.seconds} с`;
         case 'screenshot':
             return 'Снимок экрана' + (a.name ? ` «${a.name}»` : '');
         case 'loop':
@@ -1774,6 +1776,7 @@ const SCH_ICONS = {
     launch_app: ['block', 'app'],
     stop_app: ['block', 'app-close'],
     open_url: ['block', 'external'],
+    telegram_channel: ['block', 'search'],
     shell: ['block', 'terminal'],
     sleep: ['block', 'timer'],
     screenshot: ['block', 'image'],
@@ -2066,6 +2069,7 @@ function recMarquee(ev, box, rows) {
     const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
     const before = new Set(REC.sel);
     let mq = null, moved = false;
+    const ownsPointer = e => ev.pointerId == null || e.pointerId === ev.pointerId;
     function rect(e) {
         return {l: Math.min(startX, e.clientX), t: Math.min(startY, e.clientY),
             r: Math.max(startX, e.clientX), b: Math.max(startY, e.clientY)};
@@ -2077,6 +2081,7 @@ function recMarquee(ev, box, rows) {
         });
     }
     function onMove(e) {
+        if (!ownsPointer(e)) return;
         if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 4) return;
         if (!moved) {
             moved = true;
@@ -2090,9 +2095,20 @@ function recMarquee(ev, box, rows) {
         const on = new Set(hits(r).map(el => Number(el.dataset.id)));
         rows(box).forEach(el => el.classList.toggle('mq-on', on.has(Number(el.dataset.id))));
     }
-    function onUp(e) {
+    function cleanup() {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        if (mq) mq.remove();
+        document.body.classList.remove('marqueeing');
+        rows(box).forEach(el => el.classList.toggle('mq-on', false));
+    }
+    function onCancel(e) {
+        if (ownsPointer(e)) cleanup();
+    }
+    function onUp(e) {
+        if (!ownsPointer(e)) return;
+        cleanup();
         if (!moved) {
             /* Щелчок по пустому месту без Shift/Cmd снимает выделение — как в
                Finder. Раньше галочки оставались, и непонятно было, как их снять. */
@@ -2102,8 +2118,6 @@ function recMarquee(ev, box, rows) {
             }
             return;
         }
-        mq.remove();
-        document.body.classList.remove('marqueeing');
         /* Отпустили над строкой — её click (раскрыть шаг) не нужен. */
         const swallow = c => c.stopPropagation();
         window.addEventListener('click', swallow, {capture: true, once: true});
@@ -2114,6 +2128,7 @@ function recMarquee(ev, box, rows) {
     }
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
 }
 
 function grMarquee(ev, view) {
@@ -2124,7 +2139,8 @@ function grMarquee(ev, view) {
 /* Список: рамка тянется с полей строки (номер, пустое место справа от
    подписи) и с пустого места под шагами — не с полей ввода, кнопок и ручки. */
 function recListMarquee(ev) {
-    if (ev.button !== 0) return;
+    // Touch moves scroll the list; checkboxes remain the explicit selection control.
+    if (ev.button !== 0 || ev.pointerType === 'touch') return;
     /* Взялись за уже выделенную строку (не за поле и не за кнопку) — это
        перенос всей выделенной группы, а не новая рамка: строку делаем
        перетаскиваемой, дальше работает обычный recDragStart/recDrop. */
@@ -2883,14 +2899,22 @@ function recLibPick(index) {
     }
     modalSheet();
     $('mTitle').textContent = preset.title;
-    $('mBody').innerHTML = preset.inputs.map(input => input.choices ? `
+    const appInputs = preset.inputs.filter(input => input.packages);
+    const phones = (S.devices || []).filter(device => device.online);
+    const requestedPhone = S.active || (S.selected?.size === 1 ? [...S.selected][0] : '');
+    const phone = requestedPhone ? phones.find(device => device.serial === requestedPhone)?.serial || ''
+        : phones.length === 1 ? phones[0].serial : '';
+    const phoneChoice = appInputs.length ? `<div class="rec-lib-field"><label for="recLibPhone">Приложения с телефона</label>
+      <select class="grow" id="recLibPhone"><option value=""${phone ? '' : ' selected'}>${phones.length ? 'Выберите телефон' : 'Нет подключённых телефонов'}</option>
+        ${phones.map(device => `<option value="${esc(device.serial)}"${device.serial === phone ? ' selected' : ''}>${esc(device.name || device.serial)}</option>`).join('')}</select></div>` : '';
+    $('mBody').innerHTML = phoneChoice + preset.inputs.map(input => input.choices ? `
       <div class="rec-lib-field"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
         <select class="grow" id="lib_${esc(input.name)}">${Object.entries(input.choices).map(([v, label]) =>
             `<option value="${esc(v)}">${esc(label)}</option>`).join('')}</select>
       </div>` : input.packages ? `
       <div class="rec-lib-field"><label for="lib_${esc(input.name)}_select">${esc(input.label)}</label>${appPickHtml('lib_' + input.name, input.default, null, preset.key !== 'ensure_app')}</div>` : `
       <div class="rec-lib-field"><label for="lib_${esc(input.name)}">${esc(input.label)}</label>
-        <input type="${input.number ? 'number' : 'text'}" step="any" class="grow"
+        <input type="${input.number ? 'number' : 'text'}" step="${input.integer ? '1' : 'any'}"${input.integer ? ` min="${esc(input.min)}" max="${esc(input.max)}"` : ''} class="grow"
                id="lib_${esc(input.name)}" placeholder="${esc(input.hint || '')}"
                value="${esc(input.default ?? '')}"
                onkeydown="if(event.key==='Enter')recLibSubmit(${index})">
@@ -2904,12 +2928,24 @@ function recLibPick(index) {
     });
     const first = recLibField(preset.inputs[0]);
     if (first) first.focus();
-    preset.inputs.filter(i => i.packages).forEach(i => appPickFill('lib_' + i.name));
+    const phoneSelect = $('recLibPhone');
+    if (appInputs.length && phoneSelect) phoneSelect.onchange = () => {
+        if ($('recLibPhone') !== phoneSelect) return;
+        appInputs.forEach(input => appPickFill('lib_' + input.name, phoneSelect.value));
+    };
+    appInputs.forEach(input => appPickFill('lib_' + input.name, phone));
 }
 
 function recLibField(input) {
     const el = $('lib_' + input.name);
     return input.packages ? el?.querySelector('select:not([hidden]), input:not([hidden])') : el;
+}
+
+function recLibValueError(input, value) {
+    if (!input.integer) return '';
+    const text = String(value ?? '').trim(), number = Number(text);
+    return /^[0-9]{1,6}$/.test(text) && Number.isSafeInteger(number) && number >= input.min && number <= input.max
+        ? '' : `${input.label}: целое число от ${input.min} до ${input.max}`;
 }
 
 function recLibSubmit(index) {
@@ -2918,15 +2954,16 @@ function recLibSubmit(index) {
     for (const input of preset.inputs) {
         const value = input.packages ? appPickValue('lib_' + input.name)
             : ($('lib_' + input.name).value || '').trim();
-        if (!value && !input.optional) {
+        const message = !value && !input.optional ? t('rec.required_field', {name: input.label}) : recLibValueError(input, value);
+        if (message) {
             const field = recLibField(input), error = $('libError');
-            if (error) { error.hidden = false; error.textContent = t('rec.required_field', {name: input.label}); }
+            if (error) { error.hidden = false; error.textContent = message; }
             if (field) {
                 field.setAttribute('aria-invalid', 'true');
                 field.setAttribute('aria-describedby', 'libError');
                 field.focus();
             }
-            toast(`не заполнено: ${input.label}`, 'bad');
+            toast(message, 'bad');
             return;
         }
         recLibField(input)?.removeAttribute('aria-invalid');
@@ -2938,6 +2975,11 @@ function recLibSubmit(index) {
 
 /* Та же подстановка, что presets.fill на сервере: {имя} → значение формы. */
 function recFill(preset, values) {
+    values = {...Object.fromEntries((preset.inputs || []).filter(i => i.default != null).map(i => [i.name, i.default])), ...values};
+    for (const input of preset.inputs || []) {
+        const error = recLibValueError(input, values[input.name]);
+        if (error) throw Error(error);
+    }
     return preset.steps.map(step => ({
         kind: step.kind,
         args: Object.fromEntries(Object.entries(step.args).map(([key, raw]) => {
@@ -2953,7 +2995,9 @@ function recFill(preset, values) {
 }
 
 function recLibAdd(preset, values) {
-    const steps = recFill(preset, values);
+    let steps;
+    try { steps = recFill(preset, values); }
+    catch (error) { toast(error.message, 'bad'); return; }
     const depth = recInsertDepth(), open = [];
     /* Проверяем всю пачку по span до первого recPush: отказ атомарный. */
     for (let i = 0; i < steps.length; i++) {
@@ -3078,6 +3122,8 @@ function recCode(step, index) {
         if (a.install === false) parts.push('install=False');
         return `ctx.ensure_app(${parts.join(', ')})`;
     }
+
+    if (step.kind === 'telegram_channel') return `ctx.open_telegram_channel(${step.param ? `ctx.params[${JSON.stringify(step.param)}]` : JSON.stringify(a.channel || '')})`;
 
     if (step.kind === 'double_tap') return `ctx.double_tap(${recNum(a.x)}, ${recNum(a.y)})`;
     if (step.kind === 'wait' || step.kind === 'wait_gone') {

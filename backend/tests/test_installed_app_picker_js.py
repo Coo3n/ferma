@@ -42,3 +42,29 @@ assert(status.textContent.includes('Выберите телефон'));assert.eq
     result = subprocess.run([require_node(), '-e', script, str(JS), json.dumps(['apppick.js'])], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith('completed')
+
+
+def test_explicit_form_phone_is_scoped_without_changing_shared_active_phone():
+    body = r'''
+const {box,select,input}=picker();const status=element(),retry=element();
+box.children['.apppick-status']=status;box.children['.apppick-retry']=retry;box.dataset.installedOnly='true';
+ctx.S.active='';ctx.S.devices=[{serial:'A',name:'Телефон Альфа',online:true},{serial:'B',name:'Телефон Бета',online:true}];
+let a=ctx.appPickFill('app','A');await tick();
+assert(calls.some(c=>c.url==='/api/devices/A/apps'),'explicit phone must load apps with no globally opened phone');
+assert.equal(ctx.S.active,'');assert(status.textContent.includes('Альфа'));
+let b=ctx.appPickFill('app','B');await tick();
+reply('/api/devices/B/apps',[{package:'org.telegram.messenger',label:'Telegram'}]);await b;
+reply('/api/devices/A/apps',[{package:'org.old',label:'Wrong phone'}]);await a;
+assert(select.innerHTML.includes('Telegram'));assert(!select.innerHTML.includes('Wrong phone'));
+assert(status.textContent.includes('Бета'));assert.equal(input.hidden,true,'manual package must remain optional');
+vm.runInContext('APP_PICK.byDevice={}',ctx);
+b=ctx.appPickFill('app');await tick();
+assert.equal(calls.at(-1).url,'/api/devices/B/apps','retry must retain explicit form phone');
+reply('/api/devices/B/apps',Error('offline'),true,1);await tick();reply('/api/devices/B/packages',Error('offline'),true);await b;
+assert(status.textContent.includes('Не удалось'));assert.equal(retry.hidden,false);
+assert.equal(ctx.S.active,'');
+'''
+    script = HARNESS + '\n(async()=>{' + body + '\nconsole.log("completed")})().catch(e=>{console.error(e);process.exitCode=1});'
+    result = subprocess.run([require_node(), '-e', script, str(JS), json.dumps(['apppick.js'])], capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith('completed')

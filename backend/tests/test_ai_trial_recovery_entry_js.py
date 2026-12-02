@@ -7,7 +7,7 @@ from _node import require_node
 JS = Path(__file__).resolve().parents[2] / 'frontend/js'
 SCRIPT = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const nodes={},storage=new Map();let network=0,fail=false,insertions=0;
+const nodes={},storage=new Map();let network=0,settingsReads=0,posts=0,fail=false,insertions=0;
 function node(id){
  let html='';const n={id,hidden:false,classList:{toggle(){},add(){},remove(){}},addEventListener(){},
    querySelectorAll:()=>[],remove:()=>delete nodes[id],
@@ -23,7 +23,9 @@ const c={console,$:id=>nodes[id]||null,S:{scenarios:[],scenariosLoaded:false,sce
  document:{querySelectorAll:()=>[],addEventListener(){}},window:{},t:k=>k,esc:String,
  setHTML:(el,html)=>{if(el._html!==html){el.innerHTML=html;el._html=html;}},setText(){},
  emptyBig:()=>'<p>load error</p>',startPanel:()=>'<p>empty scenarios</p>',renderRunbar(){},
- api:async()=>{network++;if(fail)throw Error('offline');return c.S.scenarios;}};
+ post:async()=>{posts++;throw Error('unexpected execution request');},
+ api:async path=>{if(path==='/api/vlm'){settingsReads++;return {url:'http://model.test',model:'test'};}
+   network++;if(fail)throw Error('offline');return c.S.scenarios;}};
 vm.createContext(c);
 vm.runInContext(fs.readFileSync(process.argv[1]+'/ai-wizard.js','utf8')+`
  aiRender=()=>{};this.w=W;`,c);
@@ -41,7 +43,9 @@ const run=code=>vm.runInContext(code,c);
  assert(entry.includes('Восстановить проверку'),'entry has an understandable recovery action');
  const action=entry.match(/onclick="([^"]+)"/)[1],before=network;
  run(action);assert(c.w.open,'entry did not open the AI recovery view');
- assert.equal(network,before,'opening recovery submitted network work');
+ assert.equal(network,before,'opening recovery submitted unrelated network work');
+ assert.equal(settingsReads,1,'AI entry should read its connection before generation');
+ assert.equal(posts,0,'opening recovery must not submit execution');
  const count=insertions;await run('loadScenarios()');
  assert.equal(insertions,count,'unchanged refresh duplicated the recovery entry');
  run('aiRememberTrial({command_id:"lost"},true)');

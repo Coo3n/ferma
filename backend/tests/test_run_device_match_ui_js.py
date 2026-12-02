@@ -76,6 +76,19 @@ task=c.rdMatchPropose();visible=false;finish(catalog);await task;assert.equal(st
 ''')
 
 
+def test_delayed_readiness_reply_is_not_a_fresh_matching_proposal():
+    run_js(r'''
+start();c.rdMatchInput('min_api','31');observations={a:observation(),b:observation()};
+const original=c.post;let deliver;
+c.post=(url,data)=>url==='/api/devices/readiness'?new Promise(resolve=>deliver=()=>resolve({elapsed_ms:100,requirements:data.requirements,requirements_revision:revision,devices:observations})):original(url,data);
+const pending=c.rdMatchPropose();await tick();now+=31000;deliver();await pending;
+assert.equal(state().proposal.serials.length,0);
+assert.equal(state().proposal.unknown.length,2,'late facts must not prove task fitness');
+await c.rdMatchApply();assert.equal(c.RD.picked.size,0);
+assert.ok(requests.every(r=>['/api/scenarios/blocks','/api/run/preflight'].includes(r.url)));
+''')
+
+
 def test_acceptance_freezes_displayed_ids_and_conditions_without_replacements():
     run_js(r'''
 start();await c.rdMatchPropose();c.S.devices[0].online=false;await c.rdMatchApply();assert.equal(c.RD.who,'group');assert.equal(c.RD.picked.size,0);

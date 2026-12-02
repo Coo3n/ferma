@@ -98,16 +98,21 @@ function appPickHtml(id, value, onchange, installedOnly = false) {
     </span>`;
 }
 
-async function appPickFill(id) {
+async function appPickFill(id, serialOverride) {
     const box = $(id);
     if (!box) return;
+    // A creation form can choose a list source without opening/changing the
+    // globally active phone. Existing edit forms retain their original scope.
+    if (serialOverride !== undefined) box.dataset.appSerial = serialOverride || '';
+    const sourceSerial = () => Object.hasOwn(box.dataset, 'appSerial') ? box.dataset.appSerial : S.active;
     const select = box.querySelector('select');
     const input = box.querySelector('input');
     const status = box.querySelector('.apppick-status');
     const retry = box.querySelector('.apppick-retry');
     const initial = box._appPickRequest ? select.value : (box.dataset.value || '');
     const request = box._appPickRequest = (box._appPickRequest || 0) + 1;
-    const serial = S.active;
+    const serial = sourceSerial();
+    const phoneName = (S.devices || []).find(device => device.serial === serial)?.name || serial;
     const draw = (list, current) => {
         const known = list.some(a => a.package === current);
         const rows = list.slice();
@@ -119,22 +124,22 @@ async function appPickFill(id) {
         input.hidden = current !== APP_OTHER;
     };
     draw([], initial);
-    if (status) status.textContent = serial ? 'Загружаем приложения выбранного телефона…' : 'Выберите телефон, чтобы увидеть его приложения. Пакет можно указать вручную.';
+    if (status) status.textContent = serial ? `Загружаем приложения выбранного телефона: ${phoneName}…` : 'Выберите телефон, чтобы увидеть его приложения. Пакет можно указать вручную.';
     if (retry) retry.hidden = true;
     let list;
     try {
         list = await appChoices(serial, box.dataset.installedOnly === 'true');
     } catch (e) {
-        if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || S.active !== serial) return;
+        if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || sourceSerial() !== serial) return;
         if (status) status.textContent = 'Не удалось загрузить приложения. Проверьте подключение телефона и повторите.';
         if (retry) retry.hidden = false;
         return;
     }
-    if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || S.active !== serial) return;
+    if ($(id) !== box || !box.isConnected || box._appPickRequest !== request || sourceSerial() !== serial) return;
     // The response supplies options, not a new choice: preserve typing during loading.
     draw(list, select.value);
     if (status && serial) status.textContent = list.length
-        ? (box.dataset.installedOnly === 'true' ? 'Приложения выбранного телефона' : 'Приложения телефона и библиотеки APK')
+        ? (box.dataset.installedOnly === 'true' ? `Приложения выбранного телефона: ${phoneName}` : `Приложения телефона ${phoneName} и библиотеки APK`)
         : 'Приложения не найдены. Обновите список или укажите пакет вручную.';
     if (retry) retry.hidden = !serial || !!list.length;
 }

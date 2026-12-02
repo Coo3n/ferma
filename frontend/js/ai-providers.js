@@ -40,6 +40,7 @@ function apLocalBlocked(d, model) {
 
 function apApplySettings(data) {
     W.set = data; W.setErr = ''; AP.edits = {};
+    if (typeof aiConnectionApply === 'function') aiConnectionApply(data);
     if (typeof vlmChipSet === 'function') vlmChipSet(data);
 }
 

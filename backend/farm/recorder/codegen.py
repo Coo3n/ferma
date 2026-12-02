@@ -258,6 +258,8 @@ def _call(step: dict):
         return f'ctx.launch_app({_value(step, literal(args["package"]))})'
     if kind == "stop_app":
         return f'ctx.stop_app({_value(step, literal(args["package"]))})'
+    if kind == "telegram_channel":
+        return f'ctx.open_telegram_channel({_value(step, literal(args["channel"]))})'
     if kind == "open_url":
         return f'ctx.open_url({_value(step, literal(args["url"]))})'
     if kind == "shell":

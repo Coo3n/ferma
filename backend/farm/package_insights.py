@@ -10,7 +10,7 @@ from .package_result_facts import RESULT_FACT_COLUMNS, row_result_facts
 
 
 ACTIVE_STATUSES = frozenset(('queued', 'running', 'preparing', 'executing', 'cancelling'))
-KNOWN_STATUSES = ACTIVE_STATUSES | {'pending', 'passed', 'failed', 'cancelled', 'held'}
+KNOWN_STATUSES = ACTIVE_STATUSES | {'pending', 'passed', 'failed', 'cancelled', 'held', 'parked'}
 CSV_COLUMNS = ('package_id', 'manifest_revision', 'row', 'line', 'serial', 'status',
                'attempts', 'clean', 'first_pass_clean', 'latest_job_id', 'measured_attempts',
                'execution_seconds', 'known_assistance_attempts', 'operator_actions') + RESULT_FACT_COLUMNS

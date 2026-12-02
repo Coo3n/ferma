@@ -14,7 +14,8 @@ function fresh(sessionStorage=storage, net=()=>{throw Error('unexpected network'
   const listeners=[],node={hidden:false,classList:{add(){},remove(){}},addEventListener(){}};
   const ctx={console,sessionStorage,$:()=>node,document:{addEventListener(){},querySelector:()=>null},
     t:k=>k,toast(){},confirm:()=>true,clearTimeout(){},setTimeout(){throw Error('unexpected timer')},
-    api:net,net,window:{addEventListener:(type,fn)=>listeners.push({type,fn})}};
+    api:(path,...args)=>path==='/api/vlm'?Promise.resolve({url:'https://model.test/v1',model:'test'}):net(path,...args),
+    net,window:{addEventListener:(type,fn)=>listeners.push({type,fn})}};
   vm.createContext(ctx);
   vm.runInContext(source+`; aiRender=()=>{}; aiLive=()=>{}; aiLoadBlocks=()=>{}; aiCall=(method,path,body)=>net(path,body);
     this.f={W,aiOpen,aiClose,aiInput,aiSelectPhone,aiDraftApply,aiChange,aiLoad,aiSave,aiTouch,aiExpectedInput,aiInputDraftSave};`,ctx);

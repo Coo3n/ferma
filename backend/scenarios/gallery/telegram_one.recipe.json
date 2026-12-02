@@ -7,7 +7,7 @@
  "key": "telegram_one",
  "meta": {
   "name": "Telegram: чтение канала",
-  "description": "Открывает один канал по названию, листает посты вверх и возвращается. Ничего не пишет.",
+  "description": "Находит точный канал, проверяет открытие и листает посты. Оставляет канал открытым. Ничего не пишет.",
   "watch_popups": true,
   "human": true
  },
@@ -25,55 +25,12 @@
    }
   },
   {
-   "kind": "click",
-   "selector": {
-    "call": "click",
-    "args": "descriptionMatches=\"(?i)(search|поиск)\"",
-    "fallbacks": []
-   },
-   "point": [
-    0.88,
-    0.07
-   ],
-   "note": "Открыть поиск"
-  },
-  {
-   "kind": "sleep",
+   "kind": "telegram_channel",
    "args": {
-    "seconds": 1,
-    "seconds_max": 1
-   }
-  },
-  {
-   "kind": "type",
-   "args": {
-    "value": "",
-    "clear": true
+    "channel": ""
    },
    "param": "channel",
-   "note": "Ввести название канала"
-  },
-  {
-   "kind": "sleep",
-   "args": {
-    "seconds": 2,
-    "seconds_max": 2
-   }
-  },
-  {
-   "kind": "tap",
-   "args": {
-    "x": 0.5,
-    "y": 0.2
-   },
-   "note": "Открыть первый найденный канал"
-  },
-  {
-   "kind": "sleep",
-   "args": {
-    "seconds": 2,
-    "seconds_max": 2
-   }
+   "note": "Найти и проверить канал"
   },
   {
    "kind": "loop",
@@ -102,24 +59,6 @@
     "seconds_max": 3
    },
    "note": "Читаем"
-  },
-  {
-   "kind": "key",
-   "args": {
-    "name": "back"
-   }
-  },
-  {
-   "kind": "key",
-   "args": {
-    "name": "back"
-   }
-  },
-  {
-   "kind": "key",
-   "args": {
-    "name": "back"
-   }
   }
  ]
 }

@@ -55,6 +55,13 @@ function fleetFirstTaskRecord() {
     if (fleetFirstTaskEligible()) scenarioCreateChoose('record');
 }
 
+let fleetDraftDismissed = false;
+function fleetFirstTaskDismiss() {
+    fleetDraftDismissed = true;
+    fleetFirstTaskRender();
+    document.querySelector('#fleet .tile')?.focus();
+}
+
 function fleetFirstTaskRender() {
     const box = $('fleetFirstTask');
     if (!box) return;
@@ -63,11 +70,13 @@ function fleetFirstTaskRender() {
     if (!eligible) { delete box.dataset.mode; return; }
     const hasScenarios = S.scenarios.length > 0;
     const draft = startHasDraft();
+    if (!draft) fleetDraftDismissed = false;
+    if (draft && fleetDraftDismissed) { box.hidden = true; return; }
     const mode = `${draft ? 'draft' : 'new'}-${hasScenarios ? 'compact' : 'first'}`;
     if (box.dataset.mode === mode) return; // A device poll must never replace a focused textarea.
     box.dataset.mode = mode;
     box.dataset.hasScenarios = String(hasScenarios);
-    setHTML(box, `${hasScenarios ? '' : `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
+    setHTML(box, `${draft ? '<button type="button" class="sm ghost fleet-first-task-dismiss" onclick="fleetFirstTaskDismiss()" aria-label="Скрыть подсказку о черновике" title="Скрыть подсказку. Черновик сохранится.">×</button>' : ''}${hasScenarios ? '' : `<div class="fleet-first-task-heading"><span>Первый сценарий</span>
         <h3 id="fleetFirstTaskTitle">Что сделать на телефоне?</h3></div>`}
       <div class="fleet-first-task-body">${hasScenarios ? draft
           ? '<span id="fleetFirstTaskTitle" class="fleet-first-task-label">Новая задача</span>'

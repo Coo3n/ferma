@@ -1,5 +1,9 @@
 #view-fleet .fleet-first-task[hidden] { display: none; }
 
+#view-fleet .fleet-first-task { position: relative; }
+.fleet-first-task-dismiss { position: absolute; top: 4px; right: 4px; min-width: 32px; min-height: 32px; }
+#view-fleet .fleet-first-task:has(.fleet-first-task-dismiss) { padding-right: 44px; }
+
 #view-fleet .fleet-first-task {
     display: grid;
     grid-template-columns: minmax(160px, .7fr) minmax(240px, 1.5fr) auto;

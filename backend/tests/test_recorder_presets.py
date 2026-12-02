@@ -5,6 +5,8 @@ from farm.recorder import presets, steps
 
 
 def _dummy(spec):
+    if spec.get("integer"):
+        return str(spec["default"])
     if spec.get("choices"):
         return next(iter(spec["choices"]))   # первый вариант выбора
     if spec.get("version"):

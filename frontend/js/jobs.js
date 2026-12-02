@@ -756,13 +756,23 @@ function toggleRunGroup(batch) {
 
 /* «Запуски» после нажатия «Запустить» — про этот запуск, а не про всю
    историю: «auth на 40: 12 готово · 1 сбой · 27 в работе». */
-function showRuns(batch) {
+function showRuns(batch, focusJob) {
     S.runBatch = batch || '';
     JOB_FILTER.query = JOB_FILTER.status = '';
     if ($('jobSearch')) $('jobSearch').value = '';
     if ($('jobStatusFilter')) $('jobStatusFilter').value = '';
+    // Accepted receipts own this selection. Explicit null means the batch
+    // overview; omitted keeps existing navigation callers unchanged.
+    if (focusJob !== undefined) {
+        resetJobView();
+        if (focusJob) {
+            S.job = focusJob;
+            $('jobLogEmpty').innerHTML = `<p role="status">${esc(t('jobs.loading_report'))}</p>`;
+        }
+    }
     showView('jobs');
     pollJobs();
+    if (focusJob) refreshJobLog();
 }
 
 function renderBatchBar(jobs) {

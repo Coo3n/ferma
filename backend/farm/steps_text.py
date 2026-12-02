@@ -170,6 +170,7 @@ _PHRASES = {
     "ensure_app": lambda s, a: "Проверить, что приложение установлено",
     "stop_app": lambda s, a: "Закрыть приложение",
     "open_url": lambda s, a: "Открыть ссылку",
+    "telegram_channel": lambda s, a: "Найти и проверить Telegram-канал",
     "sleep": _sleep,
     "swipe": lambda s, a: _swipe(a),
     "click": _click,

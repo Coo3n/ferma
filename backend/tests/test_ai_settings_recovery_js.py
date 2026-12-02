@@ -47,6 +47,7 @@ async function setup(withAnswers=false){
  route=()=>undefined;requests=[];opened=false;failDraft=true;ctx.apDialogReset();
  cfg={url:'https://model.test/v1',model:'test-model',enabled:true,key:'********',locked:[],max_per_job:3,max_per_day:80};
  Object.assign(W,{open:true,stage:0,session:0,editSeq:0,phoneSeq:0,req:{},busy:{},name:'',steps:[],
+  connectionState:'ready',connectionRead:W.connectionRead+1,connectionPromise:null,
   draftOperation:null,task:'Моя точная задача',serial:'phone-A',useBlocks:true,blocks:[{key:'one',eligible:true,bundle_revision:'r1'}],blockKeys:['one'],
   questions:withAnswers?['Что ввести?']:null,answers:withAnswers?['Мой ответ']:[],draftMsg:'',draftFailure:null,settingsRecovery:null});
  AP.list=[];await f.aiDraft(withAnswers);assert(W.draftMsg);await f.aiSettings();

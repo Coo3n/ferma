@@ -77,6 +77,23 @@ function measured(status='measured'){return {status,age_ms:0,checked_at:'2026-11
  pending.shift().resolve({devices:{A:{...measured(),age_ms:-1},B:measured()}});await invalidAge;
  assert.ok(nodes.tpRoot.innerHTML.includes('Время измерения неизвестно'));
  const invalidCount=requests.length;await c.tpPrepareCommand('accept');assert.equal(requests.length,invalidCount,'invalid age silently admitted a launch');
+ state=open();const transitCheck=c.tpPrepareCommand('accept');
+ const delayed={elapsed_ms:100,devices:{A:measured(),B:measured()}};
+ now+=31000;pending.shift().resolve(delayed);await transitCheck;
+ assert.equal(c.tpReadinessFor(state,'accept'),null,'response transit renewed package readiness TTL');
+ const submissions=requests.filter(r=>r.url==='/api/task-packages').length;
+ const transitRetry=c.tpPrepareCommand('accept');assert.equal(requests.at(-1).url,'/api/devices/readiness');
+ pending.shift().resolve({elapsed_ms:0,devices:{A:measured(),B:measured()}});await transitRetry;
+ assert.equal(requests.filter(r=>r.url==='/api/task-packages').length,submissions,'recheck auto-submitted package');
+ state=open();const slowCheck=c.tpPrepareCommand('accept');
+ const slowSnapshot={elapsed_ms:19000,devices:{A:{...measured(),age_ms:19000},B:measured()}};
+ now+=20000;pending.shift().resolve(slowSnapshot);await slowCheck;
+ assert.ok(c.tpReadinessFor(state,'accept'),'server batch duration counted twice');
+ now+=10001;assert.equal(c.tpReadinessFor(state,'accept'),null);
+ assert.equal(c.tpReadinessResponseAge(measured(),{},now-31000,now),31000,'missing server duration must not grant fresh time');
+ assert.equal(c.tpReadinessResponseAge(measured(),{elapsed_ms:'31000'},now-31000,now),31000,'invalid server duration must be conservative');
+ assert.equal(c.tpReadinessResponseAge(measured(),{elapsed_ms:0},now+1,now),Infinity,'clock rollback must not renew TTL');
+ assert.equal(c.tpReadinessResponseAge({checked_at:new Date(now-5000).toISOString()},{elapsed_ms:0},now-3000,now),5000,'legacy wall-clock age includes transport already');
  console.log('DONE');
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''

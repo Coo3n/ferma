@@ -54,6 +54,10 @@ def test_real_worker_stops_at_three_confirmed_failures_and_preserves_196_rows(tm
     guard = next(item for item in detail['series'] if item['parked_count'])
     assert guard['confirmed_failure_count'] == 3 and guard['reason'] == 'repeat_failure'
     assert guard['parked_count'] == 196 and guard['can_continue']
+    # Parked work has a known not-started state; it is not an unknown outcome.
+    assert detail['execution_summary']['unknown_rows'] == 0
+    assert detail['execution_summary']['attention_rows'] == 199
+    assert detail['execution_summary']['active_rows'] == 0
     assert [row['job_id'] for row in detail['rows'][4:]] == [row['id'] for row in batch['jobs'][3:]]
 
 

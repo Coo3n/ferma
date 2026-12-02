@@ -281,6 +281,7 @@ const W = {
     expectedForm: null,
     useBlocks: false, blocks: null, blockKeys: [], blocksMsg: '',
     set: null, setTimer: null, local: null, task2: null,
+    connectionState: 'unchecked', connectionRead: 0, connectionPromise: null,
 };
 
 // Keep the v1 storage key so existing task-only drafts can migrate in place.
@@ -697,6 +698,38 @@ function aiHasDraft() {
     return !!(W.task || W.name || W.steps.length || W.key || W.dirty || W.questions?.length || W.answers.length || W.draftOperation || W.stage);
 }
 
+function aiConnectionApply(data) {
+    W.connectionRead++;
+    W.connectionState = data && typeof data.url === 'string' && data.url.trim()
+        && typeof data.model === 'string' && data.model.trim() ? 'ready' : 'missing';
+    if (W.open) aiRender();
+}
+
+function aiConnectionCheck() {
+    const read = ++W.connectionRead;
+    W.connectionState = 'loading';
+    if (W.open) aiRender();
+    // Scenario loads invalidate W.session, but do not change this settings read.
+    // Close/reopen and applied settings each invalidate connectionRead instead.
+    const current = () => W.open && W.connectionRead === read;
+    W.connectionPromise = (async () => {
+        try {
+            const data = await api('/api/vlm');
+            if (current()) aiConnectionApply(data);
+        } catch (_) {
+            if (current()) { W.connectionState = 'error'; aiRender(); }
+        }
+    })();
+    return W.connectionPromise;
+}
+
+function aiConnectionPrompt() {
+    if (W.connectionState === 'missing') return '<p class="ai-note">Подключите ИИ, чтобы составить шаги. Описание задачи сохранится.</p><div class="ai-row"><button class="primary" data-act="settings">Подключить ИИ</button></div>';
+    if (W.connectionState === 'error') return '<p class="ai-note" role="status">Не удалось прочитать настройки ИИ. Задача сохранена.</p><div class="ai-row"><button class="primary" data-act="connection-check">Проверить подключение</button></div>';
+    if (W.connectionState === 'loading') return '<div class="ai-row"><button class="primary" disabled>Проверяю настройки ИИ…</button></div>';
+    return '';
+}
+
 function aiOpen(options = {}) {
     aiInputDraftRestore();
     // Entry may seed a blank task, but never overwrite an in-progress scenario.
@@ -728,6 +761,7 @@ function aiOpen(options = {}) {
     }
     void aiDraftRestoreOnOpen();
     aiRender();
+    void aiConnectionCheck();
     if (W.run && aiIsActive(W.run.status) && W.stage >= 2) aiPollStart();
     return W.open && !$('aiWiz').hidden;
 }
@@ -735,6 +769,7 @@ function aiOpen(options = {}) {
 function aiClose() {
     if (W.dirty && !confirm(t('ai.close_unsaved'))) return;
     aiInvalidate();
+    W.connectionRead++;
     if (typeof scenarioComparisonClose === 'function') scenarioComparisonClose();
     W.open = false;
     $('view-scen').classList.remove('ai-on');
@@ -790,7 +825,7 @@ function aiHeader() {
     const b = aiRunBadge(W.runs, W.dirty, W.steps.length > 0);
     const saved = W.saved && !W.dirty;
     const needsSettings = aiDraftConnectionError({message: W.draftMsg})
-        || (W.set && (W.set.enabled === false || !W.set.url || !W.set.model));
+        || W.connectionState === 'missing';
     // Две плашки вместо четырёх: «сохранено/черновик» и состояние проверки. Этап виден в степпере,
     // версия — в подсказке (она нужна, чтобы понимать, к чему относится проверка).
     const ver = W.version ? ` title="${esc(t('ai.version_hint', {version: W.version}))}"` : '';
@@ -866,7 +901,7 @@ function aiStage0() {
     const qs = W.questions ? `<div class="ai-card" aria-label="Вопросы модели">
         <h3>Уточните</h3>
         ${W.questions.map((q, i) => `<label>${esc(q)}<input data-in="ans${i}" data-i="${i}" value="${esc(W.answers[i] || '')}"></label>`).join('')}
-        <div class="ai-row"><button class="primary" data-act="answer" ${busy ? 'disabled' : ''}>Ответить</button></div></div>` : '';
+        <div class="ai-row"><button class="primary" data-act="answer" ${busy || aiConnectionPrompt() ? 'disabled' : ''}>Ответить</button></div></div>` : '';
     const main = `<section class="ai-card">
       <label>Задача
         <textarea data-in="task" rows="4" placeholder="Открыть настройки и вернуться домой" ${busy ? 'disabled' : ''}>${esc(W.task)}</textarea></label>
@@ -882,7 +917,7 @@ function aiStage0() {
       ${aiErr(W.draftMsg)}
       ${W.draftRecoveryWarning ? `<p class="ai-note" role="status">${esc(W.draftRecoveryWarning)}</p>` : ''}
       ${aiDraftConnectionError({message: W.draftMsg}) ? '<div class="ai-row"><button class="sm" data-act="settings">Настроить подключение</button><span class="ai-dim">Описание задачи останется здесь.</span></div>' : ''}
-      ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : ` ${W.questions ? '<details class="ai-disclosure" data-ai-disclosure="restart"><summary data-focus="restart-draft">' + esc(t('ai.restart_draft')) + '</summary>' : ''}<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>${W.questions ? '</details>' : ''}`}
+      ${aiDraftPending() && !busy ? '<p class="ai-note">Ответ можно получить без нового обращения к модели.</p><div class="ai-row"><button class="primary" data-act="draft-recover">Получить результат</button><button class="sm ghost" data-act="draft-new">Начать новую генерацию</button></div>' : aiConnectionPrompt() || ` ${W.questions ? '<details class="ai-disclosure" data-ai-disclosure="restart"><summary data-focus="restart-draft">' + esc(t('ai.restart_draft')) + '</summary>' : ''}<div class="ai-row"><button class="${W.questions ? 'sm' : 'primary'}" data-act="draft" data-focus="draft" ${busy ? 'disabled' : ''}>${busy ? 'Составляю…' : W.questions ? 'Составить заново' : 'Составить шаги'}</button></div>${W.questions ? '</details>' : ''}`}
     </section>${qs}`;
     const side = scen.length && W.returnView !== 'start' ? `<section class="ai-card">
       <label>${t('section.gallery')}
@@ -1302,6 +1337,7 @@ function aiClick(e) {
     switch (b.dataset.act) {
         case 'close': return aiClose();
         case 'settings': return aiSettings();
+        case 'connection-check': return aiConnectionCheck();
         case 'stage':
             W.stage = i;
             if (i === 2 && !W.serial) aiDefaultPhone();
@@ -1461,6 +1497,13 @@ async function aiRecoverDraft() {
 async function aiDraft(withAnswers, newGeneration = false) {
     if (!W.open || W.busy.draft || W.busy.blocks) return;
     if (!newGeneration && aiDraftPending()) return aiRecoverDraft();
+    if (W.connectionState === 'loading') {
+        const session = W.session, input = aiDraftInputSnapshot(), inputSeq = W.draftInputSeq;
+        await W.connectionPromise;
+        if (!W.open || W.session !== session || W.draftInputSeq !== inputSeq
+            || aiDraftInputSnapshot() !== input || W.busy.draft) return;
+    }
+    if (['loading', 'missing', 'error'].includes(W.connectionState)) return aiRender();
     const task = (W.task || '').trim();
     if (!task) {
         W.draftMsg = 'Опишите, что должен делать сюжет.';
@@ -1880,6 +1923,7 @@ function aiSettingsClose() {
     W.setTimer = null;
     if (typeof apDialogReset === 'function') apDialogReset();
     closeModal();
+    if (W.open) void aiConnectionCheck();
 }
 
 const aiSetAlive = () => !!$('aiSet') && !!$('modal')?.classList.contains('on');
@@ -1894,6 +1938,7 @@ async function aiSetLoad() {
         if (!current()) return;
         W.set = data;
         W.setErr = '';
+        aiConnectionApply(data);
     } catch (e) {
         if (!current()) return;
         W.set = null;
