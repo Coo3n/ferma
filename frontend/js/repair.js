@@ -205,6 +205,7 @@ function repairBuildStep(built, oldStep, cropName) {
         param: (oldStep && oldStep.param) || null,
         note: built.note || '',
     };
+    if (oldStep?.uid) out.uid = oldStep.uid;
     if (built.texts && built.texts.length) out.texts = built.texts.slice();
     if (built.point) out.point = built.point.slice();
     if (cropName) out.crop = cropName;
@@ -256,6 +257,7 @@ function repairSaveBody(recipe, key, fallbackWidth) {
         body.screen_width = recipe.screen_width || fallbackWidth || null;
     }
     if (recipe.revision) body.expected_revision = recipe.revision;
+    if (recipe.situations) body.situations = recipe.situations;
     return body;
 }
 
@@ -351,6 +353,7 @@ function repairMessage(text, retry) {
         '<span class="sp"></span>'
         + (retry ? '<button class="sm primary" id="rpRetry">Повторить</button>' : '')
         + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(RP.opts) : '')
+        + (typeof situationEntry === 'function' ? situationEntry(RP.opts) : '')
         + (RP.opts.scenarioKey ? `<button id="rpEdit">${esc(t('repair.open_editor'))}</button>` : '')
         + '<button class="sm" id="rpClose">Закрыть</button>',
         retry ? 'rpRetry' : 'rpClose')) return;
@@ -460,6 +463,7 @@ function repairPicker() {
         <p class="rp-status" id="rpStatus" role="status"></p>`,
         '<span class="sp"></span>'
         + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(o) : '')
+        + (typeof situationEntry === 'function' ? situationEntry(o) : '')
         + '<button class="sm" id="rpCancel">Отмена</button>'
         + `<button class="primary" id="rpSave">${hold ? 'Сохранить и повторить' : 'Сохранить шаг'}</button>`, 'rpStage')) return;
     $('rpCancel').onclick = closeModal;

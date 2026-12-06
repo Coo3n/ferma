@@ -10,6 +10,7 @@ import ast
 import json
 import math
 import re
+import uuid
 
 from .. import phrases
 
@@ -45,7 +46,7 @@ ARGS = {
     "proxy": ((), ("account", "off")),
     "screenshot": ((), ("name",)),
     "expect": (("name",), ()),
-    "branch": (("name",), ("timeout",)),
+    "branch": (("name",), ("timeout", "on_unknown", "strict")),
     # Повтор по кругу: следующие `span` шагов — тело цикла. Сколько — `times`
     # раз или `minutes` минут (ровно одно из двух); между кругами пауза
     # pause_min…pause_max секунд; watch — сторож (ctx.on_track) на каждом круге.
@@ -117,7 +118,7 @@ BUDGET_LIMIT_MAX = 10000
 NUMERIC = {"x", "y", "x1", "y1", "x2", "y2", "duration", "seconds", "seconds_max", "timeout",
            "span", "times", "minutes", "pause_min", "pause_max", "percent", "tries", "gb",
            "limit"}
-BOOLEAN = {"clear", "watch", "negate", "install", "off"}
+BOOLEAN = {"clear", "watch", "negate", "install", "off", "strict"}
 
 # Потолки повтора: сутки и десять тысяч кругов — дальше это уже не сценарий,
 # а забытый на ночь цикл, который держит телефон.
@@ -602,6 +603,8 @@ def _args(kind: str, raw) -> dict:
                 # nan/inf кодоген написал бы голым именем — NameError на прогоне
                 raise StepError(f"аргумент «{name}» шага {kind} должен быть конечным числом")
         elif name in BOOLEAN:
+            if name == 'strict' and type(value) is not bool:
+                raise StepError('strict: ожидается логическое значение.')
             value = bool(value)
         else:
             value = str(value)
@@ -659,6 +662,11 @@ def normalize_step(raw) -> dict:
         # Необязательный шаг: неудача не роняет сценарий; retries — сколько
         # раз повторить до сдачи. Только у FLEXIBLE, иначе ключи None.
     }
+    if raw.get('uid'):
+        value = raw['uid']
+        if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,96}', value):
+            raise StepError('uid: недопустимый идентификатор шага')
+        step['uid'] = value
     # Ключи появляются только когда заданы: рецепты и тесты без них не меняются.
     if _flag(kind, raw.get("optional")):
         step["optional"] = True
@@ -718,6 +726,11 @@ def normalize_step(raw) -> dict:
         _check_finish(step["args"])
     elif kind == "call":
         _check_call(step["args"])
+    elif kind == 'branch':
+        if 'on_unknown' in step['args'] and step['args']['on_unknown'] not in ('ask', 'continue', 'fail'):
+            raise StepError('Незнакомый экран: спросить, продолжить или остановить.')
+        if 'strict' in step['args'] and type(step['args']['strict']) is not bool:
+            raise StepError('strict: ожидается логическое значение.')
     if step["args"].get("account"):
         step["param"] = None   # аккаунт и параметр — два источника одного значения
     return step
@@ -942,12 +955,20 @@ def check_blocks(steps: list) -> None:
 check_loops = check_blocks   # прежнее имя: повторы были первыми блоками
 
 
-def normalize_steps(raw) -> list:
+def normalize_steps(raw, *, assign_uids=False) -> list:
     if raw is None:
         return []
     if not isinstance(raw, list):
         raise StepError("шаги должны быть списком")
     steps = [normalize_step(item) for item in raw]
+    seen = set()
+    for step in steps:
+        if assign_uids and not step.get('uid'):
+            step['uid'] = uuid.uuid4().hex
+        if step.get('uid'):
+            if step['uid'] in seen:
+                raise StepError('Два шага имеют одинаковый uid: копия должна получить новый идентификатор.')
+            seen.add(step['uid'])
     check_blocks(steps)
     return steps
 

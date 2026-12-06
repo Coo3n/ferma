@@ -84,6 +84,10 @@ def _branch(step: dict) -> list:
         хвост.append(f"timeout={_num(таймаут)}")
     if not step.get("report", True):
         хвост.append("report=False")
+    if 'on_unknown' in args:
+        хвост.append(f'on_unknown={literal(args["on_unknown"])}')
+    if args.get('strict') or 'on_unknown' in args:
+        хвост.append('strict=True')
 
     out = [f"{BRANCH_VAR} = ctx.which_screen({{"]
     for arm in arms:

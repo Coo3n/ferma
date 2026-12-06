@@ -70,7 +70,8 @@ function syncDeviceHeldBar() {
     const job = heldJobHere();
     /* Уже показываем, как быть на этом экране, — второй раз ту же кнопку не
        предлагаем: после «Сохранить» запуск продолжится сам. */
-    const учим = job && window.REC && REC.teach && REC.teach.resume === job.id;
+    const учим = job && window.REC && ((REC.teach && REC.teach.resume === job.id)
+        || (window.SITUATION?.session && SITUATION.session.job_id === job.id));
     /* Зовётся с каждым опросом задач: innerHTML заново грузил миниатюру
        снимка в полосе, и она мигала пустой рамкой раз в 2 с. */
     setHTML(box, job && !учим ? decisionBar(job, {onDevice: true}) : '');
@@ -249,11 +250,15 @@ async function act(payload) {
     /* То же для цели блока «пока не найдёшь» / «если на экране» — и без записи. */
     if (window.REC && REC.blockPick != null && window.recBlockPickTap && await recBlockPickTap(payload)) return;
     try {
-        const result = await (syncRoute(payload) || actSend(S.active, payload));
+        const teaching = window.situationActionRoute ? situationActionRoute(serial, payload) : null;
+        const result = await (teaching || syncRoute(payload) || actSend(serial, payload));
         /* Единственная точка перехвата: через act() идут не только жесты,
            но и launch/stop/url со вкладки «Устройство». */
         if (recording && window.REC && REC.on && S.active === serial
-            && REC.steps === recording.steps && REC.edit === recording.edit) recNote(payload);
+            && REC.steps === recording.steps && REC.edit === recording.edit) {
+            if (!result?.situation_recorded) recNote(payload);
+            if (teaching && window.situationRemember) { situationRemember(); situationPanel(); }
+        }
         return result;
     } catch (e) {
         toast(e.message, 'bad');

@@ -18,6 +18,8 @@ def freeze_draft(recipe, source_scenario=None):
     meta = steps.normalize_meta(recipe.get('meta'))
     params = steps.normalize_params(recipe.get('params'))
     items = steps.normalize_steps(recipe.get('steps'))
+    from ..situations import normalize_rules
+    rules = normalize_rules(recipe['situations'], items) if 'situations' in recipe else None
     steps.check_params(params, items)
     if not items:
         raise steps.StepError('Добавьте хотя бы один шаг для проверки.')
@@ -43,7 +45,7 @@ def freeze_draft(recipe, source_scenario=None):
             (directory / name).write_bytes(data)
         if width:
             (directory / 'meta.json').write_text(json.dumps({'screen_width': width}), encoding='utf-8')
-        (directory / save.RECIPE).write_bytes(save._recipe_bytes(meta, params, items, width, line_map, digest))
+        (directory / save.RECIPE).write_bytes(save._recipe_bytes(meta, params, items, width, line_map, digest, rules))
         sc = scenarios.Scenario(key, meta['name'], meta.get('description', ''), params,
                                 str(path), path.stat().st_mtime, recorded=True, sha256=digest)
         frozen = execution.freeze(sc)

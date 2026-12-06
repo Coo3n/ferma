@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/fleet.css">
     <link rel="stylesheet" href="css/screen.css">
     <link rel="stylesheet" href="css/recorder.css">
+    <link rel="stylesheet" href="css/situations.css">
     <link rel="stylesheet" href="css/work.css">
     <link rel="stylesheet" href="css/jobs.css">
     <link rel="stylesheet" href="css/bulk.css">
@@ -470,6 +471,7 @@
                     <div id="deviceHeldBar"></div>
                     <div class="warn" id="recBanner" hidden></div>
                     <div class="runbar" id="recRun" hidden></div>
+                    <div class="situation-teaching" id="situationTeaching" hidden aria-live="polite"></div>
                 </div>
 
                 <div class="sch" id="recScheme" hidden>
@@ -510,7 +512,7 @@
                 <div class="scroll" id="recSteps"></div>
                     <button class="sm rec-add-step" onclick="recLibOpen()" title="Добавить шаг вручную" data-t-title="device.dobavit_shag_vruchnuyu"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="device.dobavit_shag">Добавить шаг</span></button>
                     <details class="sch-foot rec-side" id="recSide" ontoggle="if(this.open)recSchemeSideLoad()">
-                        <summary><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Всплывающие окна</b><small>Научить ферму закрывать знакомые окна</small></span></summary>
+                        <summary><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span><b data-t="situations.known">Знакомые ситуации</b><small data-t="situations.panel_hint">Окна, поиск элементов и незнакомые экраны</small></span></summary>
                         <div class="sch-side-wrap"></div>
                     </details>
             </div>
@@ -795,6 +797,7 @@
             <div class="scroll pad-box sc-detail">
                 <div class="box" id="scParams"></div>
                 <div class="box" id="scSteps" hidden></div>
+                <div class="box" id="scSituations" hidden></div>
                 <div class="box" id="scPopups" hidden></div>
             </div>
         </div>
@@ -1079,6 +1082,7 @@
 <script src="js/repair-rollout.js"></script>
 <script src="js/stepfail.js"></script>
 <script src="js/steptools.js"></script>
+<script src="js/situations.js"></script>
 <script src="js/show-once.js"></script>
 <script src="js/blocks.js"></script>
 <script src="js/addstep.js"></script>

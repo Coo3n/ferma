@@ -777,6 +777,7 @@ function recSelBlock(kind) {
 function recBlockUnwrap(id) {
     const head = recFind(id);
     if (!head) return;
+    if (!recCanDelete([head])) return;
     REC.steps.forEach(s => { if (s.parent === id) s.parent = head.parent ?? null; });
     REC.steps = REC.steps.filter(s => s.id !== id);
     if (REC.open === id) REC.open = null;

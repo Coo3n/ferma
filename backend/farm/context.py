@@ -64,13 +64,14 @@ ESCAPE_RECHECK = 0.3    # сек на пересверку, выбрались �
 # Решения, которые человек принимает над остановленной задачей. Живут здесь, а
 # не в runner: их обязаны знать все три стороны — шаг, который спрашивает,
 # очередь, которая ждёт ответа, и API, которое ответ принимает.
+HOLD_HANDLED = "situation_handled"  # private teaching receipt; never a public decision
 HOLD_RETRY = "retry"    # экран поправлен руками, попробуй шаг ещё раз
 HOLD_SKIP = "skip"      # шаг не критичный, иди дальше без него
 HOLD_DROP = "drop"      # роняй задачу, как было бы без остановки
 HOLD_GO = "go"          # только для «вслепую»: продолжить как есть
 HOLD_DECISIONS = (HOLD_RETRY, HOLD_SKIP, HOLD_DROP, HOLD_GO)
 
-HOLD_WORDS = {HOLD_RETRY: "повторить шаг", HOLD_SKIP: "пропустить шаг",
+HOLD_WORDS = {HOLD_HANDLED: "показанная ветка выполнена", HOLD_RETRY: "повторить шаг", HOLD_SKIP: "пропустить шаг",
               HOLD_DROP: "уронить задачу", HOLD_GO: "продолжить как есть"}
 
 
@@ -507,7 +508,7 @@ class DeviceContext(OperationsMixin):
         # иначе она проспала бы отмену до конца ожидания. Поэтому здесь
         # проверяем заново: «разбудили» и «ответили» это не одно и то же.
         self.check_cancel()
-        if решение not in HOLD_DECISIONS:
+        if решение not in HOLD_DECISIONS and not (kind == "branch_unknown" and решение == HOLD_HANDLED):
             self.log(f"непонятное решение «{решение}» — роняю задачу")
             return HOLD_DROP
         self.log(f"решение человека: {HOLD_WORDS[решение]}")
@@ -739,7 +740,9 @@ class DeviceContext(OperationsMixin):
             el = self.find(timeout=timeout, **selector)
             if el is None and scroll:
                 el = self._scroll_to(**selector)
-            if el is None and self._rescue():
+            for _situation_attempt in range(10):
+                if el is not None or not self._rescue():
+                    break
                 el = self.find(timeout=5, **selector)
                 if el is None and scroll:
                     el = self._scroll_to(**selector)
@@ -798,7 +801,9 @@ class DeviceContext(OperationsMixin):
             if el is not None:
                 self._click_el(el)
                 return True
-        if self._rescue():
+        for _situation_attempt in range(10):
+            if not self._rescue():
+                break
             for sel in selectors:
                 el = self.find(timeout=1.5, **sel)
                 if el is not None:
@@ -865,7 +870,9 @@ class DeviceContext(OperationsMixin):
                 return node
 
             node = self._seek(look, scroll, что)
-            if node is None and self._rescue():
+            for _situation_attempt in range(10):
+                if node is not None or not self._rescue():
+                    break
                 node, why[0] = self.find_scoped(selectors, within, near, 5)
             if node is not None:
                 self._tap_node(node)
@@ -929,7 +936,9 @@ class DeviceContext(OperationsMixin):
             self.check_cancel()
             self._settle()
             el = self._seek(look, scroll, что)
-            if el is None and self._rescue():
+            for _situation_attempt in range(10):
+                if el is not None or not self._rescue():
+                    break
                 el = look(False)
             if el is not None:
                 self._click_el(el)
@@ -1005,7 +1014,9 @@ class DeviceContext(OperationsMixin):
             self.check_cancel()
             self._settle()
             el = self.find(timeout=timeout, **selector)
-            if el is None and self._rescue():
+            for _situation_attempt in range(10):
+                if el is not None or not self._rescue():
+                    break
                 el = self.find(timeout=5, **selector)
             if el is not None:
                 break
@@ -1100,7 +1111,9 @@ class DeviceContext(OperationsMixin):
             имя = (text[0] if text else sel_name((sel or [{}])[0])) if (text or sel) else "цель"
             hit = self._seek(look, scroll_until,
                              seek_what(str(имя), место.get("within"), место.get("near")))
-            if hit is None and self._rescue():
+            for _situation_attempt in range(10):
+                if hit is not None or not self._rescue():
+                    break
                 why.clear()
                 hit = resolve.resolve(self, sel=sel, text=text, img=img, at=at,
                                       timeout=5, why=why, blind=вслепую, **место)
@@ -1334,8 +1347,11 @@ class DeviceContext(OperationsMixin):
             self.check_cancel()
             if self._wait_features(features, timeout):
                 return
-            if self._rescue() and self._wait_features(features, 5):
-                return
+            for _situation_attempt in range(10):
+                if not self._rescue():
+                    break
+                if self._wait_features(features, 5):
+                    return
             # Стражи знают только объявленные преграды. Незаявленную пробуем
             # закрыть вслепую — это дешевле, чем падение всего прогона.
             if self.escape(lambda: self._wait_features(features, ESCAPE_RECHECK)):
@@ -1357,7 +1373,8 @@ class DeviceContext(OperationsMixin):
             self.fail(беда)
 
     def which_screen(self, варианты: dict, timeout: float = 10,
-                     default: str = "", report: bool = True) -> str:
+                     default: str = "", report: bool = True, on_unknown: str | None = None,
+                     strict: bool = False) -> str:
         """Куда мы попали: имя первой совпавшей ветки или `default`.
 
         Развилка, а не проверка. `expect_screen` отвечает на «я обязан быть
@@ -1382,20 +1399,69 @@ class DeviceContext(OperationsMixin):
             # timeout=0 — один быстрый круг по признакам ветки: ждать здесь
             # должен внешний цикл, иначе первая ветка съела бы весь таймаут и
             # до остальных дело дошло бы только после него.
+            found = []
             for имя, features in варианты.items():
                 self.check_cancel()
                 if self._wait_features(list(features or []), 0):
-                    self.log(f"развилка: ветка «{имя}»")
-                    return имя
+                    found.append(имя)
+                    if not strict:
+                        self.log(f"развилка: ветка «{имя}»")
+                        return имя
+            if len(found) == 1:
+                return found[0]
+            if len(found) > 1:
+                message = "Развилке подходят несколько экранов. Требуется выбрать решение."
+                decision = self._stuck(message, kind="branch_unknown")
+                if decision == HOLD_HANDLED:
+                    return default
+                if decision == HOLD_RETRY:
+                    continue
+                self.fail(message, failure_kind="situation_blocked")
             if time.time() >= end:
                 break
-        # Перехватчик поверх экрана скрывает все ветки разом, поэтому стражам
-        # дают ход до того, как признать развилку незнакомой.
-        if self._rescue():
+        # A learned unknown branch already executes its child. Do not dispatch it twice.
+        from .situation_runtime import SituationRetry
+        try:
+            if self._situation_probe("branch_unknown"):
+                return default
+        except SituationRetry:
+            return self.which_screen(варианты, timeout, default, report, on_unknown, strict)
+        # Preserve legacy guards only when no new rule matched.
+        previous_event = getattr(self, "_situation_rescue_event", "step_missing")
+        self._situation_rescue_event = "screen_obstacle"
+        try:
+            rescued = self._rescue()
+        finally:
+            self._situation_rescue_event = previous_event
+        if rescued:
+            found = []
             for имя, features in варианты.items():
                 if self._wait_features(list(features or []), 0):
-                    self.log(f"развилка: ветка «{имя}» (после стражей)")
-                    return имя
+                    found.append(имя)
+                    if not strict:
+                        self.log(f"развилка: ветка «{имя}» (после стражей)")
+                        return имя
+            if len(found) == 1:
+                return found[0]
+            if len(found) > 1:
+                message = "Развилке подходят несколько экранов после обхода. Требуется выбрать решение."
+                decision = self._stuck(message, kind="branch_unknown")
+                if decision == HOLD_HANDLED:
+                    return default
+                if decision == HOLD_RETRY:
+                    return self.which_screen(варианты, timeout, default, report, on_unknown, strict)
+                self.fail(message, failure_kind="situation_blocked")
+        if on_unknown not in (None, "ask", "continue", "fail"):
+            raise ValueError("неизвестное действие развилки")
+        if on_unknown == "fail":
+            self.fail("Развилка не узнала экран.", failure_kind="situation_blocked")
+        if on_unknown == "ask":
+            decision = self._stuck("Развилка не узнала экран. Покажите, что делать.", kind="branch_unknown")
+            if decision == HOLD_HANDLED:
+                return default
+            if decision == HOLD_RETRY:
+                return self.which_screen(варианты, timeout, default, report, on_unknown, strict)
+            self.fail("Развилка не узнала экран.", failure_kind="situation_blocked")
         self.log(f"развилка: ни одна из ветвей не совпала "
                  f"({', '.join(варианты)}) — иду дальше как «{default}»")
         if report:
@@ -1527,6 +1593,7 @@ class DeviceContext(OperationsMixin):
         observer = getattr(self, "_compatibility_package", None)
         if observer is not None:
             observer(package)
+        self._situation_app = package
         self.log(f"запуск {package}")
         control.launch_app(self.serial, package, activity, stop_first=stop_first)
         if wait:
@@ -2003,6 +2070,11 @@ class DeviceContext(OperationsMixin):
                 if time.time() >= end:
                     break
             беда = f"не дождался: «{что}» не {глагол} за {timeout:g} с"
+            for _situation_attempt in range(10):
+                if not self._situation_probe("step_missing") and not self._situation_probe("screen_obstacle"):
+                    break
+                if self._wait_features(features, 0.5) != gone:
+                    return
             if on_fail == "skip":
                 self.log(f"{беда} — иду дальше")
                 return
@@ -2085,6 +2157,11 @@ class DeviceContext(OperationsMixin):
             if self._wait_features(features, 1):
                 return
             беда = f"не нашёл «{что}» за {tries} кругов"
+            for _situation_attempt in range(10):
+                if not self._situation_probe("step_missing") and not self._situation_probe("screen_obstacle"):
+                    break
+                if self._wait_features(features, 0.5):
+                    return
             if on_fail == "skip":
                 self.log(f"{беда} — иду дальше")
                 return
@@ -2255,6 +2332,15 @@ class DeviceContext(OperationsMixin):
                       f"{(sc.error or '').splitlines()[-1] if sc.error else 'нет модуля'}")
 
         self.log(f"→ блок «{key}»")
+        old_situation = (getattr(self, "_situation_owner", self.scenario_key),
+                         getattr(self, "_situation_step_uid", ""),
+                         getattr(self, "_situation_leaf", None),
+                         getattr(self, "_situation_step_index", -1),
+                         getattr(self, "_situation_generation", 0))
+        self._situation_owner = key
+        self._situation_step_uid = ""
+        self._situation_leaf = sc
+        self._situation_step_index = -1
         снаружи = self.params
         outer_assets = self.scenario_assets
         self.scenario_assets = Path(sc.path).with_name(Path(sc.path).stem + "_assets")
@@ -2263,7 +2349,14 @@ class DeviceContext(OperationsMixin):
         self._optional_depth = 0      # обязательные шаги блока не «необязательные» по наследству
         try:
             self.params = scenarios.resolve_params(sc, params)
-            sc.module.run(self)
+            from .devices.runner import verified_line_map
+            from .stepflow import StepTracer
+            line_map = verified_line_map(sc)
+            if line_map:
+                with StepTracer(sc.module.run.__code__, line_map, lambda i: self._situation_enter(sc, i)):
+                    sc.module.run(self)
+            else:
+                sc.module.run(self)
         except BudgetReached:
             raise                     # потолок останавливает весь прогон, не блок
         except Finished as e:
@@ -2275,13 +2368,52 @@ class DeviceContext(OperationsMixin):
             raise StepFailed(f"блок «{key}»: {e}") from e
         finally:
             self._stack.pop()
+            (self._situation_owner, self._situation_step_uid, self._situation_leaf,
+             self._situation_step_index, self._situation_generation) = old_situation
             self.params = снаружи
             self.scenario_assets = outer_assets
             self._optional_depth = глубина
         self.log(f"← блок «{key}» готов")
 
+    def _situation_enter(self, scenario, index):
+        from .devices.runner import _recipe_for
+        recipe = _recipe_for(scenario)
+        self._situation_owner = getattr(scenario, "key", self.scenario_key)
+        self._situation_leaf = scenario
+        self._situation_step_index = index
+        steps = recipe.get("steps") or []
+        self._situation_step_uid = steps[index].get("uid", "") if 0 <= index < len(steps) else ""
+        self._situation_generation = getattr(self, "_situation_generation", 0) + 1
+        self._situation_probe("screen_obstacle")
+
+    def _situation_probe(self, event):
+        from .situation_runtime import SituationRuntime, SituationBlocked, SituationRetry
+        runtime = getattr(self, "_situation_runtime", None)
+        if runtime is None:
+            runtime = self._situation_runtime = SituationRuntime(self)
+        try:
+            return runtime.recover(event)
+        except SituationBlocked as error:
+            decision = self._stuck(str(error), kind="branch_unknown" if event == "branch_unknown" else "situation")
+            if decision == HOLD_HANDLED and event == "branch_unknown":
+                return True
+            if decision == HOLD_RETRY:
+                if event == "branch_unknown":
+                    raise SituationRetry() from None
+                return True
+            raise
+
     def _rescue(self) -> bool:
-        """Шаг промахнулся — дать стражам закрыть перехватчик. True, если был толк."""
+        """One shared rule mechanism first; legacy guards only on no match."""
+        runtime = getattr(self, "_situation_runtime", None)
+        if runtime is not None and runtime.active:
+            return False
+        event = getattr(self, "_situation_rescue_event", "step_missing")
+        probe = getattr(self, "_situation_probe", None)
+        if probe is not None and probe(event):
+            return True
+        if probe is not None and event != "screen_obstacle" and probe("screen_obstacle"):
+            return True
         enabled = getattr(self, "_guards_enabled_override", None)
         if enabled is False:
             return False
@@ -2367,6 +2499,8 @@ class DeviceContext(OperationsMixin):
                 except (Cancelled, AccountScreenCheckFailed):
                     raise
                 except Exception as e:  # noqa: BLE001
+                    if getattr(e, "failure_kind", "") == "situation_blocked":
+                        raise
                     last = e
                     if i < total:
                         self.log(f"{what}: попытка {i}/{total} не удалась ({e}), повторяю")

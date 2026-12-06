@@ -30,7 +30,7 @@ from .. import accounts, config, control, deviations as dv, obstacle, scenarios,
 from .. import compatibility_environment, expected_outcome
 from ..explain import explain
 from ..context import (BudgetReached, Cancelled, Finished, DeviceContext, HOLD_DECISIONS, HOLD_DROP, HOLD_GO, HOLD_SKIP,
-                       HOLD_RETRY, HOLD_WORDS, StepFailed, normalize_target)
+                       HOLD_RETRY, HOLD_HANDLED, HOLD_WORDS, StepFailed, normalize_target)
 from ..recorder import codegen as recorder_codegen, save as recorder_save, steps as recorder_steps
 from .registry import registry
 
@@ -539,7 +539,7 @@ def step_index_from_exc(exc: BaseException, scenario_path, line_map: dict) -> in
 
 def _recipe_for(sc) -> dict:
     frozen = getattr(sc, "execution_recipe", None)
-    return frozen if frozen is not None else (recorder_save.load_recipe(sc.key) or {})
+    return frozen if frozen is not None else (recorder_save.load_recipe(getattr(sc, "key", "")) or {})
 
 
 def verified_line_map(sc) -> dict:
@@ -655,6 +655,7 @@ def _hold(job: Job, что: str, miss: str = "", sc=None, kind: str = "",
     job.target_patch = None
     job._decided.clear()
     job.held_reason = что
+    job._situation_hold_miss = miss
     job.held_hint = ""
     job.held_at = time.time()
     # Строка ожидания — до флипа: decide пишет «человек решил» сразу после HELD,
@@ -677,12 +678,18 @@ def _hold(job: Job, что: str, miss: str = "", sc=None, kind: str = "",
                 job.add_line(f"подсказка нейросети не запустилась: {e}")
 
     job._decided.wait(timeout=config.HOLD_TIMEOUT)
+    # Cancellation may wake the job while a shown gesture is still in flight.
+    # Keep the phone reserved until that exact ordered action/capture completes.
+    teaching_idle = getattr(job, "_situation_idle", None)
+    if teaching_idle is not None:
+        teaching_idle.wait()
     # Чтение решения и возврат статуса — под замком decide: иначе ответ,
     # пришедший между таймаутом и флипом, получил бы ok=True от UI, а задача
     # всё равно упала бы, оставив висеть _decided и патч. После этого блока
     # статус уже не HELD, и опоздавший decide честно получит False.
     with runner._lock:
         приехали = job._decided.is_set()
+        job._situation_lease = ""
         решение = job.decision or отказ
         if not приехали:
             job.add_line(f"никто не пришёл за {config.HOLD_TIMEOUT:.0f} с — "
@@ -1063,6 +1070,11 @@ def _execute(job: Job) -> None:
             ctx._guards_enabled_override = guards_enabled
         ctx.operation_note = job.operations.append
         ctx._execution_scenarios = getattr(sc, "execution_scenarios", None)
+        ctx._situation_leaf = sc
+        ctx._situation_owner = job.scenario_key
+        job._situation_context = ctx
+        job.situation_events = []
+        ctx.situation_note = job.situation_events.append
         ctx.check_cancel()  # Validate accepted accounts before any device operation.
         compatibility_environment.capture_run_environment(job)
         ctx._compatibility_package = lambda package: compatibility_environment.capture_run_environment(job, package)
@@ -1090,8 +1102,10 @@ def _execute(job: Job) -> None:
             if job._package_service is not None:
                 job._package_service.before_scenario(job)
             if line_map:
-                with stepflow.StepTracer(module.run.__code__, line_map,
-                                         lambda i: _open_step(job, i, labels)):
+                def open_traced_step(index):
+                    _open_step(job, index, labels)
+                    ctx._situation_enter(sc, index)
+                with stepflow.StepTracer(module.run.__code__, line_map, open_traced_step):
                     module.run(ctx)
             else:
                 module.run(ctx)
@@ -1622,6 +1636,8 @@ class Runner:
         if job is None:
             return False
         with self._lock:  # двойной клик: второй ответ не должен затирать первый
+            if getattr(job, "_situation_lease", ""):
+                return False  # Only the owning teaching receipt can resume this episode.
             if job.status != HELD or job._decided.is_set():
                 return False
             # A delayed answer belongs to the waiting episode the UI displayed.
@@ -1638,6 +1654,24 @@ class Runner:
             job.add_line(f"человек решил: {HOLD_WORDS[decision]}")
             job._decided.set()
         return True
+
+    def teaching_continue(self, job_id, expected_held_at, *, handled_branch=False, teaching_token=None):
+        with self._lock:
+            job = self.jobs.get(job_id)
+            if (job is None or not teaching_token or getattr(job, "_situation_lease", "") != teaching_token
+                    or job.status != HELD or job.held_at != expected_held_at or job._decided.is_set()
+                    or job._cancel.is_set() or not job._situation_idle.is_set()):
+                return False
+            if handled_branch and job.held_kind != "branch_unknown":
+                return False
+            decision = HOLD_HANDLED if handled_branch else HOLD_RETRY
+            job._situation_lease = ""
+            job.decision = decision
+            job.operator_actions.append({"step_index": job.step_index, "decision": decision,
+                                         "target_changed": False, "at": time.time()})
+            job.add_line("показанное решение проверено — продолжаю без повторного показа")
+            job._decided.set()
+            return True
 
     def held(self) -> int:
         """Сколько устройств сейчас держат экран в ожидании человека."""

@@ -54,3 +54,6 @@ __all__ = ["router"]
 
 from . import journey
 router.include_router(journey.router)
+
+from . import situations
+router.include_router(situations.router)

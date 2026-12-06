@@ -952,7 +952,9 @@ function heldChoiceHtml(job, opts) {
     const decide = код => `decideJob('${esc(job.id)}','${код}'${stamp})`;
     const решения = jobDecisions(job.held_kind);
     /* Одна главная кнопка — по тому, что вообще возможно (см. выше). */
-    const главное = lost && job.held_obstacle ? {onclick: `teachDetour('${esc(job.id)}','${esc(job.held_obstacle)}'${stamp})`,
+    const главное = window.situationTeach && Number.isFinite(job.held_at) && !blind
+        ? {onclick: `situationTeach('${esc(job.id)}',${job.held_at})`, icon: 'crosshair', label: t('situations.show_actions'), code: 'teach'}
+        : lost && job.held_obstacle ? {onclick: `teachDetour('${esc(job.id)}','${esc(job.held_obstacle)}'${stamp})`,
         icon: 'crosshair', label: t('held.pokazat_kak'), code: 'teach'}
         : lost && o.open ? {onclick: o.open, icon: 'phone', label: t('held.otkryt_telefon'), code: 'open'}
         : lost ? {onclick: decide('retry'), icon: 'check', label: t('held.popravil'), code: 'retry'}
@@ -965,7 +967,8 @@ function heldChoiceHtml(job, opts) {
         .map(([код, подпись, зачем]) => `<button type="button" title="${esc(зачем)}" onclick="${decide(код)}">${esc(подпись)}</button>`);
     /* Окно-помеха: научить ферму закрывать его — прямо отсюда, на экране
        этого телефона (он сейчас держит это окно). */
-    if (job.serial && window.popNew) меню.push(`<button type="button" onclick="popNew('', '${esc(job.serial)}')">${recIcon('layers')}${esc(t('held.meshaet_okno'))}</button>`);
+    if (o.repair && главное.code === 'teach') меню.push(`<button type="button" onclick="${o.repair}">${recIcon('crosshair')}${esc(t('held.ukazat'))}</button>`);
+    if (job.serial && window.popNew) меню.push(`<button type="button" onclick="${window.situationTeach && Number.isFinite(job.held_at) ? `situationTeach('${esc(job.id)}',${job.held_at})` : `popNew('', '${esc(job.serial)}')`}">${recIcon('layers')}${esc(t('held.meshaet_okno'))}</button>`);
     const разделитель = '<hr class="held-menu-separator" aria-hidden="true">';
     if (меню.length) меню.unshift('<p class="menu-heading">Продолжение запуска</p>');
     if (o.extra?.length) меню.push(разделитель + '<p class="menu-heading">Перейти и организовать</p>');

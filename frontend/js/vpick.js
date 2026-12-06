@@ -95,7 +95,7 @@ async function vpOpen(opts) {
     if (!$('modal').classList.contains('on')) openModal();
     let dump;
     try {
-        dump = await api(`/api/devices/${encodeURIComponent(serial)}/inspect`);
+        dump = opts.snapshot || await api(`/api/devices/${encodeURIComponent(serial)}/inspect`);
     } catch (e) {
         if (token !== VP.token || !$('modal').classList.contains('on') || $('mBody').firstElementChild !== pending) return;
         $('mBody').innerHTML = `<p class="vp-err">${esc(t('how.ekran_ne_prishel', {error: e.message}))}</p>`;

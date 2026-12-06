@@ -248,6 +248,10 @@ function popSideHtml(карта, package_) {
 /* ------------------------------------------------------- страница сценария */
 
 async function popScenarioLoad(key) {
+    if (window.situationRulesLoad && $('scSituations')) {
+        $('scSituations').hidden = false;
+        situationRulesLoad(key, '', 'scSituations');
+    }
     const box = $('scPopups');
     if (!box || S.scenario !== key) return;
     if (POP.scenKey !== key) POP.scenEpoch++;
@@ -265,6 +269,7 @@ async function popScenarioLoad(key) {
     if (!current()) return;
     POP.rules = info.rules || [];
     POP.lastPkg = (info.packages || [])[0] || '';
+    if (window.situationRulesLoad && $('scSituations')) situationRulesLoad(key, POP.lastPkg, 'scSituations');
     box.hidden = !POP.rules.length;
     if (box.hidden) {
         setHTML(box, '');
@@ -416,8 +421,9 @@ async function popTeachGap(i) {
           <p class="vp-h">${esc(t('pop.kak_nauchit'))}</p>
           <button type="button" class="pop-way" onclick="closeModal();popNew('${esc(o.package || '')}', ${job ? `'${esc(job.serial)}'` : 'undefined'})">
             ${recIcon('crosshair')}<span><b>${esc(t('pop.way_knopka_t'))}</b><small>${esc(t('pop.way_knopka'))}</small></span></button>
-          <button type="button" class="pop-way" onclick="closeModal();teachDetour('${esc(o.job)}', '${esc(o.file || '')}')">
-            ${recIcon('record')}<span><b>${esc(t('pop.way_kliki_t'))}</b><small>${esc(t('pop.way_kliki'))}</small></span></button>
+          <button type="button" class="pop-way" onclick="closeModal();${job?.status === 'held' && Number.isFinite(job.held_at) && window.situationTeach
+              ? `situationTeach('${esc(o.job)}',${job.held_at})` : `teachDetour('${esc(o.job)}', '${esc(o.file || '')}')`}">
+            ${recIcon('record')}<span><b>${esc(job?.status === 'held' && window.situationTeach ? t('situations.show_actions') : t('pop.way_kliki_t'))}</b><small>${esc(t('pop.way_kliki'))}</small></span></button>
           <button type="button" class="pop-way quiet" onclick="popIgnoreGap(${esc(JSON.stringify({job: o.job, file: o.file || ''}))})">
             ${recIcon('check')}<span><b>${esc(t('pop.way_ne_pomeha_t'))}</b><small>${esc(t('pop.way_ne_pomeha'))}</small></span></button>
         </div>

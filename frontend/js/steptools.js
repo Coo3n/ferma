@@ -39,14 +39,15 @@ function stClone(step) {
 }
 
 function stSnap() {
-    return {steps: REC.steps.map(stClone), params: JSON.parse(JSON.stringify(REC.params || {}))};
+    return {steps: REC.steps.map(stClone), params: JSON.parse(JSON.stringify(REC.params || {})),
+        situations: JSON.parse(JSON.stringify(REC.situations || []))};
 }
 
 function stSig(snap) {
     return JSON.stringify([snap.steps.map(step => {
         const {shot, crop, ...rest} = step;
         return [rest, !!crop];
-    }), snap.params]);
+    }), snap.params, snap.situations || []]);
 }
 
 stHist.lastSig = stSig(stHist.last);
@@ -84,6 +85,7 @@ function stApply(snap) {
     try {
         REC.steps = snap.steps.map(stClone);
         REC.params = JSON.parse(JSON.stringify(snap.params));
+        REC.situations = JSON.parse(JSON.stringify(snap.situations || []));
         REC.open = null;
         REC.sel.clear();
         stHist.last = stSnap();
@@ -352,6 +354,7 @@ for (const name of ['recSubmit', 'recModeOff', 'recTeachSubmit']) {
    конструкторе оставался прежний сценарий. Черновик правки лежит под ключом
    сценария и не теряется. */
 function recNew(command) {
+    if (REC.situationSession || REC.situationRuleEdit) return toast(t('situations.finish_current'), 'bad');
     if (command !== undefined) REC.command = !!command;
     if (!S.active || !(S.devices.find(d => d.serial === S.active) || {}).online) {
         return pickPhone('На каком телефоне записывать?', serial => {
@@ -364,6 +367,7 @@ function recNew(command) {
         REC.teach = null;
         REC.steps = [];
         REC.params = {};
+        REC.situations = [];
         REC.open = null;
         REC.baseWidth = null;
         REC.base = null;
@@ -446,6 +450,7 @@ window.recCode = function (step, index) {
 function stCopyOf(step) {
     const copy = stClone(step);
     copy.id = REC.nextId++;
+    copy.uid = recStepUid();
     if (copy.pos) copy.pos = [copy.pos[0] + 24, copy.pos[1] + 24];
     copy.cropName = null;
     return copy;
@@ -624,6 +629,7 @@ function recSelDup() {
 }
 
 function recSelDelete() {
+    if (!recCanDelete(REC.steps.filter(step => REC.sel.has(step.id)))) return;
     const count = REC.sel.size;
     REC.steps = REC.steps.filter(step => !REC.sel.has(step.id));
     REC.sel.clear();

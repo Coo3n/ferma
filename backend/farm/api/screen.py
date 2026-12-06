@@ -232,6 +232,13 @@ def _lane(serial: str) -> ThreadPoolExecutor:
         return lane
 
 
+def _without_teaching_lease(handler, serial, payload):
+    from ..situation_teaching import has_active_session
+    if has_active_session(serial):
+        raise ActionRejected("На этом телефоне начат показ. Используйте открытый сеанс обучения.")
+    return handler(serial, payload)
+
+
 def _run_background(handler, serial, payload):
     try:
         handler(serial, payload)
@@ -248,6 +255,9 @@ INPUT_BLOCKED_TEXT = ("Телефон не принимает нажатия. В
 @router.post("/{serial}/action")
 def action(serial: str, response: Response, payload: dict = Body(...)):
     t0 = time.perf_counter()
+    from ..situation_teaching import has_active_session
+    if has_active_session(serial):
+        raise HTTPException(409, "На этом телефоне идёт показ. Выполняйте действия в открытом сеансе обучения.")
     _require_online(serial)
     handler = ACTIONS.get(payload.get("type"))
     if handler is None:
@@ -256,11 +266,11 @@ def action(serial: str, response: Response, payload: dict = Body(...)):
         # Долгий жест подтверждаем сразу: человек уже видит результат на
         # экране, а ждать конца 0,8-секундного нажатия незачем.
         if payload.get("type") in BACKGROUND_TYPES and float(payload.get("duration", 0.25)) >= BACKGROUND_MIN_SECONDS:
-            _lane(serial).submit(_run_background, handler, serial, payload)
+            _lane(serial).submit(_run_background, lambda serial, p: _without_teaching_lease(handler, serial, p), serial, payload)
             streaming.note_action(serial)
             response.headers["Server-Timing"] = f"act;dur={(time.perf_counter() - t0) * 1000:.1f}"
             return {"ok": True, "queued": True}
-        result = _lane(serial).submit(handler, serial, payload).result()
+        result = _lane(serial).submit(_without_teaching_lease, handler, serial, payload).result()
     except KeyError as e:
         raise HTTPException(400, f"не хватает поля {e}")
     except (ValueError, TypeError) as e:

@@ -48,7 +48,8 @@ class NotRecorded(Conflict, SaveError):
 # Замок на ПРОЦЕСС: предполагается один воркер uvicorn (несколько процессов
 # эту защиту не разделят). На Windows os.replace может упасть PermissionError,
 # если файл открыт другой программой — это тот же OSError и уходит в откат.
-_lock = threading.Lock()
+_lock = threading.RLock()
+_SITUATIONS_UNSET = object()
 
 
 def target_path(key) -> Path:
@@ -226,8 +227,9 @@ def _width(raw) -> int | None:
     return value
 
 
-def _recipe_bytes(meta, params, steps, screen_width, line_map, code_sha256) -> bytes:
-    return json.dumps({
+def _recipe_bytes(meta, params, steps, screen_width, line_map, code_sha256,
+                  situations=None) -> bytes:
+    value = {
         "meta": meta,
         "params": params,
         "steps": steps,
@@ -237,7 +239,10 @@ def _recipe_bytes(meta, params, steps, screen_width, line_map, code_sha256) -> b
         "line_map": line_map or {},
         # sha256 байтов .py; см. load_code_sha256
         "code_sha256": code_sha256,
-    }, ensure_ascii=False, indent=1).encode("utf-8")
+    }
+    if situations is not None:
+        value['situations'] = situations
+    return json.dumps(value, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 def _tmp(path: Path) -> Path:
@@ -307,7 +312,8 @@ def execution_revision(path: Path) -> str:
 
 def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
          assets: dict | None = None, screen_width: int | None = None,
-         expected_revision: str | None = None) -> Path:
+         expected_revision: str | None = None, situations=_SITUATIONS_UNSET,
+         assign_uids: bool = False) -> Path:
     """Записать сценарий, не оставляя половинчатого состояния.
 
     Порядок: 1) ВСЁ проверяем (шаги, ключ, кропы, компиляция кода) — до
@@ -321,6 +327,9 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
     """
     if not steps:
         raise SaveError("нет ни одного шага")
+    if assign_uids:
+        from .steps import normalize_steps
+        steps = normalize_steps(steps, assign_uids=True)
     path = target_path(key)
     screen_width = _width(screen_width)
     decoded = _decode_assets(assets)
@@ -337,6 +346,37 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
         raise SaveError("текст содержит недопустимые символы (одиночные суррогаты)")
 
     with _lock:
+        from ..situations import normalize_rules, SituationError
+        previous = load_recipe(key)
+        if previous is None and recipe_path(key).exists():
+            raise SaveError('Рецепт не удалось прочитать. Исходный файл сохранён; восстановите его перед записью.')
+        previous = previous or {}
+        rules = previous.get('situations') if situations is _SITUATIONS_UNSET else situations
+        if rules is not None:
+            try:
+                rules = normalize_rules(rules, steps, owner=key)
+                if any(rule['scope'] != 'scenario' for rule in rules):
+                    raise SituationError('В рецепте хранятся только решения этого сюжета.')
+                for rule in rules:
+                    missing = {s['param'] for s in rule['steps'] if s.get('param')} - params.keys() - rule['bindings'].keys()
+                    if missing:
+                        raise SituationError('Нет параметров решения: ' + ', '.join(sorted(missing)))
+                referenced = {step['crop'] for rule in rules for step in rule['steps'] if step.get('crop')}
+                for rule in rules:
+                    for name, data in _decode_assets(rule.get('assets')).items():
+                        if name in referenced and name not in decoded:
+                            decoded[name] = data
+                for name in referenced - decoded.keys():
+                    try:
+                        decoded[name] = (assets_dir(key) / name).read_bytes()
+                    except FileNotFoundError:
+                        raise SituationError(f'Нет картинки «{name}» для сохранённого решения.') from None
+                if referenced and not screen_width:
+                    screen_width = _width(previous.get('screen_width'))
+                if len(decoded) > MAX_ASSETS:
+                    raise SituationError('Слишком много картинок: удалите неиспользуемое решение перед сохранением.')
+            except ValueError as exc:
+                raise SaveError(str(exc)) from exc
         if expected_revision is not None:
             if not path.is_file() or execution_revision(path) != expected_revision:
                 raise Conflict("Сценарий изменился. Откройте его заново перед исправлением.")
@@ -358,7 +398,7 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
         plan.append((path, code_bytes))
         plan.append((recipe_file, _recipe_bytes(
             meta, params, steps, screen_width, line_map,
-            hashlib.sha256(code_bytes).hexdigest())))
+            hashlib.sha256(code_bytes).hexdigest(), rules)))
 
         stale = [p for p in directory.glob("*.png")
                  if ASSET_RE.match(p.name) and p.name not in decoded]

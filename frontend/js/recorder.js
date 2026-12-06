@@ -67,6 +67,7 @@ window.REC = {
     on: false,
     baseWidth: null,    // ширина устройства записи при правке — см. recPayload()
     steps: [],
+    situations: [],
     params: {},
     open: null,
     hover: null,
@@ -94,6 +95,11 @@ window.REC = {
 };
 
 const REC = window.REC;
+
+function recStepUid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '');
+    return Array.from({length: 32}, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
 
 /* ------------------------------------------------------------------ режимы */
 
@@ -132,19 +138,19 @@ function recStepControlsSync() {
     disableWithReason($('btnRecSave'), empty, 'Сначала запишите хотя бы один шаг');
     const save = $('btnRecSave'), localCheck = $('btnRecRun'), transferCheck = $('btnShowOnce');
     // Start/stop and adding steps are the useful actions before a recording exists.
-    if (save) save.hidden = empty || REC.on;
-    if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach || !!REC.runOpen;
-    if (transferCheck) transferCheck.hidden = empty || REC.on || !!REC.teach
+    if (save) save.hidden = empty || REC.on || !!REC.situationSession;
+    if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach || !!REC.runOpen || !!REC.situationSession || !!REC.situationRuleEdit;
+    if (transferCheck) transferCheck.hidden = empty || REC.on || !!REC.teach || !!REC.situationSession || !!REC.situationRuleEdit
         || typeof showOnceSource !== 'function' || !showOnceSource(REC.steps);
     const start = $('btnRecStart');
-    if (start) start.classList[empty ? 'add' : 'remove']('primary');
+    if (start) start.classList[empty && !REC.situationSession ? 'add' : 'remove']('primary');
     if (save) save.classList[REC.on ? 'remove' : 'add']('primary');
     setText($('recStartLbl'), empty ? t('device.zapis') : t('device.prodolzhit_zapis'));
 }
 
 function recSync() {
     const title = $('recTitle');
-    if (title) setText(title, REC.teach ? 'Обучение автозакрытию'
+    if (title) setText(title, REC.situationSession ? t('situations.show_actions') : REC.situationRuleEdit ? t('situations.edit_rule') : REC.teach ? 'Обучение автозакрытию'
         : REC.edit ? REC.edit.meta.name || REC.edit.key
         : REC.command ? 'Новая команда' : 'Новый сценарий');
     if (title) title.title = title.textContent;
@@ -181,7 +187,7 @@ function recSync() {
     const save = $('btnRecSave');
     if (save) {
         setText(save.querySelector('span'),
-            REC.teach ? 'Сохранить автозакрытие'
+            REC.situationRuleEdit ? t('situations.save_rule') : REC.teach ? 'Сохранить автозакрытие'
                 : REC.edit ? 'Сохранить изменения' : 'Сохранить сценарий');
     }
     /* Выход из режима — один и тот же жест «ничего не сохранять», поэтому и
@@ -197,6 +203,7 @@ function recSync() {
     /* Клики по экрану разрешены только на время записи — см. canInteract(). */
     if (window.syncInteractive) syncInteractive();
     if (window.pultSync) pultSync();
+    if (window.situationPanel) situationPanel();
 }
 
 /* tone 'info' — сообщение о режиме («правим сценарий»), не предупреждение:
@@ -219,6 +226,11 @@ function recBanner(message, tone) {
 /* ------------------------------------------------------------------ запись */
 
 async function recStart() {
+    if (REC.situationSession && window.SITUATION) {
+        if (SITUATION.phase === 'saved') return;
+        if (SITUATION.pendingAction) return situationError(new Error(t('situations.action_wait')));
+        SITUATION.phase = 'recording';
+    }
     if (!S.active) {
         toast('сначала выберите телефон', 'bad');
         return;
@@ -519,6 +531,7 @@ function recInsertDepth() {
 }
 
 function recPush(step) {
+    step.uid ||= recStepUid();
     // Keep actual recording provenance through draft restore; never use the target phone.
     if (REC.on && !REC.teach && S.active) step.recordedSerial = S.active;
     step.id = REC.nextId++;
@@ -1210,7 +1223,7 @@ async function recBranchHere() {
     REC.branchN = (REC.branchN || 0) + 1;
     const step = recPush({
         kind: 'branch',
-        args: {name: 'развилка ' + REC.branchN},
+        args: {name: 'развилка ' + REC.branchN, on_unknown: 'ask', strict: true},
         arms: [ветка],
         report: true,
         shot: REC.dump.screenshot,
@@ -1281,6 +1294,14 @@ function recBranchReport(id, on) {
     recSave();
 }
 
+function recBranchPolicy(id, value) {
+    const step = recFind(id);
+    if (!step || step.kind !== 'branch') return;
+    step.args.on_unknown = ['ask', 'continue', 'fail'].includes(value) ? value : 'ask';
+    step.args.strict = true;
+    recSave();
+}
+
 /* Блоки — обычные сценарии. Свой же сценарий в список не попадает: вызвать
    себя из себя нельзя, ctx.run это прямо запрещает. */
 function recBranchBlocks(выбран) {
@@ -1335,7 +1356,12 @@ function recBranchEditor(step) {
     <input type="checkbox" ${step.report === false ? '' : 'checked'}
            style="accent-color:var(--accent)"
            onchange="recBranchReport(${step.id}, this.checked)">
-    жаловаться, если ни одна ветка не совпала</label></div>`;
+    жаловаться, если ни одна ветка не совпала</label></div>
+  <div class="rec-recovery-row"><label for="branchUnknown${step.id}">${esc(t('situations.unknown_screen'))}</label>
+    <select id="branchUnknown${step.id}" onchange="recBranchPolicy(${step.id},this.value)">
+      ${[['ask', t('situations.ask')], ['continue', t('situations.keep_going')], ['fail', t('situations.stop_error')]].map(([value, label]) =>
+        `<option value="${value}" ${(step.args.on_unknown || 'continue') === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+    </select></div>`;
 }
 
 /* --------------------------------------------------------------- схема */
@@ -2202,7 +2228,8 @@ async function recSchemeSideLoad() {
     }
     if (!current()) return;
     /* Зовётся после каждого шага записи — тот же список не пересобираем. */
-    setHTML(side, popSideHtml(карта, пакет));
+    setHTML(side, (window.situationRulesLoad ? '<div id="recSituations"></div>' : '') + popSideHtml(карта, пакет));
+    if (window.situationRulesLoad) situationRulesLoad(REC.edit?.key || '', пакет, 'recSituations');
     if (focusedAction && document.activeElement === document.body && !$('modal').classList.contains('on')) {
         [...side.querySelectorAll('button')].find(button => button.getAttribute('onclick') === focusedAction)?.focus();
     }
@@ -2222,6 +2249,8 @@ function recGuessPackage() {
    забрать следующая задача. Человек показывает только действие: как выйти.
    Поэтому здесь мы берём слепок из задачи, а шаги пишем заново, вживую. */
 async function teachDetour(jobId, file, heldAt) {
+    if (window.situationTeach && Number.isFinite(heldAt)
+        && (S.jobs || []).some(j => j.id === jobId && j.status === 'held' && j.held_at === heldAt)) return situationTeach(jobId, heldAt);
     // Capture the waiting episode before loading the snapshot or teaching.
     const held = (S.jobs || []).find(j => j.id === jobId && j.status === 'held'
         && Number.isFinite(heldAt) && j.held_at === heldAt
@@ -2277,7 +2306,7 @@ async function teachDetour(jobId, file, heldAt) {
 function recStash() {
     if (REC.on) recPause();
     REC.stash = {
-        steps: REC.steps, params: REC.params, nextId: REC.nextId, open: REC.open, edit: REC.edit,
+        steps: REC.steps, params: REC.params, situations: REC.situations, nextId: REC.nextId, open: REC.open, edit: REC.edit,
         command: REC.command, baseWidth: REC.baseWidth, base: REC.base, savedSig: REC.savedSig,
         banner: REC.bannerMsg || '', builder: REC.builder,
     };
@@ -2289,10 +2318,11 @@ function recUnstash() {
     if (!st) {
         REC.steps = [];
         REC.params = {};
+        REC.situations = [];
         REC.open = null;
         return false;
     }
-    Object.assign(REC, {steps: st.steps, params: st.params, nextId: st.nextId, open: st.open, edit: st.edit,
+    Object.assign(REC, {steps: st.steps, params: st.params, situations: st.situations || [], nextId: st.nextId, open: st.open, edit: st.edit,
         command: st.command, baseWidth: st.baseWidth, base: st.base, savedSig: st.savedSig});
     recBanner(st.banner);
     if (window.stHistReset) stHistReset();   // ⌘Z не должен вернуть шаги обучения
@@ -3072,6 +3102,8 @@ function recCode(step, index) {
         const хвост = [];
         if (a.timeout != null) хвост.push(`timeout=${recNum(a.timeout)}`);
         if (step.report === false) хвост.push('report=False');
+        if (a.on_unknown != null) хвост.push(`on_unknown=${JSON.stringify(a.on_unknown)}`);
+        if (a.strict || a.on_unknown != null) хвост.push('strict=True');
         const ветви = (step.arms || []).map(arm =>
             `    ${JSON.stringify(arm.name)}: [`
             + (arm.any || []).map(args => `dict(${args})`).join(', ') + '],').join('\n');
@@ -3824,7 +3856,17 @@ function recToggle(id) {
 
 /* Без «Вы уверены?»: подтверждение на каждое удаление приучает жать «Да»
    не читая. Ошибку чинит «Вернуть» в тосте — та же отмена, что Ctrl+Z. */
+function recCanDelete(steps) {
+    const uids = new Set(steps.map(step => step.uid).filter(Boolean));
+    if ((REC.situations || []).some(rule => rule.step_uid && uids.has(rule.step_uid))) {
+        toast(t('situations.bound_step'), 'bad');
+        return false;
+    }
+    return true;
+}
+
 function recDelete(id) {
+    if (!recCanDelete(REC.steps.filter(step => step.id === id))) return;
     const index = REC.steps.findIndex(step => step.id === id);
     REC.steps = REC.steps.filter(step => step.id !== id);
     recPrune();
@@ -4093,6 +4135,8 @@ function recSave() {
     /* Шаги обучения — не черновик сценария: он отложен (REC.stash) и не
        должен затираться шагами обхода окна. */
     if (REC.teach) return;
+    if (REC.situationSession) { if (window.situationRemember) situationRemember(); return; }
+    if (REC.situationRuleEdit) return;
     const light = REC.steps.map(step => Object.assign({}, step, {
         shot: null,
         crop: null,
@@ -4100,7 +4144,7 @@ function recSave() {
     }));
     try {
         localStorage.setItem(recDraftKey(), JSON.stringify(
-            {steps: light, params: REC.params, nextId: REC.nextId, command: !!REC.command,
+            {steps: light, params: REC.params, situations: REC.situations || [], nextId: REC.nextId, command: !!REC.command,
                 edited: !!REC.edit, savedAt: Date.now()}));
         REC_DRAFT_SNOOZED.delete(recDraftKey());   // новая работа — новый вопрос
     } catch (e) {
@@ -4156,6 +4200,7 @@ function recDraftOffer(storageKey, title, onRestore) {
         closeModal();
         REC.steps = draft.steps;
         REC.params = draft.params || {};
+        REC.situations = draft.situations || [];
         if (typeof draft.command === 'boolean') REC.command = draft.command;
         REC.nextId = draft.nextId || (REC.steps.length + 1);
         onRestore();
@@ -4390,6 +4435,7 @@ function recPayload(meta, expected) {
     const assets = {};
     const steps = REC.steps.map((step, index) => {
         const out = {
+            uid: step.uid || (step.uid = recStepUid()),
             kind: step.kind,
             args: step.args,
             selector: step.selector
@@ -4428,6 +4474,7 @@ function recPayload(meta, expected) {
     });
 
     const body = {meta: meta, params: REC.params, steps: recExpectedSteps(steps, expected, meta)};
+    if (REC.situations?.length) body.situations = REC.situations;
     if (Object.keys(assets).length) {
         body.assets = assets;
         /* При правке масштаб считается от устройства ЗАПИСИ: кропы приехали с
@@ -4486,6 +4533,7 @@ function recSlug(name) {
 }
 
 function recSaveForm() {
+    if (REC.situationSession || REC.situationRuleEdit) return situationReview();
     if (REC.teach) return recTeachForm();   // учим обходить, а не пишем сценарий
     if (!REC.steps.length) {
         toast('ещё нет ни одного шага', 'bad');
@@ -4753,6 +4801,7 @@ async function recSubmit(overwrite) {
 /* Выйти из режима, ничего не сохранив. Без этого режим был ловушкой:
    попал в него — и единственный выход перезагрузить страницу. */
 function recModeOff(confirmed) {
+    if (REC.situationSession || REC.situationRuleEdit) return situationCancel();
     const учили = !!REC.teach;
     const грязно = window.stCurSig && stCurSig() !== REC.savedSig;
     if (!confirmed && (грязно || учили && REC.steps.length)) {
@@ -4801,6 +4850,7 @@ function recModeOff(confirmed) {
    сборка. Поэтому конструктор сохраняет рядом рецепт (шаги в том виде, в
    каком их прислал браузер), и правка открывает именно его. */
 async function editScenario(key) {
+    if (REC.situationSession || REC.situationRuleEdit) return toast(t('situations.finish_current'), 'bad');
     const request = ++REC.editRequest;
     const serial = S.active, view = S.view, editor = REC.edit;
     const current = () => request === REC.editRequest && S.active === serial
@@ -4824,6 +4874,7 @@ async function editScenario(key) {
     REC.teach = null;
     REC.nextId = 1;
     REC.params = рецепт.params || {};
+    REC.situations = рецепт.situations || [];
     REC.steps = (рецепт.steps || []).map(шаг => recAdopt(шаг, рецепт.assets || {}));
     recBlocksFromSpan();
     REC.open = null;
@@ -4852,6 +4903,7 @@ function recRecipeName(рецепт) {
 function recAdopt(шаг, assets) {
     const out = {
         id: REC.nextId++,
+        uid: шаг.uid || recStepUid(),
         kind: шаг.kind,
         args: Object.assign({}, шаг.args || {}),
         selector: шаг.selector

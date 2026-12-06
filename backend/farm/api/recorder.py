@@ -80,6 +80,9 @@ def _parse(payload: dict):
         meta = schema.normalize_meta(payload.get("meta"))
         params = schema.normalize_params(payload.get("params"))
         items = schema.normalize_steps(payload.get("steps"))
+        if 'situations' in payload:
+            from ..situations import normalize_rules
+            normalize_rules(payload['situations'], items, owner=payload.get('key') or '')
         schema.check_params(params, items)
         if meta.get('resume'):
             from ..resume import contract, ResumeError
@@ -87,7 +90,7 @@ def _parse(payload: dict):
                 contract({'meta': meta, 'params': params, 'steps': items})
             except ResumeError as exc:
                 raise schema.StepError(str(exc)) from None
-    except schema.StepError as e:
+    except ValueError as e:
         raise HTTPException(400, str(e))
     return meta, params, items
 
@@ -126,7 +129,9 @@ def save_scenario(payload: dict = Body(...)):
                           bool(payload.get("overwrite")),
                           assets=payload.get("assets"),
                           screen_width=payload.get("screen_width"),
-                          expected_revision=payload.get("expected_revision"))
+                          expected_revision=payload.get("expected_revision"),
+                          situations=payload['situations'] if 'situations' in payload else saver._SITUATIONS_UNSET,
+                          assign_uids=True)
     except saver.Conflict as e:
         raise HTTPException(409, str(e))
     except saver.SaveIOError as e:

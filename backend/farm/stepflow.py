@@ -40,11 +40,13 @@ class StepTracer:
         return None
 
     def __enter__(self):
+        # A called scenario owns a nested tracer; returning must resume its parent.
+        self._previous_trace = sys.gettrace()
         sys.settrace(self._global)
         return self
 
     def __exit__(self, *exc):
-        sys.settrace(None)
+        sys.settrace(self._previous_trace)
         return False
 
 

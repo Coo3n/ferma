@@ -148,6 +148,8 @@ def test_recNoteTap_builds_same_step_as_before():
     assert len(got) == 1
     step = got[0]
     assert step.pop("id") >= 1
+    uid = step.pop("uid")
+    assert len(uid) == 32 and all(c in "0123456789abcdef" for c in uid)
     assert step == {
         "kind": "click", "args": {},
         "selector": {"call": "click", "args": 'text="Ок"'},

@@ -15,9 +15,66 @@ import threading
 import weakref
 from contextlib import nullcontext
 from pathlib import Path
+from copy import deepcopy
+from dataclasses import dataclass
 
 from . import config, scenarios
 from .recorder import save
+
+_SITUATIONS_FILE = '_situations_applications.json'
+
+
+@dataclass(frozen=True)
+class _RuleSnapshot:
+    """Immutable bytes: receipt changes do not change executable behavior."""
+    data: bytes
+
+    def is_file(self):
+        return True
+
+    def is_dir(self):
+        return False
+
+    def read_bytes(self):
+        return self.data
+
+
+def _recipe_rules(source, key):
+    from .situations import normalize_rules
+    recipe = source.with_name(source.stem + '_assets') / save.RECIPE
+    if not recipe.is_file():
+        return []
+    data = json.loads(recipe.read_text('utf-8'))
+    return normalize_rules(data.get('situations', []), data.get('steps'), owner=key)
+
+
+def _rule_blocks(rules):
+    from .recorder import codegen
+    from .situation_store import _validate_calls
+    keys = set()
+    for rule in rules:
+        if not rule.get('enabled', True):
+            continue
+        _validate_calls(rule['steps'])
+        source = codegen.render({'name': rule['name'], 'watch_popups': False, 'human': False}, {}, rule['steps'])
+        found, dynamic = _blocks(source.encode('utf-8'))
+        if dynamic:
+            raise ValueError('Решение должно вызывать явно выбранный записанный сюжет.')
+        keys.update(found)
+    return keys
+
+
+def _append_rule_assets(plan, rules, seen):
+    for rule in rules:
+        if not rule.get('assets') or rule['revision'] in seen:
+            continue
+        seen.add(rule['revision'])
+        directory = Path('_situation_assets') / rule['revision']
+        for name, data in save._decode_assets(rule['assets']).items():
+            plan.append((_RuleSnapshot(data), directory / name, False))
+        if rule.get('screen_width'):
+            data = json.dumps({'screen_width': rule['screen_width']}, sort_keys=True).encode('utf-8')
+            plan.append((_RuleSnapshot(data), directory / 'meta.json', False))
 
 
 def _blocks(raw: bytes) -> tuple[set[str], bool]:
@@ -66,7 +123,16 @@ def _digest_files(files, cache=None):
 def _bundle_plan(sc):
     """Shared copy/read plan; callers hold save._lock. Never imports code."""
     plan, copied = [], {}
+    rule_assets = set()
     pending = [(sc.key, Path(sc.path))]
+    from .situation_store import read_application_rules
+    app_rules = read_application_rules()
+    if app_rules:
+        snapshot = json.dumps({'rules': app_rules}, ensure_ascii=False,
+                              sort_keys=True, separators=(',', ':')).encode('utf-8')
+        plan.append((_RuleSnapshot(snapshot), Path(_SITUATIONS_FILE), False))
+        _append_rule_assets(plan, app_rules, rule_assets)
+        pending.extend((key, Path(config.SCENARIOS_DIR) / (key + '.py')) for key in _rule_blocks(app_rules))
     while pending:
         key, source = pending.pop()
         if key in copied:
@@ -89,6 +155,9 @@ def _bundle_plan(sc):
             keys, dynamic = set(), False
         if dynamic:
             keys.update(p.stem for p in Path(config.SCENARIOS_DIR).glob('*.py'))
+        local_rules = _recipe_rules(source, key)
+        keys.update(_rule_blocks(local_rules))
+        _append_rule_assets(plan, local_rules, rule_assets)
         for child in keys - copied.keys():
             if child in ('', '.', '..') or Path(child).name != child or '\\' in child:
                 raise ValueError(f'недопустимое имя блока: {child}')
@@ -136,6 +205,12 @@ class _Catalog:
         self.revisions = {key: save.execution_revision(path) for key, path in paths.items()}
         self.prefix = "farm_execution_" + hashlib.sha256(temporary.name.encode()).hexdigest()[:20]
         self.directory = Path(temporary.name)
+        from .situations import normalize_rules
+        app_file = self.directory / _SITUATIONS_FILE
+        apps = normalize_rules(json.loads(app_file.read_text('utf-8'))['rules']) if app_file.is_file() else []
+        self.situation_rules = {key: _recipe_rules(path, key) + deepcopy(apps) for key, path in paths.items()}
+        self.situation_assets = {rule['revision']: self.directory / '_situation_assets' / rule['revision']
+                                 for rules in self.situation_rules.values() for rule in rules if rule.get('assets')}
         namespace = types.ModuleType(self.prefix)
         namespace.__path__ = [temporary.name]
         namespace.__package__ = self.prefix
@@ -250,6 +325,7 @@ def freeze(sc):
                     shutil.copytree(source, target, dirs_exist_ok=True,
                                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.git') if ignored else None)
                 else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(source.read_bytes())
             copied = {key: Path(temporary.name) / path.name for key, path in sources.items()}
         if hashlib.sha256(copied[sc.key].read_bytes()).hexdigest() != sc.sha256:
