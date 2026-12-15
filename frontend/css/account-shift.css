@@ -1,0 +1,59 @@
+#view-accounts #accountsActions { gap:var(--s2); }
+.sheet.wide.shift-sheet { width:min(970px,96vw); max-width:96vw; max-height:94dvh; }
+.shift-sheet .mbody { padding:var(--s3) var(--s5); min-height:0; }
+.shift-sheet .macts { align-items:center; flex-wrap:wrap; gap:var(--s2); }
+.shift-sheet .macts #shiftRefresh { margin-right:auto; }
+.shift { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s3); container:shift / inline-size; }
+.shift-nav { display:grid; grid-template-columns:minmax(160px,.65fr) minmax(0,1fr); gap:var(--s2); }
+.shift-nav :is(input,select) { width:100%; min-width:0; }
+#shiftStats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2); }
+#shiftStats button { display:flex; flex-direction:column; height:auto; align-items:flex-start; gap:var(--s1); padding:var(--s3); font-size:var(--fs-2); line-height:1.26; background:var(--well); border-radius:var(--r2); white-space:normal; text-align:left; }
+#shiftStats strong { font-size:var(--fs-5); font-variant-numeric:tabular-nums; color:var(--text); }
+#shiftStats [data-kind=issues] strong { color:var(--warn); }
+#shiftStats button[aria-pressed=true] { border-color:var(--accent-line); color:var(--accent-hi); background:var(--accent-dim); }
+#shiftStats button:hover:not(:disabled),#shiftRows .shift-record:hover { background:var(--panel3); }
+#shiftRows { max-height:clamp(190px,42dvh,520px); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+#shiftRows .shift-record { width:100%; display:grid; grid-template-columns:auto minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.2fr) auto; gap:var(--s3); text-align:left; justify-content:stretch; align-items:center; padding:var(--s3); border:0; height:auto; line-height:1.37; color:var(--text); font-weight:400; overflow-wrap:anywhere; white-space:normal; }
+#shiftRows button+button { border-top:1px solid var(--line); }
+#shiftRows b { font-weight:600; }
+#shiftRows small { display:block; margin-top:var(--s1); }
+#shiftRows :is(small,.shift-work,.shift-why), #shiftInfo,#shiftNote { font-size:var(--fs-2); color:var(--text2); line-height:1.4; }
+#shiftRows .shift-why[data-attention=true] { color:var(--warn); }
+#shiftRows .ic:last-child { color:var(--dim); }
+#shiftInfo { min-height:1.4em; }
+#shiftNote { border-top:1px solid var(--line); padding-top:var(--s3); }
+@container shift (max-width:620px){
+    .shift-nav { grid-template-columns:1fr; }
+    #shiftFind { grid-column:1/-1; }
+    #shiftStats { gap:var(--s1); grid-template-columns:repeat(3,minmax(0,1fr)); }
+    #shiftStats button { padding:var(--s2); font-size:var(--fs-1); }
+    #shiftRows .shift-record { grid-template-columns:auto minmax(0,1fr) auto; gap:var(--s1) var(--s2); padding-inline:var(--s2); }
+    #shiftRows .shift-work,#shiftRows .shift-why { grid-column:2; }
+    #shiftRows .ic:last-child { grid-column:3; grid-row:1; }
+}
+@media(max-width:680px){
+    #shiftOpen span {display:none}
+    #view-accounts #accountsActions {gap:var(--s1)}
+    #view-accounts #shiftOpen {padding-inline:var(--s2)}
+    .shift-sheet :is(.mbody,.macts) {padding-inline:var(--s3)}
+    .shift-sheet .macts button {flex-grow:1;white-space:normal}
+}
+
+/* When the farm is empty, the normal filters and list have no purpose. */
+.shift.is-empty :is(.shift-nav,.zone-fields,#shiftStats,#shiftNote,#shiftInfo) { display:none; }
+.shift.is-empty:is(#shiftPanel,#zonePanel) #shiftRows { min-height:0; height:auto; max-height:none; }
+.shift-first { display:grid; justify-items:center; gap:var(--s2); text-align:center; padding:var(--s5) var(--s2); }
+.shift-first .ic { width:32px; height:32px; color:var(--accent-hi); }
+.shift-first span { color:var(--text2); max-width:48ch; font-size:var(--fs-2); line-height:1.45; }
+
+/* Keep the query and filters stationary when the list goes from hundreds of rows to none. */
+.shift-sheet .mbody:has(> #shiftPanel) { display:flex; }
+#shiftPanel { display:flex;flex-direction:column;min-width:0;flex:1 1 auto; }
+#shiftPanel > :not(#shiftRows) {flex:none;}
+#shiftPanel #shiftRows {
+    height:clamp(150px,40dvh,480px);min-height:min(100px,20dvh);overscroll-behavior-y:auto;
+}
+#shiftPanel #shiftRows > p:only-child {
+    min-height:100%;margin:0;display:grid;place-items:center;text-align:center;
+    padding:var(--s3);color:var(--text2);border-radius:var(--r2);background:var(--well);
+}

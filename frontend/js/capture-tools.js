@@ -156,7 +156,7 @@ function captureOpen(recording=null, initial='photo') {
     modalSheet('wide','capture-sheet');
     openModal();
     const modal=$('modal'), video=$('capPlayer'), screen=$('capScreen'), go=$('capApply');
-    let scan, generation=0, working=false, target, samples=[], example=false;
+    let scan, movieLength=0, generation=0, working=false, target, samples=[], example=false;
     const alive=()=>modal.classList.contains('on') && root.isConnected;
     const watch=new MutationObserver(()=>{
         if (alive()) return;
@@ -400,6 +400,7 @@ function captureOpen(recording=null, initial='photo') {
     }
     $('capReviewed').onchange=()=>{reviewStatus();sync();};
     function resetMovie(){
+        movieLength=0;
         $('capPartial').hidden=true;
         $('capReviewed').checked=false;
         generation++;
@@ -429,9 +430,9 @@ function captureOpen(recording=null, initial='photo') {
         working=true;
         sync();
         info(t('capture.choosing',{n:0}));
-        $('capLong').hidden=video.duration<=24;
+        $('capLong').hidden=movieLength<=24;
         try{
-            const data=await videoScan(url,scan.signal,n=>{if(owns())info(t('capture.choosing',{n}));});
+            const data=await videoScan(url,scan.signal,n=>{if(owns())info(t('capture.choosing',{n}));},movieLength);
             if(!owns())return;
             samples=data.frames;
             marks=data.events;
@@ -499,29 +500,20 @@ function captureOpen(recording=null, initial='photo') {
         }catch(e){if(owns()){info(t('capture.none'));error(e.message);}}
         finally{if(owns()){working=false;renderMarks();}}
     };
-    function loadMovie(file,isExample=false){
+    function loadMovie(file,isExample=false,seconds=0){
         if(!file)return;
         resetMovie();
         example=isExample;
+        movieLength=seconds;
         url=URL.createObjectURL(file);
         video.src=url;
     }
     $('capReplace').onclick=resetMovie;
     $('capFile').onclick=()=>$('capMovie').click();
     $('capMovie').onchange=e=>{loadMovie(e.target.files[0]);e.target.value='';};
-    async function readLatest(){
-        if(!recent||!state()||PULT.latestVideo!==recent)return error(t('capture.record_unavailable'));
-        const seq=++generation;
-        try{
-            const response=await fetch(recent.url,{cache:'no-store',redirect:'error'});
-            if(!response.ok)throw Error();
-            if(Number(response.headers.get('Content-Length'))>120*1024*1024){
-                if(alive()&&seq===generation)error(t('capture.size'));
-                return;
-            }
-            const file=await response.blob();
-            if(alive()&&state()&&seq===generation)loadMovie(file);
-        }catch(e){if(alive()&&seq===generation)error(t('capture.record_unavailable'));}
+    function readLatest(){
+        if(!recent?.file || !state() || PULT.latestVideo!==recent)return error(t('capture.record_unavailable'));
+        loadMovie(recent.file,false,recent.duration);
     }
     if(demo||recent) $('capDemo').onchange=async e=>{
         const key=e.target.value;
@@ -540,12 +532,13 @@ function captureOpen(recording=null, initial='photo') {
     const seek=$('capSeek');
     function clock(){
         seek.value=video.currentTime;
-        $('capTime').textContent=time(video.currentTime)+' / '+time(video.duration);
+        $('capTime').textContent=time(video.currentTime)+' / '+time(movieLength);
     }
     video.onloadedmetadata=()=>{
         if(!alive())return;
-        if(!Number.isFinite(video.duration)||!video.duration) return error('Не удалось определить длину записи.');
-        seek.max=video.duration;
+        if(Number.isFinite(video.duration)&&video.duration>0)movieLength=video.duration;
+        if(!movieLength) return error('Не удалось определить длину записи.');
+        seek.max=movieLength;
         clock();
         $('capFiles').hidden=true;
         $('capTimeline').hidden=false;

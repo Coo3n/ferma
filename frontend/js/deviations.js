@@ -439,7 +439,7 @@ function dvnMeta(item, waiting, phones, step) {
     if (item.scenario_name && !waiting) bits.push(esc(item.scenario_name + step));
     if (devices.length) bits.push(`<span title="${esc(devices.join(', '))}">${esc(devices.length <= 2 ? devices.join(', ') : phones)}</span>`);
     if (item.hits > 1) bits.push(esc(`повторов: ${item.hits}`));
-    if (!waiting) bits.push(`<span class="dvn-age" data-at="${esc(item.last_at)}"></span>`);
+    if (!waiting && Number.isFinite(item.last_at) && item.last_at > 0) bits.push(`<span class="dvn-age" data-at="${esc(item.last_at)}"></span>`);
     return bits.length ? `<span class="dvn-meta">${bits.join('<i aria-hidden="true">·</i>')}</span>` : '';
 }
 

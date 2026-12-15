@@ -97,14 +97,14 @@ function fdPage(delta){
     fdRender(view);
     const button=$(delta>0?'fdNext':'fdPrev');
     (button?.disabled?$(delta>0?'fdPrev':'fdNext'):button)?.focus({preventScroll:true});
-    fdShowResults();
+    fdShowResults(true);
 }
-function fdShowResults(){
+function fdShowResults(pageChanged=false){
     const body=$('mBody'),tools=$('fdTools');
     if(!tools)return;
     // Keep the search and first matches together, even on a short screen.
     const top=$('fdOverview').getBoundingClientRect().bottom-body.getBoundingClientRect().top;
-    if(body.scrollTop>0 || top>body.clientHeight-230)body.scrollTop+=top;
+    if(pageChanged || body.scrollTop>0 || top>body.clientHeight-320)body.scrollTop+=top;
 }
 function fdRowsHtml(job,indices=job.devices.map((_,index)=>index)){
     return `<ul class="fd-rows" aria-label="Результаты по телефонам">${indices.map(index=>{
@@ -139,7 +139,7 @@ function fdOverview(view){
     if(view.loading)return `<p class="dd-progress" role="status">${esc(t('diagnostics.loading_saved'))}</p>`;
     if(!scope&&!job)return '';
     return `<header class="fd-top"><div><h3>${job?'Результаты проверки':'Проверка телефонов'}</h3><p>${scope?`${esc(scope.online)} в сети${scope.offline?' · '+esc(scope.offline)+' не в сети':''}`:'Загружаю устройства…'} · только чтение данных</p>
-        ${scope?.online&&!job?'<p class="fd-what">Для каждого телефона покажем замечания и проверки, которые не удалось завершить.</p>':''}</div>
+        ${scope?.online&&!job?'<p class="fd-what">Покажем замечания и незавершённые проверки по каждому телефону.</p>':''}</div>
       <div class="fd-actions" ${scope&&!scope.online&&!active?'hidden':''}>${active?`<button id="fdCancel" type="button" class="sm" onclick="fdCancel()" ${view.busy||job.status==='cancelling'?'disabled':''}>Остановить очередь</button>`:`<button id="fdStart" type="button" class="primary" onclick="fdStart()" ${disabled?'disabled':''}>${ddIcon('refresh')}${job?'Проверить заново':'Начать проверку'}${scope?.online?' · '+esc(scope.online):''}</button>`}</div></header>
       ${scope?.online&&!active?`<p class="fd-scope">${esc(t('diagnostics.scope_hint'))}</p>`:''}
       ${scope&&!scope.online&&!active?'<div class="fd-empty"><img class="dialog-art" src="assets/illustrations/farm-connect.png" alt="" width="120" height="120"><h4>Нет телефонов в сети</h4><p>Подключите телефон по USB или Wi‑Fi.</p><button id="fdRefresh" class="sm ghost" type="button" onclick="fdRefresh(FD_VIEW)">Обновить список</button></div>':''}

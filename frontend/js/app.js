@@ -27,7 +27,11 @@ function showView(name, replaceHistory = false) {
     }
     if (name !== 'device' && window.REC && REC.on) recPause();
 
-    if (S.view !== name) window.hideFarmTip?.();
+    if (S.view !== name) {
+        window.hideFarmTip?.();
+        $('toast')?.querySelectorAll?.('.toast[data-context="view"]').forEach(el => el.remove());
+        document.querySelectorAll('header .farm-tools[open]').forEach(menu => { menu.open = false; });
+    }
     S.view = name;
     document.querySelectorAll('.view').forEach(view =>
         view.classList.toggle('on', view.id === 'view-' + name));
@@ -73,6 +77,17 @@ function applyHash() {
     if ($('modal')?.classList.contains('on')) closeModal();
     const raw = location.hash.replace(/^#/, '');
     const [name, serial] = raw.split('/');
+    if (name === 'shift' || name === 'lab') {
+        const lab = name === 'lab' || serial === 'lab';
+        showView(lab ? 'fleet' : 'accounts', true);
+        if (lab) shiftWorkspace('lab');
+        else accountShiftOpen();
+        return;
+    }
+    if (name === 'rehearsal') {
+        showView('gallery', true);
+        return;
+    }
     if (serial && name === 'device') {
         let decoded;
         try {
@@ -140,7 +155,8 @@ function syncAlertBadge() {
     const attention = held + (window.inboxItems ? inboxItems().failed.length : 0);
     const rejected = typeof checkAlertCount==='function' ? checkAlertCount() : 0;
     const jobWaiting = attention || deviated;
-    const waiting = jobWaiting + rejected;
+    const lab = window.labAlerts?.count() || 0;
+    const waiting = jobWaiting + rejected + lab;
     setHTML($('stJobs'), '');
     const badge = $('navJobs');
     badge.hidden = !!waiting || !active;
@@ -148,7 +164,8 @@ function syncAlertBadge() {
     const dvnBadge = $('navDeviations');
     dvnBadge.hidden = !waiting;
     const alertLabel = (attention ? 'Ждут решения: ' + held + '. Недавние сбои: ' + (attention - held)
-        : 'Непрочитанные проблемы: ' + deviated) + (rejected ? '. ' + t('checks.badge',{n:rejected}) : '');
+        : 'Непрочитанные проблемы: ' + deviated) + (rejected ? '. ' + t('checks.badge',{n:rejected}) : '')
+        + (lab ? '. ' + t('watch.count',{n:lab}) : '');
     dvnBadge.setAttribute?.('aria-label', alertLabel);
     dvnBadge.title = alertLabel;
     setText($('navDeviationsCount'), waiting);

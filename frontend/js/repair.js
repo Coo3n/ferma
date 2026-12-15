@@ -511,7 +511,8 @@ function repairFind(query) {
     repairRenderMatches(query);
 }
 
-function repairRenderMatches(query, limit = 12) {
+const REPAIR_PAGE_SIZE = 8;
+function repairRenderMatches(query, limit = REPAIR_PAGE_SIZE) {
     const box = $('rpMatches');
     const rows = repairRows(RP.list,RP.dump.nodes,query,RP.proposal);
     const result = rows.slice(0,limit).map(({i,label,suggested})=>{
@@ -525,11 +526,11 @@ function repairRenderMatches(query, limit = 12) {
           <span>${esc(label)}</span><small>${esc(suggested ? t('repair.suggested') : t('repair.location',{n:position}))}</small>
           <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>`;
     }).join('');
-    const more = rows.length > limit ? `<button type="button" class="sm ghost" onclick="repairRenderMatches($('rpSearch').value, ${limit+12})">
-        ${esc(t('repair.more',{n:Math.min(12,rows.length-limit)}))}</button>` : '';
+    const more = rows.length > limit ? `<button type="button" class="sm ghost" onclick="repairRenderMatches($('rpSearch').value, ${limit+REPAIR_PAGE_SIZE})">
+        ${esc(t('repair.more',{n:Math.min(REPAIR_PAGE_SIZE,rows.length-limit)}))}</button>` : '';
     box.innerHTML = result ? result + more : `<p class="rp-none">${esc(t('repair.absent'))}</p>`;
     $('rpCount').textContent = t('repair.matches',{count:rows.length,n:Math.min(rows.length,limit)});
-    if (limit > 12) box.querySelectorAll('button')[limit-12]?.focus();
+    if (limit > REPAIR_PAGE_SIZE) box.querySelectorAll('button')[limit-REPAIR_PAGE_SIZE]?.focus();
     else box.scrollTop = 0;
 }
 

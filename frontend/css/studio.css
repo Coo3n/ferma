@@ -9,7 +9,7 @@ body > header h1 .wm { font-size:var(--fs-4); letter-spacing:-.03em; }
 body > header .navbtn > .ic { width:var(--icon-lg); height:var(--icon-lg); }
 body > header .farm-tools > summary.icon .ic { width:var(--icon-lg); height:var(--icon-lg); }
 body > header .navbtn:not(.on):hover, body > header .farm-tools .recmore-pop > button:hover,
-.welcome-options button:hover:not(:disabled), .story-shortcuts + .scenario-create button:hover:not(:disabled) {
+.welcome-options button:hover:not(:disabled), .scenario-create button:hover:not(:disabled) {
     color:var(--text); background:var(--hover-surface); border-color:var(--hover-line);
 }
 .area-nav a:not([aria-current]):hover, .runs-seg button:not(.on):hover:not(:disabled) { background:var(--hover-surface); }
@@ -37,40 +37,7 @@ body > header .navbtn:not(.on):hover, body > header .farm-tools .recmore-pop > b
 }
 @media (min-width:760px) {
     .sheet:not(.full) #mTitle { letter-spacing:-.02em; }
-    .sheet.story-sheet { width:min(704px,94vw); }
-    .sheet.story-sheet #mBody { padding-inline:var(--s5); }
-    .story-form fieldset { gap:var(--s4); }
-    .story-form .story-media { padding:var(--s4); }
 }
-.story-form :is(.story-caption-head,.plan-actions) { flex-wrap:wrap; }
-.story-plan { min-width:0; border-radius:var(--r2); background:var(--panel2); }
-.story-plan > summary {
-    display:flex; align-items:center; gap:var(--s2); padding:var(--s3);
-    font-size:var(--fs-3); font-weight:550; cursor:pointer; list-style:none; border-radius:inherit;
-}
-.story-plan > summary::-webkit-details-marker { display:none; }
-details.story-plan > summary:not(:has(.chev))::after { margin-left:auto; color:var(--dim); }
-.story-plan > summary:hover { background:var(--panel3); }
-.story-plan > summary .ic:first-child { color:var(--accent-hi); }
-.plan-body { display:grid; gap:var(--s3); padding:0 var(--s3) var(--s3); }
-.plan-body textarea { background:var(--panel); width:100%; }
-.plan-actions { display:flex; align-items:center; gap:var(--s2); }
-.plan-actions button.sm { background:var(--panel); border-color:var(--line-hover); white-space:normal; }
-.plan-actions small { flex:1 1 160px; }
-.story-form #assistToggle .ic:last-child { margin-left:auto; }
-.story-form #assistToggle { flex:1 1 200px; gap:var(--s2); font-size:var(--fs-3); color:var(--text); font-weight:550; background:var(--panel2); padding:var(--s3); }
-.story-form #assistToggle:hover { background:var(--panel3); }
-.story-form #assistToggle .ic { width:var(--icon-md); height:var(--icon-md); }
-.story-form #storyStorage { color:var(--dim); }
-.story-form .story-variable { margin:0; }
-.story-form .story-caption-head { margin-bottom:var(--s1); }
-.story-form #storyText { line-height:1.55; }
-@media (max-width:640px) {
-    .story-form .story-variable, .story-form button.sm { min-height:40px; }
-    .story-form .story-caption-head { gap:var(--s1); }
-    .story-form .story-caption-head label { width:auto; }
-}
-
 /* Section links stay separated even when the heading shares a row with actions. */
 @media(max-width:480px) {
     #main .section-head .area-nav, #main .section-head .runs-seg { gap:var(--s1); }
@@ -79,39 +46,40 @@ details.story-plan > summary:not(:has(.chev))::after { margin-left:auto; color:v
 }
 @media(min-width:760px) and (min-height:640px) {
     #modal .sheet > .mhead, #modal .sheet > .macts { padding:var(--s4) var(--s5); }
+    #modal .sheet:not(.full) > .mbody { padding-inline:var(--s5); }
     #modal .sheet > .mhead h2 { font-size:var(--fs-5); }
     #modal .sheet > .macts button { min-height:40px; }
 }
 #galList .gal-card .gal-badge.ok { background:transparent; color:var(--dim); }
 #view-accounts #accDetail button.ghost:has(> .ic:only-child) { padding-inline:var(--s2); }
 
-#modal .sheet:has(.story-shortcuts) .story-section { font-size:var(--fs-4); }
-#modal .story-shortcuts + .scenario-create { gap:var(--s2); border-top-color:var(--line); }
-#modal .story-shortcuts + .scenario-create button { gap:var(--s3); padding:var(--s3); text-align:left; }
-#modal .story-shortcuts + .scenario-create button > .ic { color:var(--accent-hi); margin:0; }
-#modal .story-shortcuts + .scenario-create button > span { gap:var(--s1); }
-@media(min-width:760px) {
-    #modal .sheet:has(.story-shortcuts) .mbody { padding:var(--s5); }
-}
-.story-plan[open] > summary { border-radius:var(--r2) var(--r2) 0 0; }
-.story-plan .plan-body { padding-top:var(--s2); }
-.story-plan button[aria-pressed=true] { border-color:var(--accent-line); color:var(--accent-hi); background:var(--accent-dim); }
-
-.story-sheet #mActs { align-items:center; flex-wrap:wrap; }
-.story-sheet #mActs #storyState {
-    flex:1 1 200px; min-width:0; margin-right:auto; padding:var(--s2);
-    font-size:var(--fs-2); text-align:left; overflow-wrap:anywhere;
-}
-.story-sheet #mActs #storyState:not(.ready) { padding-inline:0; }
-@media(max-width:540px) {
-    .story-sheet #mActs #storyState { flex-basis:100%; padding-block:var(--s1); }
-}
+#modal .scenario-create { gap:var(--s2); padding-block:0; }
+#modal .scenario-create button { gap:var(--s3); padding:var(--s3); text-align:left; white-space:normal; }
+#modal .scenario-create button > .ic { color:var(--accent-hi); margin:0; }
+#modal .scenario-create button > span { gap:var(--s1); }
 
 /* Instant switches. Keep progress indicators and interaction feedback on the remote screen. */
 :where(body) :is(button,summary.btn,a.btn,.area-nav a,[role="tab"],.seg > *),
 body > header .navbtn, .section-head .area-nav a, .modal .sheet :is(button,summary) {
     transition-duration:0s;
     -webkit-tap-highlight-color:transparent;
+}
+/* Press feedback belongs to the whole control and must not move its label. */
+:where(button, summary, a.btn, [role=button], .area-nav a, label:has(input)) {
+    -webkit-tap-highlight-color:transparent;
+}
+:is(button,summary,a.btn,[role=button],.area-nav a):active:not(:disabled,[aria-disabled=true]) {
+    filter:brightness(.91);
+}
+#modal .sheet .mhead { background:color-mix(in srgb,var(--busy) 6%,var(--panel)); }
+#modal .sheet .mhead > button[onclick="closeModal()"] { background:transparent; }
+#modal .sheet .mhead > button[onclick="closeModal()"]:hover { background:var(--panel3); }
+#modal .sheet .mhead > button:focus-visible { outline-offset:-2px; }
+#modal .sheet .mbody :is(input[type=search],input[type=text],textarea,select):focus {
+    border-color:var(--accent-line); box-shadow:0 0 0 2px var(--accent-dim);
+}
+#modal .sheet .mbody :is(input[type=search],input[type=text],textarea,select):focus-visible {
+    outline:1px solid var(--accent); outline-offset:0;
 }
 #navDeviations {
     display:inline-flex; flex:none; align-items:center; gap:var(--s1); justify-content:center;
@@ -165,11 +133,6 @@ body > header .farm-tools .recmore-pop > button:hover:not(:disabled),
     background:var(--hover-surface); color:var(--text); border-color:transparent;
 }
 #recMore .recmore-pop > button:not(.danger,.primary) { background:transparent; }
-.story-form .plan-actions button:not([aria-pressed=true]):hover:not(:disabled),
-.story-form .story-media .story-choose:hover:not(:disabled) { background:var(--panel3); border-color:var(--hover-line); }
-.story-form .story-plan[open] > summary { border-radius:var(--r2) var(--r2) 0 0; }
-.story-form .story-plan > summary:focus-visible { outline-offset:-2px; }
-
 .sc-detail-head .sc-extra > .recmore-pop { left:auto; right:0; min-width:min(208px,76vw); }
 .sc-detail-head .sc-extra > summary { min-height:36px; display:inline-flex; align-items:center; gap:var(--s2); }
 .sc-detail-head .sc-extra > .recmore-pop > button { width:100%; min-height:40px; }

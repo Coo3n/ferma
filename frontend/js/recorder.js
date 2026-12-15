@@ -143,10 +143,6 @@ function recStepControlsSync() {
     const save = $('btnRecSave'), localCheck = $('btnRecRun'), transferCheck = $('btnShowOnce');
     // Start/stop and adding steps are the useful actions before a recording exists.
     if (save) save.hidden = empty || REC.on || !!REC.situationSession;
-    const template = $('btnStageTemplate');
-    if (template) template.hidden = REC.on || !!REC.teach || !!REC.situationSession || !!REC.situationRuleEdit
-        || typeof stageTemplates !== 'function' || (typeof STAGES !== 'undefined' && STAGES.linked?.serial === S.active);
-
     if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach || !!REC.runOpen || !!REC.situationSession || !!REC.situationRuleEdit;
     if (transferCheck) transferCheck.hidden = empty || REC.on || !!REC.teach || !!REC.situationSession || !!REC.situationRuleEdit
         || typeof showOnceSource !== 'function' || !showOnceSource(REC.steps);
@@ -268,6 +264,7 @@ async function recStart() {
 function recPause() {
     REC.on = false;
     REC.dumpSeq++;
+    if (typeof windowMemory !== "undefined") windowMemory.paint(null, null);
     REC.stale = false;
     if (REC.insertAfter) {
         REC.insertAfter = null;
@@ -284,6 +281,7 @@ async function recLoadDump() {
     const seq = REC.dumpSeq = (REC.dumpSeq || 0) + 1;
     const current = () => S.active === serial && REC.dumpSeq === seq;
     REC.stale = true;
+    if (typeof windowMemory !== "undefined") windowMemory.paint(null, null);
     recOverlayOff();
     recSync();
     try {
@@ -303,6 +301,7 @@ async function recLoadDump() {
         recBanner('не удалось разобрать экран — шаги запишутся как нажатия в точку: ' + e.message);
     }
     REC.stale = false;
+    if (REC.on && typeof windowMemory !== "undefined") windowMemory.paint(serial, REC.dump);
     recOverlayRender();
     recSync();
 }
@@ -1151,7 +1150,8 @@ function recAnchorFeatures(dump) {
         const куда = sel.args.indexOf('resourceId=') === 0 ? строгие : прочие;
         if (куда.indexOf(sel.args) < 0) куда.push(sel.args);
     });
-    return строгие.concat(прочие).slice(0, REC_ANCHOR_MAX);
+    const ranked = typeof windowMemory === "undefined" ? строгие : windowMemory.rank(dump, строгие);
+    return ranked.concat(прочие).slice(0, REC_ANCHOR_MAX);
 }
 
 /* Поставить якорь, если экран сменился. Зовётся перед записью действия:
@@ -3841,7 +3841,6 @@ function recRowMenu(ev, id) {
 }
 
 function recRender() {
-    if (typeof storyBar === 'function') storyBar();
     recStepControlsSync();
     recBlocksFix();
     recSchemeSpine();
@@ -4111,11 +4110,6 @@ function recEditValue(id, value) {
         if (code) code.textContent = recCode(step, REC.steps.indexOf(step));
         const variants = row?.querySelector('.rec-text-options[open] [id^="recVariants"]');
         if (variants) variants.innerHTML = recSpinHint(step);
-        if (typeof STAGES !== 'undefined' && STAGES.linked?.uid && STAGES.linked.uid === step.uid) {
-            Object.assign(STAGES.linked,{text:value,variable:false,confirmed:false});
-            if (!STAGES.linked.localKey) storyStore(STAGES.linked);
-            storyBar();
-        }
     }
     recSave();
 }
@@ -4186,8 +4180,6 @@ function recUnparam(id) {
     const spec = REC.params[step.param];
     if (spec) step.args[key] = spec.default;
     step.param = null;
-    if (typeof STAGES !== 'undefined' && STAGES.linked?.uid && STAGES.linked.uid === step.uid)
-        STAGES.linked.variable = false;
     recPrune();
     recRender();
     recSave();
@@ -4630,8 +4622,7 @@ function recSaveForm() {
        «править». */
     const правка = REC.edit;
     const meta = (правка && REC.edit.meta) || {};
-    const story = typeof STAGES !== 'undefined' && STAGES.linked;
-    const baseName = meta.name || (story && story.serial === S.active ? STORY[story.kind].title + ' · ' + story.profile : 'Записанный сценарий');
+    const baseName = meta.name || 'Записанный сценарий';
     let имя = baseName, ключ = правка ? REC.edit.key : recSlug(имя);
     // Suggest an unused default for a fresh recording, even when the slug was clipped.
     // The server still checks collisions, including changes made in another tab.
@@ -4798,6 +4789,7 @@ async function recTeachSubmit() {
 
 function recSaveClearError() {
     $('recSaveError').hidden = true;
+    $('recName')?.removeAttribute?.('aria-invalid');
     $('recExpectedAppStatus').hidden = false;
     $('recExpectedApp').removeAttribute('aria-invalid');
     $('recExpectedText').removeAttribute('aria-invalid');
@@ -4817,6 +4809,18 @@ async function recSubmit(overwrite) {
     const meta = recMeta();
     const expected = typeof recExpectedFormValue === 'function' ? recExpectedFormValue() : undefined;
     const errorBox = $('recSaveError');
+    const nameField = $('recName');
+    if (nameField && !nameField.value.trim()) {
+        if (errorBox) {
+            errorBox.textContent = t('rec.name_missing');
+            errorBox.hidden = false;
+            nameField.closest?.('.rec-save-field')?.append(errorBox);
+        }
+        nameField.setAttribute?.('aria-invalid', 'true');
+        nameField.focus?.();
+        errorBox?.scrollIntoView?.({block:'nearest'});
+        return;
+    }
     const expectedError = expected && recExpectedError(expected, REC.steps, meta);
     if (expectedError) {
         if (errorBox) { errorBox.hidden = false; errorBox.textContent = expectedError; }
@@ -4888,7 +4892,6 @@ async function recSubmit(overwrite) {
         await loadScenarios(true);
         return;
     }
-    if (typeof storyRemember === 'function') storyRemember(key);
     if (stay) {
         if (expected) {
             const prior = recExpectedRead(REC.steps);
@@ -4906,7 +4909,6 @@ async function recSubmit(overwrite) {
         return;
     }
     closeModal();
-    if (typeof storyRelease === 'function') storyRelease();
     localStorage.removeItem(recDraftKey());   // до сброса REC.edit: ключ зависит от него
     REC.steps = [];
     REC.params = {};
@@ -4996,7 +4998,6 @@ async function editScenario(key, recovery = null) {
         });
     }
 
-    if (typeof storyRelease === 'function') storyRelease();
     REC.teach = null;
     REC.nextId = 1;
     REC.params = рецепт.params || {};
@@ -5011,7 +5012,6 @@ async function editScenario(key, recovery = null) {
        другим — тогда новые кропы окажутся в чужом масштабе, поэтому дописывать
        картиночные шаги лучше на том же экране, что и записывали. */
     REC.baseWidth = рецепт.screen_width || null;
-    if (typeof storyRecall === 'function') storyRecall(key);
 
     recOpen(true);
     recBanner('');

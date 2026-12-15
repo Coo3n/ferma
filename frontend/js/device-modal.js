@@ -6,8 +6,8 @@
    общие для всех диалогов приложения. */
 
 function closeModal() {
+    $('toast')?.querySelectorAll?.('.toast[data-context="modal"]').forEach(el => el.remove());
     if ($('aiSet') && typeof apDialogReset === 'function') apDialogReset();
-    $('mBody')?.querySelectorAll?.('.story-form video').forEach(video => video.pause());
     $('modal').classList.remove('on');
     /* Размер листа (modalSheet) — только для своего диалога: следующий
        обязан открыться обычной ширины. */
@@ -32,6 +32,7 @@ function currentAppName(device) {
 function deviceRows(device) {
     const rows = [
         ['Серийный номер', device.serial],
+        [device.lab_only || device.lab_state_error ? t('zone.lab') : '', device.lab_state_error ? t('zone.failure') : device.lab_only ? t('zone.isolated') : ''],
         ['Android SDK', device.sdk],
         ['Запись шагов', device.u2 ? 'Готова' : ''],
         ['Подключение ADB', device.state && device.state !== 'device' ? device.state : ''],
@@ -53,6 +54,7 @@ function modalActions(device) {
     <details class="recmore device-info-more"><summary class="btn sm" aria-label="Другие действия с телефоном">Имя и видимость</summary><div class="recmore-pop">
       <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
         <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
+      <button type="button" class="sm ghost" onclick="shiftWorkspace('lab',${serial})">${esc(t('zone.lab'))}</button>
       ${visibility}
     </div></details>
     ${device.online

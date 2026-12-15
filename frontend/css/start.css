@@ -1,9 +1,22 @@
 #view-start { overflow:auto; }
 #startContent { display:flex; flex-direction:column; min-height:100%; }
 .start-current { margin-top:var(--s3); }
-.start-current .start-attention { color:var(--warn); gap:var(--s2); }
+.start-current .start-attention { color:var(--warn); gap:var(--s2); background:transparent; border-color:transparent; }
+.start-current .start-attention:hover { background:var(--panel2); }
+#startContent .welcome-copy:has(.start-task-input) { width:min(100%,560px); }
+.start-facts { display:flex; justify-content:center; margin:var(--s4) auto 0; max-width:410px; }
+.start-facts div { flex:1; min-width:0; display:flex; justify-content:flex-end; flex-direction:column-reverse; gap:var(--s1); }
+.start-facts div:first-child { flex:1.25; }
+.start-facts div+div { border-inline-start:1px solid var(--line); }
+.start-facts dt { font-size:var(--fs-2); color:var(--text2); }
+.start-facts dd { font-size:var(--fs-5); font-weight:600; line-height:1.2; margin:0; font-variant-numeric:tabular-nums; }
+.start-facts div:first-child dd { color:var(--accent-hi); }
+#startContent .start-actions .secondary { color:var(--text2); background:transparent; border-color:transparent; }
+#startContent .start-actions .secondary:hover { color:var(--text); background:var(--panel2); }
+#startContent .start-actions .primary { padding-inline:var(--s5); }
 .start-task-label { display:block; font-size:var(--fs-3); margin:var(--s5) 0 var(--s2); }
-.start-task-input { display:block; width:100%; min-height:calc(var(--ctl)*2); resize:vertical; font:inherit; line-height:var(--lh); }
+.start-task-input { display:block; width:100%; min-height:calc(var(--ctl)*2); resize:vertical; font:inherit; line-height:var(--lh); padding:var(--s3); }
+.start-task-input::placeholder { color:var(--dim); opacity:1; }
 
 .home-link { display: flex; align-items: center; gap: var(--s2); color: inherit; text-decoration: none; border-radius: var(--r1); }
 .home-link:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s1); }
@@ -13,6 +26,12 @@
 @media (min-width:1024px) {
     #startContent .start-task-label { display:flex; align-items:center; justify-content:space-between; color:var(--text2); }
     .start-task-label kbd { display:inline; font:500 var(--fs-1) var(--sans); color:var(--dim); }
-    #startContent .start-attention { background:transparent; border-color:transparent; }
-    #startContent .start-attention:hover { background:var(--panel2); }
+}
+@media (max-width:680px) {
+    #startContent .start-actions,.start-current { gap:var(--s1); }
+    .start-current { margin-top:var(--s1); }
+    .start-task-input { font-size:max(16px,var(--fs-3)); }
+}
+@media (max-width:380px) {
+    .start-facts dd { font-size:var(--fs-4); }
 }

@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import accounts, api, config, security, tls
 from .devices import net, registry
+from .lab_watch import watch
 from .schedule import SaveError as ScheduleSaveError, scheduler
 from .limits import BodyLimits, TrafficLimits
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     security.validate_network()
     from .resume import service as resume_service
     from .devices.runner import runner
+    from .localmodel import ollama
     from .task_packages import get_service as package_service
     # Accepted paused work reserves capacity before schedulers or HTTP requests
     # can admit more. This restores data only: no scenario imports/device I/O.
@@ -34,6 +36,7 @@ async def lifespan(app: FastAPI):
     # Register before start so even a partially started worker is signalled to
     # stop. ExitStack also runs the remaining cleanup if one stop call fails.
     with ExitStack() as workers:
+        workers.callback(ollama.stop_server)
         workers.callback(registry.stop)
         registry.start()
         try:
@@ -46,6 +49,8 @@ async def lifespan(app: FastAPI):
         net.start()
         workers.callback(scheduler.stop)
         scheduler.start()
+        workers.callback(watch.stop)
+        watch.start()
         log.info("ADB: %s", registry.adb_version)
         log.info("API: %s/api", tls.browser_url())
         if config.SERVE_FRONTEND:

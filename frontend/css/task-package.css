@@ -348,3 +348,17 @@
 .tp-csv-file .tp-csv-picker {justify-content:flex-end}
 @media(max-width:680px){.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
 @media(max-width:480px){.tp-csv-file{grid-template-columns:minmax(0,1fr)}.tp-csv-file .tp-csv-picker{justify-content:flex-start}}
+
+#tpRoot .tp-help > summary {
+    display:flex;align-items:center;gap:var(--s2);min-height:44px;
+    border-radius:var(--r1);padding-inline:var(--s2);
+}
+@media (hover:hover) {#tpRoot .tp-help > summary:hover { background:var(--panel3); }}
+#tpRoot .tp-directory {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);margin-top:var(--s3);}
+#tpRoot .tp-directory ul {padding:0;margin:0;list-style:none;}
+#tpRoot .tp-directory li {
+    display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s1) var(--s2);
+    min-height:40px;padding-block:var(--s1);border-bottom:1px solid var(--line);color:var(--text2);
+}
+#tpRoot .tp-directory code {user-select:all;white-space:normal;color:var(--text);font-size:var(--fs-2);}
+#tpRoot .tp-directory button:not([hidden]) {min-height:44px;}

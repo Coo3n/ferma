@@ -17,7 +17,7 @@ function inboxItems() {
 /* Счётчик для шапки: ждущие решения + свежие сбои, которые ещё не смотрели. */
 function inboxCount() {
     const {held, failed} = inboxItems();
-    return held.length + failed.length + (typeof checkAlertCount==='function'?checkAlertCount():0);
+    return held.length + failed.length + (typeof labAlerts!=='undefined'?labAlerts.count():0) + (typeof checkAlertCount==='function'?checkAlertCount():0);
 }
 
 function inboxJobTitle(job) {
@@ -35,7 +35,9 @@ function inboxReason(job) {
 function inboxHtml() {
     const all = inboxItems();
     const words = INBOX.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const checks=typeof checkAlertView==='function'?checkAlertView(words):'';
+    const lab = typeof labAlerts!=='undefined' && (typeof CHECK_ALERTS==='undefined'||CHECK_ALERTS.filter==='all')
+        ? labAlerts.html(words) : '';
+    const checks=lab+(typeof checkAlertView==='function'?checkAlertView(words):'');
     if (typeof CHECK_ALERTS!=='undefined' && !['all','runs'].includes(CHECK_ALERTS.filter)) return checks;
     const matches = job => {
         if (!words.length) return true;
@@ -91,7 +93,7 @@ function inboxMore() {
     INBOX.limit += 20;
     const from = INBOX.limit - 20;
     inboxRender();
-    const item = $('inboxRows')?.querySelectorAll('.inbox > .inbox-stop,.inbox > .inbox-item')[from];
+    const item = $('inboxRows')?.querySelectorAll('.inbox > .inbox-stop[data-id],.inbox > .inbox-item[data-id]')[from];
     (item?.matches('button') ? item : item?.querySelector('button'))?.focus();
 }
 
@@ -124,6 +126,7 @@ function inboxOpen() {
     modalSheet('wide', 'inbox-sheet');
     openModal();
     if (typeof checkAlertsRefresh==='function') checkAlertsRefresh(true);
+    if (typeof labAlerts!=='undefined') labAlerts.refresh(true);
     clearInterval(INBOX.timer);
     INBOX.timer = setInterval(() => {
         if (!$('modal').classList.contains('on') || $('mTitle').textContent !== t('inbox.title')) {
@@ -143,7 +146,7 @@ function inboxRender() {
     const input = $('inboxSearch');
     const checks=typeof CHECK_ALERTS==='undefined'?[]:checkAlertRows(CHECK_ALERTS.items);
     if (typeof checkAlertFilter==='function') checkAlertFilter(checks);
-    if (input) input.hidden = !INBOX.query && held.length+failed.length+checks.length < 6 && input !== document.activeElement;
+    if (input) input.hidden = !INBOX.query && held.length+failed.length+checks.length+(typeof labAlerts!=='undefined'?labAlerts.count():0) < 6 && input !== document.activeElement;
     const html = `<div class="inbox">${inboxHtml()}</div>`;
     if (html === INBOX.sig) return;
     INBOX.sig = html;

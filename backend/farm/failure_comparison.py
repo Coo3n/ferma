@@ -1,6 +1,6 @@
 """Bounded comparison of retained, frozen runs. No live device or catalogue reads.
 
-This describes one outer step and its saved evidence, never a cause or a server
+This describes the recorded path through an outer step, never a cause or a server
 outcome. Missing inputs stay unknown; partial environment may yield a reference.
 """
 from __future__ import annotations
@@ -280,6 +280,42 @@ def _report(root, job):
     return report
 
 
+def _layer(item):
+    value = item.get('layer')
+    return value if isinstance(value, str) and value in LAYERS else None
+
+
+def _observed_path(root, current, baseline, index):
+    """Only compare the accepted, report-verified prefix. Never infer screen
+    equivalence from similar timings, labels, or a missing resolver result.
+    """
+    states = []
+    first = index
+    for i in range(index):
+        a, b = current.timeline[i], baseline.timeline[i]
+        if a.get('private_screen') or b.get('private_screen'):
+            states.append('private')
+            continue
+        left, right = _layer(a), _layer(b)
+        if not left or not right:
+            states.append('status')
+        elif left == right:
+            states.append('same')
+        else:
+            states.append('changed')
+            first = min(first, i)
+    states.append('failed')
+    path = dict(first=first, states=states, current=None, baseline=None, paired_shots=False)
+    if first < index:
+        path.update(current=_layer(current.timeline[first]), baseline=_layer(baseline.timeline[first]))
+        # No file lookup on private steps. Do not send prior labels, target
+        # details, raw timing, arbitrary paths or additional screenshot URLs.
+        if current._scenario.execution_recipe['steps'][first]['kind'] in (
+                'click', 'tap', 'double_tap', 'long_tap', 'wait', 'wait_gone', 'expect'):
+            path['paired_shots'] = all(_observation(root, job, first)['shot'] for job in (current, baseline))
+    return path
+
+
 def _observation(root, job, index, failed=False):
     item = job.timeline[index]
     name = '99_failure.jpg' if failed else f'step_{index + 1:02d}.jpg'
@@ -292,7 +328,7 @@ def _observation(root, job, index, failed=False):
             shot = name
     except (Invalid, OSError):
         pass
-    return dict(status='failed' if failed else 'ok', layer=item.get('layer') if item.get('layer') in LAYERS else None, shot=shot)
+    return dict(status='failed' if failed else 'ok', layer=_layer(item), shot=shot)
 
 
 def _target(job, root, index):
@@ -398,12 +434,15 @@ def compare(job, retained_jobs, artifacts_root, *, truncated=False):
                     inputs_equal=True, unknown_environment=unknown, current=current_observation,
                     baseline_step=observed, current_target=target)
         if meaningful:
+            comp['path'] = _observed_path(root, current, baseline, index)
             result.update(state='matched', comparison=comp)
             return result
         if limited is None:
-            limited = comp
+            limited = (comp, baseline)
     if limited is not None:
-        result.update(state='matched', comparison=limited)
+        comp, baseline = limited
+        comp['path'] = _observed_path(root, current, baseline, index)
+        result.update(state='matched', comparison=comp)
         return result
     if report_errors:
         reason = 'report_invalid' if 'report_invalid' in report_errors else 'report_missing'

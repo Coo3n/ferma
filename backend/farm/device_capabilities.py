@@ -34,6 +34,15 @@ SCRIPT += ''.join(f"printf '__farm_cap_{key}__\\n'; settings get global {key} 2>
 SCRIPT += "printf '__farm_cap_selinux__\\n'; getenforce 2>/dev/null; true\n"
 
 
+# Only the laboratory watcher asks for boot lifetime and system-wide OOM
+# counters. An absent field (including SELinux denial) stays unknown.
+_LAB_SCRIPT = SCRIPT + (
+    "printf '__farm_cap_boot_count__\\n'; settings get global boot_count 2>/dev/null\n"
+    "printf '__farm_cap_uptime__\\n'; cut -d ' ' -f 1 /proc/uptime 2>/dev/null\n"
+    "printf '__farm_cap_oom_kill__\\n'; grep '^oom_kill ' /proc/vmstat 2>/dev/null; true\n"
+)
+
+
 class CapabilityError(RuntimeError):
     pass
 
@@ -43,7 +52,7 @@ def _fields(output: str) -> dict[str, str]:
         raise CapabilityError('Не удалось прочитать профиль. Проверьте подключение и повторите.')
     chunks = re.split(r'^__farm_cap_([a-z_]+)__\r?\n', output, flags=re.M)
     result = {}
-    allowed = set(_PROPERTIES) | set(_SETTINGS) | {'uid', 'su', 'selinux'}
+    allowed = set(_PROPERTIES) | set(_SETTINGS) | {'uid', 'su', 'selinux', 'boot_count', 'uptime', 'oom_kill'}
     for index in range(1, len(chunks) - 1, 2):
         key, value = chunks[index], chunks[index + 1].strip()
         # Malformed/repeated markers cannot fabricate a stronger observation.
@@ -62,8 +71,26 @@ def _match(raw: str | None, pattern: str) -> str | None:
 
 
 def collect(serial: str) -> dict:
+    return _collect(serial, lab=False)
+
+
+def collect_lab(serial: str) -> dict:
+    return _collect(serial, lab=True)
+
+
+def _runtime(fields):
+    boots = _match(fields.get('boot_count'), r'[0-9]{1,9}')
+    uptime = _match(fields.get('uptime'), r'[0-9]{1,10}(?:\.[0-9]{1,6})?')
+    kills = _match(fields.get('oom_kill'), r'oom_kill [0-9]{1,12}')
+    return {'boot_count': int(boots) if boots else None,
+            'uptime_s': int(uptime.split('.')[0]) if uptime else None,
+            'oom_kill': int(kills.split()[-1]) if kills else None}
+
+
+def _collect(serial: str, *, lab: bool) -> dict:
+    script = _LAB_SCRIPT if lab else SCRIPT
     try:
-        fields = _fields(adb.shell(serial, SCRIPT, timeout=TIMEOUT))
+        fields = _fields(adb.shell(serial, script, timeout=TIMEOUT))
     except (adb.AdbError, OSError):
         # ADB errors can contain serial, paths and arbitrary device stderr.
         raise CapabilityError('Профиль недоступен. Проверьте подключение и повторите.') from None
@@ -116,6 +143,8 @@ def collect(serial: str) -> dict:
         },
         'settings': {key: {'0': False, '1': True}.get(fields.get(key)) for key in _SETTINGS},
     }
+    if lab:
+        result['runtime'] = _runtime(fields)
     result['signals'] = _signals(result)
     # Integration-only unknowns never make an otherwise measured snapshot partial.
     if any(s['status'] == 'unknown' for s in result['signals']

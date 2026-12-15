@@ -41,10 +41,12 @@ def _require_online(serial: str):
 
 
 @router.get("/{serial}/stream")
-def stream(serial: str, live: bool = False):
+def stream(serial: str, live: bool = False, viewer: str = "", retry: bool = False):
+    if len(viewer) > 48 or (viewer and not viewer.isalnum()) or (retry and not viewer):
+        raise HTTPException(422, "Некорректный идентификатор просмотра")
     _require_online(serial)
     return StreamingResponse(
-        streaming.mjpeg(serial, live),
+        streaming.mjpeg(serial, live, viewer, retry),
         media_type=f"multipart/x-mixed-replace; boundary={streaming.BOUNDARY}",
         headers={"Cache-Control": "no-store"},
     )

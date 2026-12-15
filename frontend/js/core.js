@@ -317,6 +317,8 @@ function toast(message, kind, action) {
         el.appendChild(link);
     }
     const box = $('toast');
+    // Keep actionable messages, discard transient notices when their view closes.
+    if (!action) el.dataset.context = $('modal')?.classList.contains('on') ? 'modal' : 'view';
     /* Тот же текст уже на экране — не дублируем (двойной клик, повтор
        опроса). Больше трёх сразу не держим: стопка из пяти закрывала
        кнопки телефона, а читают всё равно последний. */

@@ -222,3 +222,18 @@ def test_marked_final_wait_keeps_linear_resume_contract():
                        "human": False, "watch_popups": False},
               "params": {}, "steps": normalize_steps(raw)}
     assert len(resume.contract(recipe)["checkpoints"]) == 2
+
+
+def test_blank_scenario_name_stays_in_editor_before_any_save():
+    run_js(["blocks.js", "recorder.js"], r"""
+REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];REC.params={};
+node('recKey').value='example';node('recDesc').value='';
+let sent=false, focused=false;
+Object.assign(node('recName'),{value:'   ',focus:()=>{focused=true}});
+post=async()=>{sent=true};
+await recSubmit(false);
+assert.equal(sent,false);
+assert.ok(focused);
+assert.ok(!node('recSaveError').hidden);
+assert.equal(REC.steps.length,1);
+""")

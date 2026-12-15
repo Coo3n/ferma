@@ -8,7 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from .context import Cancelled, StepFailed, Finished
+from .context import TERMINAL_STEP_ERRORS, StepFailed, Finished
 from .recorder import codegen
 
 
@@ -245,7 +245,7 @@ class SituationRuntime:
             ctx.scenario_assets = assets.get(rule.get('revision'), old_assets)
             ctx.check_cancel = guarded_check
             namespace['run'](ctx)
-        except Cancelled:
+        except TERMINAL_STEP_ERRORS:
             raise
         except SituationBlocked:
             raise

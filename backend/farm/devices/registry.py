@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 import uuid
@@ -19,6 +21,7 @@ log = logging.getLogger("farm.devices")
 LABELS_FILE = config.DATA_DIR / "devices.json"
 GROUPS_FILE = config.DATA_DIR / "groups.json"
 TAGS_FILE = config.DATA_DIR / "tags.json"
+LAB_FILE = config.DATA_DIR / "lab_phones.json"
 MAX_TAGS = 10
 MAX_TAG_LEN = 24
 
@@ -70,6 +73,8 @@ class Device:
     _power_known_fields: tuple[str, ...] = ()
     _connection_token: str = field(default_factory=lambda: uuid.uuid4().hex)
     _transport_id: str = ""
+    lab_only: bool = False
+    lab_state_error: bool = False
 
     @property
     def online(self) -> bool:
@@ -80,7 +85,19 @@ class Device:
         return self.online and not self.start_block_reason and self.busy_job is None and not self.busy_action
 
     @property
+    def lab_block_reason(self) -> str:
+        if self.lab_state_error:
+            return "Не удалось прочитать список лаборатории. Восстановите lab_phones.json и перезапустите сервер."
+        if self.lab_only:
+            return "Телефон в лаборатории. Запуски сценариев приостановлены."
+        return ""
+
+    @property
     def start_block_code(self) -> str:
+        if self.lab_state_error:
+            return "lab_state_error"
+        if self.lab_only:
+            return "lab_only"
         if not self.enabled:
             return "device_disabled"
         if self.rest:
@@ -89,6 +106,10 @@ class Device:
 
     @property
     def start_block_reason(self) -> str:
+        return self.lab_block_reason or self.operation_block_reason
+
+    @property
+    def operation_block_reason(self) -> str:
         if not self.enabled:
             return "Телефон выведен из работы."
         if self.rest:
@@ -130,7 +151,7 @@ class Device:
         if self.rest:
             w.append(self.rest)
         elif self.power_observation_error:
-            w.append(self.start_block_reason)
+            w.append(self.operation_block_reason)
         if self.state == "unauthorized":
             # У платы без монитора подтвердить ключ пальцем негде — только
             # прописать публичный ключ хоста в образ.
@@ -161,6 +182,7 @@ class Device:
         d["accounts"] = accounts.summary_for(self.serial)
         # {"on", "locked"} или None — ещё не проверяли (кадров не просили).
         d["screen"] = streaming.screen_info(self.serial) if self.online else None
+        d["mirror"] = streaming.mirror_status(self.serial) if self.online else None
         if not self.online:
             # Показывать заряд отключённого телефона нечестно: цифра старая,
             # а выглядит как текущая. Чистим на выдаче, а не только в момент
@@ -176,6 +198,7 @@ class Registry:
     def __init__(self) -> None:
         self._devices: dict[str, Device] = {}
         self._actions: set[str] = set()
+        self._release_waiters: dict[str, set[threading.Event]] = {}
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -184,6 +207,19 @@ class Registry:
         self._labels: dict[str, str] = self._load_labels()
         self._groups: dict[str, str] = self._load_json(GROUPS_FILE)
         self._tags: dict[str, list[str]] = self._load_json(TAGS_FILE)
+        self._lab_serials: set[str] = set()
+        self._lab_state_error = False
+        try:
+            stored = json.loads(LAB_FILE.read_text("utf-8"))
+            if not isinstance(stored, list) or not all(isinstance(s, str) and s.strip() for s in stored):
+                raise ValueError("invalid serial list")
+            self._lab_serials = set(stored)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, RecursionError):
+            # A corrupt policy must not silently return lab phones to production.
+            self._lab_state_error = True
+            log.error("Не удалось прочитать lab_phones.json. Запуски приостановлены.")
         self.adb_version = ""
 
     # ---------- метки ----------
@@ -272,12 +308,41 @@ class Registry:
             return self._devices.get(serial)
 
     def online_serials(self) -> list[str]:
-        return [d.serial for d in self.all() if d.online and d.enabled]
+        return [d.serial for d in self.all() if d.online and d.enabled and not d.lab_block_reason]
+
+    def set_lab_only(self, serial: str, enabled: bool) -> None:
+        """Persist the ADB serial and publish the policy under the acquisition lock."""
+        with self._lock:
+            d = self._devices.get(serial)
+            if d is None:
+                raise KeyError(serial)
+            if self._lab_state_error:
+                raise OSError("lab policy unreadable")
+            if d.busy_job is not None or d.busy_action or serial in self._actions:
+                raise DeviceUnavailable("Телефон занят. Дождитесь окончания задания или действия.")
+            if enabled == d.lab_only:
+                return
+            updated = self._lab_serials | {serial} if enabled else self._lab_serials - {serial}
+            LAB_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LAB_FILE.parent, delete=False)
+            try:
+                with tmp:
+                    json.dump(sorted(updated), tmp)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                os.replace(tmp.name, LAB_FILE)
+            except BaseException:
+                Path(tmp.name).unlink(missing_ok=True)
+                raise
+            self._lab_serials = updated
+            d.lab_only = enabled
+            self._notify_waiters(serial)
 
     def set_enabled(self, serial: str, enabled: bool) -> None:
         with self._lock:
             if serial in self._devices:
                 self._devices[serial].enabled = enabled
+                self._notify_waiters(serial)
 
     def forget(self, serial: str) -> bool:
         """Убрать устройство из реестра совсем.
@@ -316,6 +381,37 @@ class Registry:
             with self._lock:
                 self._actions.discard(serial)
                 dev.busy_action = False
+                self._notify_waiters(serial)
+
+    def _notify_waiters(self, serial: str) -> None:
+        """Caller holds _lock. A wakeup is only a hint to retry acquire()."""
+        for wake in self._release_waiters.get(serial, ()):
+            wake.set()
+
+    def wait_for_release(self, serial: str, wake: threading.Event,
+                         cancelled: threading.Event, timeout: float) -> None:
+        """Subscribe atomically with the busy check, never while doing device I/O."""
+        with self._lock:
+            d = self._devices.get(serial)
+            if cancelled.is_set() or (d and d.start_block_reason):
+                return
+            if d and d.online and d.busy_job is None and serial not in self._actions:
+                # The owner left between acquire() and this subscription.
+                return
+            if d is not None:
+                self._release_waiters.setdefault(serial, set()).add(wake)
+        if d is None:
+            # There is no registered device to signal a change. Keep polling.
+            time.sleep(timeout)
+            return
+        try:
+            wake.wait(timeout)
+        finally:
+            with self._lock:
+                waiters = self._release_waiters[serial]
+                waiters.discard(wake)
+                if not waiters:
+                    del self._release_waiters[serial]
 
     def acquire(self, serial: str, job_id: str) -> bool:
         with self._lock:
@@ -330,6 +426,7 @@ class Registry:
             d = self._devices.get(serial)
             if d and (job_id is None or d.busy_job == job_id):
                 d.busy_job = None
+                self._notify_waiters(serial)
 
     # ---------- опрос ----------
     def refresh_once(self) -> None:
@@ -342,7 +439,8 @@ class Registry:
                 seen.add(a.serial)
                 d = self._devices.get(a.serial)
                 if d is None:
-                    d = Device(serial=a.serial, label=self._labels.get(a.serial, ""),
+                    d = Device(serial=a.serial, lab_only=a.serial in self._lab_serials,
+                               lab_state_error=self._lab_state_error, label=self._labels.get(a.serial, ""),
                                group=self._groups.get(a.serial, ""),
                                tags=list(self._tags.get(a.serial, [])))
                     self._devices[a.serial] = d
@@ -373,6 +471,8 @@ class Registry:
                 if target.address not in self._devices:
                     self._devices[target.address] = Device(
                         serial=target.address,
+                        lab_only=target.address in self._lab_serials,
+                        lab_state_error=self._lab_state_error,
                         label=self._labels.get(target.address, "") or target.label,
                         group=self._groups.get(target.address, ""),
                         tags=list(self._tags.get(target.address, [])),

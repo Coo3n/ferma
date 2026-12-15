@@ -25,6 +25,7 @@ _lock = threading.RLock()
 
 # поле -> (переменная окружения, тип)
 FIELDS = {
+    "local_on_demand": ("FARM_LOCAL_ON_DEMAND", bool),
     "enabled": ("FARM_VLM", bool),
     "url": ("FARM_VLM_URL", str),
     "model": ("FARM_VLM_MODEL", str),
@@ -37,6 +38,7 @@ FIELDS = {
     "vision": ("FARM_VLM_VISION", str),     # yes|no|unknown — результат пробы картинки
 }
 DEFAULTS = {
+    "local_on_demand": False,
     "enabled": False, "url": "", "model": "", "key": "",
     "timeout": config.VLM_TIMEOUT, "max_per_job": config.VLM_MAX_PER_JOB,
     "max_per_day": config.VLM_MAX_PER_DAY, "max_width": config.VLM_MAX_WIDTH,
@@ -57,6 +59,7 @@ class Settings:
     max_width: int = 720
     min_confidence: float = 0.6
     vision: str = "unknown"
+    local_on_demand: bool = False
 
 
 def _file() -> dict:
@@ -128,10 +131,12 @@ def save(patch: dict) -> None:
     with _lock:
         data = _file()
         # Другая модель/адрес — прежний результат пробы картинки недействителен.
-        if "vision" not in patch and any(
+        if any(
                 n in patch and str(patch[n] or "") != str(data.get(n, DEFAULTS[n]) or "")
                 for n in ("url", "model")):
-            data["vision"] = "unknown"
+            if "vision" not in patch:
+                data["vision"] = "unknown"
+            data["local_on_demand"] = False
         for name, value in patch.items():
             if name in FIELDS:
                 data[name] = value

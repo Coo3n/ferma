@@ -423,6 +423,8 @@ function setHref(use, href) {
 }
 
 function statusWord(device) {
+    if (device.lab_state_error) return t('zone.failure');
+    if (device.lab_only) return t('zone.isolated');
     if (!device.online) return device.state === 'unauthorized' ? 'не авторизовано' : 'офлайн';
     if (deviceHeld(device)) return 'ждёт вашего решения';
     if (device.busy_job) return 'занято запуском';
@@ -432,6 +434,8 @@ function statusWord(device) {
 /* In a narrow tile the full status already lives in its accessible name.
    Keep the visible word short so the account badge stays beside it. */
 function tileStatusWord(device) {
+    if (device.lab_state_error) return t('zone.laberror');
+    if (device.lab_only) return t('zone.lab');
     if (!device.online) return device.state === 'unauthorized' ? 'нет доступа' : 'офлайн';
     if (deviceHeld(device)) return 'ждёт';
     if (device.busy_job) return 'занят';
@@ -653,6 +657,8 @@ function powerAck(serial) {
 }
 
 function attentionReason(device) {
+    if (device.lab_state_error) return t('zone.failure');
+    if (device.lab_only) return t('zone.isolated');
     if (deviceHeld(device)) return 'запуск ждёт вашего решения';
     if (device.state === 'unauthorized') return 'нажмите «Разрешить» на телефоне';
     const acc = device.accounts || [];

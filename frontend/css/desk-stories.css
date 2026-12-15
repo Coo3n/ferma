@@ -21,31 +21,3 @@
 #galPreview .gal-preview-hero > div { flex:1; }
 #galPreview .gal-preview-row { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s3); margin-bottom:var(--s2); }
 #galPreview .gal-preview-row .gal-save { margin-left:auto; white-space:normal; }
-
-/* Подробности и управление открываются одной строкой. */
-#schOverview:empty { display:none; }
-.sch-card .sch-status { color:var(--dim); font-size:var(--fs-2); display:flex; align-items:center; gap:var(--s2); }
-.sch-status::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
-.sch-card[data-state=enabled] .sch-status { color:var(--accent-hi); }
-.sch-card[data-state=attention] .sch-status { color:var(--warn); }
-.sch-card .sch-detail-actions { align-items:center; gap:var(--s3); }
-@media (min-width:1024px) {
-    #schList .sch-cards { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
-    #schList .sch-card {
-        grid-template-columns:minmax(0,1.65fr) minmax(0,.66fr) minmax(0,.9fr) auto;
-        padding:var(--s4); gap:var(--s3) var(--s5); align-items:center;
-    }
-    #schList .sch-card .sch-head { row-gap:var(--s1); align-items:center; }
-    #schList .sch-card .sch-card-open { padding:0; align-items:center; min-height:0; }
-    #schList .sch-card .sch-card-open-label { align-self:center; font-size:var(--fs-2); }
-    #schList .sch-card .sch-title b { font-size:var(--fs-3); }
-    #schList .sch-card :is(.sch-next,.sch-timing) {
-        grid-row:1; margin:0; flex-direction:column; align-items:start; gap:var(--s1);
-        min-width:0; overflow-wrap:anywhere;
-    }
-    #schList .sch-card .sch-next { grid-column:3; }
-    #schList .sch-card .sch-timing { grid-column:2; }
-    #schList .sch-card .sch-status { grid-column:4; grid-row:1; min-width:8em; }
-    #schList .sch-overview[data-state=paused] .sch-overview-copy { display:flex; align-items:baseline; gap:var(--s4); }
-    #schList .sch-overview[data-state=paused] p { font-size:var(--fs-2); }
-}

@@ -1,0 +1,23 @@
+#zoneExtras:empty, #zonePanel :is(#labHistory,#labBaseline):empty {display:none}
+#zonePanel :is(.lab-watch,.watch-history) { background:var(--panel); padding-inline:var(--s3); border-radius:var(--r2); }
+#zonePanel .lab-watch { background:var(--well); }
+#zonePanel .lab-watch summary { padding-block:var(--s2); }
+#zonePanel .lab-watch form { display:flex; flex-wrap:wrap; gap:var(--s3); align-items:end; }
+#zonePanel .lab-watch label { flex:1 1 124px; display:grid; min-width:0; gap:var(--s1); color:var(--text2); font-size:var(--fs-2); }
+#zonePanel .lab-watch :is(input,select) { width:100%; min-width:0; }
+#zonePanel .lab-watch :is(small,[role=status]:not(:empty)) { display:block; font-size:var(--fs-2); line-height:1.45; color:var(--text2); padding-block:var(--s2); }
+#zonePanel .watch-history ol { margin:0; padding:0; list-style:none; }
+#zonePanel .watch-history li { display:flex; flex-wrap:wrap; gap:var(--s2) var(--s4); justify-content:space-between; border-top:1px solid var(--line); padding-block:var(--s2); font-size:var(--fs-2); }
+#zonePanel .lab-watch-alert { color:var(--warn); }
+#zonePanel .lab-watch-recovered { color:var(--ok); }
+#zonePanel .zone-sample { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:var(--s2); }
+#zonePanel .zone-sample small { margin:0; }
+#zonePanel #shiftRows.zone-detail { max-height:clamp(230px,59dvh,680px); }
+@container shift (max-width:480px) { #zonePanel .lab-watch form button {flex-grow:1;} }
+#zonePanel .watch-history summary { min-height:44px; align-content:center; }
+#zonePanel .watch-history :is(p,small) { display:block; margin:0; color:var(--text2); line-height:1.45; font-size:var(--fs-2); }
+#zonePanel .watch-history p, #zonePanel .watch-history > small { padding-bottom:var(--s3); }
+#zonePanel .watch-history li { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--s1) var(--s3); padding-block:var(--s3); overflow-wrap:anywhere; }
+#zonePanel .watch-history li time { color:var(--text2); font-variant-numeric:tabular-nums; }
+#zonePanel .watch-history li small { grid-column:1/-1; font-size:var(--fs-1); }
+@media(max-width:540px){#zonePanel .watch-history li { grid-template-columns:minmax(0,1fr); }}

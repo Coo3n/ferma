@@ -550,18 +550,13 @@
     #galPreview .gal-step-group > ol { margin-left: var(--s2); padding-left: var(--s1); }
 }
 
-/* Сюжеты и готовые сценарии идут одним списком, в том числе в коротком окне. */
 #galList { --gal-edge:var(--s5); }
-#galList #storyGallery { padding:var(--s4) var(--gal-edge) 0; }
-#galList #galResults > h3 { margin:var(--s5) var(--gal-edge) var(--s3); }
-#galList #galResults > h3 + .gal-grid { padding-top:0; }
 #galList .gal-grid { padding-inline:var(--gal-edge); grid-auto-rows:auto; }
 #galList .gal-card .gal-tile:has([data-brand="tg"]) { color:var(--busy); background:var(--busy-dim); }
 #galList .gal-card .gal-tile:has([data-brand="tiktok"]) { color:var(--social-tiktok); }
 #galList .gal-card .gal-tile:has([data-brand="vk"]) { color:var(--busy); background:var(--busy-dim); }
 @media (max-width:900px) {
     #galList { --gal-edge:var(--s3); }
-    #galList #galResults > h3 { margin-top:var(--s4); }
     #galList .gal-card footer button { min-height:40px; }
 }
 @media (max-width:640px) {
@@ -576,8 +571,7 @@
     #view-gallery .gal-heading .gal-find > .ic { display:none; }
 }
 
-/* Align the template library with the format selector. */
-#galList > :is(#storyGallery,#galResults) { width:min(100%,1520px); margin-inline:auto; }
+#galList > #galResults { width:min(100%,1520px); margin-inline:auto; }
 #galList .gal-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,356px),1fr)); gap:var(--s4); }
 #galList .gal-card { padding:var(--s4); gap:var(--s2); }
 #galList .gal-card[data-key]:is(:focus-visible,:hover):not(:has(.gal-save:hover,.gal-remove:hover)) {
@@ -602,10 +596,6 @@
 #galList .gal-card .gal-what:hover:not(:disabled) { background:transparent; }
 #galList .gal-card:is(:hover,:focus-visible):not(:has(.gal-save:hover,.gal-remove:hover)) .gal-what { color:var(--accent-hi); }
 #galList .gal-card-actions { margin-left:auto; }
-@media (min-width:901px) {
-    #galList #storyGallery { padding-top:var(--s5); }
-    #galList #galResults > h3 { margin-block:var(--s6) var(--s4); }
-}
 @media (max-width:640px) {
     #galList .gal-grid { gap:var(--s3); }
     #galList .gal-card { padding:var(--s3); }
@@ -624,13 +614,10 @@
     display:flex; align-items:center; gap:var(--s2); position:sticky; top:0; z-index:2;
     padding:var(--s3) var(--gal-edge); background:var(--bg); border-bottom:1px solid var(--line);
 }
-#galList #storyGallery:not([hidden]) + #galResults .gal-pager { margin-top:var(--s4); }
-#galList .gal-pager .story-section { margin:0 auto 0 0; }
 #galList .gal-pager select {
     min-width:0; width:auto; max-width:100%; min-height:40px; margin:0 auto 0 0;
     font-size:var(--fs-2); font-variant-numeric:tabular-nums;
 }
-#galList .gal-pager .story-section + select { margin-right:0; }
 #galList .gal-pager button {
     justify-content:center; padding:0; width:40px; min-height:40px; flex:none;
 }
@@ -639,11 +626,9 @@
 #galList .gal-card .gal-card-actions { max-width:100%; min-width:0; flex-wrap:wrap; }
 #galList .gal-card .gal-card-actions button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 @media(max-width:600px) {
-    #galList .gal-pager .story-section { display:none; }
     #galList .gal-pager { padding-block:var(--s2); }
     #galList .gal-pager select { flex:1; }
     #galList .gal-pager button { width:44px; min-height:44px; }
-    #galList #storyGallery:not([hidden]) + #galResults .gal-pager { margin-top:var(--s2); }
 }
 
 /* Full result counts already appear in the platform select. Announce them

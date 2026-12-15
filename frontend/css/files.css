@@ -71,7 +71,8 @@
 @media (max-width: 480px) {
     .files-row { grid-template-columns: 24px minmax(0, 1fr); gap: 0 var(--s2); padding: var(--s2); }
     .files-row > input { grid-row: 1 / 3; margin: 0; }
-    .files-row .files-name { min-height: 0; padding: 0; }
+    .files-row .files-name { min-height: 34px; padding: 0; }
+    .files-row:focus-within { outline:2px solid var(--accent-line); outline-offset:-2px; }
     .files-row .files-name span { white-space: normal; overflow-wrap: anywhere; }
     .files-row small { grid-column: 2; padding-left: calc(var(--icon-lg) + var(--s2)); }
 }

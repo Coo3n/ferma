@@ -1,0 +1,96 @@
+.zone-tabs { display:flex; background:var(--well); padding:var(--s1); border-radius:var(--r2); gap:var(--s1); }
+.zone-tabs button.sm { flex:1; height:auto; min-height:var(--ctl); padding:var(--s1); color:var(--text2); white-space:normal; }
+.zone-tabs button[aria-pressed=true] { background:var(--panel3); color:var(--accent-hi); }
+.zone-fields { display:flex; gap:var(--s2); flex-wrap:wrap; }
+.zone-fields select { flex:1 1 190px; }
+.zone-fields input[type=search] { flex:2 1 240px; }
+.zone-fields > * { min-width:0; max-width:100%; }
+#zonePanel [hidden] { display:none !important; }
+/* Let the list take the remaining space. Keep the actions and context visible
+   even on 720p laptops without independent scrollbars on both dialog and list. */
+.shift-sheet .mbody:has(> #zonePanel) { display:flex; }
+#zonePanel { display:flex; flex:1 1 auto; min-width:0; min-height:0; flex-direction:column; }
+#zonePanel > :not(#shiftRows) { flex:none; }
+#zonePanel #shiftRows {
+    flex:0 1 auto; min-height:min(96px,24dvh); max-height:clamp(200px,56dvh,650px);
+    scroll-padding-block:var(--s2); overscroll-behavior-y:auto;
+}
+#zonePanel #shiftRows:has(>.zone-empty) { min-height:0; }
+#zonePanel #shiftRows.zone-detail { grid-template-columns:minmax(0,1fr); align-content:start; }
+#zonePanel #shiftRows.zone-detail > * { min-width:0; }
+#zonePanel #shiftRows.zone-detail:has(#zoneStatus) + #shiftNote { display:none; }
+#zonePanel #shiftRows.zone-detail > header { font-size:var(--fs-4); font-weight:600; }
+#zonePanel #shiftRows .shift-record {
+    border-radius:var(--r2); border-top:0;
+}
+#zonePanel #shiftRows .shift-record:nth-child(even):not(:hover,:focus-visible) {
+    background:color-mix(in srgb,var(--well) 33%,transparent);
+}
+#zonePanel #shiftRows .shift-record:hover { background:var(--panel3); }
+#zonePanel #shiftRows .shift-record:focus-visible { outline-offset:-2px; }
+#zonePanel .zone-sample { padding-block:var(--s1); }
+#zonePanel .zone-confirm { border-top:1px solid var(--line); padding-top:var(--s3); }
+#zonePanel .zone-confirm:has(input:checked) { color:var(--accent-hi); }
+#zonePanel #shiftNote { font-size:var(--fs-1); padding-top:var(--s2); }
+@media(max-height:780px),(max-width:680px) {
+    #zonePanel { gap:var(--s2); }
+    .shift-sheet .mbody:has(> #zonePanel) { padding-block:var(--s2); }
+    #zonePanel #shiftRows.zone-detail { gap:var(--s2); }
+}
+@container shift (max-width:480px) {
+    #zonePanel #shiftRows .shift-record { padding:var(--s2); }
+    #zonePanel #shiftRows .shift-record .shift-work, #zonePanel #shiftRows .shift-record .shift-why { font-size:var(--fs-1); }
+    #zonePanel #shiftRows.zone-detail { padding:var(--s2); }
+    #zonePanel #shiftRows.zone-detail > header { font-size:var(--fs-3); }
+    #zonePanel :is(.lab-catalog,.lab-impact,.lab-baseline) summary { font-size:var(--fs-2); }
+    #zonePanel .lab-catalog summary span { white-space:nowrap; margin-inline-start:var(--s1); }
+    #zonePanel .zone-sample small { flex:1 1 124px; }
+    #zonePanel #zoneFind, #zonePanel #zoneFilter, #zonePanel #shiftDay { min-height:var(--ctl); }
+}
+#zonePanel .zone-empty { padding:var(--s5); text-align:center; color:var(--text2); }
+#shiftRows.zone-detail { display:grid; gap:var(--s3); padding:var(--s3); border-radius:var(--r2); background:var(--well); line-height:1.55; overflow-wrap:anywhere; }
+#shiftRows.zone-detail header,.zone-confirm { display:flex; align-items:center; gap:var(--s3); }
+#shiftRows.zone-detail header { font-size:var(--fs-4); }
+#shiftRows.zone-detail :is(p,ul,blockquote) { margin:0; color:var(--text2); }
+#shiftRows.zone-detail blockquote { border-inline-start:3px solid var(--accent-line); padding-inline:var(--s3); white-space:pre-wrap; max-height:17dvh; overflow:auto; }
+#shiftRows.zone-detail ul { padding-inline-start:var(--s4); color:var(--warn); }
+#shiftRows.zone-detail label:not(.zone-confirm) { display:grid; gap:var(--s2); min-width:0; }
+#shiftRows.zone-detail :is(input:not([type=checkbox]),select) { width:100%; min-width:0; }
+#shiftRows.zone-detail .zone-confirm { padding-block:var(--s2); cursor:pointer; }
+#shiftRows.zone-detail .zone-confirm input { width:18px; height:18px; flex:none; }
+@container shift (max-width:480px) {
+    .zone-tabs button.sm { font-size:var(--fs-1); }
+    .zone-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .zone-fields > * { flex:auto; width:100%; }
+}
+.zone-tabs button.sm { justify-content:center; text-align:center; display:flex; align-items:center; min-width:0; }
+#labCatalog:empty {display:none}
+#zonePanel :is(.lab-impact,.lab-catalog) { padding:0 var(--s3); background:var(--panel); border-radius:var(--r2); }
+#zonePanel summary { cursor:pointer; padding:var(--s3) 0; color:var(--text); overflow-wrap:anywhere; }
+#zonePanel summary:hover { color:var(--accent-hi); }
+.lab-catalog summary span { color:var(--text2); margin-inline-start:var(--s3); }
+#zonePanel .lab-impact-body { padding-bottom:var(--s3); }
+#zonePanel .lab-impact-body ul { max-height:16dvh; overflow:auto; color:var(--text2); }
+#zonePanel .lab-impact-error { color:var(--warn); }
+#zonePanel :is(.lab-measure,.lab-tools>div) { display:flex; flex-wrap:wrap; gap:var(--s2); align-items:center; justify-content:space-between; padding-block:var(--s2); border-top:1px solid var(--line); }
+#zonePanel .lab-measure span { flex:1 1 200px; color:var(--text2); }
+#zonePanel .lab-catalog a { color:var(--accent-hi); text-underline-offset:3px; }
+#zonePanel .lab-source { padding-bottom:var(--s3); }
+@container shift (min-width:330px) and (max-width:480px) {
+    .zone-tabs { grid-template-columns:1fr 1fr; }
+    #zonePanel .zone-fields select { flex:1 1 49%; }
+}
+@container shift (max-width:329px) {
+    #zonePanel #shiftRows .shift-record { grid-template-columns:auto minmax(0,1fr); gap:var(--s1) var(--s2); }
+    #zonePanel #shiftRows .shift-record small { font-size:var(--fs-1); }
+    #zonePanel #shiftRows .shift-record .ic:last-child { display:none; }
+    #zonePanel #shiftInfo { font-size:var(--fs-1); }
+    #zonePanel :is(.lab-watch,.shift-calendar) summary { font-size:var(--fs-2); padding-block:var(--s2); }
+}
+/* With the settings visible on a short screen the dialog becomes the sole
+   scroll surface. Keep buttons in its persistent footer. */
+@media(max-height:760px) and (max-width:680px), (max-height:520px) {
+    #zonePanel:has(#zoneExtras details[open]) #shiftRows:not(.zone-detail) {
+        max-height:none; overflow:visible; flex:none;
+    }
+}

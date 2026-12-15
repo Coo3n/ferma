@@ -635,13 +635,15 @@ button.pult-tag-add {
 /* Тап: мгновенный отклик на экране, пока кадр с телефона в пути. */
 .tap-ripple {
     position: absolute;
-    width: 36px;
-    height: 36px;
-    margin: -18px 0 0 -18px;
+    z-index:6;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border:2px solid var(--accent-hi);
     border-radius: 50%;
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    background: var(--accent-dim);
     pointer-events: none;
-    animation: tap-ripple .4s var(--ease-out) forwards;
+    animation: tap-ripple .26s var(--ease-out) forwards;
 }
 
 @keyframes tap-ripple {
@@ -1061,3 +1063,10 @@ button.pult-job:hover { background: var(--panel3); }
 .pult-tag > .ic, .pult-tag-x { flex: 0 0 auto; }
 button.pult-tag-x { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; }
 button.pult-tag-x .ic { width: 12px; height: 12px; color: currentColor; }
+
+.mirror-retry { margin-top:var(--s3); }
+.gesture-trail .gesture-to { transition:opacity .15s, left .035s linear, top .035s linear; }
+@media (prefers-reduced-motion:reduce) {
+    .gesture-trail .gesture-to { transition:none; }
+    .stage .tap-ripple { display:none; }
+}

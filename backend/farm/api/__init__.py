@@ -1,7 +1,7 @@
 """REST-слой фермы, собранный из роутеров по зонам ответственности."""
 from fastapi import APIRouter
 
-from . import backup, schedule, device_capabilities, task_packages, task_assets, failure_clusters, compatibility_matrix
+from . import lab_watch, lab_snapshots, rehearsal, backup, schedule, device_capabilities, task_packages, task_assets, failure_clusters, compatibility_matrix
 from . import vlm as vlm_api
 from . import device_diagnostics
 from . import service_outcomes
@@ -17,6 +17,9 @@ router.include_router(budget.router)
 router.include_router(bulk.router)
 router.include_router(apks.router)
 router.include_router(devices.router)
+router.include_router(lab_watch.router)
+router.include_router(lab_snapshots.router)
+router.include_router(rehearsal.router)
 router.include_router(device_capabilities.router)
 router.include_router(device_diagnostics.router)
 router.include_router(service_outcomes.router)
@@ -33,6 +36,7 @@ router.include_router(task_packages.router)
 router.include_router(task_assets.router)
 router.include_router(scenario_comparison.router)
 router.include_router(queue_forecast.router)
+router.include_router(queue_forecast.preview_router)
 router.include_router(show_once.router)
 router.include_router(repair_rollout.router)
 router.include_router(failure_clusters.router)

@@ -2029,3 +2029,10 @@ button.rec-add-step:hover { background: color-mix(in srgb, var(--accent) 18%, va
 }
 
 #modal .capture-sheet #mActs:has(#capBack[hidden]):has(#capApply[hidden]) { display:none; }
+
+#recWindowHint { color:var(--text2); font-size:var(--fs-1); overflow-wrap:anywhere; }
+@media(max-width:640px) {
+    #recSide .pop:not(.has-situations) .pop-head.pop-empty-guide { grid-template-columns:1fr; text-align:center; justify-items:center; gap:var(--s3); }
+    #recSide .pop-head.pop-empty-guide > button { grid-column:1/-1; justify-self:center; min-height:44px; }
+    #recSide .pop-head.pop-empty-guide p { margin-top:var(--s1); }
+}

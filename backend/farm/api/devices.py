@@ -76,6 +76,64 @@ def set_enabled(serial: str, enabled: bool = Body(..., embed=True)):
     return {"ok": True}
 
 
+@router.post("/{serial}/lab")
+def set_lab(serial: str, enabled: bool = Body(..., embed=True, strict=True)):
+    try:
+        registry.set_lab_only(serial, enabled)
+    except KeyError:
+        raise HTTPException(404, "Телефон не найден.") from None
+    except DeviceUnavailable as e:
+        raise HTTPException(409, str(e)) from None
+    except OSError:
+        raise HTTPException(503, "Не удалось сохранить список лаборатории. Режим не изменён.") from None
+    return {"lab_only": enabled}
+
+
+# Static allowlist only. Filter on Android before data leaves the phone.
+_LAB_TOOLS = frozenset({
+    "codes.swistak.batterymonitor",
+    "org.mlm.batstats",
+    "com.dijia1124.plusplusbattery",
+    "com.kgurgul.cpuinfo",
+    "com.island.recorder",
+    "ru.tech.imageresizershrinker",
+    "org.fossify.gallery",
+    "org.fossify.voicerecorder",
+    "org.fossify.filemanager",
+    "me.zhanghai.android.files",
+    "com.looker.droidify",
+    "com.machiav3lli.fdroid",
+})
+# Only the fixed IDs above enter the shell pattern. A completion marker
+# distinguishes an empty match from an interrupted or failed pm request.
+_LAB_QUERY = (
+    '(pm list packages && echo DONE) | while IFS= read -r line; do case "$line" in '
+    + "|".join("package:" + name for name in sorted(_LAB_TOOLS))
+    + '|DONE) echo "$line";; package:*) ;; *) echo ERROR;; esac; done'
+)
+
+
+@router.get("/{serial}/lab-tools")
+def lab_tools(serial: str):
+    try:
+        with registry.idle_action(serial):
+            device = _require_device(serial)
+            if device.lab_state_error or not device.lab_only or device.operation_block_reason:
+                raise DeviceUnavailable("Выберите доступный лабораторный телефон.")
+            connection = device._connection_token
+            lines = adb.shell(serial, _LAB_QUERY, timeout=5).splitlines()
+            if not lines or lines.pop() != "DONE" or any(not line.startswith("package:") for line in lines):
+                raise HTTPException(503, "Телефон не подтвердил список инструментов.")
+            packages = {line.removeprefix("package:") for line in lines} & _LAB_TOOLS
+            if not device.online or connection != device._connection_token or registry.get(serial) is not device:
+                raise DeviceUnavailable("Телефон переподключён. Обновите список.")
+            return {"packages": sorted(packages)}
+    except DeviceUnavailable as e:
+        raise HTTPException(409, str(e)) from None
+    except (adb.AdbError, OSError):
+        raise HTTPException(503, "Не удалось проверить инструменты.") from None
+
+
 @router.post("/{serial}/recover")
 def recover(serial: str):
     control.forget_size(serial)
@@ -92,8 +150,8 @@ def _preparation(serial, profile, action, token=None):
             def ensure_connected():
                 if registry.get(serial) is not device or not device.online or device._connection_token != connection:
                     raise DeviceUnavailable("Телефон переподключён. Проверьте его ещё раз.")
-                if device.start_block_reason:
-                    raise DeviceUnavailable(device.start_block_reason)
+                if device.operation_block_reason:
+                    raise DeviceUnavailable(device.operation_block_reason)
 
             ensure_connected()
             if action == 'recording-check':

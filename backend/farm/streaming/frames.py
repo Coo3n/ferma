@@ -24,6 +24,8 @@ class FrameSource:
         self.frame: bytes | None = None
         self.seq = 0
         self.generation = 0
+        self.viewer = ""
+        self.ended = False
         self.error: str = ""
         self.fps = config.STREAM_FPS
         self.max_width = config.STREAM_MAX_WIDTH
@@ -69,7 +71,7 @@ class FrameSource:
         fps = config.STREAM_FPS_LIVE if self._live_viewers else self.fps
         return 1.0 / max(fps, 0.5)
 
-    def new_generation(self) -> int:
+    def new_generation(self, viewer: str = "", retry: bool = False) -> int | None:
         """Пометить всех текущих зрителей как устаревших и разбудить их.
 
         Браузер не всегда рвёт предыдущее MJPEG-соединение при смене src, а мы
@@ -78,6 +80,11 @@ class FrameSource:
         новый зритель устройства закрывает поток предыдущего.
         """
         with self._cond:
+            # A background reconnect may replace only its own stream.
+            if retry and self.generation and (not viewer or self.viewer != viewer):
+                return None
+            self.viewer = viewer
+            self.ended = False
             self.generation += 1
             self._cond.notify_all()
             return self.generation
@@ -152,17 +159,34 @@ def drop(serial: str) -> None:
         src.new_generation()  # осиротевший источник — закрыть его зрителей
 
 
-def mjpeg(serial: str, live: bool = False):
+def mirror_status(serial: str) -> dict | None:
+    """Last successful capture, including identical frames. Never starts a viewer."""
+    with _sources_lock:
+        src = _sources.get(serial)
+    if src is None:
+        return None
+    with src._cond:
+        if not src.generation:
+            return None
+        stalled = time.time() - src.alive_at > 12
+        return {"viewer": src.viewer,
+                "state": "ended" if src.ended else "stalled" if stalled else "live"}
+
+
+def mjpeg(serial: str, live: bool = False, viewer: str = "", retry: bool = False):
     """Генератор multipart/x-mixed-replace для тега <img>.
 
     live — смотрит тот, кто управляет телефоном: кадры чаще и крупнее."""
     src = source(serial)
-    gen = src.new_generation()
+    gen = src.new_generation(viewer, retry)
+    if gen is None:
+        return
+    # A cached JPEG from a previous connection must not activate input.
+    started = time.time()
     src.add_viewer(live)
     src.touch()
-    # Именно 0, а не -1: при seq == last_seq wait_frame() спит на условии,
-    # а с -1 первый кадр ждался бы холостым циклом на полной загрузке CPU.
-    last_seq = 0
+    first = True
+    last_seq = src.seq if src.alive_at < started else 0
     idle_since = time.time()
     try:
         while True:
@@ -171,11 +195,15 @@ def mjpeg(serial: str, live: bool = False):
                 break
             src.touch()
             frame, seq = src.wait_frame(last_seq, timeout=5.0)
-            if frame is None or seq == last_seq:
+            if src.generation != gen:
+                break
+            # The first fresh capture can be byte-identical to the cached one.
+            if frame is None or (src.alive_at < started if first else seq == last_seq):
                 if time.time() - max(idle_since, src.alive_at) > 30:
                     break  # устройство молчит полминуты — закрыть поток
                 continue
             idle_since = time.time()
+            first = False
             last_seq = seq
             yield (
                     b"--" + BOUNDARY.encode() + b"\r\n"
@@ -184,6 +212,9 @@ def mjpeg(serial: str, live: bool = False):
                     + frame + b"\r\n"
             )
     finally:
+        with src._cond:
+            if src.generation == gen:
+                src.ended = True
         src.remove_viewer(live)
         log.info("отключен зритель %s (осталось %d)", serial, src._viewers)
 

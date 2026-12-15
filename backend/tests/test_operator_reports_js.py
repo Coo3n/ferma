@@ -32,8 +32,9 @@ def test_repair_more_than_eight_targets_and_window_diagnostics():
     folder = Path(__file__).resolve().parents[2] / 'frontend/js'
     checker = r"""
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const strings=JSON.parse(fs.readFileSync(process.argv[1]+'/../strings/ru.json','utf8'));
 const focus=[],box={innerHTML:'',querySelectorAll:()=>Array.from({length:10},(_,i)=>({focus:()=>focus.push(i)}))};
-const state={window:{},S:{},document:{addEventListener(){}},t:key=>key,esc:s=>String(s).replaceAll('<','&lt;'),recIcon:()=>'', $:()=>box};
+const state={window:{},S:{},document:{addEventListener(){}},t:(key,args={})=>strings[key].replace(/\{(\w+)\}/g,(_,name)=>args[name]),esc:s=>String(s).replaceAll('<','&lt;'),recIcon:()=>'', $:()=>box};
 vm.createContext(state);
 for(const file of ['repair','situations']) vm.runInContext(fs.readFileSync(process.argv[1]+'/'+file+'.js','utf8'),state);
 vm.runInContext("RP.list=Array.from({length:10},(_,i)=>({text:'target-'+i,bounds:[0,0,1,1],selectors:[{call:'click'}]}));RP.dump={nodes:RP.list}",state);

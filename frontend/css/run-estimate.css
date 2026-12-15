@@ -1,0 +1,8 @@
+#rdEstimate { min-width:0; background:var(--well); border-radius:var(--r2); padding:var(--s2) var(--s3); font-size:var(--fs-2); line-height:1.45; color:var(--text); overflow-wrap:anywhere; }
+#rdEstimate[hidden] { display:none !important; }
+#rdEstimate summary { cursor:pointer; padding-block:var(--s1); }
+#rdEstimate summary:hover { color:var(--accent-hi); }
+#rdEstimate small { display:block; font-size:var(--fs-1); color:var(--text2); margin-top:var(--s1); }
+#rdEstimate ul { list-style:none; padding:0; margin:var(--s2) 0 0; max-height:28dvh; overflow:auto; overscroll-behavior:contain; }
+#rdEstimate li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--s1) var(--s2); padding:var(--s2) 0; border-top:1px solid var(--line); }
+#rdEstimate li span { color:var(--text2); }

@@ -167,3 +167,29 @@
 #modal .sheet #aiSet .ap-local [data-sact="localreload"] { border:1px solid var(--line); background:var(--panel); }
 #modal .sheet #aiSet .ap-local [data-sact="localreload"]:hover { background:var(--hover-surface); }
 #modal #aiBackToAgent { margin-bottom:var(--s3); min-height:40px; }
+
+/* Сначала предлагаем совместимую с компьютером модель. */
+#aiSet .ap-auto {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s2); min-width:0;
+    border:1px solid var(--accent-line); background:var(--accent-dim);
+    padding:var(--s4); border-radius:var(--r2); overflow-wrap:anywhere;
+}
+#aiSet .ap-auto header {display:flex; align-items:center; gap:var(--s3)}
+#aiSet .ap-auto .ap-ico {flex:none; margin:0; color:var(--accent-hi); background:var(--well)}
+#aiSet .ap-auto :is(h3,p,small) {margin:0; line-height:1.45}
+#aiSet .ap-auto h3 {font-size:var(--fs-4); color:var(--text)}
+#aiSet .ap-auto :is(p,small) {font-size:var(--fs-2); color:var(--text2)}
+#aiSet .ap-auto header small {color:var(--accent-hi); font-weight:600}
+#aiSet .ap-auto progress {width:100%; min-width:0; accent-color:var(--accent)}
+#aiSet .ap-auto :is(button,a) {min-height:44px; margin-top:var(--s1); justify-self:start; justify-content:center; white-space:normal}
+#modal #aiSet .ap-auto a.primary {background:var(--accent); color:var(--accent-ink); font-weight:600; text-decoration:none}
+#modal #aiSet .ap-auto a.primary:hover {filter:brightness(1.08)}
+#aiSet .ap-other {margin-block:var(--s2)}
+#aiSet .ap-other > summary {cursor:pointer; min-height:44px; align-content:center; color:var(--text); padding:var(--s2) var(--s3); background:var(--panel2); border-radius:var(--r2)}
+#aiSet .ap-other[open] > summary {margin-bottom:var(--s3)}
+#aiSet .ap-other > summary:hover {background:var(--hover-surface)}
+@media(max-width:520px) {
+    #aiSet .ap-auto {padding:var(--s3)}
+    #aiSet .ap-auto :is(button,a) {width:100%}
+    #aiSet .ap-local:has(.ap-auto) {padding:0; border:0}
+}

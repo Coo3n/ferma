@@ -144,6 +144,7 @@ class Job:
     _package_service: object | None = field(default=None, repr=False)
     _scenario: object | None = field(default=None, repr=False)
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
+    _device_wake: threading.Event | None = field(default=None, init=False, repr=False)
     _decided: threading.Event = field(default_factory=threading.Event, repr=False)
     _state_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -994,14 +995,26 @@ def _execute(job: Job) -> None:
             return
         if reject_start_block():
             return
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             close_unstarted_resume('device-unavailable-before-start')
             job.status = FAILED
             job.error = "устройство недоступно 2 минуты"
             job.add_line(job.error)
             job.finished_at = time.time()
             return
-        time.sleep(1.0)
+        # A release only shortens the retry delay. Admission, cancellation
+        # and lease ownership are still checked on every attempt.
+        delay = min(1.0, remaining)
+        wait = getattr(registry, 'wait_for_release', None)
+        if wait is None:
+            time.sleep(delay)
+        else:
+            job._device_wake = threading.Event()
+            try:
+                wait(job.serial, job._device_wake, job._cancel, delay)
+            finally:
+                job._device_wake = None
 
     # Отмена могла прийти ровно в тот круг, где устройство освободилось:
     # заняли — значит надо отпустить, а не начинать отменённый сценарий.
@@ -1334,6 +1347,11 @@ class Runner:
 
     def _check_admission(self, requested: Counter) -> None:
         """Caller holds _lock through claim/publication; no reserved state to leak."""
+        # Reject the entire batch before any queue or durable claim is created.
+        # The worker and lease still enforce changes after admission.
+        for serial in requested:
+            if reason := getattr(registry.get(serial), "lab_block_reason", ""):
+                raise ValueError(f"{serial}: {reason}")
         used = Counter(job.serial for job in self.jobs.values() if job.status in ACTIVE)
         for trial in self.trials.values():
             if not trial._launch_pending or trial.state == TRIAL_DROPPED:
@@ -1611,6 +1629,9 @@ class Runner:
                     # already began, the one-shot running state is untouched.
                     job._resume_service.store.fail_claimed(job._resume_attempt, 'operator-cancelled')
                 job._cancel.set()
+                wake = job._device_wake
+                if wake is not None:
+                    wake.set()
                 # Будим и остановленную на решении человека задачу.
                 job._decided.set()
                 queued = job.status in (QUEUED, PARKED)

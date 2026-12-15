@@ -60,7 +60,21 @@ def _aggregate(estimates, operation):
             for key in ('seconds', 'low_seconds', 'high_seconds')}
 
 
-def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None) -> dict:
+def _recent(jobs, now):
+    samples = defaultdict(list)
+    for job in jobs:
+        if not _clean_sample(job):
+            continue
+        key = _identity(job)
+        start, finish = job.get('started_at'), job.get('finished_at')
+        if key and _number(start) and _number(finish) and 0 < start < finish <= now:
+            samples[key].append((finish, finish - start))
+    return {key: [v for _, v in sorted(values, reverse=True)[:MAX_SAMPLES]]
+              for key, values in samples.items()}
+
+
+def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None,
+             preview: dict | None = None) -> dict:
     """Sum remaining durations per phone; phones operate in parallel.
 
     Successful full runs without manual/degraded execution are comparable only
@@ -68,19 +82,11 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
     are observed min/max, NOT a confidence interval or promised finish time.
     """
     now = time.time() if now is None else now
-    samples = defaultdict(list)
+    recent = _recent(jobs, now)
     pending = defaultdict(list)
     for job in jobs:
         if job.get('status') not in FINISHED:
             pending[job.get('serial', '')].append(job)
-        if not _clean_sample(job):
-            continue
-        key = _identity(job)
-        start, finish = job.get('started_at'), job.get('finished_at')
-        if key and _number(start) and _number(finish) and 0 < start < finish <= now:
-            samples[key].append((finish, finish - start))
-    recent = {key: [v for _, v in sorted(values, reverse=True)[:MAX_SAMPLES]]
-              for key, values in samples.items()}
     by_serial = {d['serial']: d for d in devices}
     rows = []
     for serial in sorted(set(by_serial) | set(pending)):
@@ -135,6 +141,20 @@ def forecast(jobs: list[dict], devices: list[dict], *, now: float | None = None)
         rows.append({'serial': serial, 'name': device.get('name') or serial, 'state': state,
                      'blocked': bool(reason), 'reason': reason, 'waiting': sum(j.get('status') == 'queued' for j in work),
                      'active': len(running), 'parked': parked, 'eta': eta, 'jobs': details})
+    if preview is not None:
+        # The existing queue drains independently of the unsubmitted run.
+        # Return neither historical job titles nor the comparison key.
+        estimates = []
+        for row in rows:
+            serial = row['serial']
+            candidate = preview.get(serial)
+            values = recent.get(_identity(candidate), []) if candidate else []
+            clear = row['state'] in ('idle', 'parked')
+            waiting = 0 if clear else (row['eta'] or {}).get('seconds')
+            estimates.append(dict(serial=serial, state=row['state'], waiting_seconds=waiting,
+                                  seconds=_range(values)['seconds'] if len(values) >= MIN_SAMPLES else None,
+                                  sample_count=len(values), reason=row['reason']))
+        return dict(checked_at=now, minimum_samples=MIN_SAMPLES, devices=estimates)
     relevant = [r for r in rows if any(j['status'] != 'parked' for j in r['jobs']) or by_serial.get(r['serial'], {}).get('busy_job')
                 or by_serial.get(r['serial'], {}).get('busy_action')]
     estimates = [r['eta'] for r in relevant]

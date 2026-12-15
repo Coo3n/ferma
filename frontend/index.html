@@ -84,23 +84,18 @@
     </script>
     <link rel="stylesheet" href="css/scenario-stages.css">
     <link rel="stylesheet" href="css/welcome.css">
-    <link rel="stylesheet" href="css/story-assist.css">
     <link rel="stylesheet" href="css/studio.css">
     <link rel="stylesheet" href="css/capture-tools.css">
     <link rel="stylesheet" href="css/phone-panel.css">
     <link rel="stylesheet" href="css/check-alerts.css">
     <link rel="stylesheet" href="css/responsive-audit.css">
-    <link rel="stylesheet" href="css/cut-preview.css">
     <link rel="stylesheet" href="css/prepare-session.css">
-    <link rel="stylesheet" href="css/storyboard.css">
     <link rel="stylesheet" href="css/scenario-history.css">
     <link rel="stylesheet" href="css/step-metrics.css">
-    <link rel="stylesheet" href="css/content-calendar.css">
     <link rel="stylesheet" href="css/empty-compact.css">
     <link rel="stylesheet" href="css/disclosures.css">
     <link rel="stylesheet" href="css/clarity.css">
     <link rel="stylesheet" href="css/problems.css">
-    <link rel="stylesheet" href="css/draft-preview.css">
     <link rel="stylesheet" href="css/easy-save.css">
     <link rel="stylesheet" href="css/easy-editor.css">
     <link rel="stylesheet" href="css/desk-fleet.css">
@@ -109,6 +104,14 @@
     <link rel="stylesheet" href="css/desk-shell.css">
     <link rel="stylesheet" href="css/desk-search.css">
     <link rel="stylesheet" href="css/story-share.css">
+    <link rel="stylesheet" href="css/run-rehearsal.css">
+    <link rel="stylesheet" href="css/run-estimate.css">
+    <link rel="stylesheet" href="css/account-shift.css">
+    <link rel="stylesheet" href="css/shift-workspace.css">
+    <link rel="stylesheet" href="css/lab-watch.css">
+    <link rel="stylesheet" href="css/lab-baseline.css">
+    <link rel="stylesheet" href="css/lab-snapshots.css">
+    <link rel="stylesheet" href="css/lab-catalog.css">
 </head>
 <body>
 <!-- Спрайт иконок (icons.svg) вклеивается сюда до первой отрисовки:
@@ -294,6 +297,7 @@
             </div>
 
             </div>
+            <div id="fleetLinks" hidden></div>
             <div class="tiles" id="fleet"></div>
             <div class="hiddenzone" id="fleetHidden"></div>
         </div>
@@ -399,7 +403,6 @@
                                     <span data-t="device.avto_proverki">Проверять экран автоматически</span>
                                 </label>
                             </div></details>
-                            <button class="sm ghost" id="btnStageTemplate" hidden onclick="stageTemplates()"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span data-t="editor.from_template">Добавить из шаблона</span></button>
                             <button class="sm" id="btnRecModeOff" onclick="this.closest('details').open=false;recModeOff()"
                               title="Выйти из обучения, не сохраняя автозакрытие"
                               aria-label="Выйти из обучения, не сохраняя автозакрытие" hidden data-t-title="device.vyyti_iz_obucheniya_ne">
@@ -469,8 +472,8 @@
                          decisionBar, что на «Задачах» (jobs.js) — «открыть
                          устройство» иначе приводило сюда без единого слова о
                          том, что тут держат и почему. Пусто, когда не ждут. -->
-                    <div id="storyBar" class="stage-bar" hidden></div>
                     <div id="deviceHeldBar"></div>
+                    <small id="recWindowHint" role="status" hidden></small>
                     <div class="warn" id="recBanner" hidden></div>
                     <div class="stage-validation" id="recValidation" role="status" hidden></div>
                     <div class="runbar" id="recRun" hidden></div>
@@ -642,11 +645,12 @@
                     <button class="dk" data-live onclick="sendKey('back')" title="Назад" aria-label="Назад" data-t-title="pult.nazad" data-t-aria-label="pult.nazad"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="dk-l" data-t="pult.nazad">Назад</span></button>
                     <button class="dk" data-live onclick="sendKey('home')" title="Домой" aria-label="Домой" data-t-title="pult.domoy" data-t-aria-label="pult.domoy"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span class="dk-l" data-t="pult.domoy">Домой</span></button>
                     <button class="dk" data-live onclick="sendKey('recents')" title="Недавние" aria-label="Недавние" data-t-title="pult.nedavnie" data-t-aria-label="pult.nedavnie"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="dk-l" data-t="pult.nedavnie">Недавние</span></button>
-                    <button class="dk" id="btnPultRec" data-live onclick="pultRecord()" title="Видео экрана" aria-label="Видео экрана" data-t-title="pult.video_ekrana" data-t-aria-label="pult.video_ekrana"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span></span><span class="dk-l" data-t="pult.video_ekrana">Видео экрана</span></button>
+                    <button class="dk" id="btnPultRec" onclick="pultRecord()" title="Записать трансляцию в браузере без звука, до 3 минут" aria-label="Записать трансляцию в браузере без звука, до 3 минут" data-t-title="capture.mirror_video" data-t-aria-label="capture.mirror_video" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span></span><span class="dk-l" data-t="pult.video_ekrana">Видео экрана</span></button>
                     <details class="recmore pult-more">
                         <summary data-t="device.esche">Ещё</summary>
                         <div class="recmore-pop">
-                    <button class="dk" data-live onclick="pultShot()" title="Скриншот" aria-label="Скриншот" data-t-title="pult.skrinshot" data-t-aria-label="pult.skrinshot"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="dk-l" data-t="pult.skrinshot">Скриншот</span></button>
+                    <button class="dk" onclick="pultShot()" title="Скачать видимый кадр трансляции в PNG" data-t-title="capture.mirror_shot"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="dk-l" data-t="capture.mirror_photo">Снимок трансляции</span></button>
+                    <button class="dk" onclick="pultCaptureOptions()" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg><span class="dk-l" data-t="capture.external">Окно или вкладка</span></button>
                     <button class="dk" data-live onclick="sendKey('volume_down')" title="Тише" aria-label="Тише" data-t-title="pult.tishe" data-t-aria-label="pult.tishe"><svg class="ic" aria-hidden="true"><use href="#i-volume-low"/></svg><span data-t="pult.tishe">Тише</span></button>
                     <button class="dk" data-live onclick="sendKey('volume_up')" title="Громче" aria-label="Громче" data-t-title="pult.gromche" data-t-aria-label="pult.gromche"><svg class="ic" aria-hidden="true"><use href="#i-volume-high"/></svg><span data-t="pult.gromche">Громче</span></button>
                     <button class="dk" data-live onclick="pultRotate()" title="Повернуть" aria-label="Повернуть" data-t-title="pult.povernut" data-t-aria-label="pult.povernut"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg><span data-t="pult.povernut">Повернуть</span></button>
@@ -872,7 +876,7 @@
             </div><span class="sect-n" id="galCount" aria-live="polite"></span>
             <div class="section-actions" id="galleryActions"></div>
         </div>
-        <div class="scroll" id="galList"></div>
+        <div class="scroll" id="galList"><div id="galResults"></div></div>
     </section>
 
     <!-- ========================================================== ЗАДАЧИ -->
@@ -1004,7 +1008,9 @@
                 </svg>
                 <input type="search" id="accSearch" name="account-search" autocomplete="off" spellcheck="false" placeholder="Логин, телефон или заметка"
                        aria-label="Поиск по аккаунтам" oninput="accFilter()" data-t-placeholder="accounts.login_proksi_telefon" data-t-aria-label="accounts.poisk_po_akkauntam">
-            </div><div class="section-actions" id="accountsActions"><div class="acc-add-control">
+            </div><div class="section-actions" id="accountsActions">
+            <button type="button" class="sm" id="shiftOpen" onclick="accountShiftOpen()" aria-label="Готовность фермы" title="Готовность фермы"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span data-t="shift.start">Готовность</span></button>
+            <div class="acc-add-control">
             <button class="sm primary" id="btnAccAdd" onclick="accAddMenuToggle()" aria-expanded="false" aria-controls="accAddMenu" data-t="accounts.dobavit">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-plus"/>
@@ -1099,6 +1105,7 @@
 <script src="js/uikeep.js"></script>
 <script src="js/core.js"></script>
 <script src="js/journey.js"></script>
+<script src="js/fleet-links.js"></script>
 <script src="js/devices.js"></script>
 <script src="js/fleet.js"></script>
 <script src="js/device-modal.js"></script>
@@ -1108,6 +1115,7 @@
 <script src="js/compatibility-matrix.js"></script>
 <script src="js/scenarios.js"></script>
 <script src="js/queue-forecast.js"></script>
+<script src="js/run-rehearsal.js"></script>
 <script src="js/jobs.js"></script>
 <script src="js/failure-clusters.js"></script>
 <script src="js/deviations.js"></script>
@@ -1120,6 +1128,7 @@
 <script src="js/device-verification.js"></script>
 <script src="js/fleet-diagnostics.js"></script>
 <script src="js/draft.js"></script>
+<script src="js/window-memory.js"></script>
 <script src="js/recorder.js"></script>
 <script src="js/step-search.js"></script>
 <script src="js/video-analysis.js"></script>
@@ -1141,6 +1150,7 @@
 <script src="js/phrases.js"></script>
 <script src="js/workspace.js"></script>
 <script src="js/bulk.js"></script>
+<script src="js/run-estimate.js"></script>
 <script src="js/rundialog.js"></script>
 <script src="js/run-device-match.js"></script>
 <script src="js/run-device-match-ui.js"></script>
@@ -1149,6 +1159,7 @@
 <script src="js/task-package.js"></script>
 <script src="js/diagnostic-followups.js"></script>
 <script src="js/accounts.js"></script>
+<script src="js/local-capture.js"></script>
 <script src="js/pult.js"></script>
 <script src="js/files.js"></script>
 <script src="js/notify.js"></script>
@@ -1166,15 +1177,18 @@
 <script src="js/ai-providers.js"></script>
 <script src="js/start.js"></script>
 <script src="js/scenario-stages.js"></script>
-<script src="js/cut-preview.js"></script>
 <script src="js/prepare-session.js"></script>
-<script src="js/storyboard.js"></script>
 <script src="js/scenario-history.js"></script>
 <script src="js/step-metrics.js"></script>
-<script src="js/content-calendar.js"></script>
 <script src="js/fork-builder.js"></script>
-<script src="js/story-drafts.js"></script>
-<script src="js/story-assist.js"></script>
+<script src="js/lab-catalog.js"></script>
+<script src="js/lab-impact.js"></script>
+<script src="js/lab-snapshots.js"></script>
+<script src="js/lab-baseline.js"></script>
+<script src="js/lab-watch.js"></script>
+<script src="js/lab-alerts.js"></script>
+<script src="js/shift-workspace.js"></script>
+<script src="js/account-shift.js"></script>
 <script src="js/app.js"></script>
 <script src="js/onboarding.js"></script>
 <script src="js/coach.js"></script>

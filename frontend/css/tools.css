@@ -242,3 +242,42 @@
 #notifPkgs { width:100%; margin-top:var(--s2); }
 #notifOut { overflow:auto; overflow-wrap:anywhere; }
 .notif-app-list { max-height:34dvh; overflow:auto; }
+
+#healthTable[hidden], #healthTable tr[hidden], .health-label { display:none; }
+#healthTable { font-variant-numeric:tabular-nums; }
+#healthTable :is(th,td) { min-width:0; overflow-wrap:anywhere; padding-block:var(--s3); }
+#healthTable th { font-size:var(--fs-2); color:var(--text2); font-weight:500; }
+#healthTable td button { white-space:normal; text-align:left; justify-content:space-between; width:100%; min-height:40px; }
+#healthTable td button span { min-width:0; overflow-wrap:anywhere; }
+#healthTable td button .ic { flex:none; color:var(--text2); }
+#healthTable td:first-child .health-warning { margin-top:var(--s1); color:var(--warn); }
+.health-tools {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s3);
+    padding-block:var(--s3); border-bottom:1px solid var(--line); background:var(--panel);
+    color:var(--text2); font-size:var(--fs-2); z-index:1; position:sticky; top:0;
+}
+#modal .sheet:has(#healthTable) .mbody { padding:var(--s3) var(--s4); overflow-anchor:none; }
+#modal .sheet:has(.health-tools) { align-self:flex-start; margin-top:7dvh; max-height:min(86dvh,780px); }
+#modal .sheet:has(.health-tools) .mbody { padding-top:0; }
+.health-tools input[type=search] { flex:1 1 200px; margin:0; min-height:42px; min-width:0; }
+.health-tools label { display:flex; align-items:center; gap:var(--s2); cursor:pointer; min-height:40px; color:var(--text); }
+.health-tools input[type=checkbox] { margin:0; width:18px; height:18px; accent-color:var(--accent); }
+#healthMatches { margin-left:auto; overflow-wrap:anywhere; }
+#healthTable button { scroll-margin-block:110px 16px; }
+/* The mobile table exposes a real label in each cell instead of a clipped header. */
+@media(max-width:720px) {
+    #modal .sheet:has(#healthTable) .mbody { padding-inline:var(--s3); }
+    .health-tools { padding-block:var(--s2); gap:var(--s1) var(--s2); }
+    .health-tools input[type=search] { flex-basis:100%; font-size:16px; }
+    #healthMatches { font-size:var(--fs-1); }
+    .tool-table-scroll:has(.health-list) { overflow:visible; }
+    #healthTable, #healthTable tbody { display:block; }
+    #healthTable thead { display:none; }
+    #healthTable tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s2) var(--s3); padding:var(--s3) 0; border-bottom:1px solid var(--line); }
+    #healthTable tr:last-child { border-bottom:0; }
+    #healthTable td { display:block; border:0; padding:0; }
+    #healthTable td:first-child { grid-column:1/-1; }
+    #healthTable td button { min-height:44px; padding-inline:var(--s3); }
+    .health-label { display:block; color:var(--text2); font-size:var(--fs-1); font-weight:400; }
+}
+@media(max-height:480px) { .health-tools { position:static; } }

@@ -119,7 +119,7 @@
     font-weight: 400;
 }
 #view-accounts .acc-item-open:hover { background: transparent; }
-:is(#view-accounts, #accPlatformMark) .acc-social {
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social {
     --social: var(--text2);
     display: inline-grid;
     place-items: center;
@@ -130,12 +130,12 @@
     background: var(--social);
     color: var(--text);
 }
-:is(#view-accounts, #accPlatformMark) .acc-social > span { width: 22px; height: 22px; background: currentColor; mask: var(--social-icon) center / contain no-repeat; }
-:is(#view-accounts, #accPlatformMark) .acc-social--vk { --social: var(--social-vk); --social-icon: url('../icons/social-vk.svg'); }
-:is(#view-accounts, #accPlatformMark) .acc-social--inst { background: var(--social-inst-gradient); --social-icon: url('../icons/social-inst.svg'); }
-:is(#view-accounts, #accPlatformMark) .acc-social--tiktok { background: var(--well); --social-icon: url('../icons/social-tiktok.svg'); }
-:is(#view-accounts, #accPlatformMark) :is(.acc-social--inst, .acc-social--tiktok) > span { mask: none; background: var(--social-icon) center / contain no-repeat; }
-:is(#view-accounts, #accPlatformMark) .acc-social--tg { --social: var(--social-tg); --social-icon: url('../icons/social-tg.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social > span { width: 22px; height: 22px; background: currentColor; mask: var(--social-icon) center / contain no-repeat; }
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--vk { --social: var(--social-vk); --social-icon: url('../icons/social-vk.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--inst { background: var(--social-inst-gradient); --social-icon: url('../icons/social-inst.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--tiktok { background: var(--well); --social-icon: url('../icons/social-tiktok.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows) :is(.acc-social--inst, .acc-social--tiktok) > span { mask: none; background: var(--social-icon) center / contain no-repeat; }
+:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--tg { --social: var(--social-tg); --social-icon: url('../icons/social-tg.svg'); }
 #view-accounts .acc-identity,
 #view-accounts .acc-row-facts { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 #view-accounts .acc-identity { flex: 1; }
@@ -508,3 +508,8 @@
 /* Не показываем фильтры без вариантов во время первого запроса. */
 #view-accounts:has(.acc-skeleton) :is(.acc-search,#accountsActions,.acc-filter-fields,#accFilters) { display:none; }
 #view-accounts .acc-skeleton:not(.loading) { visibility:hidden; }
+
+#accNewForm #accNewLogin[aria-invalid="true"]:focus { outline-color:var(--bad); }
+@media (max-width:640px) {
+    #accImpPreview .acc-line-number { width:100%; min-width:0; padding-inline:var(--s1); font-variant-numeric:tabular-nums; }
+}

@@ -192,3 +192,20 @@
     .onb-card { grid-template-columns: 1fr; }
     .onb-body { padding: var(--s3); gap: var(--s2); }
 }
+
+/* Fixed target sizes keep subsequent dots in place while the active one changes. */
+#onb .onb-dots, #mBody .tipc-dots { gap:0; justify-content:center; }
+#onb .onb-dot, #mBody .tipc-dots button {
+    display:inline-grid; place-items:center; flex:0 1 36px; width:36px;
+    min-width:0; height:36px; background:transparent; transition:none;
+}
+#onb .onb-dot::after, #mBody .tipc-dots button::after {
+    content:""; position:static; width:8px; height:8px; border-radius:var(--pill); background:var(--line-hover);
+}
+#onb .onb-dot:hover, #mBody .tipc-dots button:hover { background:var(--hover-surface); }
+#onb .onb-dot.on::after, #mBody .tipc-dots button[aria-selected="true"]::after {
+    width:22px; background:var(--accent);
+}
+@media (pointer:coarse) {
+    #onb .onb-dot, #mBody .tipc-dots button { flex-basis:44px; height:44px; }
+}

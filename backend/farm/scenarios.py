@@ -219,6 +219,8 @@ def preflight(sc, serials: list[str], *, platforms: list[str] | None = None) -> 
         info = {"status": "ready"}
         if dev is None or not dev.online:
             info["status"] = "offline"
+        elif getattr(dev, "lab_block_reason", ""):
+            info = {"status": "disabled", "reason": dev.lab_block_reason, "reason_code": dev.start_block_code}
         elif not getattr(dev, "enabled", True):
             info["status"] = "disabled"
         elif getattr(dev, "rest", ""):

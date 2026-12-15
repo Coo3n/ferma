@@ -302,12 +302,11 @@ function galleryChipsHtml(matches = galleryFilter(GALLERY.list,GALLERY.query,'')
     const list = GALLERY.list || [], platforms = galleryPlatforms(list);
     const hits = new Map(galleryPlatforms(matches));
     return `<label class="gal-platform-filter"><span>${esc(t('gallery.platforma'))}</span><select id="galPlatform" aria-label="${esc(t('gallery.platforma'))}" onchange="galleryPick(this.value)">
-      <option value="">${esc(t('gallery.vse'))} · ${matches.length + (typeof storyMatches === 'function' ? storyMatches(GALLERY.query).length : 0)}</option>
+      <option value="">${esc(t('gallery.vse'))} · ${matches.length}</option>
       <option value="${GALLERY_SAVED}"${GALLERY.platform === GALLERY_SAVED ? ' selected' : ''}>${esc(t('gallery.saved'))} · ${matches.filter(i=>gallerySaved(i.key)).length}</option>
       ${platforms.map(([name]) => `<option value="${esc(name)}"${GALLERY.platform === name ? ' selected' : ''}>${esc(name)} · ${hits.get(name) || 0}</option>`).join('')}</select></label>`;
 }
 
-// The three social formats are independent shortcuts, not pageable templates.
 const GALLERY_PAGE_SIZE = 24;
 function galleryWindow(matches, page, focusedKey) {
     const index = matches.findIndex(item => item.key === focusedKey);
@@ -345,7 +344,6 @@ function galleryChangePage(page, controlId) {
 
 function galleryRender() {
     if (!$('galList')) return;
-    if (typeof stageGallery === 'function') stageGallery();
     const box = $('galResults') || $('galList');
     const active = document.activeElement;
     const focusedCard = active && active.closest && active.closest('#galList .gal-card[data-key]');
@@ -382,17 +380,10 @@ function galleryRender() {
     GALLERY.matches = shown;
     if (chips) setHTML(chips, galleryChipsHtml(matches));
     if (count) {
-        const extras = typeof storyMatches === 'function' ? storyMatches('').length : 0;
-        const n = shown.length + (extras && !GALLERY.platform ? storyMatches(GALLERY.query).length : 0);
-        count.textContent = t('gallery.naydeno', {n, total:list.length + extras});
-        count.hidden = n === list.length + extras;
+        count.textContent = t('gallery.naydeno', {n:shown.length, total:list.length});
+        count.hidden = shown.length === list.length;
     }
     if (!shown.length) {
-        if ($('storyGallery') && !$('storyGallery').hidden) {
-            if (count) count.hidden = true;
-            setHTML(box, '');
-            return;
-        }
         const noBookmarks = GALLERY.platform === GALLERY_SAVED && !GALLERY.query.trim();
         setHTML(box, emptyBig({
             image: 'assets/illustrations/farm-phone-search-empty.png', title: esc(noBookmarks ? t('gallery.saved_empty') : t('gallery.nichego')),
@@ -404,10 +395,9 @@ function galleryRender() {
     const page = galleryWindow(shown, GALLERY.page, GALLERY.focus);
     GALLERY.page = page.current;
     if (!page.items.some(item => item.key === GALLERY.focus)) GALLERY.focus = page.items[0].key;
-    const head = $('storyGallery') && !$('storyGallery').hidden ? `<h3 class="story-section">${esc(t('story.templates'))}</h3>` : '';
     // Roving tabindex is live DOM state. Keep it out of the markup cache so
     // refreshing identical data after an arrow key does not replace the grid.
-    setHTML(box, `${galleryPager(page, head, shown.length)}<div class="gal-grid">${page.items.map(item => galleryCard(item)).join('')}</div>`);
+    setHTML(box, `${galleryPager(page, '', shown.length)}<div class="gal-grid">${page.items.map(item => galleryCard(item)).join('')}</div>`);
     galleryFocusCard(GALLERY.focus, false);
     if (focusedKey && !active.isConnected) {
         const card = galleryCards().find(el => el.dataset.key === focusedKey);

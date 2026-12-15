@@ -104,3 +104,12 @@
 @media (pointer:coarse) {
     .sit-compare > summary, .sit-check-controls :is(select,button) { min-height:44px; }
 }
+
+/* A modal lives outside the builder's named container. */
+#situationForm { container: situation-review / inline-size; }
+@container situation-review (max-width: 430px) {
+    .situation-result { grid-template-columns: minmax(0, 1fr); gap:var(--s2); }
+    .situation-result > button { grid-row:3; grid-column:1; justify-self:start; }
+    .situation-scope { min-width:0; }
+    .situation-scope .kb { gap:var(--s2); overflow-wrap:anywhere; }
+}

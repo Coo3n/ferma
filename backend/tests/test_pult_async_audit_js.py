@@ -20,7 +20,7 @@ const c={console,Date,Set,Map,S:{active:'a',view:'device'},window:{},
  setText:(el,text)=>el.textContent=text,t:k=>k,toast(){}};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[2]+'/frontend/js/pult.js','utf8'),c);
 c.pultDownload=()=>{};
-const rec=()=>vm.runInContext('PULT.rec',c);
+
 (async()=>{
  if(scenario==='paste-switch'){
    const p=c.pultPaste();c.S.active='b';clipResolve('private text');await p;
@@ -42,39 +42,45 @@ const rec=()=>vm.runInContext('PULT.rec',c);
      'remaining apps must not be closed on the newly selected phone');
    assert.equal(requests.length,1,'old action must not refresh the new phone');
    assert.equal(messages.length,0,'interrupted batch must not claim all apps were closed');
- }else if(scenario==='start-switch'){
-   const p=c.pultRecord();c.S.active='b';requests[0].resolve({limit:180});await p;
-   assert.notEqual(rec(),'b','recording response from a marked b recording');
- }else if(scenario==='start-duplicate'){
-   const a=c.pultRecord(),b=c.pultRecord();assert.equal(requests.length,1,'double start');
-   requests[0].resolve({limit:180});await Promise.all([a,b]);assert.equal(rec(),'a');
- }else if(scenario==='restore-stale'){
-   const a=c.pultRecRestore('a'),b=c.pultRecord();
-   requests[1].resolve({limit:180});await b;
-   requests[0].resolve({recording:false});await a;
-   assert.equal(rec(),'a','old restore reset newly started recording');
- }else if(scenario==='stop-switch'){
-   vm.runInContext("PULT.rec='a'",c);const a=c.pultRecord();c.S.active='b';const b=c.pultRecRestore('b');
-   requests[1].resolve({recording:true,since:Date.now()/1000,limit:180});await b;
-   requests[0].resolve({url:'/video-a'});await a;
-   assert.equal(rec(),'b','old stop reset new phone recording');
- }else if(scenario==='stop-error'){
-   vm.runInContext("PULT.rec='a';PULT.recStart=Date.now();PULT.recLimit=180",c);
-   const p=c.pultRecord();requests[0].reject(Error('offline'));await p;
-   assert.equal(rec(),'a','failed stop loses recording controls');assert.equal(btn.disabled,false);
-   const retry=c.pultRecord();assert.equal(requests[1].url,'/api/devices/a/record/stop');requests[1].resolve({url:'/video'});await retry;
-   assert.equal(rec(),null);
- }else{
-   const a=c.pultRecord();requests[0].reject(Error('offline'));await a;
-   assert.equal(btn.disabled,false);const b=c.pultRecord();assert.equal(requests.length,2);
-   requests[1].resolve({limit:180});await b;assert.equal(rec(),'a');
+ }else {
+   const previous={disabled:false},status={},downloads=[];
+   c.$=id=>id==='pultPrevious'?previous:{classList:{contains:()=>true}};
+   c.pultDownload=url=>downloads.push(url);
+   const check=c.pultPreviousCheck('a',previous,status);
+   assert.equal(requests.length,1);assert.equal(requests[0].url,'/api/devices/a/record');
+   if (scenario==='restore-stale') c.S.active='b';
+   requests[0].resolve({recording:true,since:12});
+   await check;
+   if(scenario==='restore-stale'){
+     assert.equal(previous.onclick,undefined);return;
+   }
+   assert.equal(previous.textContent,'capture.finish_previous');
+   const stop=previous.onclick();previous.onclick();
+   assert.equal(requests.length,2,'double stop');
+   requests[1].resolve({recording:true,since:scenario==='stop-switch'?14:12});
+   await new Promise(setImmediate);
+   if(scenario==='stop-switch'){
+     await stop;assert.equal(requests.length,2,'another recording must not be stopped');return;
+   }
+   assert.equal(requests[2].url,'/api/devices/a/record/stop');
+   if(scenario==='stop-error'){
+     requests[2].reject(Error('offline'));await stop;
+     assert.equal(previous.disabled,false);assert.equal(status.textContent,'offline');
+     const retry=previous.onclick();assert.equal(requests[3].url,'/api/devices/a/record');
+     requests[3].resolve({recording:false});await retry;
+   } else {
+     c.closeModal=()=>{};
+     const url=scenario==='stop-safe'?'/api/recordings/test.mp4':'https://example.test/other.mp4';
+     requests[2].resolve({url});await stop;
+     assert.deepEqual(downloads,scenario==='stop-safe'?[url]:[]);
+   }
  }
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
 
 
-@pytest.mark.parametrize('scenario', ['paste-switch', 'paste-normal', 'recents-close-switch', 'start-switch', 'start-duplicate',
-                                      'restore-stale', 'stop-switch', 'stop-error', 'start-retry'])
+@pytest.mark.parametrize('scenario', ['paste-switch', 'paste-normal', 'recents-close-switch',
+                                      'restore-stale', 'stop-switch', 'stop-error', 'stop-safe', 'stop-unsafe'])
 def test_pult_async(scenario):
     result = subprocess.run([require_node(), '-e', SCRIPT, scenario, str(ROOT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

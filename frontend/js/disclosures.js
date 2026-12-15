@@ -56,7 +56,7 @@ const dialogMarks = [
     ['.addpick-sheet', 'plus'],
     ['.rec-save-form', 'save'],
     ['.selection-sheet,.row-actions-sheet', 'layers'],
-    ['.story-sheet,.story-shortcuts,.gal-preview', 'layers'],
+    ['.gal-preview', 'layers'],
     ['.cp-sheet', 'timer', 'blue'],
     ['.rd-flow,#rdWho,#rdScenario,.bulk-actions-sheet', 'play'],
     ['.mbody > .log,.ap-usage', 'list-checks', 'blue'],

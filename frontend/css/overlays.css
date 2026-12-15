@@ -193,7 +193,14 @@ details[data-runs-menu] > .runs-more-body {
     align-items: flex-end;
     gap: 8px;
     max-width: calc(100vw - 32px);
-    z-index: 99
+    z-index: 99;
+    pointer-events: none;
+}
+#toast .toast-action { pointer-events:auto; }
+body:has(#modal.on) #toast { bottom:auto; top:max(var(--s4),env(safe-area-inset-top)); }
+@media(max-width:640px) {
+    body:has(#modal.on) #toast { top:var(--s2); }
+    #toast .toast { width:calc(100vw - var(--s6)); }
 }
 
 /* В пульте внизу справа — «Записать сценарий»: тост не должен его накрывать. */
@@ -315,9 +322,11 @@ button.secondary { border-color: var(--line-hover); background: var(--panel2); }
 .sheet > .macts > button { justify-content:center; min-height:36px; }
 @media(max-width:540px), (max-height:570px) {
     #modal .sheet { max-height:calc(100dvh - 24px); }
-    .sheet > .mhead, .sheet > .macts { padding:var(--s2) var(--s3); }
+    .sheet > .mhead { padding:var(--s2) var(--s4); }
+    .sheet > .macts { padding:var(--s3) var(--s4); }
+    .sheet > .mbody { scroll-padding-block:var(--s4); }
     .sheet > .macts { max-height:33dvh; overflow-y:auto; }
-    .sheet > .macts > button { min-height:40px; }
+    .sheet > .macts > button { min-height:44px; }
     .sheet > .macts > button.primary:only-child { flex:1; }
     .sheet > .mhead > button[onclick="closeModal()"] { width:40px; min-height:40px; }
 }

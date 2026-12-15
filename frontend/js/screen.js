@@ -4,7 +4,6 @@
 
 const LONG_TAP_MS = 600;
 const LONG_TAP_DURATION = 0.8;
-const SWIPE_MIN_DISTANCE = 0.03;
 const SWIPE_MIN_DURATION = 0.1;
 const SWIPE_MAX_DURATION = 0.8;
 
@@ -130,7 +129,7 @@ function streamUrl() {
     const kind = S.streaming ? 'stream' : 'frame';
     /* live — кадры чаще: на экране работают руками (пульт, запись, ожидание) */
     const live = S.streaming && canInteract() ? '&live=1' : '';
-    return `/api/devices/${S.active}/${kind}?t=${Date.now()}${live}`;
+    return `/api/devices/${encodeURIComponent(S.active)}/${kind}?t=${Date.now()}${live}`;
 }
 
 /* Узел <img> пересоздаётся, а не переиспользуется: смена src не рвёт
@@ -148,72 +147,131 @@ function activeOffline() {
     return !!device && !device.online;
 }
 
-function startStream() {
-    if (window.cancelScreenGesture) window.cancelScreenGesture();
-    const empty = $('scrEmpty');
-    /* «Выбрать на ферме» — только когда телефон не выбран: у открытого
-       телефона кнопка звала бы туда, откуда только что пришли. */
+// A stream belongs to one tab and one device. Only the image transport can retry.
+let mirrorSession = null;
+const mirrorDelays = [900, 2200, 5000];
+
+function mirrorReset() {
+    window.cancelScreenGesture?.();
+    window.dispatchEvent(new Event('farm-stream-reset'));
+}
+
+function mirrorVisible() {
+    return S.view === 'device' && !document.hidden;
+}
+
+function mirrorCheck() {
+    const m = mirrorSession;
+    if (!m || !m.current() || !m.live || !mirrorVisible() || activeOffline()) return;
+    if (m.resume) return m.resume();
+    if (m.failed || !m.ready || Date.now() - m.born < 3500) return;
+    const d = S.devices.find(d=>d.serial===m.serial);
+    if (!d || !Object.hasOwn(d,'mirror')) return; // Compatible with older servers.
+    const stream = d.mirror;
+    if (stream && stream.viewer !== m.viewer) return m.fail(true);
+    if (!stream || stream.state === 'ended' || stream.state === 'stalled') m.fail(false);
+}
+
+function startStream(retry = null) {
+    const prev = mirrorSession;
+    if (prev) prev.dispose();
+    mirrorSession = null;
+    mirrorReset();
+    const empty = $('scrEmpty'), load = $('scrLoad');
     $('scrEmptyFleet').hidden = !!S.active;
     const img = document.createElement('img');
     img.id = 'screen';
     img.alt = '';
+    img.dataset.mirrorSerial = S.active || '';
     $('screen').replaceWith(img);
     S.streamOffline = activeOffline();
-
     if (!S.active || S.streamOffline) {
         const [title, text] = S.active ? EMPTY_OFFLINE : EMPTY_NONE;
         setText($('scrEmptyTitle'), title);
         setText($('scrEmptyText'), text);
         img.style.display = 'none';
-        /* flex, а не block: .emptybig — флекс-колонка, и inline-стиль block
-           убил бы и gap между рисунком и текстом, и центрирование. */
         empty.style.display = 'flex';
-        $('scrLoad').hidden = true;
+        load.hidden = true;
         syncInteractive();
         return;
     }
 
+    const serial = S.active, live = S.streaming;
+    const resume = retry && retry === prev && retry.serial === serial && live;
+    const viewer = resume ? prev.viewer : Array.from(crypto.getRandomValues(new Uint32Array(3)), n=>n.toString(36)).join('');
+    const attempts = resume ? prev.attempts : [];
+    const current = () => mirrorSession === m && $('screen') === img && S.active === serial && S.streaming === live;
+    let timer, watch;
+    function dispose() {
+        clearTimeout(timer);
+        clearInterval(watch);
+        img.onload = img.onerror = null;
+        img.removeAttribute('src');
+    }
+    const m = mirrorSession = {serial, live, viewer, attempts, born:Date.now(), current, fail, dispose};
+    const caption = load.querySelector('[data-t="screen.loading"]');
+    setText(caption, resume ? t('mirror.reconnecting',{n:attempts.length}) : t('screen.loading'));
     empty.style.display = 'none';
     img.style.display = 'block';
-    /* Пока не пришёл первый кадр — крутилка, а сама картинка невидима:
-       пустой <img> рисовался серым квадратиком посреди крутилки. */
     img.style.visibility = 'hidden';
-    const load = $('scrLoad');
     load.hidden = false;
     load.classList.remove('slow');
-    const loaded = () => {
+
+    function loaded() {
+        if (!current() || m.failed || m.ready || !img.naturalWidth || !img.naturalHeight) return;
+        clearInterval(watch);
+        m.ready = true;
         img.style.visibility = '';
         load.hidden = true;
-    };
-    img.onload = loaded;
-    /* MJPEG в Chrome не всегда шлёт load после первого кадра, а крутилка
-       оставалась поверх живого экрана: смотрим, появилась ли картинка.
-       Не пришла за 8 с — говорим «отвечает медленно» и даём переподключить;
-       раньше через 6 с крутилка просто исчезала и оставалось пустое поле. */
-    const born = Date.now();
-    const watch = setInterval(() => {
-        if (!img.isConnected || img.classList.contains('dead')) return clearInterval(watch);
-        if (img.naturalWidth > 0) {
-            clearInterval(watch);
-            loaded();
-        } else if (Date.now() - born > 8000) {
-            load.classList.add('slow');
-        }
-    }, 150);
-    /* Поток не пришёл у телефона «в сети» — раньше оставалось пустое
-       чёрное поле. Говорим, что случилось, и даём повторить. */
-    img.onerror = () => {
+    }
+    function fail(other) {
+        if (!current() || m.failed) return;
+        m.failed = true;
         img.classList.add('dead');
         img.style.display = 'none';
-        $('scrLoad').hidden = true;
-        setText($('scrEmptyTitle'), 'Экран не пришёл');
-        $('scrEmptyText').innerHTML = 'Телефон занят или только подключился.'
-            + '<br><button class="sm" style="margin-top:var(--s3)" onclick="startStream()">Повторить</button>';
+        mirrorReset();
+        dispose();
+        const now = Date.now();
+        while (attempts.length && now - attempts[0] > 60000) attempts.shift();
+        if (live && !other && !activeOffline() && attempts.length < mirrorDelays.length) {
+            load.hidden = false;
+            load.classList.remove('slow');
+            setText(caption, t('mirror.reconnecting',{n:attempts.length+1}));
+            timer = setTimeout(function retryLater() {
+                if (!current()) return;
+                if (!mirrorVisible()) { m.resume = retryLater; return; }
+                m.resume = null;
+                attempts.push(Date.now());
+                startStream(m);
+            }, mirrorDelays[attempts.length]);
+            return;
+        }
+        load.hidden = true;
+        setText($('scrEmptyTitle'), other ? t('mirror.moved') : t('mirror.failed'));
+        const hint = $('scrEmptyText');
+        setText(hint, other ? t('mirror.moved_hint') : live ? t('mirror.failed_hint') : t('mirror.still_hint'));
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sm mirror-retry';
+        button.textContent = t('screen.retry');
+        button.onclick = () => { if (current()) startStream(); };
+        hint.append(document.createElement('br'),button);
         empty.style.display = 'flex';
-    };
-    img.src = streamUrl();
+    }
+    img.onload = loaded;
+    img.onerror = () => fail(false);
+    // Chrome may decode MJPEG without delivering an initial load event.
+    watch = setInterval(() => {
+        if (!current()) return dispose();
+        if (img.naturalWidth && img.naturalHeight) return loaded();
+        const age = Date.now() - m.born;
+        if (age > 15000) fail(false);
+        else if (age > 8000) load.classList.add('slow');
+    }, 180);
+    img.src = streamUrl() + (live ? '&viewer='+viewer+(resume?'&retry=1':'') : '');
     syncInteractive();
 }
+
 
 /* Меняем иконку и подпись по отдельности: textContent на всей кнопке снёс бы
    вложенный <svg> вместе с иконкой. */
@@ -278,7 +336,12 @@ let actChain = Promise.resolve();
 const ACT_DEBUG = /[?&]debug\b/.test(location.search);
 
 function actSend(serial, payload) {
+    const contact = ['tap','long_tap','swipe'].includes(payload.type) && serial === S.active ? $('screen') : null;
     const run = () => {
+        if (contact && (contact !== $('screen') || contact.classList.contains('dead') || S.active !== serial ||
+            S.view !== 'device' || document.hidden || !canInteract() || activeOffline())) {
+            throw new Error(t('mirror.cancelled'));
+        }
         const t0 = performance.now();
         return fetch(`/api/devices/${serial}/action`, {
             method: 'POST',
@@ -414,7 +477,12 @@ function tapRipple(stage, at) {
     const stage = document.querySelector('.stage');
     let down = null, timer = null, longFired = false, trail = null, downPx = null, downPx0 = null;
     const pointers = new Set();
-    let pointerId = null, screen = null, serial = null;
+    let pointerId = null, screen = null, serial = null, bounds, moved, threshold;
+    const stableGeometry = () => {
+        const r = screen.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && ['left','top','width','height'].every(k=>Math.abs(bounds[k]-r[k])<1)
+            && !screen.classList?.contains('dead') && screen.naturalWidth !== 0;
+    };
     const cancel = () => {
         clearTimeout(timer);
         trail?.remove();
@@ -425,12 +493,12 @@ function tapRipple(stage, at) {
     };
     window.cancelScreenGesture = cancel;
     const current = () => down && S.view === 'device' && S.active === serial && $('screen') === screen
-        && canInteract() && !activeOffline() && !document.hidden
+        && stableGeometry() && canInteract() && !activeOffline() && !document.hidden
         && !$('modal').classList.contains('on');
     const send = payload => { Promise.resolve(act(payload)).catch(() => {}); };
 
     const normalize = ev => {
-        const rect = $('screen').getBoundingClientRect();
+        const rect = bounds;
         return {
             x: Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
             y: Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height)),
@@ -460,6 +528,12 @@ function tapRipple(stage, at) {
         pointerId = ev.pointerId;
         screen = $('screen');
         serial = S.active;
+        bounds = screen.getBoundingClientRect();
+        if (!stableGeometry()) return cancel();
+        // Compare both axes in CSS pixels. A portrait display should not turn
+        // a short vertical scroll into a click just because it is tall.
+        threshold = Math.min(ev.pointerType === 'touch' ? 9 : 5, Math.max(3, Math.min(bounds.width,bounds.height)*.05));
+        moved = false;
         stage.setPointerCapture(pointerId);
         down = {...normalize(ev), t: Date.now()};
         longFired = false;
@@ -476,13 +550,15 @@ function tapRipple(stage, at) {
     window.addEventListener('pointermove', ev => {
         if (ev.pointerId !== pointerId) return;
         if (!current()) return cancel();
-        if (!down || !trail) return;
+        if (!down || !trail || longFired) return;
         gestureTrailMove(trail, downPx, stagePoint(ev));
         /* Палец поехал — это прокрутка, а не долгое нажатие: без этого
            медленный скролл дольше 600 мс срабатывал как long_tap. */
-        if (!longFired) {
-            const at = normalize(ev);
-            if (Math.hypot(at.x - down.x, at.y - down.y) > SWIPE_MIN_DISTANCE) clearTimeout(timer);
+        const crossed = p => Math.hypot(p.clientX-bounds.left-down.x*bounds.width,
+            p.clientY-bounds.top-down.y*bounds.height) > threshold;
+        if (!moved && (crossed(ev) || ev.getCoalescedEvents?.().some(crossed))) {
+            moved = true;
+            clearTimeout(timer);
         }
     });
 
@@ -496,16 +572,16 @@ function tapRipple(stage, at) {
         trail = null;
         downPx = null;
         const up = normalize(ev);
-        const distance = Math.hypot(up.x - down.x, up.y - down.y);
+        const distance = Math.hypot((up.x - down.x)*bounds.width, (up.y - down.y)*bounds.height);
         const elapsed = (Date.now() - down.t) / 1000;
 
         if (!longFired) {
-            if (distance > SWIPE_MIN_DISTANCE) {
+            if (distance > threshold) {
                 send({
                     type: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y,
                     duration: Math.min(SWIPE_MAX_DURATION, Math.max(SWIPE_MIN_DURATION, elapsed))
                 });
-            } else {
+            } else if (!moved) {
                 tapRipple(stage, downPx0);
                 send({type: 'tap', x: down.x, y: down.y});
             }

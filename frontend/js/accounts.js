@@ -1441,7 +1441,7 @@ async function accAutobind() {
     const platform = ACC.platform;
     if (!platform) return toast(t('accounts.snachala_platforma'), 'bad');
     /* Только видимые телефоны в сети: офлайн и скрытые — не в работе. */
-    const serials = S.devices.filter(d => d.online && !S.hidden.has(d.serial)).map(d => d.serial);
+    const serials = S.devices.filter(d => d.online && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial)).map(d => d.serial);
     if (!serials.length) return toast(t('accounts.net_telefonov'), 'bad');
     const btn = $('btnAccAutobind');
     btn.disabled = true;

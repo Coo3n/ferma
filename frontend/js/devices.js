@@ -10,11 +10,18 @@
 const BATTERY_LOW = 20;
 const BATTERY_MID = 45;
 
+// A slow older response must not reverse the observed transport state.
+let devicePollStarted = 0, devicePollApplied = 0;
+
 async function pollDevices(report = false) {
+    const request = ++devicePollStarted;
     let list;
     try {
         list = await api('/api/devices');
     } catch (e) {
+        if (request < devicePollApplied) return;
+        devicePollApplied = request;
+        if (typeof fleetLinks !== 'undefined') fleetLinks.update(null);
         // Ответ не получен: это ошибка загрузки, а не подтверждённо пустая ферма.
         if (!S.devicesLoaded || S.devicesError) {
             S.devicesError = true;
@@ -27,9 +34,13 @@ async function pollDevices(report = false) {
         if (report === true) toast(e.message, 'bad');
         return;
     }
+    if (request < devicePollApplied) return;
+    devicePollApplied = request;
+    if (typeof fleetLinks !== 'undefined') fleetLinks.update(list);
     const recovered = S.devicesError;
     S.devicesError = false;
     S.devices = list;
+    window.labAlerts?.refresh();
     if (window.notifyPower) notifyPower(list);
     if (!S.devicesLoaded || recovered) {
         // Первый ответ: до него заглушка «ферма пуста» мелькала на каждом обновлении.
@@ -62,6 +73,7 @@ async function pollDevices(report = false) {
     if (S.active && window.activeOffline && activeOffline() !== !!S.streamOffline) {
         startStream();
     }
+    window.mirrorCheck?.();
     if (report === true) toast(list.length ? t('fleet.list_updated') : t('fleet.none_found'));
 }
 
@@ -77,7 +89,7 @@ function deviceSignature(list) {
     return JSON.stringify([
         S.active, [...S.selected].sort(), [...S.hidden].sort(),
         S.showHidden, S.query, FLEET.filter, FLEET.group, FLEET.tag,
-        list.map(d => [d.serial, d.name, d.state, d.busy_job,
+        list.map(d => [d.serial, d.name, d.state, d.busy_job, d.lab_only, d.lab_state_error,
             d.battery, d.temperature, d.android, d.warnings,
             d.screen && [d.screen.on, d.screen.locked], d.charging, d.width, d.height,
             d.power && [d.power.state, d.power.acked, Math.ceil((d.power.grace_left || 0) / 60)], d.group, d.tags,
@@ -135,6 +147,7 @@ function toggleHidden() {
 
 function hideDevice(serial) {
     S.hidden.add(serial);
+    if (typeof fleetLinks !== 'undefined') fleetLinks.render();
     saveHidden();
     S.selected.delete(serial);
     post(`/api/devices/${serial}/enabled`, {enabled: false}).catch(() => {
@@ -226,14 +239,14 @@ function syncDeviceNav() {
 function pickPhone(title, then, force) {
     if (S.active && !force) {
         const cur = S.devices.find(d => d.serial === S.active);
-        if (cur?.online && !cur.busy_job && cur.enabled !== false && !S.hidden.has(cur.serial)) return then(S.active);
+        if (cur?.online && !cur.busy_job && cur.enabled !== false && !cur.lab_only && !cur.lab_state_error && !S.hidden.has(cur.serial)) return then(S.active);
     }
-    const free = S.devices.filter(d => d.online && d.enabled !== false && !S.hidden.has(d.serial));
+    const free = S.devices.filter(d => d.online && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial));
     free.sort((a, b) => Number(!!a.busy_job) - Number(!!b.busy_job));
     if (!free.length) {
         $('mTitle').textContent = 'Нет доступных телефонов';
-        $('mBody').innerHTML = '<p>Подключите телефон или подготовьте материал и подпись без устройства.</p>';
-        $('mActs').innerHTML = '<button onclick="closeModal();stageTemplates()">Из шаблона</button><button class="primary" onclick="closeModal();deviceConnectOpen()">Подключить телефон</button>';
+        $('mBody').innerHTML = '<p>' + esc(t('scen.connect_hint')) + '</p>';
+        $('mActs').innerHTML = `<button onclick="scenarioCreateChoose('gallery')">${esc(t('welcome.templates'))}</button><button class="primary" onclick="closeModal();deviceConnectOpen()">Подключить телефон</button>`;
         return openModal();
     }
     const idle = free.filter(d => !d.busy_job);
@@ -272,7 +285,7 @@ const PICK_PHONE = {then: null};
 function pickPhoneGo(serial) {
     const then = PICK_PHONE.then;
     PICK_PHONE.then = null;
-    if (then && S.devices.some(d => d.serial === serial && d.online && !d.busy_job && d.enabled !== false && !S.hidden.has(serial))) then(serial);
+    if (then && S.devices.some(d => d.serial === serial && d.online && !d.busy_job && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden.has(serial))) then(serial);
     else if (then) toast('Этот телефон уже недоступен. Выберите другой.', 'bad');
 }
 
@@ -298,14 +311,6 @@ function switchPhone() {
 function setActive(serial) {
     if (S.active === serial) return;
     if (window.REC && REC.runOpen && typeof recRunClose === 'function') recRunClose();
-    if (typeof storyDrafts !== 'undefined') {
-        for (const draft of storyDrafts.values()) if (draft.serial === S.active) {
-            draft.confirmed = false;
-            draft.checked = false;
-        }
-        if (STAGES.linked) STAGES.linked.checked = false;
-        storyRelease();
-    }
     if (window.REC && REC.on) recPause();
     if (window.liveControlOff) liveControlOff();   // «управляю» не переезжает с устройством
     if (window.stopSync && window.BULK && BULK.sync) stopSync();   // и синхронный режим тоже

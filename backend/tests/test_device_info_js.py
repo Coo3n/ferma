@@ -21,7 +21,7 @@ function node(){
 }
 for(const id of ['modal','mBody','mTitle','mActs'])nodes[id]=node();
 const known={serial:'a',name:'Same name',online:true,model:'Pixel',android:'13',warnings:[]};
-const c={$:id=>nodes[id],S:{devices:[known],jobs:[],hidden:new Set()},esc:x=>String(x??''),
+const c={t:k=>k,$:id=>nodes[id],S:{devices:[known],jobs:[],hidden:new Set()},esc:x=>String(x??''),
  modalReturn:null,modalSized:false,modalSheet(){},openModal(){nodes.modal.classList.add('on');},
  api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject})),toast:(...args)=>toasts.push(args)};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);

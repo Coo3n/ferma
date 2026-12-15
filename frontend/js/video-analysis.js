@@ -72,14 +72,15 @@ function videoEvent(source,name,signal,request) {
     });
 }
 
-async function videoScan(url,signal,progress){
+async function videoScan(url,signal,progress,recordedDuration=0){
     const reader=document.createElement('video');
     reader.muted=true;
     reader.playsInline=true;
     reader.preload='auto';
     try{
         await videoEvent(reader,'loadeddata',signal,()=>{reader.src=url;});
-        const duration=reader.duration;
+        // Some MediaRecorder WebM files omit the duration from their header.
+        const duration=Number.isFinite(reader.duration)&&reader.duration>0 ? reader.duration : recordedDuration;
         if(!Number.isFinite(duration)||duration<=0)throw Error(t('capture.decode'));
         const scale=Math.min(1,640/Math.max(reader.videoWidth,reader.videoHeight),360/Math.min(reader.videoWidth,reader.videoHeight));
         const frame=document.createElement('canvas'),probe=document.createElement('canvas');

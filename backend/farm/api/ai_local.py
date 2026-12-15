@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+from dataclasses import replace
 
 from fastapi import APIRouter, Body, HTTPException
 
@@ -44,6 +45,16 @@ def _model(body: dict) -> str:
     if not m or len(m) > 100 or any(c.isspace() for c in m):
         raise HTTPException(400, "Не указана модель")
     return m
+
+
+@router.post("/local/start")
+def local_start():
+    try:
+        return {"state": ollama.start_server()}
+    except FileNotFoundError as e:
+        raise HTTPException(409, "Сначала установите Ollama на компьютер с фермой.") from e
+    except OSError as e:
+        raise HTTPException(503, "Не удалось открыть Ollama. Запустите её на компьютере с фермой.") from e
 
 
 @router.post("/local/pull")
@@ -90,9 +101,37 @@ def _probe(cfg):
         return {"reachable": False, "detail": str(e)[:200]}
 
 
+def _auto_connect(model: str):
+    """Probe the local candidate without saving or sending a stored credential."""
+    with settings._lock:
+        before = settings.get()
+        locks = set(settings.locked())
+        if before.key or before.url not in ("", ollama.V1_URL) or before.model not in ("", model):
+            raise HTTPException(409, "Есть другое подключение. Для замены откройте настройки ИИ.")
+        patch = {"url": ollama.V1_URL, "model": model, "vision": "yes"}
+        if any(name in locks and getattr(before, name) != value for name, value in patch.items()):
+            raise HTTPException(409, "Подключение ограничено настройками сервера.")
+    # Loading a model can take minutes. Keep other settings readers responsive.
+    candidate = replace(before, url=ollama.V1_URL, model=model, key="", vision="unknown")
+    result = _probe(candidate)
+    if not isinstance(result, dict) or result.get("reachable") is not True or result.get("text_ok") is not True:
+        raise HTTPException(409, "Модель не ответила на проверку текста. Проверьте Ollama и повторите.")
+    if result.get("vision") != "yes":
+        raise HTTPException(409, "Модель не прошла проверку картинки. Выберите другую модель для работы с экраном.")
+    with settings._lock:
+        if before != settings.get() or locks != set(settings.locked()):
+            raise HTTPException(409, "Пока шла проверка, настройки изменились. Откройте настройки ИИ заново.")
+        if "local_on_demand" not in locks:
+            patch["local_on_demand"] = True
+        settings.save({k: v for k, v in patch.items() if k not in locks})
+    return {"url": candidate.url, "model": candidate.model, "probe": result}
+
+
 @router.post("/local/connect")
 def local_connect(body: dict = Body(...)):
     model = _model(body)
+    if body.get("auto_setup") is True:
+        return _auto_connect(model)
     patch = {"url": ollama.V1_URL, "model": model}
     # Use the same save policy as the settings form. The lock also keeps the
     # effective configuration snapshot paired with this connection change.

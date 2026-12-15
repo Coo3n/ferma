@@ -245,3 +245,50 @@
     .dd-report-footer { align-items:flex-start; flex-direction:column; gap:var(--s2); }
     .dd-report-footer > button { width:100%; justify-content:center; background:var(--panel2); }
 }
+@media(max-width:480px) {
+    .dd-outcome-form { grid-template-columns:minmax(0,1fr); gap:var(--s3); }
+    .dd-outcome-form :is(select,input,button) { min-height:44px; }
+}
+
+/* Смена вкладки не сдвигает окно и не предлагает два разных запуска. */
+#modal .sheet.device-diagnostics-sheet {
+    align-self:flex-start;
+    margin-top:clamp(var(--s3), 5dvh, 40px);
+    max-height:calc(95dvh - var(--s4));
+}
+#ddRoot { min-width:0; overflow-wrap:anywhere; }
+#ddRoot .dd-device-header { padding:0 0 var(--s3); }
+#ddRoot .dd-device-symbol { height:32px; width:32px; }
+#ddRoot .dd-device-symbol .dd-icon { height:20px; width:20px; }
+#ddRoot .dd-device-identity { gap:var(--s2); }
+#ddRoot .dd-view-tabs { margin-bottom:var(--s4); }
+#ddRoot .dd-view-tabs button { flex:1; min-height:40px; }
+#ddRun { margin:0 0 var(--s4); min-height:42px; }
+#ddRoot .dd-history-event { padding-block:var(--s2); }
+#ddRoot .dd-history-event > summary { align-items:center; min-height:44px; }
+#ddRoot .dd-outcome-form input[type=datetime-local] {
+    background:var(--well); border:1px solid var(--line); color:var(--text);
+    padding:var(--s2) var(--s3); border-radius:var(--r2); font:inherit;
+}
+#ddRoot .dd-lab-steps li { padding-block:var(--s3); }
+#ddRoot .dd-lab-steps button { min-height:40px; }
+#ddRoot .dd-outcome-caveat, #ddRoot .dd-lab-details { margin-top:var(--s3); }
+#ddRoot :is(.dd-lab-details,.dd-outcome-caveat,.dd-error-details) > summary { min-height:40px; align-content:center; }
+@media(max-width:600px) {
+    #modal .sheet.device-diagnostics-sheet { margin-top:var(--s3); max-height:calc(100dvh - 2 * var(--s3)); }
+    #modal .device-diagnostics-sheet .mbody { padding:var(--s3); overflow-anchor:none; }
+    #ddRoot #ddRun, #ddRoot .dd-outcomes-head button, #ddRoot .dd-outcome-form button { width:100%; min-height:44px; }
+    #ddRoot .dd-view-tabs button { min-height:44px; }
+    #ddRoot .dd-session-actions button { min-height:44px; }
+    #ddRoot .dd-outcomes-head { gap:var(--s3); }
+    #ddRoot .dd-outcome-form { margin-top:var(--s3); }
+    #ddRoot .dd-outcomes { padding-bottom:var(--s3); }
+    #ddRoot .dd-history { margin-top:var(--s4); }
+    #ddRoot .dd-lab-steps button { min-width:98px; }
+    #ddRoot .dd-history-event > summary { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s1) var(--s2); }
+    #ddRoot .dd-history-event > summary > b { grid-column:1; padding-left:30px; }
+    #ddRoot .dd-history-event > summary::after { grid-column:2; grid-row:1/3; }
+    :is(#ddRoot,#fdRoot) .dd-filter-bar :is(input,select) { font-size:16px; min-height:44px; }
+    :is(#ddRoot,#fdRoot) .dd-group > summary { gap:var(--s2); }
+    :is(#ddRoot,#fdRoot) .dd-group-title { min-width:0; }
+}

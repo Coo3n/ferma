@@ -18,7 +18,7 @@ const ctx = {$:()=>null,t:key=>key,encodeURIComponent,
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 const view={current:()=>true};
-ctx.storyWait=()=>view;ctx.storyReview=(v,result)=>preview=result.story;
+ctx.storyWait=()=>view;ctx.storyShareReview=(v,result)=>preview=result.story;
 ctx.storyFailure=(v,e)=>failure=e.message;
 (async()=>{
  const file = {name:'demo.json', size:200,text:async()=>JSON.stringify(data)};

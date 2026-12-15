@@ -278,8 +278,9 @@ function ddViewRender(view){
     else content=report?ddReportHtml(report,0,!report.history?.saved):!view.loading&&!view.error?`<div class="dd-empty">${ddIcon('system')}<div><h3>Проверок пока нет</h3><p>Нажмите «Проверить окружение» — соберём данные Android, оборудования и сети без установки приложений.</p></div></div>`:'';
     const previous=view.tab==='history'&&view._items===view.items?view.root.querySelector('.dd-history'):null;
     const focus=view.root.querySelector(':focus')?.id;
-    const html=`<div class="dd-device-header"><div class="dd-device-identity"><span class="dd-device-symbol">${ddIcon('phone')}</span><div><strong>${esc(view.name)}</strong><p>Окружение и подлинность данных</p></div></div><button type="button" class="primary" onclick="ddViewRun()" ${view.busy||view.loading?'disabled':''}>${ddIcon('refresh')}${view.busy?'Выполняется…':'Проверить окружение'}</button></div>
+    const html=`<div class="dd-device-header"><div class="dd-device-identity"><span class="dd-device-symbol">${ddIcon('phone')}</span><div><strong>${esc(view.name)}</strong></div></div></div>
       <div class="dd-view-tabs" role="tablist" aria-label="Раздел диагностики" onkeydown="ddViewTabKey(event)">${Object.entries(DD_TABS).map(([id,[label,icon]])=>`<button type="button" class="${view.tab===id?'is-active':''}" role="tab" id="ddTab-${id}" aria-controls="devCapabilityReport" aria-selected="${view.tab===id}" tabindex="${view.tab===id?0:-1}" onclick="ddViewTab('${id}')">${ddIcon(icon)}${label}</button>`).join('')}</div>
+      ${view.tab==='overview'?`<button type="button" id="ddRun" class="primary" onclick="ddViewRun()" ${view.busy||view.loading?'disabled':''}>${ddIcon('refresh')}${view.busy?'Выполняется…':'Проверить окружение'}</button>`:''}
       ${view.busy&&!['lab','session'].includes(view.tab)?'<p class="dd-progress" role="status">Собираю данные телефона. Обычно до 20 секунд. Настройки не меняются.</p>':''}
       ${view.loading?'<p class="dd-progress" role="status">Загружаю последний сохранённый результат…</p>':''}
       ${view.error?ddErrorHtml(view.error,'ddViewRetry()',view.busy||view.loading,!!view.report):''}
@@ -299,7 +300,7 @@ async function ddViewHistory(view){
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.error=error.message||'История недоступна.';}
     finally{if(ddViewCurrent(view)&&seq===view.sequence){view.loading=false;ddViewRender(view);if(view.tab==='session'&&!view.verificationLoaded)ddVerificationLoad(view);}}
 }
-function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name)||name===view.tab)return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history'){ddOutcomeLoad(view);if(!view.outcomeJobsLoaded&&!view.outcomeJobsLoading)ddOutcomeJobsLoad(view);}}
+function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name)||name===view.tab)return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus({preventScroll:true});if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history'){ddOutcomeLoad(view);if(!view.outcomeJobsLoaded&&!view.outcomeJobsLoading)ddOutcomeJobsLoad(view);}}
 function ddViewTabKey(event){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=Object.keys(DD_TABS),i=tabs.indexOf(DD_VIEW?.tab);ddViewTab(tabs[event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length]);}
 function ddViewRetry(){const view=DD_VIEW;if(ddViewCurrent(view)&&!view.busy)return view.retryAction==='run'?ddViewRun():ddViewHistory(view);}
 async function ddViewRun(){

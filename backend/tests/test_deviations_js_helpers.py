@@ -21,6 +21,10 @@ vm.runInContext('let modalReturn = null;', ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8')
     + ';this.h={deviationShotUrl,parseMiss,missPoint,deviationShotBody,deviationRepairMode,deviationRepairFail,deviationRepairHold,deviationRepairButton,deviationActions,holdActions,repointModalReturn,deviationCard,setModalReturn:v=>{modalReturn=v},getModalReturn:()=>modalReturn}', ctx);
+for (const last_at of [undefined, null, 0, 'bad']) {
+    assert(!ctx.dvnMeta({last_at}, false, '', '').includes('dvn-age'));
+}
+assert(ctx.dvnMeta({last_at:1800000000}, false, '', '').includes('dvn-age'));
 const h = ctx.h;
 
 assert.strictEqual(h.deviationShotUrl({job_id: 'a/b', shot: 'x y.png'}),

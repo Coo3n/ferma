@@ -58,6 +58,65 @@ def _verify(path: Path, target: str) -> None:
         raise ValueError("Проверка SHA256 mkcert не прошла. Файл не запущен; повторите запуск после проверки подключения.")
 
 
+def _megabytes(size: int) -> str:
+    return f"{size / 1_000_000:.2f}".replace(".", ",") + " МБ"
+
+
+class _DownloadProgress:
+    """Content-Length is a display hint only. Trust the counted bytes and pinned hash."""
+
+    def __init__(self, response):
+        headers = getattr(response, "headers", None)
+        raw = str(headers.get("Content-Length", "") if headers else "").strip()
+        length = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 10 else 0
+        self.total = length if 0 < length <= MAX_BYTES else None
+        self.tty = bool(sys.stdout and sys.stdout.isatty())
+        self.width = 0
+        self.last = 0
+        self.next_at = 0.0
+        if self.total:
+            self._show(0)
+
+    def _show(self, size: int) -> None:
+        line = "  mkcert  "
+        if self.total:
+            # Reserve 100% for the verified file, even if the header was wrong.
+            pct = min(99, size * 100 // self.total)
+            filled = pct // 5
+            if self.tty:
+                line += "[" + "#" * filled + "-" * (20 - filled) + "] "
+            line += f"{pct:3}%  {_megabytes(size)} / {_megabytes(self.total)}"
+        else:
+            line += f"получено {_megabytes(size)}"
+        if self.tty:
+            print("\r" + line.ljust(self.width), end="", flush=True)
+            self.width = len(line)
+        else:
+            print(line, flush=True)
+        self.last = size
+
+    def update(self, size: int, now: float) -> None:
+        if self.total and size > self.total:
+            self.total = None
+        if self.tty:
+            if self.last and now < self.next_at:
+                return
+            self.next_at = now + 0.1
+        elif self.last and size - self.last < (self.total // 4 if self.total else 1_000_000):
+            return
+        self._show(size)
+
+    def verified(self, size: int) -> None:
+        bar = "\r  mkcert  [####################] " if self.tty else "  mkcert  "
+        count = f"{size:,}".replace(",", " ")
+        print(f"{bar}100%  {_megabytes(size)} ({count} байт)  SHA256 OK", flush=True)
+        self.width = 0
+
+    def close(self) -> None:
+        if self.width:
+            print(flush=True)  # Keep a failure message off the live progress line.
+
+
 def ensure_mkcert(repo: Path) -> str:
     local = Path(repo) / ".deps" / "mkcert" / ("mkcert.exe" if is_windows() else "mkcert")
     installed = shutil.which("mkcert")
@@ -74,7 +133,8 @@ def ensure_mkcert(repo: Path) -> str:
             return str(local)
     local.parent.mkdir(parents=True, exist_ok=True)
     part = None
-    print(f"Скачиваю mkcert {VERSION} ({target}) с официального GitHub…")
+    progress = None
+    print(f"Скачиваю mkcert {VERSION} ({target}) с официального GitHub…", flush=True)
     try:
         deadline = time.monotonic() + DOWNLOAD_BUDGET
         with tempfile.NamedTemporaryFile(dir=local.parent, suffix=".part", delete=False) as output:
@@ -82,11 +142,13 @@ def ensure_mkcert(repo: Path) -> str:
             with urlopen(URL.format(target=target), timeout=SOCKET_TIMEOUT) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("Загрузка mkcert перенаправлена на незащищённый адрес.")
+                progress = _DownloadProgress(response)
                 size = 0
                 while True:
                     # read1 performs a bounded socket read rather than waiting to fill a
                     # whole chunk. The deadline permits at most one final 10s socket wait.
-                    if time.monotonic() >= deadline:
+                    now = time.monotonic()
+                    if now >= deadline:
                         raise ValueError("Истекло время скачивания mkcert. Повторите запуск.")
                     chunk = response.read1(65536)
                     if not chunk: break
@@ -94,14 +156,18 @@ def ensure_mkcert(repo: Path) -> str:
                     if size > MAX_BYTES:
                         raise ValueError("Размер скачанного mkcert превышает допустимый предел.")
                     output.write(chunk)
+                    progress.update(size, now)
         _verify(part, target)
         if not is_windows(): part.chmod(0o755)
         os.replace(part, local)
+        progress.verified(size)
     except (OSError, URLError, HTTPException) as exc:
         raise ValueError("Не удалось скачать mkcert с GitHub. Проверьте подключение и повторите запуск.") from exc
     finally:
         if part is not None:
             part.unlink(missing_ok=True)
+        if progress is not None:
+            progress.close()
     return str(local)
 
 

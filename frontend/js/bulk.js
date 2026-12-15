@@ -689,6 +689,7 @@ function bulkMenu() {
     <div id="bulkUnavailable" class="bulk-unavailable" hidden>
       <strong>Нет свободных телефонов</strong>
       <span>Выберите устройство в сети без активного запуска.</span>
+      <button onclick="bulkShots()">${esc(t('capture.preview_tile'))}</button>
       <button onclick="closeModal();selectAll(false);resetFleetFilters('online')">Снять выбор и показать свободные</button>
     </div>
     <div id="bulkChoices" data-category="common">
@@ -709,7 +710,7 @@ function bulkMenu() {
       ${tile("bulkFilePick('push')", 'upload', 'Отправить файл', 'В папку «Загрузки»', '', 'фото или видео')}
       ${tile("bulkPanel('app')", 'grid', 'Приложение', 'Открыть или закрыть', 'app', 'запустить остановить сбросить удалить очистить данные приложения')}
       ${tile('prepareSelected()', 'sliders', 'Подготовить', 'Проверить настройки', '', 'для съёмки или прогона анимации таймаут режим вернуть настройки')}
-      ${tile('bulkShots()', 'image', 'Скриншоты', 'С выбранных в сети', '', 'снимки экрана')}
+      ${tile('bulkShots()', 'image', t('capture.preview_tile'), t('capture.preview_tile_hint'), '', 'снимки экрана скриншоты png')}
     </div>
     </section><section class="bulk-action-section addpick-g" id="bulkPane-screen" data-category="screen" role="tabpanel" aria-labelledby="bulkTab-screen" hidden>
     <h4>${esc(t('bulk.category_screen'))}</h4>
@@ -826,35 +827,120 @@ function bulkSearchKey(ev) {
     bulkFind('');
 }
 
-/* Галерея текущих экранов выбранных телефонов. Снимок не трогает телефон,
-   поэтому занятые сценарием тоже показываем. Картинки грузятся с шагом,
-   чтобы 40 телефонов не снимали экран в одну секунду. */
+/* Freeze decoded pixels once. Assigning img.src (even its current URL) can
+   refetch a cached preview and start an extra capture on the phone. */
+function bulkShotSource(d, preview, mirror) {
+    if (d.online && S.active === d.serial && !S.streamOffline && mirror?.dataset.mirrorSerial === d.serial
+        && mirror.naturalWidth && mirror.naturalHeight && !mirror.classList.contains('dead')
+        && mirror.style.visibility !== 'hidden' && mirror.style.display !== 'none') {
+        return {image:mirror, label:t('capture.preview_mirror')};
+    }
+    if (!preview?.complete || !preview.naturalWidth || !preview.naturalHeight
+        || !preview.classList.contains('ready') || preview.dataset.serial !== d.serial) return null;
+    // A thumbnail node may have been reused. Check the URL of the decoded
+    // image, not just its new dataset, before labelling it with the phone.
+    try {
+        const url = new URL(preview.currentSrc, location.href);
+        if (url.origin !== location.origin ||
+            decodeURIComponent(url.pathname) !== '/api/devices/' + d.serial + '/thumb') return null;
+        const requested = Number(url.searchParams.get('t'));
+        const label = requested > 0 && requested <= Date.now()
+            ? new Date(requested).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'2-digit',
+                hour:'2-digit', minute:'2-digit', second:'2-digit'}) : t('capture.preview_unknown');
+        return {image:preview, label};
+    } catch { return null; }
+}
+
+function bulkShotGrid(rows) {
+    const cols = Math.ceil(Math.sqrt(rows.length * 1.65)), lines = Math.ceil(rows.length / cols);
+    const canvas = document.createElement('canvas');
+    // Keep even large selections inside a 4096px canvas on mobile.
+    const scale = Math.min(1, 4096/(cols*200), 4096/(lines*364));
+    canvas.width = Math.floor(cols*200*scale);
+    canvas.height = Math.floor(lines*364*scale);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale,scale);
+    ctx.fillStyle = '#13191c';
+    ctx.fillRect(0,0,cols*200,lines*364);
+    ctx.textAlign = 'center';
+    rows.forEach(({name, canvas:frame, label},i) => {
+        const x = (i%cols)*200 + 100, y = Math.floor(i/cols)*364;
+        const factor = Math.min(184/frame.width,296/frame.height);
+        const w = frame.width*factor, h = frame.height*factor;
+        ctx.drawImage(frame,x-w/2,y+156-h/2,w,h);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText(name,x,y+326,184);
+        ctx.fillStyle = '#c1d0d5';
+        ctx.font = '13px sans-serif';
+        ctx.fillText(label,x,y+348,184);
+    });
+    return canvas;
+}
+
+async function bulkShotSave(button, makeCanvas, prefix) {
+    if (button.disabled) return;
+    button.disabled = true;
+    const label = button.textContent;
+    button.textContent = t('capture.preview_pending');
+    const reset = () => { button.textContent = label; button.disabled = false; };
+    try {
+        await LocalCapture.savePng(makeCanvas(), {prefix, created:Date.now()});
+        // Keep feedback on this control. Stacked toasts obscure the next row on phones.
+        button.textContent = '✓ PNG';
+        setTimeout(reset, 1200);
+    } catch {
+        reset();
+        toast(t('capture.photo_failed'), 'bad');
+    }
+}
+
 function bulkShots() {
-    const list = [...S.selected].map(s => S.devices.find(d => d.serial === s)).filter(d => d && d.online);
-    if (!list.length) return toast('выберите телефоны в сети', 'bad');
-    const t = Date.now();
-    $('mTitle').textContent = `Скриншоты · ${list.length} тел.`;
-    $('mBody').innerHTML = `<div class="shots">${list.map(d => {
-        const url = `/api/devices/${encodeURIComponent(d.serial)}/frame?t=${t}`;
-        return `<figure><a href="${url}" target="_blank" rel="noopener" title="Открыть в полный размер">
-            <img alt="Экран ${esc(d.name || d.serial)}" data-src="${url}"></a><figcaption>${esc(d.name || d.serial)}</figcaption>
-            <button type="button" class="sm" hidden>Повторить снимок</button></figure>`;
-    }).join('')}</div>`;
-    $('mActs').innerHTML = `<span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
+    const devices = S.devices.filter(d=>S.selected.has(d.serial));
+    if (!devices.length) return toast(t('capture.preview_none'), 'bad');
+    const previews = new Map([...document.querySelectorAll('#fleet img[data-serial]')].map(img=>[img.dataset.serial,img]));
+    const rows = devices.map(d=>{
+        const name = d.name || d.serial;
+        const source = bulkShotSource(d, previews.get(d.serial), $('screen'));
+        if (source) {
+            try {
+                const canvas = LocalCapture.frame(source.image);
+                canvas.setAttribute('role','img');
+                canvas.setAttribute('aria-label', name);
+                return {name, canvas, label:source.label};
+            } catch { /* unreadable frame: show the phone link below */ }
+        }
+        return {name, serial:d.serial, label:d.online?t('capture.preview_missing'):t('capture.preview_offline')};
+    });
+    const ready = rows.filter(row=>row.canvas);
+    $('mTitle').textContent = t('capture.preview_title_group',{count:ready.length,total:rows.length});
+    const missing = rows.filter(row=>!row.canvas);
+    $('mBody').innerHTML = `<p class="shots-note">${esc(t('capture.preview_explain'))}</p>
+        <div class="shots">${ready.map(({name,canvas,label})=>`
+        <figure><div class="shot-frame"></div>
+          <figcaption><b>${esc(name)}</b><small>${canvas.width} × ${canvas.height}</small><small>${esc(label)}</small></figcaption>
+          <button type="button" class="sm" aria-label="${esc(t('capture.preview_one_label',{name}))}">${esc(t('capture.preview_single'))}</button>
+        </figure>`).join('')}</div>
+        ${missing.map(({name,label})=>`<div class="shot-missing">
+          <div><b>${esc(name)}</b><small>${esc(label)}</small></div>
+          <button type="button" class="sm" aria-label="${esc(t('capture.preview_phone')+' · '+name)}">${esc(t('capture.preview_phone'))}</button>
+        </div>`).join('')}`;
+    $('mBody').querySelectorAll('.shots figure').forEach((el,i)=>{
+        const {canvas,name} = ready[i];
+        el.querySelector('.shot-frame').append(canvas);
+        const button = el.querySelector('button');
+        const prefix = 'preview-'+name.replace(/[^\p{L}\p{N}_.-]+/gu,'_').slice(0,40);
+        button.onclick = () => bulkShotSave(button, ()=>canvas, prefix);
+    });
+    $('mBody').querySelectorAll('.shot-missing button').forEach((button,i)=>{
+        button.onclick = () => { closeModal(); openDevice(missing[i].serial); };
+    });
+    $('mActs').innerHTML = `<button class="ghost sm" onclick="bulkMenu()">${esc(t('capture.preview_back'))}</button><span class="sp"></span>
+      ${ready.length>1?`<button class="primary" id="bulkShotSaveGrid">${esc(t('capture.preview_grid'))}</button>`:''}`;
+    const save = $('bulkShotSaveGrid');
+    if (save) save.onclick = () => bulkShotSave(save, () => bulkShotGrid(ready), 'fleet');
     modalSheet('wide');
     openModal();
-    $('mBody').querySelectorAll('.shots img').forEach((img, i) => {
-        const figure = img.closest('figure'), retry = figure.querySelector('button');
-        img.onerror = () => { figure.classList.add('fail'); retry.hidden = false; };
-        retry.onclick = () => {
-            const url = new URL(img.dataset.src, location.href);
-            url.searchParams.set('t', Date.now());
-            retry.hidden = true;
-            figure.classList.remove('fail');
-            figure.querySelector('a').href = img.src = url.href;
-        };
-        setTimeout(() => { if (img.isConnected) img.src = img.dataset.src; }, i * 150);
-    });
 }
 
 function bulkOtherActions() {
@@ -1246,6 +1332,8 @@ function uploadFiles(serials, files, source = 'drop') {
     if (apkCount && apkCount !== files.length) return toast('Выберите APK отдельно от обычных файлов.', 'bad');
     if (!apkCount && source === 'install') return toast('Для установки выберите файл .apk.', 'bad');
     const kind = apkCount ? 'install' : 'push';
+    if (!apkCount && ids.some(id => devices.get(id).lab_only || devices.get(id).lab_state_error))
+        return toast('Для передачи файлов выберите телефоны вне лаборатории.', 'bad');
     const title = apkCount ? 'Установка APK' : 'Передача в «Загрузки»';
     const hint = apkCount ? 'На каждом указанном телефоне будет установлено или обновлено приложение из APK.'
         : 'Файлы будут отправлены на каждый указанный телефон.';
@@ -1253,7 +1341,8 @@ function uploadFiles(serials, files, source = 'drop') {
         <b>Получатели · ${ids.length}</b><ul class="bulk-review">${ids.map(id =>
             `<li>${esc(devices.get(id).name || id)} <small>${esc(id)}</small></li>`).join('')}</ul>`;
     confirmModal(title, review, apkCount ? 'Установить APK' : 'Отправить файлы', async () => {
-        const ready = new Set(S.devices.filter(d => d.online && !d.busy_job).map(d => d.serial));
+        const ready = new Set(S.devices.filter(d => d.online && !d.busy_job &&
+            (apkCount || (!d.lab_only && !d.lab_state_error))).map(d => d.serial));
         if (ids.some(id => !ready.has(id))) return toast('Состав доступных телефонов изменился. Проверьте выбор.', 'bad');
         for (const file of files) {
             if (BULK_RUN.busy) return toast(t('bulk.uzhe_idet'), 'bad');

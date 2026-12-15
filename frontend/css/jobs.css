@@ -695,3 +695,20 @@
 @media(max-width:360px) {
     #view-jobs #jobFilters .jobs-search .ic { display:none; }
 }
+
+/* Saved-run evidence only. Keep the change and the failure in the same column. */
+.job-step-trace { margin-block:var(--s3); padding:var(--s3); background:var(--well); border-radius:var(--r2); container:steptrace / inline-size; }
+.job-step-trace ol { margin:var(--s3) 0; padding:0; max-height:min(38vh,320px); overflow:auto; list-style:none; }
+.job-step-trace li { display:grid; grid-template-columns: minmax(5em, 8em) minmax(0,1fr); gap:var(--s2); position:relative; padding:var(--s2) var(--s2) var(--s2) var(--s4); }
+.job-step-trace li::before { content:""; position:absolute; inset-inline-start:var(--s1); inset-block:0; border-left:1px solid var(--line); }
+.job-step-trace li::after { content:""; position:absolute; left:var(--s1); top:calc(var(--s2) + .75em); transform:translate(-45%, -50%); width:7px; height:7px; border-radius:50%; background:var(--dim); }
+.job-step-trace li[data-trace="changed"]::after { background:var(--warn); }
+.job-step-trace li[data-trace="failed"]::after { background:var(--bad); }
+.job-step-trace [data-trace="changed"] { background:var(--panel3); border-radius:var(--r1); }
+.job-step-trace li :is(strong,span) { display:block; }
+.job-step-trace li span, .job-step-trace p { color:var(--text2); }
+.job-step-trace li strong { color:var(--warn); }
+.job-step-trace a { color:var(--accent-hi); text-underline-offset:3px; }
+@container steptrace (max-width:360px) {
+    .job-step-trace li { grid-template-columns:minmax(0,1fr); gap:var(--s1); }
+}

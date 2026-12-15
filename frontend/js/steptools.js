@@ -361,9 +361,8 @@ for (const name of ['recSubmit', 'recModeOff', 'recTeachSubmit']) {
    сценария и не теряется. */
 function recNew(command) {
     if (REC.situationSession || REC.situationRuleEdit) return situationPending();
-    if (typeof storyRelease === 'function') storyRelease();
     if (command !== undefined) REC.command = !!command;
-    if (!S.active || !S.devices.some(d => d.serial === S.active && d.online && !d.busy_job && d.enabled !== false && !S.hidden.has(d.serial))) {
+    if (!S.active || !S.devices.some(d => d.serial === S.active && d.online && !d.busy_job && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial))) {
         return pickPhone('На каком телефоне записывать?', serial => {
             openDevice(serial);
             recNew(command);

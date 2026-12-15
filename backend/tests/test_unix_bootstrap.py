@@ -177,3 +177,35 @@ def test_downloader_sets_finite_timeouts_and_https_only(sandbox):
         assert 0 < int(args[args.index(flag) + 1]) <= 180
     assert args[args.index("--proto") + 1] == "=https"
     assert args[args.index("--proto-redir") + 1] == "=https"
+
+@pytest.mark.parametrize("system,estimate", [("Darwin", "16,6"), ("Linux", "9,6")])
+def test_preview_is_offline_and_does_not_install(sandbox, system, estimate):
+    root, bins, env = sandbox
+    executable(bins / "uname", f'#!/bin/bash\nif [ "$1" = -m ]; then echo x86_64; else echo {system}; fi\n')
+    executable(bins / "python3", "#!/bin/bash\nexit 0\n")
+    for name in ("curl", "apt-get", "brew", "sudo"):
+        executable(bins / name, '#!/bin/bash\necho called >> "$TRACE"; exit 1\n')
+    shutil.copyfile(ROOT / "run.sh", root / "run.sh")
+    (root / "backend").mkdir()
+    (root / "backend/requirements.txt").write_text("# Hidden\nPillow>=10\n")
+    result = subprocess.run(["/bin/bash", str(root / "run.sh"), "--plan", "--minimal"],
+                            env=env, text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert estimate in result.stdout and "4,6–5,3 МБ" in result.stdout
+    assert "Pillow>=10" in result.stdout and "Hidden" not in result.stdout
+    assert "0 МБ" in result.stdout and "пропустим" in result.stdout
+    assert not any((root / p).exists() for p in (".venv", ".deps", "trace"))
+
+
+@pytest.mark.parametrize("answer", ["3\n0\n", "0\n", ""])
+def test_interactive_menu_can_abort_before_install(sandbox, answer):
+    root, bins, env = sandbox
+    executable(bins / "python3", "#!/bin/bash\nexit 0\n")
+    shutil.copyfile(ROOT / "run.sh", root / "run.sh")
+    (root / "backend").mkdir()
+    (root / "backend/requirements.txt").write_text("Pillow>=10\n")
+    result = subprocess.run(["/bin/bash", str(root / "run.sh"), "--interactive"],
+                            env=env, text=True, capture_output=True, input=answer, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert ("Pillow>=10" in result.stdout) == answer.startswith("3")
+    assert "[1/5]" not in result.stdout and not (root / ".venv").exists()

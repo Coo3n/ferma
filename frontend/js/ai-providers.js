@@ -1,12 +1,12 @@
 /* Единые настройки ИИ: подключение модели, помощник по экрану и его лимиты.
    Грузится ПОСЛЕ ai-wizard.js и подменяет aiSetPaint / aiServerCard (присваиванием в window,
    поэтому вызовы внутри ai-wizard.js попадают сюда) и оборачивает aiSetClick.
-   Локальная Ollama остаётся прежней: aiLocalCard и её действия не менялись.
+   Рекомендация Ollama использует те же задачи загрузки, что и ручная настройка.
    Ключ в браузер не приходит (только маска) и уходит лишь вместе с формой подключения. */
 
 const AP = {list: null, loading: false, err: '', sel: null, changing: false, key: '', model: '', url: '',
     region: '', models: null, mErr: '', mseq: 0, mBusy: false, manualModel: false, modelTimer: null,
-    selectionSeq: 0, editSeq: 0, busy: false, status: null,
+    selectionSeq: 0, editSeq: 0, busy: false, status: null, auto: null,
     edits: {}, advancedOpen: false, clearKey: false, usage: null, usageErr: '',
     usageBusy: false, usageLoaded: false, usageOpen: false, usageSeq: 0};
 
@@ -19,11 +19,12 @@ function apDialogOwner() {
 function apDialogReset() {
     if (typeof aiRecoveryReset === 'function') aiRecoveryReset();
     if (AP.modelTimer) clearTimeout(AP.modelTimer);
+    apStopWaiting(AP.auto);
     AP.selectionSeq++; AP.mseq++; AP.usageSeq++;
     if ($('apKey')) $('apKey').value = '';
     Object.assign(AP, {sel: null, changing: false, key: '', model: '', url: '', region: '',
         models: null, mErr: '', mBusy: false, manualModel: false, modelTimer: null,
-        busy: false, status: null, edits: {}, advancedOpen: false, clearKey: false,
+        busy: false, status: null, auto: null, edits: {}, advancedOpen: false, clearKey: false,
         usage: null, usageErr: '', usageBusy: false, usageLoaded: false, usageOpen: false});
     AP.advancedOpen = !!$('aiBackToAgent');
     W.probe = null; W.pullAsk = null;
@@ -395,6 +396,166 @@ function apActionsRefresh() {
     $('apActions')?.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
 }
 
+const AP_LOCAL_URL = 'http://127.0.0.1:11434/v1';
+function apStopWaiting(run) {
+    if (!run) return;
+    clearTimeout(run.timer);
+    clearTimeout(run.timeout);
+}
+
+function apPreserve(d) {
+    return !!(d.key || d.model || (d.url && d.url !== AP_LOCAL_URL));
+}
+
+function apRecommendation(d) {
+    const local = W.local;
+    const app = local?.ollama;
+    if (!app || (!app.running && apPreserve(d)) || ['queued','running'].includes(W.task2?.state)) return null;
+    if (apLocked(d,'vision') && d.vision !== 'yes') return null;
+    const suitable = (local.recommended || []).filter(r => r.fits === true && r.vision === true && r.id
+        && Number.isFinite(r.download_gb) && r.download_gb > 0 && !apLocalBlocked(d, r.id));
+    const installed = app.running && suitable.find(r => local.models?.some(m => m.name === r.id));
+    const rec = installed || suitable[0];
+    if (!rec || (!installed && !local.install_path)) return null;
+    return {rec, installed:!!installed, path:local.install_path, needsApp:!app.running && !app.installed,
+        needsStart:!app.running && !!app.installed};
+}
+
+function apAutoCard(d, candidate) {
+    const active = AP.auto, item = active || candidate;
+    if (!item) return '';
+    const {rec, installed, path, needsApp, needsStart} = item;
+    const keep = apPreserve(d);
+    if (keep && installed) return '';
+    const downloading = active?.phase === 'pull';
+    const task = downloading && active.taskId === W.task2?.id ? W.task2 : null;
+    const percent = Number.isFinite(task?.percent) ? Math.min(100, Math.max(0, Math.round(task.percent))) : null;
+    const bytes = task?.completed_bytes;
+    const size = value => value >= 1e9 ? (value / 1e9).toFixed(2) + ' ГБ' : (value / 1e6).toFixed(1) + ' МБ';
+    const progress = Number.isFinite(bytes) && task.total_bytes > 0
+        ? `${size(bytes)} / ${size(task.total_bytes)}` : '';
+    const waiting = active?.phase === 'wait';
+    const hint = waiting ? (active.startSent ? t('ai.local_starting') : t('ai.local_wait_install'))
+        : active ? (downloading ? t('ai.local_wait') : t('ai.local_testing'))
+        : needsApp ? t('ai.local_after_install') : keep ? '' : t('ai.local_check');
+    const label = needsStart ? t('ai.local_start') : keep ? t('ai.local_download_only')
+        : installed ? t('ai.local_use') : t('ai.local_install');
+    return `<section class="ap-auto">
+      <header><i class="ap-ico">${AP_ICON.local}</i><div><small>${esc(t('ai.local_first'))}</small>
+        <h3>${esc(rec.title || rec.id)}</h3></div></header>
+      <p>${installed ? esc(t('ai.local_installed')) : esc(t('ai.local_space',{size:rec.download_gb,ram:rec.ram_gb_est}))}</p>
+      ${!installed ? `<small>${esc(path)}</small>` : ''}
+      ${hint ? `<p role="status">${esc(hint)}${percent !== null ? ' '+percent+'%' : ''}</p>` : ''}
+      ${active ? `<progress max="100"${percent !== null ? ' value="'+percent+'"' : ''}></progress>
+        ${progress ? `<small>${esc(progress)}</small>` : ''}
+        ${waiting || task?.can_cancel ? `<button data-pact="stop-local">${esc(waiting ? t('ai.local_stop_wait') : t('ai.local_cancel'))}</button>` : ''}`
+        : needsApp ? `<a class="btn primary" data-pact="auto-local" data-id="${esc(rec.id)}" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">${esc(t('ai.local_download_app'))}</a>`
+        : `<button class="primary" data-pact="auto-local" data-id="${esc(rec.id)}"${AP.busy ? ' disabled' : ''}>${esc(label)}</button>`}
+    </section>`;
+}
+
+async function apAutoLocal(id) {
+    const d = W.set, candidate = d && apRecommendation(d);
+    if (AP.busy || !candidate || candidate.rec.id !== id || (AP.sel && AP.sel !== 'local')) return;
+    const keep = apPreserve(d);
+    if (keep && (AP.sel !== 'local' || candidate.installed)) return;
+    if (AP.sel !== 'local') apPick('local');
+    const owns = apDialogOwner();
+    if (!owns()) return;
+    const run = {...candidate, phase:'pull'};
+    const current = () => owns() && AP.auto === run;
+    const fail = message => {
+        if (!current()) return;
+        apStopWaiting(run);
+        AP.busy = false; AP.auto = null; W.task2 = null;
+        AP.status = {kind:'bad', text:message || t('ai.local_bad')};
+        aiSetPaint();
+    };
+    const finish = async task => {
+        if (!current()) return;
+        if (task && task.state !== 'done') return fail(aiProgress(task).text);
+        W.task2 = null;
+        if (keep) {
+            AP.busy = false; AP.auto = null;
+            return aiLocalLoad();
+        }
+        run.phase = 'test'; aiSetPaint();
+        try {
+            const result = await aiPost('/local/connect', {model:id, auto_setup:true});
+            if (!current()) return;
+            const probe = result?.probe;
+            if (result?.url !== AP_LOCAL_URL || result.model !== id || probe?.reachable !== true
+                || probe?.text_ok !== true || probe.vision !== 'yes') return fail(t('ai.local_bad'));
+            const fresh = await api('/api/vlm');
+            if (!current()) return;
+            if (fresh?.url !== AP_LOCAL_URL || fresh.model !== id || fresh.key) return fail(t('ai.local_changed'));
+            apApplySettings(fresh);
+            AP.busy = false; AP.auto = null; AP.sel = null; AP.changing = false;
+            W.probe = probe; AP.status = apProbeStatus(probe);
+            aiRecoveryConfirm(probe, result, fresh);
+            aiSetPaint(); apUsageLoad(true);
+        } catch (e) { fail(e.message); }
+    };
+    aiRecoveryInvalidate();
+    AP.auto = run; AP.busy = true; AP.status = null;
+    W.task2 = null; W.pullAsk = null; W.localMsg = ''; W.probe = null;
+    const pull = async () => {
+        run.phase = 'pull'; aiSetPaint();
+        try {
+            const reply = await aiPost('/local/pull', {model:id, confirm:true, download_gb:candidate.rec.download_gb,
+                install_path:candidate.path});
+            if (!current()) return;
+            if (!reply?.task_id || reply.model !== id) return fail(t('ai.local_bad'));
+            run.taskId = reply.task_id; W.pullModel = id;
+            W.task2 = {id:run.taskId, model:id, state:'queued', can_cancel:true};
+            aiSetPaint();
+            return aiTaskPoll(finish);
+        } catch (e) { fail(e.message); }
+    };
+    if (candidate.installed) return finish();
+    if (!candidate.needsStart && !candidate.needsApp) return pull();
+
+    run.phase = 'wait';
+    const deadline = ms => {
+        clearTimeout(run.timeout);
+        run.deadline = Date.now() + ms;
+        run.timeout = setTimeout(() => fail(t('ai.local_timeout')), ms);
+    };
+    deadline(candidate.needsApp ? 600000 : 60000);
+    aiSetPaint();
+    const poll = async () => {
+        if (!current()) return;
+        if (Date.now() >= run.deadline) return fail(t('ai.local_timeout'));
+        try {
+            if (W.local.ollama.installed && !W.local.ollama.running && !run.startSent) {
+                run.startSent = true;
+                deadline(60000);
+                aiSetPaint();
+                await aiCall('POST', '/local/start', {});
+                if (!current()) return;
+            }
+            const status = await aiGet('/local/status');
+            if (!current()) return;
+            if (Date.now() >= run.deadline) return fail(t('ai.local_timeout'));
+            if (!status?.ollama) return fail(t('ai.local_bad'));
+            W.local = status;
+            if (!status.ollama.running) {
+                run.timer = setTimeout(poll, 2000);
+                return;
+            }
+            apStopWaiting(run);
+            // A new recommendation order never authorises a different download.
+            if (apPreserve(W.set) || apLocalBlocked(W.set, id)) return fail(t('ai.local_changed'));
+            if (status.models?.some(model => model.name === id)) return finish();
+            const same = status.recommended?.find(r => r.id === id);
+            if (same?.fits !== true || same.vision !== true || same.download_gb !== candidate.rec.download_gb
+                || status.install_path !== candidate.path) return fail(t('ai.local_review'));
+            return pull();
+        } catch (e) { fail(e.message); }
+    };
+    return poll();
+}
+
 function apTiles() {
     const cloud = (AP.list || []).filter(p => !['local', 'custom'].includes(p.id));
     const provider = ({id}) => {
@@ -405,7 +566,7 @@ function apTiles() {
     };
     return `<section class="ap-paths" aria-label="Где будет работать ИИ">
       <button type="button" class="ap-path" data-pact="pick" data-id="local">
-        <i class="ap-ico">${AP_ICON.local}</i><span><b>На этом компьютере</b><small>Установите Ollama или выберите уже скачанную модель.</small></span></button>
+        <i class="ap-ico">${AP_ICON.local}</i><span><b>${!W.set?.url&&!W.local?.ollama?.running?esc(t('ai.local_first')):'На этом компьютере'}</b><small>${!W.local?.ollama?.running?esc(t('ai.local_first_hint')):esc(t('ai.local_other'))}</small></span></button>
       ${cloud.length ? `<details class="ap-cloud">
         <summary class="ap-path"><i class="ap-ico">${AP_ICON.custom}</i><span><b>Облачный сервис</b>
           <small>Понадобится ключ API. Сервис получит шаги и снимки.</small></span>
@@ -490,13 +651,28 @@ window.aiServerCard = function (d) {
     if (!d) return `${aiErr(W.setErr || 'Настройки не загрузились')}<button data-sact="reload">Повторить</button>`;
     if (AP.list === null) return AP.err
         ? `${aiErr(AP.err)}<button data-pact="reload">Повторить</button>` : '<p class="ai-note">Загружаю…</p>';
-    const choosing = !AP.sel && (AP.changing || !d.url);
+    const choosing = !AP.sel && (AP.changing || !d.url || !d.model);
+    const candidate = apRecommendation(d);
+    const card = apAutoCard(d, candidate);
+    if (AP.auto) return card;
+    if (choosing && !apPreserve(d) && card) return `${card}<details class="ap-other">
+        <summary>${esc(t('ai.local_other_paths'))}</summary>${apTiles()}</details>`;
     if (choosing) return `${apConnection(d, true)}${apTiles()}`;
+    const local = AP.sel === 'local';
+    const manual = local ? aiLocalCard() : '';
+    const fold = card && !W.task2 && !W.pullAsk && !W.localMsg;
     return `${apConnection(d, choosing)}
+      ${local ? apActions(d) : ''}
       ${AP.sel && AP.sel !== 'local' ? apPanel(d) : ''}
-      ${AP.sel === 'local' ? `<section class="ai-card ap-local" aria-label="Локальная модель">${aiLocalCard()}</section>` : ''}
+      ${local ? `<section class="ai-card ap-local" aria-label="Локальная модель">
+          ${apPreserve(d) ? `<p class="ai-msg" data-kind="warn">${esc(t('ai.local_preserve'))}</p>` : ''}
+          ${card}
+          ${W.local?.ollama?.running && !candidate && !W.task2 ? `<p class="ai-note">${esc(t('ai.local_no_fit'))}</p>` : ''}
+          ${fold ? `<details class="ap-other"><summary>${esc(t('ai.local_other'))}</summary>${manual}</details>` : manual}
+          <p class="ai-dim">${esc(t('ai.local_glm'))}</p>
+        </section>` : ''}
       ${AP.sel === 'local' && W.local?.ollama?.running === false ? '' : `<details class="ap-advanced" id="apAdvanced"${AP.advancedOpen ? ' open' : ''}><summary>${esc(t('ai.advanced_settings'))}</summary>${apHelper(d)}${apLockedSummary(d)}</details>`}
-      ${!AP.sel ? '<div id="apUsage"></div>' : ''}${apActions(d)}`;
+      ${!AP.sel ? '<div id="apUsage"></div>' : ''}${local ? '' : apActions(d)}`;
 };
 
 window.aiSetPaint = function () {
@@ -512,6 +688,7 @@ window.aiSetPaint = function () {
     box.querySelectorAll('[data-sact]').forEach(b => b.addEventListener('click', aiSetClick));
     box.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
     box.querySelectorAll('[data-sact="connect"]').forEach(b => {
+        if (W.set && apPreserve(W.set)) b.textContent = t('ai.local_replace');
         if (AP.busy || apLocalBlocked(W.set || {}, b.dataset.m)) b.disabled = true;
     });
     const k = $('apKey'), u = $('apUrl'), r = $('apRegion');
@@ -557,6 +734,17 @@ window.aiSetPaint = function () {
 function apClick(e) {
     const b = e.currentTarget, a = b.dataset.pact;
     if (b.disabled) return;
+    if (a === 'auto-local') return apAutoLocal(b.dataset.id);
+    if (a === 'stop-local' && AP.auto?.phase === 'wait') {
+        apStopWaiting(AP.auto);
+        AP.auto = null; AP.busy = false; AP.sel = null; AP.changing = false;
+        return aiSetPaint();
+    }
+    if (a === 'stop-local' && AP.auto?.taskId && AP.auto.taskId === W.task2?.id && AP.auto.phase === 'pull') {
+        AP.auto = null; AP.busy = false;
+        aiSetPaint();
+        return aiSetClick({currentTarget:{dataset:{sact:'cancel'}}});
+    }
     if (a === 'return') return aiSettingsClose();
     if (a === 'draft-continue') return aiRecoveryContinue();
     if (a === 'reload') { AP.err = ''; return apLoad(); }

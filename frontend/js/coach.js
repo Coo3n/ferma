@@ -26,8 +26,8 @@ const COACH_TOURS = {
         {sel:'#stageApply',title:t('coach.apply_t'),text:t('coach.apply')},
     ],
     create: () => [
-        {sel:'.story-shortcuts',title:t('coach.story_t'),text:t('coach.story')},
         {sel:'.scenario-create',title:t('coach.scen_new_t'),text:t('coach.scen_new')},
+        {sel:'.scenario-create [data-create="record"]',title:t('scen.create_record'),text:t('coach.show_phone')},
     ],
     start: () => [
         {sel: '#startTask', title: t('coach.start_task_t'), text: t('coach.start_task')},

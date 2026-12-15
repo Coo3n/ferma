@@ -8,7 +8,7 @@
 .share-review { display:grid; gap:var(--s4); overflow-wrap:anywhere; outline:none; min-width:0; grid-template-columns:minmax(0,1fr); }
 .share-heading { display:flex; align-items:center; gap:var(--s3); }
 .share-heading h3 { margin:0; font-size:var(--fs-5); letter-spacing:-.02em; }
-.share-heading small { margin-left:auto; color:var(--dim); }
+.share-heading small { flex:none; white-space:nowrap; margin-left:auto; color:var(--dim); }
 .share-heading > span { display:grid; place-items:center; height:40px; width:40px; flex:none; border-radius:var(--r2); color:var(--accent-hi); background:var(--accent-dim); }
 .share-review p { margin:0; color:var(--text2); line-height:1.55; }
 .share-review .share-warning { color:var(--warn); }

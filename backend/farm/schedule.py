@@ -482,6 +482,12 @@ class Scheduler:
                             st.update(status=SKIPPED, note=st.get("note") or "окно закончилось")
                             changed = True
                             continue
+                        dev = self.registry.get(serial)
+                        if getattr(dev, "lab_block_reason", ""):
+                            st.update(status=SKIPPED, note=dev.lab_block_reason)
+                            st.pop("retry", None)
+                            changed = True
+                            continue
                         if st.get("retry") and ts < st["retry"]:
                             continue
                         # Ферма проспала момент — не стреляем всем разом.
@@ -492,7 +498,6 @@ class Scheduler:
                             continue
                         if submitted:
                             continue
-                        dev = self.registry.get(serial)
                         reason = ("телефон не подключён" if dev is None or not dev.online
                                   else "телефон выключен из работы" if not getattr(dev, "enabled", True)
                                   else f"телефон отдыхает: {dev.rest}" if getattr(dev, "rest", "")

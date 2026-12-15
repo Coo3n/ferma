@@ -24,14 +24,19 @@ function startTaskShortcut(event) {
     startTaskOpen();
 }
 
+function startPhoneAvailable(d) {
+    return d.online && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden?.has(d.serial);
+}
+
 function startTaskOpen(origin = 'start', preferredSerial = '') {
     if (origin === 'fleet' && !fleetFirstTaskEligible()) return;
     const state = startState();
     if (state === 'connect') return deviceConnectOpen();
+    if (state === 'review') return showView('fleet');
     if (state === 'loading' || state.endsWith('_error')) return;
     const resumeDraft = startHasDraft();
     showView('scen');
-    const phones = S.devices.filter(d => d.online && d.enabled !== false && !S.hidden.has(d.serial));
+    const phones = S.devices.filter(startPhoneAvailable);
     const selected = phones.filter(d => S.selected?.has(d.serial));
     const candidates = selected.length ? selected : phones;
     const preferred = phones.find(d => d.serial === preferredSerial);
@@ -54,7 +59,7 @@ function startTaskOpen(origin = 'start', preferredSerial = '') {
 
 function fleetFirstTaskEligible() {
     return S.devicesLoaded && S.scenariosLoaded && !S.devicesError && !S.scenariosError
-        && S.devices.some(d => d.online && d.enabled !== false && !S.hidden?.has(d.serial));
+        && S.devices.some(startPhoneAvailable);
 }
 
 function fleetFirstTaskRecord() {
@@ -105,11 +110,19 @@ function fleetFirstTaskRender() {
 
 function startState() {
     if (S.scenariosError) return 'scenarios_error';
-    if (!S.scenariosLoaded || !S.devicesLoaded) return 'loading';
     if (S.devicesError) return 'devices_error';
-    if (!S.devices.some(d => d.online && d.enabled !== false && !S.hidden.has(d.serial))) return 'connect';
+    if (!S.scenariosLoaded || !S.devicesLoaded) return 'loading';
+    if (!S.devices.some(startPhoneAvailable)) return S.devices.length ? 'review' : 'connect';
     if (!S.scenarios.length) return 'choose_ready';
     return 'run';
+}
+
+function startSummary() {
+    const available = S.devices.filter(startPhoneAvailable).length;
+    const stats = [[t('start.phones'), t('start.availability', {n:available, total:S.devices.length})]];
+    if (S.startStatus) stats.push([t('start.running'), S.startStatus.running], [t('start.queued'), S.startStatus.queued]);
+    return `<dl class="start-facts">${stats.map(([label, count]) =>
+        `<div><dt>${esc(label)}</dt><dd>${esc(String(count ?? '—'))}</dd></div>`).join('')}</dl>`;
 }
 
 function startRun() {
@@ -127,29 +140,33 @@ function startRender() {
     const state = startState();
     const resume = startHasDraft();
     const connect = state === 'connect';
+    const review = state === 'review';
     const loading = state === 'loading';
     const error = state.endsWith('_error');
     const available = !loading && !error;
     const actions = [];
     if (error) actions.push({label:t('common.retry'), icon:'refresh', onClick:'startRefresh()'});
     if (available) {
-        actions.push({label:connect ? t('start.connect') : resume ? t('start.resume_task') : t('start.continue_task'),
-            icon:connect ? 'phone' : 'sparkle', onClick:'startTaskOpen()'});
-        if (!S.scenarios.length) actions.push({label:t('start.templates'), icon:'grid', onClick:'startRun()'});
+        actions.push({label:review ? t('start.review') : connect ? t('start.connect') : resume ? t('start.resume_task') : t('start.continue_task'),
+            icon:connect || review ? 'phone' : 'sparkle', onClick:'startTaskOpen()'});
+        if (!S.scenarios.length && !review && !resume) actions.push({label:t('start.templates'), icon:'grid', onClick:'startRun()'});
     }
-    const field = available && !connect && !resume
-        ? `<label class="start-task-label" for="startTask">${esc(t('start.task_label'))}<kbd aria-hidden="true">${/Mac/.test(typeof navigator !== 'undefined' ? navigator.platform : '') ? '⌘' : 'Ctrl'} + Enter</kbd></label>
-           <textarea id="startTask" class="start-task-input" aria-keyshortcuts="Control+Enter Meta+Enter" onkeydown="startTaskShortcut(event)" rows="3" oninput="startTaskInput(this.value)" placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>` : '';
+    // User edits already live in the textarea; avoid rebuilding it on every poll.
+    const active = typeof document !== 'undefined' && document.activeElement;
+    const value = active?.id === 'startTask' && active.value === startTask ? active.defaultValue : startTask;
+    const field = available && !connect && !review && !resume
+        ? `${startSummary()}<label class="start-task-label" for="startTask">${esc(t('start.task_label'))}<kbd aria-hidden="true">${/Mac/.test(typeof navigator !== 'undefined' ? navigator.platform : '') ? '⌘' : 'Ctrl'} + Enter</kbd></label>
+           <textarea id="startTask" class="start-task-input" aria-description="${esc(t('start.task_hint'))}" aria-keyshortcuts="Control+Enter Meta+Enter" onkeydown="startTaskShortcut(event)" rows="3" oninput="startTaskInput(this.value)" placeholder="${esc(t('start.task_placeholder'))}">${esc(value)}</textarea>` : '';
     const held = S.startStatus?.held;
     const html = startPanel({
         titleId:'startTitle',
         title:loading ? t('start.loading_title') : error ? t('common.load_error')
-            : connect ? t('start.connect_title') : resume ? t('start.draft_title') : t('start.title'),
+            : review ? t('start.review_title') : connect ? t('start.connect_title') : resume ? t('start.draft_title') : t('start.title'),
         text:loading ? t('start.loading_hint') : state === 'devices_error' ? t('start.devices_error_hint')
             : state === 'scenarios_error' ? t('start.scenarios_error_hint')
-            : connect ? t('start.connect_hint') : resume ? t('start.draft_hint') : t('start.task_hint'),
+            : review ? t('start.review_hint') : connect ? t('start.connect_hint') : resume ? t('start.draft_hint') : '',
         role:error ? 'alert' : loading ? 'status' : '',
-        image:connect || !available ? 'assets/illustrations/farm-connect.png' : 'assets/illustrations/farm-ready.png',
+        image:connect || review || !available ? 'assets/illustrations/farm-connect.png' : 'assets/illustrations/farm-ready.png',
         actions, field,
         below:held > 0 ? `<div class="start-current">
             <button type="button" class="start-attention" onclick="inboxOpen()">
@@ -165,7 +182,8 @@ function startRender() {
         setHTML(box, html);
         box._startHTML = html;
         if (focused && $('startTask')) {
-            $('startTask').focus();
+            $('startTask').value = startTask;
+            $('startTask').focus({preventScroll:true});
             $('startTask').setSelectionRange(...selection);
         }
     }

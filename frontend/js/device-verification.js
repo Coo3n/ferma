@@ -34,7 +34,7 @@ async function ddVerificationAction(action){
     try{const data=await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/verification'+suffix,action==='load'?undefined:{method:'POST'});
         if(!ddViewCurrent(view)||seq!==view.sequence)return;view.verification=data;view.verificationLoaded=true;
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.verificationError=error.message||'Не удалось выполнить проверку.';}
-    finally{if(ddViewCurrent(view)&&seq===view.sequence){view.busy=false;ddViewRender(view);view.root.querySelector('.dd-session-actions button')?.focus();}}
+    finally{if(ddViewCurrent(view)&&seq===view.sequence){view.busy=false;ddViewRender(view);if(action!=='load'&&view.tab==='session')view.root.querySelector('.dd-session-actions button')?.focus({preventScroll:true});}}
 }
 function ddVerificationDownload(){
     const view=DD_VIEW;if(!ddViewCurrent(view)||!view.verification?.session?.result)return;

@@ -43,8 +43,12 @@ function rdTags() {
     return [...new Set(S.devices.flatMap(d => d.tags || []))].sort((a, b) => a.localeCompare(b, 'ru'));
 }
 
+function rdLabBlocked(device) {
+    return !!(device?.lab_only || device?.lab_state_error);
+}
+
 function rdOnline(list) {
-    return [...new Set(list.filter(d => d.online && !S.hidden.has(d.serial)).map(d => d.serial))];
+    return [...new Set(list.filter(d => d.online && !rdLabBlocked(d) && !S.hidden.has(d.serial)).map(d => d.serial))];
 }
 
 function rdTargets() {
@@ -268,6 +272,7 @@ function rdFlowShow(step, focus = true) {
     $('rdGo').hidden = step !== 2;
     $('rdFlowNext').textContent = step === 0 ? t('runflow.to_phones') : t('runflow.to_review');
     if (step === 2) rdFlowSummary();
+    if (typeof runEstimateRefresh === 'function') runEstimateRefresh();
     if (focus) {
         if ($('mBody')) $('mBody').scrollTop = 0;
         $('rdFlowTitle' + step)?.focus({preventScroll: true});
@@ -360,7 +365,7 @@ function openRunDialog(opts) {
        единственный в сети. Несколько телефонов — только явным выбором. */
     RD.who = 'phones';
     RD.query = '';
-    const active = S.devices.find(d => d.serial === S.active && d.online);
+    const active = S.devices.find(d => d.serial === S.active && d.online && !rdLabBlocked(d));
     /* opts.serials/opts.params — «Перезапустить упавшие» (jobs.js): те же
        телефоны и параметры, но через это же окно — со сводкой готовности. */
     const supplied = RD.mode === 'accounts' || Object.hasOwn(opts, 'serials');
@@ -409,6 +414,7 @@ function openRunDialog(opts) {
       ${RD.flow ? `</section><section id="rdFlowPanel2" class="rd-flow-panel" hidden><h3 id="rdFlowTitle2" tabindex="-1">${esc(t('runflow.review'))}</h3>
         <div id="rdFlowSummary" class="rd-flow-summary"></div>` : ''}
       <div class="rd-check" id="rdCheck" role="status" aria-live="polite"></div>
+      <div id="rdEstimate" class="rd-estimate" hidden></div>
       <div class="rd-trial-plan">
         <label class="rd-trial" id="rdTrialRow" hidden>
           <input type="checkbox" id="rdTrial" checked onchange="rdReadinessChanged()" aria-describedby="rdTrialHint">
@@ -625,7 +631,7 @@ function rdMatchingPhones() {
         [d.name, d.serial, d.group, ...(d.tags || [])].some(v => String(v || '').toLowerCase().includes(term))));
 }
 function rdPickerRank(device) {
-    if (device.enabled === false || device.rest || device.start_block_reason) return 2;
+    if (rdLabBlocked(device) || device.enabled === false || device.rest || device.start_block_reason) return 2;
     return device.busy_job || device.busy_action ? 1 : 0;
 }
 
@@ -640,7 +646,7 @@ function rdPickerHtml() {
         <input type="search" id="rdPickQ" placeholder="${esc(t('runs.search_recipients'))}" value="${esc(RD.query)}"
                aria-label="${esc(t('run.poisk_telefona'))}" oninput="rdPickQuery(this.value)">
         <div class="rd-pick-tools">
-        <button type="button" class="sm ghost" onclick="rdPickShown(true)" ${shown.some(d=>!RD.picked.has(d.serial))?'':'disabled'}>${esc(RD.query.trim() ? t('runs.all_matched') : t('run.otmetit_vidimye'))}</button>
+        <button type="button" class="sm ghost" onclick="rdPickShown(true)" ${shown.some(d=>!rdLabBlocked(d) && !RD.picked.has(d.serial))?'':'disabled'}>${esc(RD.query.trim() ? t('runs.all_matched') : t('run.otmetit_vidimye'))}</button>
         <button type="button" class="sm ghost" onclick="rdPickShown(false)" ${shown.some(d => RD.picked.has(d.serial)) ? '' : 'disabled'}>${outside.length ? 'Снять с видимых' : esc(t('run.snyat'))}</button>
         </div>
       </div>
@@ -650,8 +656,8 @@ function rdPickerHtml() {
           <ul>${outside.map(serial => `<li>${esc(names.get(serial) || serial)}</li>`).join('')}</ul></details>
         <button type="button" class="sm" onclick="rdPickShown(false, true)">Снять со всех</button></div>` : ''}</div>
       <div class="rd-pick-list" data-query="${esc(RD.query)}" role="group" aria-label="${esc(t('run.telefony_dlya_zapuska'))}">${shown.length
-        ? shown.map(d => `<button type="button" data-serial="${esc(d.serial)}" class="rd-ph${RD.picked.has(d.serial) ? ' on' : ''}" aria-pressed="${RD.picked.has(d.serial)}"
-            onclick="rdPick('${esc(d.serial)}')"><span class="rd-ph-check" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span><span class="rd-ph-copy"><b>${esc(d.name || d.serial)}</b><span class="rd-ph-meta">${rdPickerRank(d) === 2 ? `<i title="${esc(d.rest || d.start_block_reason || t('run.device_disabled'))}">${esc(t('power.propusk'))}</i>` : rdPickerRank(d) === 1 ? `<i>${esc(t('run.zanyat'))}</i>` : ''}${
+        ? shown.map(d => `<button type="button" data-serial="${esc(d.serial)}" ${rdLabBlocked(d) && !RD.picked.has(d.serial) ? 'disabled' : ''} class="rd-ph${RD.picked.has(d.serial) ? ' on' : ''}" aria-pressed="${RD.picked.has(d.serial)}"
+            onclick="rdPick('${esc(d.serial)}')"><span class="rd-ph-check" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span><span class="rd-ph-copy"><b>${esc(d.name || d.serial)}</b><span class="rd-ph-meta">${rdLabBlocked(d) ? `<i>${esc(t(d.lab_state_error ? 'zone.failure' : 'zone.isolated'))}</i>` : rdPickerRank(d) === 2 ? `<i title="${esc(d.rest || d.start_block_reason || t('run.device_disabled'))}">${esc(t('power.propusk'))}</i>` : rdPickerRank(d) === 1 ? `<i>${esc(t('run.zanyat'))}</i>` : ''}${
             [d.group, ...(d.tags || [])].filter(Boolean).map(v => `<small>${esc(v)}</small>`).join('')}</span></span></button>`).join('')
         : `<span class="dim">${esc(t('run.nikogo_ne_naydeno'))}</span>`}</div>
     </div>`;
@@ -685,7 +691,7 @@ function rdPickShown(on, clearAll = false) {
     rdSuggestionInvalidate();
     if (typeof rdMatchChanged === 'function') rdMatchChanged('selection');
     if (!on && clearAll) RD.picked.clear();
-    else rdMatchingPhones()
+    else rdMatchingPhones().filter(d => !on || !rdLabBlocked(d))
         .forEach(d => (on ? RD.picked.add(d.serial) : RD.picked.delete(d.serial)));
     rdRenderWho();
     rdRefresh();
@@ -969,6 +975,7 @@ async function rdAdviceSend() {
 
 function rdRenderCheck() {
     rdFlowSummary();
+    if (typeof runEstimateRefresh === 'function') runEstimateRefresh();
     if (RD.mode === 'accounts' || RD.dataMode) return;
     const advice = $('rdAdvice');
     if (advice) advice.hidden = !RD.check || !rdAdviceFacts() || !!rdUnconfirmedCommand() || !!$('rdScen')?._rdAccepted;

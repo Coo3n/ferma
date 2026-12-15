@@ -230,3 +230,28 @@
 @media(max-height:460px) {
     #fdRoot .fd-tools { position:static; }
 }
+
+/* Компактные диалоги диагностики: поля списка и отступы согласованы с шапкой. */
+#modal .sheet.fleet-diagnostics-sheet:not(:has(#fdTools,.fr-result-list,.fd-detail,.fr-inspect)) { align-self:center; margin-top:0; }
+#fdRoot .fd-scope { margin:var(--s3) 0; line-height:1.5; }
+#fdRoot .fd-scope:last-child { margin-bottom:0; }
+#fdRoot .fd-modes button { justify-content:center; gap:var(--s2); }
+#fdRoot .fd-modes button[aria-pressed=false]:hover { background:var(--hover-surface); }
+#fdRoot .fd-empty:has(.dialog-art) { text-align:center; }
+#fdRoot .fd-empty:has(.dialog-art) :is(img,p) { margin-inline:auto; }
+#fdRoot .fd-empty .dialog-art { display:block; margin-bottom:var(--s3); }
+#fdRoot .fd-footer summary, #fdRoot .fd-back { min-height:44px; }
+#fdRoot .fd-row-actions button { min-height:42px; white-space:normal; }
+@media(max-width:670px) {
+    #modal .sheet.fleet-diagnostics-sheet {
+        --diagnostics-top:var(--s3);
+        width:calc(100vw - 2 * var(--s3)); max-height:calc(100dvh - 2 * var(--s3));
+    }
+    #fdRoot .fd-modes { margin-bottom:var(--s3); }
+    #fdRoot .fd-modes button { padding:var(--s2); gap:var(--s1); min-height:44px; }
+    #fdRoot .fd-actions button { min-height:44px; }
+    #fdRoot .fd-tools :is(input,select) { font-size:16px; min-height:44px; }
+    #fdRoot .fd-rows > li { padding:var(--s4) 0; }
+    #fdRoot .fd-top { padding:var(--s3); }
+    #fdRoot .fd-detail .fd-back { margin:0 0 var(--s3); }
+}

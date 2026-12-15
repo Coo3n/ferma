@@ -19,15 +19,40 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 
 Set-Location -LiteralPath $PSScriptRoot
 $win = ($env:OS -eq 'Windows_NT')
-# Всё, что видно в окне, пишется и в run-log.txt — его можно прислать, если что-то не так.
-try { Start-Transcript -Path (Join-Path $PSScriptRoot 'run-log.txt') -Force | Out-Null } catch {}
-Write-Host '-> Проверяю, что уже установлено (Python, adb, scrcpy, HTTPS)...' -ForegroundColor Cyan
 $deps = Join-Path $PSScriptRoot '.deps'
 $sep = [IO.Path]::PathSeparator
 
 function Say($m) { Write-Host "-> $m" -ForegroundColor Cyan }
 function Warn($m) { Write-Host "[!] $m" -ForegroundColor Yellow }
 function Fail($m) { Write-Host "[x] $m" -ForegroundColor Red; exit 1 }
+
+# run.bat передаёт аргументы как есть. Не объявляем param: Windows PowerShell
+# рассматривает --plan и -plan по-разному при привязке именованных параметров.
+$planOnly = $args -contains '--plan'
+$minimal = $args -contains '--minimal'
+$interactive = $args -contains '--interactive'
+$assumeYes = $args -contains '--yes'
+foreach ($flag in $args) {
+    if ($flag -notin @('--plan','--minimal','--interactive','--yes')) {
+        Fail "Неизвестный параметр $flag. Варианты: --plan, --minimal, --interactive, --yes."
+    }
+}
+
+function Format-Size([long]$bytes) {
+    if ($bytes -lt 10000) { return '<0,01 МБ' }
+    return ('{0:N2} МБ' -f ($bytes / 1000000.0))
+}
+
+function Show-PlanRow($label, $state, $description, $color = 'Yellow') {
+    Write-Host ('  {0,-12}' -f $label) -NoNewline
+    Write-Host ('{0,-12}' -f $state) -NoNewline -ForegroundColor $color
+    Write-Host $description
+}
+
+function Show-Stage($n, $label) {
+    Write-Host ""
+    Write-Host "[$n/5] $label" -ForegroundColor Cyan
+}
 
 # Скачать во временный .part и переименовать только целый файл: оборванная
 # загрузка не должна потом считаться «уже скачанной».
@@ -45,7 +70,9 @@ function Get-File($url, $out) {
         if (-not (Test-Path -LiteralPath $part -PathType Leaf) -or (Get-Item -LiteralPath $part -ErrorAction Stop).Length -eq 0) {
             throw 'Empty download'
         }
+        $received = (Get-Item -LiteralPath $part -ErrorAction Stop).Length
         Move-Item -LiteralPath $part -Destination $out -Force -ErrorAction Stop
+        Say "Получено $(Format-Size $received) · $(Split-Path -Leaf $out)"
         return $true
     } catch {
         Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
@@ -84,7 +111,7 @@ function Invoke-Quiet($exe, [string[]]$argv, [int]$seconds = 15) {
 }
 
 function Test-Py($exe) {
-    $r = Invoke-Quiet $exe @('-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)')
+    $r = Invoke-Quiet $exe @('-I', '-B', '-S', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)')
     return ($r.code -eq 0)
 }
 
@@ -96,7 +123,7 @@ function Find-Py {
     }
     if ($win) {
         $pyl = Get-Command py -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($pyl -and $pyl.Source -notmatch '\\WindowsApps\\') {
+        if (-not $planOnly -and $pyl -and $pyl.Source -notmatch '\\WindowsApps\\') {
             $r = Invoke-Quiet $pyl.Source @('-3', '-c', 'import sys; print(sys.executable)')
             if ($r.code -eq 0 -and $r.out) { $cands += ($r.out -split "`n")[-1].Trim() }
         }
@@ -104,21 +131,113 @@ function Find-Py {
             Sort-Object FullName -Descending | ForEach-Object { $_.FullName }
     }
     foreach ($exe in $cands) {
-        if ($exe) { Write-Host "   проверяю $exe" }
         # Заглушка python.exe из WindowsApps не Python, а ярлык в Microsoft Store:
         # её запуск открывал бы магазин.
         if (-not $exe -or $exe -match '\\WindowsApps\\') { continue }
-        if (Test-Py $exe) { return $exe }
+        if ($planOnly) {
+            if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+        } elseif (Test-Py $exe) { return $exe }
     }
     return $null
 }
 
+# Только локальное чтение. В --plan не запускаем даже Python или py.exe.
 $py = Find-Py
+$vpy = if ($win) { Join-Path $PSScriptRoot '.venv\Scripts\python.exe' } else { Join-Path $PSScriptRoot '.venv/bin/python' }
+$hasVenv = Test-Path -LiteralPath $vpy -PathType Leaf
+$req = Join-Path $PSScriptRoot 'backend/requirements.txt'
+$mark = if ($win) { Join-Path $PSScriptRoot '.venv/requirements.installed' } else { Join-Path $PSScriptRoot '.venv/.requirements.installed' }
+$same = $hasVenv -and (Test-Path -LiteralPath $mark) -and ((Get-FileHash -LiteralPath $req).Hash -eq (Get-FileHash -LiteralPath $mark).Hash)
+$adbExe = if ($win) { 'adb.exe' } else { 'adb' }
+$sdkAdb = if ($win) { Join-Path "$env:LOCALAPPDATA" 'Android\Sdk\platform-tools\adb.exe' } else { '' }
+$packages = @(Get-Content -LiteralPath $req -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(#|$)' })
+$hasAdb = (Get-Command adb -CommandType Application -ErrorAction SilentlyContinue) -or
+          ($sdkAdb -and (Test-Path -LiteralPath $sdkAdb -PathType Leaf)) -or
+          (Test-Path -LiteralPath (Join-Path $deps "platform-tools/$adbExe") -PathType Leaf)
+$scr = Join-Path $deps 'scrcpy'
+$hasScrcpy = (Get-Command scrcpy -CommandType Application -ErrorAction SilentlyContinue) -or
+             (Test-Path -LiteralPath (Join-Path $scr 'scrcpy.exe') -PathType Leaf)
+$setup = if ($win) { Join-Path $env:TEMP 'python-3.12.7-amd64.exe' } else { '' }
+$cachedPython = $setup -and (Test-Path -LiteralPath $setup -PathType Leaf)
+
+$data = if ($env:FARM_DATA_DIR) { $env:FARM_DATA_DIR } else { 'data' }
+$cert = Test-Path -LiteralPath (Join-Path $data 'tls/cert.pem') -PathType Leaf
+$key = Test-Path -LiteralPath (Join-Path $data 'tls/key.pem') -PathType Leaf
+$custom = (Test-Path Env:FARM_TLS_CERT) -or (Test-Path Env:FARM_TLS_KEY)
+$https = $env:FARM_HTTPS -ne '0'
+$issue = $https -and -not $custom -and -not $cert -and -not $key
+$mk = if ($win) { 'mkcert/mkcert.exe' } else { 'mkcert/mkcert' }
+$hasMkcert = (Get-Command mkcert -CommandType Application -ErrorAction SilentlyContinue) -or
+             (Test-Path -LiteralPath (Join-Path $deps $mk) -PathType Leaf)
+$needsSetup = -not $py -or -not $same -or -not $hasAdb -or $issue -or
+              ($win -and -not $minimal -and -not $hasScrcpy)
+
+function Show-InstallPlan {
+    # Размеры архивов ориентировочные. Для скачанного файла показываем фактический объём.
+    $adbSize = if ($win) { '8,2' } elseif ($IsMacOS) { '16,6' } else { '9,6' }
+    $mkSize = if ($win) { '4,6–4,9' } else { '4,6–5,3' }
+    Write-Host ''
+    Write-Host '  Android Farm  /  План запуска' -ForegroundColor Cyan
+    if ($py -and $planOnly) {
+        Show-PlanRow 'Python' 'Найден' 'Версию 3.10+ проверим при запуске' Gray
+    } elseif ($py) {
+        Show-PlanRow 'Python' 'Готов' $py Green
+    } elseif ($cachedPython) {
+        Show-PlanRow 'Python' 'Установим' "Локальный установщик · $(Format-Size (Get-Item -LiteralPath $setup).Length)"
+    } elseif ($win) {
+        Show-PlanRow 'Python' 'Скачаем' 'Сервер фермы · python.org 3.12.7 · ≈26,5 МБ'
+    } else {
+        Show-PlanRow 'Python' 'Нужен' 'Установите Python 3.10+ перед запуском' Red
+    }
+    if ($same) {
+        Show-PlanRow 'Библиотеки' 'Готовы' ".venv · список не изменился" Green
+    } else {
+        Show-PlanRow 'Библиотеки' 'Установим' ".venv · $($packages.Count) пакетов + зависимости · объём определит pip"
+        Write-Host '                          Источник пакетов — индекс pip (обычно PyPI)' -ForegroundColor DarkGray
+    }
+    if ($hasAdb) { Show-PlanRow 'ADB' 'Готов' 'Связь с телефонами' Green }
+    else { Show-PlanRow 'ADB' 'Скачаем' "Связь с телефонами · dl.google.com · ≈$adbSize МБ" }
+    if ($hasScrcpy) { Show-PlanRow 'scrcpy' 'Готов' 'Экран телефона в отдельном окне' Green }
+    elseif ($minimal -or -not $win) { Show-PlanRow 'scrcpy' 'Пропустим' 'Необязательное отдельное окно' Gray }
+    else { Show-PlanRow 'scrcpy' 'Скачаем' 'Отдельное окно · GitHub Genymobile · ≈11,6 МБ (v5.1)' }
+    if (-not $https) { Show-PlanRow 'HTTPS' 'Отключён' 'FARM_HTTPS=0' Gray }
+    elseif ($custom -or ($cert -and $key)) { Show-PlanRow 'HTTPS' 'Проверим' 'Существующий сертификат и ключ' Green }
+    elseif (-not $issue) { Show-PlanRow 'HTTPS' 'Ошибка' 'Неполная пара сертификата и ключа' Red }
+    elseif ($hasMkcert) { Show-PlanRow 'HTTPS' 'Настроим' 'Локальный mkcert · доверие отдельно' }
+    else { Show-PlanRow 'HTTPS' 'Скачаем' "mkcert · GitHub FiloSottile · ≈$mkSize МБ" }
+    if ($issue) { Write-Host '  Доверие к локальному центру сертификатов потребует отдельного согласия.' -ForegroundColor Yellow }
+    Write-Host '  Ollama не устанавливается. ИИ можно подключить позже в разделе «Настройки ИИ».' -ForegroundColor Gray
+}
+
+$tty = $false
+try { $tty = -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected } catch {}
+if ($needsSetup -or $planOnly -or $interactive) { Show-InstallPlan }
+if ($planOnly) {
+    Write-Host '  Только план. Файлы не изменены, загрузок нет.' -ForegroundColor Cyan
+    exit 0
+}
+if ($tty -and -not $assumeYes -and ($interactive -or ($needsSetup -and -not $minimal))) {
+    while ($true) {
+        $modes = if ($minimal) { 'Enter  Без scrcpy' } else { 'Enter  Стандарт    2  Без scrcpy' }
+        Write-Host "  $modes    3  Список пакетов    0  Выход" -ForegroundColor Cyan
+        $choice = Read-Host '  Ваш выбор'
+        if ($null -eq $choice -or $choice -eq '0') { exit 0 }
+        if ($choice -eq '' -or $choice -eq '1') { break }
+        if ($choice -eq '2') { $minimal = $true; break }
+        if ($choice -eq '3') {
+            Write-Host '  backend/requirements.txt' -ForegroundColor Cyan
+            foreach ($package in $packages) { Write-Host "    $package" }
+        } else { Warn 'Нажмите Enter, 2, 3 или 0.' }
+    }
+}
+
+# Журнал и установка начинаются только после принятия плана.
+try { Start-Transcript -Path (Join-Path $PSScriptRoot 'run-log.txt') -Force | Out-Null } catch {}
+Show-Stage 1 'Python'
 if (-not $py) {
     if (-not $win) { Fail 'Нужен Python 3.10+ (на Mac удобнее ./run.sh — он поставит его через Homebrew).' }
-    $setup = Join-Path $env:TEMP 'python-3.12.7-amd64.exe'
     if (-not (Test-Path -LiteralPath $setup)) {
-        Say 'Python не найден — скачиваю официальный установщик с python.org (~25 МБ)...'
+        Say 'Python не найден — скачиваю официальный установщик с python.org...'
         if (-not (Get-File 'https://www.python.org/ftp/python/3.12.7/python-3.12.7-amd64.exe' $setup)) {
             Fail 'Не удалось скачать Python. Поставьте вручную: https://www.python.org/downloads/ (галочка «Add python.exe to PATH») и запустите run.bat снова.'
         }
@@ -131,17 +250,14 @@ if (-not $py) {
 Say "Python: $py"
 
 # ------------------------------------------------------------------ .venv + зависимости
-$vpy = if ($win) { Join-Path $PSScriptRoot '.venv\Scripts\python.exe' } else { Join-Path $PSScriptRoot '.venv/bin/python' }
-if (-not (Test-Path -LiteralPath $vpy)) {
+Show-Stage 2 'Библиотеки'
+if (-not $hasVenv) {
     Say 'Создаю виртуальное окружение...'
     & $py -m venv .venv
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $vpy)) { Fail 'Не получилось создать .venv — текст ошибки выше.' }
     & $vpy -m pip install --disable-pip-version-check --upgrade pip
 }
 # Зависимости — заново, только если список изменился с прошлой установки.
-$req = Join-Path $PSScriptRoot 'backend/requirements.txt'
-$mark = Join-Path $PSScriptRoot '.venv/requirements.installed'
-$same = (Test-Path -LiteralPath $mark) -and ((Get-FileHash -LiteralPath $req).Hash -eq (Get-FileHash -LiteralPath $mark).Hash)
 if (-not $same) {
     Say 'Ставлю зависимости (видно ход установки, обычно меньше минуты)...'
     & $vpy -m pip install --disable-pip-version-check -r $req
@@ -150,9 +266,8 @@ if (-not $same) {
 }
 
 # ------------------------------------------------------------------ adb
-$adbExe = if ($win) { 'adb.exe' } else { 'adb' }
-$sdkAdb = if ($win) { Join-Path "$env:LOCALAPPDATA" 'Android\Sdk\platform-tools\adb.exe' } else { '' }
-if (Get-Command adb -ErrorAction SilentlyContinue) {
+Show-Stage 3 'Телефоны'
+if (Get-Command adb -CommandType Application -ErrorAction SilentlyContinue) {
     # уже в PATH
 } elseif ($sdkAdb -and (Test-Path -LiteralPath $sdkAdb)) {
     Add-ToPath (Split-Path $sdkAdb)
@@ -187,10 +302,11 @@ if (Get-Command adb -ErrorAction SilentlyContinue) {
 }
 
 # ------------------------------------------------------------------ scrcpy (необязательно)
-if (-not (Get-Command scrcpy -ErrorAction SilentlyContinue)) {
-    $scr = Join-Path $deps 'scrcpy'
+if (-not (Get-Command scrcpy -CommandType Application -ErrorAction SilentlyContinue)) {
     if (Test-Path -LiteralPath (Join-Path $scr 'scrcpy.exe')) {
         Add-ToPathEnd $scr
+    } elseif ($minimal) {
+        Say 'Пропускаю загрузку scrcpy.'
     } elseif ($win) {
         Say 'Скачиваю scrcpy (кнопка «В окне») в .deps...'
         try {
@@ -200,7 +316,10 @@ if (-not (Get-Command scrcpy -ErrorAction SilentlyContinue)) {
             try {
                 $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest' -UseBasicParsing
                 $asset = $rel.assets | Where-Object { $_.name -like 'scrcpy-win64-*.zip' } | Select-Object -First 1
-                if ($asset) { $link = $asset.browser_download_url }
+                if ($asset) {
+                    $link = $asset.browser_download_url
+                    if ($asset.size -gt 0) { Say "Архив scrcpy · $(Format-Size $asset.size)" }
+                }
             } catch {}
             New-Item -ItemType Directory -Force -Path $deps | Out-Null
             $zip = Join-Path $deps 'scrcpy.zip'
@@ -233,6 +352,7 @@ if ($adbCmd) { $env:ADB = $adbCmd.Source; $env:ADB_PATH = $adbCmd.Source }
 # ------------------------------------------------------------------ запуск
 $hostName = if ($env:FARM_HOST) { $env:FARM_HOST } else { '127.0.0.1' }
 $port = if ($env:FARM_PORT) { $env:FARM_PORT } else { '8777' }
+Show-Stage 4 'HTTPS'
 # Ошибка сертификата не должна останавливать старый сервер или включать HTTP.
 & $vpy (Join-Path $PSScriptRoot 'backend/tools/setup_https.py') --bootstrap
 if ($LASTEXITCODE -ne 0) { Fail 'HTTPS не настроен — исправьте ошибку выше.' }
@@ -240,6 +360,7 @@ Push-Location (Join-Path $PSScriptRoot 'backend')
 try { $url = & $vpy -m farm.tls; $tlsExit = $LASTEXITCODE }
 finally { Pop-Location }
 if ($tlsExit -ne 0) { Fail 'Проверка HTTPS не прошла.' }
+Show-Stage 5 'Запуск'
 # Старый сервер этой папки останавливаем сами (иначе новый не займёт порт или
 # два сервера делили бы телефоны). Чужие программы не трогаем: только процессы
 # `farm.server` из нашего .venv.

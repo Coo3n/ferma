@@ -2,11 +2,10 @@
 
 function scenarioCreateOpen() {
     $('mTitle').textContent = t('scen.create');
-    const shortcuts = typeof storyCards === 'function' ? storyCards() : '';
-    $('mBody').innerHTML = `${shortcuts ? '<div class="story-section">Для соцсетей</div><div class="story-shortcuts">' + shortcuts + '</div>' : ''}<div class="scenario-create">
+    $('mBody').innerHTML = `<div class="scenario-create">
       <button onclick="scenarioCreateChoose('gallery')"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg><span><b>${esc(t('welcome.templates'))}</b><small>${esc(t('welcome.gallery_hint'))}</small></span></button>
       <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
-      <button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
+      <button data-create="record" onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
       <button onclick="storyFilePick()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span><b>${esc(t('share.from_file'))}</b><small>${esc(t('share.from_hint'))}</small></span></button>
     </div>`;
     $('mActs').innerHTML = typeof showOnceLocal === 'function' && showOnceLocal()?.id
@@ -123,27 +122,6 @@ function scVisible(list) {
     });
 }
 
-/* Формат публикации виден и открывается сразу. Черновики остаются на своём месте. */
-function scWelcome() {
-    const resume = typeof startHasDraft === 'function' && startHasDraft();
-    const available = S.devices?.some(d => d.online && !d.busy_job && d.enabled !== false && !S.hidden?.has(d.serial));
-    return `<section class="welcome welcome-stories" aria-labelledby="welcomeStories">
-      <div class="welcome-intro">
-        <h2 id="welcomeStories">${esc(t('welcome.create'))}</h2>
-        <p>${esc(t('welcome.social'))}</p>
-        <div class="welcome-formats">${storyCards()}</div>
-      </div>
-      <h3>${esc(t('welcome.more'))}</h3>
-      <div class="welcome-options">
-        <button type="button" onclick="aiOpen()">${recIcon('sparkle')}
-          <span><b>${esc(resume ? t('welcome.resume_ai') : t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span>${recIcon('right')}</button>
-        <button type="button" onclick="scenarioCreateChoose('record')">${recIcon('record')}
-          <span><b>${esc(t('scen.create_record'))}</b><small>${esc(available ? t('scen.create_record_hint') : t('welcome.record_hint'))}</small></span>${recIcon('right')}</button>
-      </div>
-    </section>`;
-}
-
-
 function scRevealCard(card) {
     if (!card?.getBoundingClientRect) return;
     const list = $('scList');
@@ -169,15 +147,16 @@ function scRenderList(followSelection = false, chooseFirst = false) {
     $('view-scen')?.classList.toggle('sc-empty', S.scenarios.length === 0);
     if (!S.scenarios.length) {
         Object.assign(SC_FILTER, {q:'', kind:'all', page:0});
-        setHTML(box, typeof storyOpen === 'function' ? scWelcome() : startPanel({
-            image: 'assets/illustrations/farm-ready.png', eyebrow: 'Первый сценарий',
+        const resume = typeof startHasDraft === 'function' && startHasDraft();
+        const available = S.devices?.some(d => d.online && !d.busy_job && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden?.has(d.serial));
+        setHTML(box, startPanel({
+            image: 'assets/illustrations/farm-ready.png',
             title: t('scen.empty_title'),
             text: t('scen.empty_hint'),
-            actions: [{label: 'Из шаблона →', onClick: "showView('gallery')"}],
+            actions: [{label: t('welcome.templates'), icon: 'grid', onClick: "showView('gallery')"}],
             options: [
-                ...(typeof stageStartOptions === 'function' ? stageStartOptions() : []),
-                {title: typeof startHasDraft === 'function' && startHasDraft() ? 'Продолжить черновик ИИ' : 'Описать задачу ИИ', text: 'Помощник составит черновик шагов для вашей задачи.', onClick: 'aiOpen()'},
-                {title: 'Записать на телефоне', text: 'Покажите действия один раз и сохраните их как сценарий.', onClick: "scenarioCreateChoose('record')"},
+                {title: resume ? t('welcome.resume_ai') : t('scen.create_ai'), text: t('scen.create_ai_hint'), onClick: 'aiOpen()'},
+                {title: t('scen.create_record'), text: available ? t('scen.create_record_hint') : t('welcome.record_hint'), onClick: "scenarioCreateChoose('record')"},
             ],
         }));
         scRenderTrialRecovery();

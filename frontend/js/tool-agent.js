@@ -257,7 +257,7 @@ function agentAlive() {
 }
 
 function agentPhones() {
-    return (S.devices || []).filter(d => d.online && d.enabled !== false);
+    return (S.devices || []).filter(d => d.online && d.enabled !== false && !d.lab_only && !d.lab_state_error);
 }
 
 function agentIcon(name) {

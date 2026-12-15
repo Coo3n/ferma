@@ -124,3 +124,20 @@
     #capMatches button { min-height:54px; }
     #capMatches canvas { width:44px; height:36px; }
 }
+
+@media (pointer:coarse), (max-width:580px) {
+    .capture #capSeek {min-height:44px; cursor:pointer;}
+    #capTimeline .cap-film .cap-row button, #capFiles .cap-row > *, #capSource {min-height:44px;}
+    #capMarks > div button:last-child {width:44px;min-height:44px;}
+}
+
+.pult-capture { display:grid; min-width:0; gap:var(--s3); }
+.pult-capture p { line-height:1.5; margin:0; }
+.pult-capture small { display:block; font-size:var(--fs-2); color:var(--text2); line-height:1.5; }
+.pult-capture > div { display:flex; flex-wrap:wrap; gap:var(--s2); }
+.pult-capture > div button { flex:1 0 auto; min-height:44px; }
+.pult-capture details { border-top:1px solid var(--line); padding-top:var(--s3); }
+.pult-capture details p { margin:var(--s2) 0 var(--s3); color:var(--text2); font-size:var(--fs-2); }
+.pult-capture details small:not(:empty) { margin-top:var(--s2); }
+#modal .sheet:has(.pult-capture) #mActs:empty { display:none; }
+.pult-capture summary { min-height:44px; display:flex; align-items:center; gap:var(--s2); }

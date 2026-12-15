@@ -197,3 +197,20 @@ def test_system_window_needs_fresh_owner_evidence_not_only_last_launch():
         'nodes':[{'text':'Offer','package':'com.android.permissioncontroller'}]}
     assert not SituationRuntime(ctx).recover('step_missing')
     assert not ctx.actions
+
+
+def test_uncertain_tap_inside_solution_never_becomes_a_retry_prompt():
+    from farm.context import TapUncertain
+    from farm.situation_runtime import SituationRuntime
+
+    ctx = Context([rule()])
+    def timeout(name):
+        ctx.actions.append(name)
+        raise TapUncertain("uncertain")
+
+    ctx.key = timeout
+    runtime = SituationRuntime(ctx)
+    with pytest.raises(TapUncertain):
+        runtime.recover("step_missing")
+    assert ctx.actions == ["back"]
+    assert not runtime.active and ctx.reads == 1

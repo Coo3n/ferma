@@ -6,6 +6,7 @@ ctx, поэтому проверяется на фейке, без устрой�
 from __future__ import annotations
 
 import difflib
+import hashlib
 import time
 from dataclasses import dataclass
 
@@ -77,6 +78,8 @@ class Hit:
     checkable: bool = False
     # Internal ownership/evidence for learned repair, never a business assertion.
     repair: object | None = None
+    # Только для цели, восстановленной последним повторным чтением.
+    observation: str | None = None
 
     def __post_init__(self) -> None:
         # geometry.to_pixels() считает долями только строго 0..1: OCR
@@ -134,7 +137,10 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
             _say(ctx, 'цель найдена локально проверенным селектором из памяти нейросети')
             return learned
         if text:
-            hit = _by_tree_text(ctx, text)
+            nodes, observation = _read_nodes(ctx, deadline)
+            if observation:
+                return _recovered_hit(ctx, nodes, observation, sel, text)
+            hit = _by_tree_text(nodes, text)
             if hit:
                 return hit
         if time.time() >= deadline:
@@ -307,6 +313,83 @@ def _tree_text_scoped(nodes, wanted, place):
     return Hit(found[1], found[2], "tree-text", found[0])
 
 
+def _read_tree(ctx):
+    from .context import Cancelled, StepFailed
+    ctx.check_cancel()
+    try:
+        size = ctx.size
+        xml = ctx.dump_hierarchy()
+        return tree.parse(xml, *size), xml, size
+    except (Cancelled, StepFailed):
+        raise
+    except Exception:  # noqa: BLE001 — сервис вернул ошибку или обрывок XML
+        return [], None, None
+
+
+def _stamp(xml, size):
+    data = xml.encode() if isinstance(xml, str) else xml
+    return hashlib.sha256(f"{size[0]}x{size[1]}:".encode() + data).hexdigest()
+
+
+def _read_nodes(ctx, deadline):
+    # Пока идёт обычное ожидание, следующий круг сам получит свежий XML.
+    # Не удваиваем медленные таймауты транспорта и не повторяем валидный промах.
+    start = time.monotonic()
+    nodes, _, _ = _read_tree(ctx)
+    if nodes or time.time() < deadline or time.monotonic() - start > LOOP_PAUSE:
+        return nodes, None
+    nodes, xml, size = _read_tree(ctx)
+    ctx.check_cancel()
+    return nodes, _stamp(xml, size) if nodes else None
+
+
+def observation_valid(ctx, stamp):
+    nodes, xml, size = _read_tree(ctx)
+    return bool(nodes) and _stamp(xml, size) == stamp
+
+
+def _recovered_hit(ctx, nodes, stamp, selectors, text, within=None, near=None):
+    """После сбоя допускать лишь одну явную цель. Не угадывать по сходству."""
+    pool = nodes
+    if within and near:
+        return None
+    allowed = {"text", "resourceId", "description", "className", "packageName", "clickable"}
+    if within or near:
+        anchor, direction = (within, "") if within else scope.split_near(near)
+        if not anchor or not allowed.issuperset(anchor):
+            return None
+        anchors = scope.find(nodes, anchor)
+        if len(anchors) != 1:
+            return None
+        if within:
+            pool = [n for n in nodes if scope.inside(nodes, n, anchors[0])]
+        else:
+            pool = scope.closest(nodes, nodes, anchors[0], direction)
+    if selectors:
+        # Не переносим не поддерживаемые XML-деревом условия u2 на другие узлы.
+        sel = selectors[0]
+        if not allowed.issuperset(sel) or not any(sel.get(k) for k in ("text", "resourceId", "description")):
+            return None
+        matches = scope.find(nodes, sel, among=pool)
+        layer, detail = "selector", str(sel)
+    else:
+        matches = [n for n in pool if (n.text or n.description) and (n.text or n.description) in text]
+        layer, detail = "tree-text", ""
+    if len(matches) != 1:
+        return None
+    node = matches[0]
+    if text and (node.text or node.description) not in text:
+        return None
+    if not node.enabled or node.password or not node.area:
+        return None
+    point = tree.tap_point(node, tree.coverers(nodes, node))
+    if not point:
+        return None
+    _say(ctx, "После сбоя чтения экрана найдена одна точная цель. Перед нажатием сверю экран.")
+    return Hit(*point, layer, detail or node.text or node.description,
+               checkable=node.checkable, observation=stamp)
+
+
 def _resolve_scoped(ctx, sel, text, img, at_rel, timeout, within, near, blind, why):
     """Все слои с местом поиска. Нет контейнера/ориентира — промах всех слоёв,
     и точка тоже не нажимается: тап «туда, где было» без места — это не
@@ -315,13 +398,10 @@ def _resolve_scoped(ctx, sel, text, img, at_rel, timeout, within, near, blind, w
     deadline = time.time() + timeout
     place = None
     while True:
-        ctx.check_cancel()
+        nodes, observation = _read_nodes(ctx, deadline) if sel or text else (_read_tree(ctx)[0], None)
         try:
-            w, h = ctx.size
-            nodes = tree.parse(ctx.dump_hierarchy(), w, h)
-        except Exception:  # noqa: BLE001 — дамп не снялся, следующий круг
-            nodes = []
-        try:
+            if observation:
+                return _recovered_hit(ctx, nodes, observation, sel, text, within, near)
             place = place_of(nodes, within, near) if nodes else None
             if place is not None:
                 for s in sel:
@@ -412,12 +492,7 @@ def _center(el, size):
         return None
 
 
-def _by_tree_text(ctx, wanted):
-    try:
-        w, h = ctx.size
-        nodes = tree.parse(ctx.dump_hierarchy(), w, h)
-    except Exception:  # noqa: BLE001 — дамп не снялся
-        return None
+def _by_tree_text(nodes, wanted):
     items, owners = [], {}
     for node in nodes:
         label = (node.text or node.description or "").strip()

@@ -190,11 +190,64 @@ function jobComparisonValid(data, id) {
         && (value.shot === null || value.shot === shot);
     if (!observation(c.current, 'failed', '99_failure.jpg')
         || !observation(c.baseline_step, 'ok', `step_${String(c.step.index + 1).padStart(2, '0')}.jpg`)) return false;
+    if (c.path !== undefined) {
+        const path = c.path;
+        const validLayer = layer => ['selector', 'tree-text', 'ocr', 'template', 'point'].includes(layer);
+        if (!path || !Array.isArray(path.states) || path.states.length !== c.step.index + 1
+            || !count(path.first) || typeof path.paired_shots !== 'boolean'
+            || path.states[c.step.index] !== 'failed'
+            || !path.states.slice(0, -1).every(s => ['status', 'same', 'changed', 'private'].includes(s))
+            || path.first !== path.states.findIndex(s => s === 'changed' || s === 'failed')) return false;
+        if (path.first < c.step.index) {
+            if (!validLayer(path.current) || !validLayer(path.baseline) || path.baseline === path.current) return false;
+        } else if (path.current !== null || path.baseline !== null || path.paired_shots) return false;
+    }
     return c.current_target === null || (c.current_target
         && ['absent', 'unique', 'ambiguous'].includes(c.current_target.state)
         && Array.isArray(c.current_target.checks) && c.current_target.checks.length <= 16
         && c.current_target.checks.every(v => v && count(v.target_index) && count(v.matches)
             && [v.visible_matches, v.enabled_matches].every(n => n === null || (count(n) && n <= v.matches))));
+}
+
+function jobComparisonPath(id, c, layers) {
+    const path = c.path;
+    if (!path) return '';
+    const {states, first} = path, last = c.step.index;
+    const early = first < last;
+    const ranges = [];
+    // Adjacent steps with the same evidence share one timeline marker.
+    states.forEach((state, index) => {
+        const row = ranges[ranges.length - 1];
+        if (row && row.state === state && state !== 'changed') row.end = index;
+        else ranges.push({start:index, end:index, state});
+    });
+    const describe = ({start, end, state}) => {
+        const span = start === end ? 'Шаг ' + (start + 1) : 'Шаги ' + (start + 1) + '–' + (end + 1);
+        const reason = {same:'Способ поиска совпал', private:'Закрытый экран · сравнение пропущено',
+            status:'Выполнено в обоих запусках · нет пары методов поиска',
+            changed:'Способ поиска различается', failed:'В этот раз шаг завершился с ошибкой'}[state];
+        const change = state === 'changed' && start === first
+            ? `<span>В успешном запуске ${layers[path.baseline]}</span><strong>В этом запуске ${layers[path.current]}</strong>`
+            : `<span>${reason}</span>`;
+        return `<li data-trace="${state}"><b>${span}</b><div>${change}</div></li>`;
+    };
+    const gap = states.slice(0, first).filter(s => s === 'status' || s === 'private').length;
+    const title = early ? 'Первая разница в поиске · шаг ' + (first + 1)
+        : last ? 'Первое подтверждённое отличие · сбой на шаге ' + (last + 1) : 'Сбой на первом шаге';
+    const link = (job, label) => {
+        const name = 'step_' + String(first + 1).padStart(2, '0') + '.jpg';
+        const url = '/api/jobs/' + encodeURIComponent(job) + '/artifacts/' + name;
+        return `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
+    };
+    const pair = path.paired_shots ? `<p>Снимки после шага ${first + 1} · ${link(c.baseline.job_id, 'Успешный запуск')} · ${link(id, 'Этот запуск')}</p>`
+        : early ? '<p>Для этого шага нет пары доступных снимков.</p>' : '';
+    return `<section class="job-step-trace" aria-label="Хронология сравнения">
+      <strong>${title}</strong>
+      ${gap ? `<p>Раньше могли быть другие отличия. Пропущено при сравнении поиска — ${gap}.</p>` : ''}
+      <ol${ranges.length > 6 ? ' tabindex="0" aria-label="Шаги двух запусков"' : ''}>${ranges.map(describe).join('')}</ol>
+      ${pair}
+      <p>Сравнили исходы шагов и способы поиска. Содержимое экранов автоматически не сравнивалось.</p>
+    </section>`;
 }
 
 function jobComparisonHtml(id) {
@@ -203,7 +256,10 @@ function jobComparisonHtml(id) {
     if (state.error) return `<p class="job-comparison-notice" role="alert">Не удалось загрузить сравнение</p><button type="button" class="sm secondary" onclick="jobComparisonLoad('${esc(id)}')">Повторить</button>`;
     const data = state.data;
     if (!data) return '';
-    if (data.state !== 'matched') return '';
+    if (data.state !== 'matched') {
+        if (!['unknown', 'unsupported'].includes(data.state) || !data.message || data.reason === 'private_evidence') return '';
+        return `<p class="job-comparison-notice">Сравнение недоступно. ${esc(data.message)}</p>`;
+    }
     const c = data.comparison, n = c.step.index + 1;
     const layers = {'selector': 'по селектору', 'tree-text': 'по тексту элементов экрана', 'ocr': 'по распознанному тексту', 'template': 'по шаблону', 'point': 'по координатам'};
     const facts = [];
@@ -242,8 +298,14 @@ function jobComparisonHtml(id) {
     };
     const date = new Date(c.baseline.finished_at * 1000).toLocaleString('ru-RU');
     const report = `/api/jobs/${encodeURIComponent(c.baseline.job_id)}/report.html#step-${c.step.index}`;
-    return `<details class="job-comparison-result"><summary><span>Сравнить шаг ${n} с успешным запуском от ${esc(date)}</span><span class="job-comparison-confidence">${c.confidence === 'trusted' ? 'Сопоставимый запуск' : 'Среда проверена не полностью'}</span></summary>
-      <div class="job-comparison-body"><p class="job-comparison-step">${esc(c.step.label)}</p>
+    const heading = c.path && c.path.first < c.step.index
+        ? `Поиск изменился на шаге ${c.path.first + 1} · сбой на шаге ${n}`
+        : `Сравнить шаг ${n} с успешным запуском от ${esc(date)}`;
+    return `<details class="job-comparison-result"><summary><span>${heading}</span><span class="job-comparison-confidence">${c.confidence === 'trusted' ? 'Сопоставимый запуск' : 'Среда проверена не полностью'}</span></summary>
+      <div class="job-comparison-body">
+      ${c.path && c.path.first < c.step.index ? `<p>Успешный запуск от ${esc(date)}</p>` : ''}
+      ${jobComparisonPath(id, c, layers)}
+      <p class="job-comparison-step">Шаг ${n} · ${esc(c.step.label)}</p>
       ${unknowns.length ? `<p class="job-comparison-unknown">${unknowns.slice(0, 2).map(esc).join(' · ')}</p>` : ''}
       ${c.detail_state === 'limited' ? '<p>Подходящий запуск найден, но подробности этого шага не сохранены.</p>' : `<ul class="job-comparison-facts">${facts.slice(0, 3).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`}
       ${c.current.shot || c.baseline_step.shot ? `<div class="job-comparison-frames">${image(id, c.current, 'При сбое')}${image(c.baseline.job_id, c.baseline_step, 'После успешного шага')}</div>` : ''}
@@ -1528,9 +1590,10 @@ function jobVisualStepsHtml(job) {
         ? `<section class="job-selected-evidence"><h4>${esc(t('jobs.replay_step', {n:selectedStep.i + 1, label:selectedLabel}))}</h4>${jobStepEvidenceHtml(job, selectedStep, selectedLabel)}</section>` : '';
     const technical = job.status === 'failed' ? jobErrorDetails(job) : '';
     const localAi = jobLocalAiHtml(job);
-    const diagnosticContent = secondaryRepair + comparison + replay + localAi + technical;
+    const rehearsal = window.runRehearsal?.button(job) || '';
+    const diagnosticContent = secondaryRepair + comparison + replay + rehearsal + localAi + technical;
     const hasLog = job.status === 'failed' && (job.log || []).some(line => String(line).trim());
-    const hasDiagnostics = hasLog || secondaryRepair || technical || localAi || (comparison && jobComparisonHtml(job.id)) || (replay && jobReplayHtml(job.id));
+    const hasDiagnostics = hasLog || secondaryRepair || rehearsal || technical || localAi || (comparison && jobComparisonHtml(job.id)) || (replay && jobReplayHtml(job.id));
     const diagnosticError = (jobComparisonState.job === job.id && jobComparisonState.error)
         || (jobReplayState.job === job.id && jobReplayState.error);
     const diagnostics = diagnosticContent || hasLog

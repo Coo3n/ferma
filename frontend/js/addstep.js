@@ -143,7 +143,7 @@ const ADD_STEP_RECENT_MAX = 4;
 const ADD_STEP_CHIP_KEY = 'farm.addstep.chip';
 /* Сначала источники шагов, затем недавние и базовые действия. */
 const ADD_STEP_PINNED = ['launch_app', 'capture', 'plain_text', 'sleep'];
-const ADD_STEP_POPULAR = ['material', 'capture_video', 'swipe_up', 'home'];
+const ADD_STEP_POPULAR = ['capture_video', 'swipe_up', 'home'];
 const ADD_STEP_FREQ_MAX = 6;
 
 /* Разделы вкладки «Действие» — в этом порядке; старый ответ сервера без
@@ -152,7 +152,7 @@ const ADD_STEP_SECTIONS = ['apps', 'gestures', 'input', 'wait', 'media', 'feed',
 
 function addStepSectionName(key) {
     switch (key) {
-        case 'media': return 'Фото и видео';
+        case 'media': return t('scen.recording');
         case 'apps': return t('rec.grp_apps');
         case 'gestures': return t('rec.grp_gestures');
         case 'feed': return t('rec.grp_feed');
@@ -233,11 +233,9 @@ function addStepBuildCards(plan, presets) {
         if (typeof captureAvailable === 'function' && captureAvailable()) {
             if (S.active) action('capture', 'gestures', 'Нажать на элемент', 'Найти по надписи или фото', 'scan', 'captureOpen()',
                 'тап нажать кнопку кнопка касание экран телефон фрагмент снимок картинка скриншот id текст клик');
-            action('capture_video', 'media', 'Разобрать видео', 'Получить шаги из записи экрана', 'video', "captureOpen(null,'video')",
+            action('capture_video', 'media', t('scen.from_recording'), t('scen.recording_hint'), 'video', "captureOpen(null,'video')",
                 'запись экрана свайп ии распознать распознавание разобрать разбор нейросеть автоматически касание жест импорт');
         }
-        if (typeof stageTemplates === 'function') action('material', 'media', 'Собрать публикацию', 'Ролик, карусель или пост', 'camera', 'stageTemplates()',
-            'материал файл фото видео ролик пост карусель подпись загрузить отправить публикация рилс reels shorts шортс альбом канал telegram телеграм instagram инстаграм галерея');
     }
     for (const group of plan.groups) {
         for (const it of group.items) {

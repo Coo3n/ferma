@@ -17,7 +17,7 @@ const c = {assert, calls, console, toast() {}, t:k=>k, $:id=>nodes[id],
     S:{view:'scen',active:'a',devices:[{serial:'a',online:true}],hidden:new Set(),scenarios:[{}]}};
 c.window=c;
 vm.createContext(c);
-for(const file of ['recorder','steptools','blocks','scenario-stages','story-drafts','scenarios'])
+for(const file of ['recorder','steptools','blocks','scenario-stages','scenarios'])
     vm.runInContext(fs.readFileSync(process.argv[1]+'/'+file+'.js','utf8'),c);
 vm.runInContext('recRender=()=>recBlocksFix();recSave=()=>{};REC.sel=new Set();',c);
 vm.runInContext('(async()=>{'+process.argv[2]+'})()',c).then(()=>console.log('ok')).catch(e=>{console.error(e);process.exitCode=1;});
@@ -25,47 +25,6 @@ vm.runInContext('(async()=>{'+process.argv[2]+'})()',c).then(()=>console.log('ok
     result = subprocess.run([require_node(), "-e", script, str(ROOT), source],
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and result.stdout.strip() == "ok", result.stderr
-
-
-def test_caption_and_material_cannot_restore_transfer_or_approval():
-    run(r"""
-const d=STAGES.draft={kind:'album', serial:'a', text:'Мой пост', profile:'@me',checked:true,confirmed:true,
- files:['1.jpg','2.jpg'].map(name=>({file:{private:'bytes'},url:'blob:private',name,size:2,sent:true}))};
-assert.equal(storyIssue(d),'');
-storySave(d);
-assert.equal(d.confirmed,false);
-const saved=storyRead('album');
-assert.ok(storyIssue(saved).includes('заново'));
-assert.equal(saved.checked,undefined);
-assert.equal(saved.files[0].sent,undefined);
-assert(!mem.get(STORY_KEY+'album').includes('private'));
-S.devices[0].busy_job='other';
-assert.ok(storyIssue(d).includes('свободный'));
-S.devices[0].busy_job=null;
-storyDraw=()=>{};
-storyOrder(1,-1);
-assert.equal(d.files[0].name,'2.jpg');
-storyField('serial','b');
-assert.equal(d.checked,false);
-assert.ok(d.files.every(f=>!f.sent));
-""")
-
-
-def test_draft_restore_and_changed_phone_do_not_dispatch():
-    run(r"""
-STAGES.draft={kind:'post',serial:'a',text:'Текст',profile:'канал',files:[]};
-closeModal=()=>{};setActive=()=>{};recOpen=keep=>calls.push(keep);storyBar=()=>{};
-storyToEditor();
-assert.deepEqual(calls.slice().join(','),'false');
-assert.equal(STAGES.linked.kind,'post');
-STAGES.draft={kind:'album', serial:'a'};
-assert.equal(STAGES.linked.kind,'post');
-REC.runOpen=true;REC.runSettings={serial:'b'};
-recRunOpen=()=>calls.push('recheck');
-post=()=>calls.push('unexpected');
-await recRunStart();
-assert.equal(calls.join(','),'false,recheck');
-""")
 
 
 def test_stage_copy_nested_steps_and_parameter_independence():
@@ -108,104 +67,6 @@ assert.equal(REC.steps[6].kind,'sleep');
 assert.equal(blockPairOther(recFind(4)).id,6);
 """)
 
-
-
-def test_append_replace_reselect_and_order_are_distinct():
-    run(r"""
-const d=STAGES.draft={kind:'album', serial:'a',text:'Зима',profile:'@studio',files:[]};
-storyDraw=()=>{};
-URL={createObjectURL:f=>'blob:'+f.name, revokeObjectURL:url=>calls.push(url)};
-const pick=(...names)=>({files:names.map(name=>({name,size:32}))});
-storyFiles(pick('a.png'));
-storyFiles(pick('b.png','c.png'));
-storyOrder(1,-1);
-d.files[0].sent=true;
-storyFiles(pick('d.png'),false,1);
-assert.equal(d.files.map(f=>f.name).join(),'b.png,d.png,c.png');
-assert(d.files[0].sent);
-assert.equal(calls.join(),'blob:a.png');
-storyFiles(pick('b.png'));
-storyFiles(pick('kit.apk'));
-storyFiles(pick('c.png'),false,1);
-assert.equal(d.files.map(f=>f.name).join(),'b.png,d.png,c.png');
-STAGES.draft=storyRead('album');
-storyFiles(pick('d.png','b.png','c.png'));
-assert.equal(STAGES.draft.files.map(f=>f.name).join(),'b.png,d.png,c.png');
-assert(STAGES.draft.files.every(f=>f.file && !f.sent));
-storyFiles(pick('z.png','w.png'),true);
-assert.equal(STAGES.draft.files.map(f=>f.name).join(),'z.png,w.png');
-""")
-
-
-def test_update_one_bound_step_without_overwriting_other_params():
-    run(r"""
-S.view='device';REC.builder=true;REC.params={caption:{label:'Чужое',default:'Старый'}};
-REC.steps=[{id:1,uid:'first',kind:'type',param:'caption',args:{value:'Старый'}}];
-REC.nextId=2;
-const d=STAGES.linked={kind:'video',profile:'@studio',serial:'a',text:'Раз',files:[{file:{},sent:true}],checked:true};
-storyCaption();
-storyCaption();
-assert.equal(REC.steps.length,2);
-assert.equal(REC.steps[1].param,'caption_2');
-assert.equal(REC.params.caption.default,'Старый');
-d.text='Два\n\nабзаца 👋';
-storyCaption();
-assert.equal(REC.steps.length,2);
-assert.equal(REC.params.caption_2.default,d.text);
-assert.equal(REC.steps[1].args.value,d.text);
-d.variable=false;storyCaption();
-assert.equal(REC.steps[1].param,null);
-assert(!REC.params.caption_2);
-assert(REC.params.caption);
-d.checked=false;d.text='Три';storyCaption();
-assert.notEqual(REC.steps[1].args.value,'Три');
-""")
-
-
-def test_files_in_same_tab_only_for_same_recipe_uid_and_phone():
-    run(r"""
-const step={kind:'type',uid:'abc',args:{value:'Тест'}};
-REC.steps=[step];REC.edit={key:'my_post'};
-STAGES.linked={kind:'post',serial:'a',uid:'abc',profile:'@studio',text:'Тест',variable:false,
-files:[{file:{private:'bytes'},url:'blob:private',name:'a.png',size:10,sent:true}]};
-storyRemember('my_post');
-assert(![...mem.values()].join('').includes('private'));
-STAGES.linked=null;
-storyRecall('my_post');
-assert(STAGES.linked.files[0].sent);
-assert(!STAGES.linked.checked);
-S.active='b';STAGES.linked=null;storyRecall('my_post');
-assert(!STAGES.linked.files[0].file && !STAGES.linked.files[0].sent);
-S.active='a';storySession.clear();storyRecall('my_post');
-assert.equal(STAGES.linked.files[0].name,'a.png');
-assert(!STAGES.linked.files[0].file);
-STAGES.linked=null;step.uid='other';storyRecall('my_post');
-assert.equal(STAGES.linked,null);
-step.uid='abc';step.args.value='Изменено в другом окне';storyRecall('my_post');
-assert.equal(STAGES.linked,null);
-""")
-
-
-def test_transfer_stops_on_missing_receipt_and_does_not_repeat_successes():
-    run(r"""
-S.view='device';REC.builder=true;
-const d=STAGES.linked={kind:'album',serial:'a',profile:'@studio',text:'Тест',checked:true,
- files:['a.png','b.png','c.png'].map(name=>({name,file:{name}}))};
-esc=String;
-let confirm;
-confirmModal=(a,b,c,ok)=>{confirm=ok;};
-bulkUpload=async ([serial],file)=>{calls.push(serial+':'+file.name);return calls.length!==2;};
-storyTransfer();
-assert.equal(calls.length,0);
-await Promise.all([confirm(),confirm()]);
-assert.equal(calls.join(),'a:a.png,a:b.png');
-assert(d.error && !STAGES.pending);
-storyTransfer();await confirm();
-assert.equal(calls.join(),'a:a.png,a:b.png,a:b.png,a:c.png');
-assert(d.files.every(f=>f.sent));
-d.files[1].sent=false;storyTransfer();S.active='b';await confirm();
-assert.equal(calls.length,4);
-""")
 
 
 def test_text_edit_preserves_blank_lines_and_parameter_defaults():

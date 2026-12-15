@@ -6,10 +6,16 @@
     overflow-y: auto;
 }
 #scList > #scAiTrialRecovery { flex: none; }
+/* The incident list uses top-aligned rows. An empty screen needs one centred column. */
+#view-deviations.dvn-empty #dvnList:has(> .start-wrap) {
+    display:flex;
+    flex-direction:column;
+    padding:0;
+}
 .welcome {
-    --pad: clamp(var(--s4), 4vw, 48px);
+    --pad: clamp(var(--s4), 3vw, 36px);
     flex: none;
-    width: min(100%, 1120px);
+    width: min(100%, 860px);
     margin: auto;
     padding: var(--pad);
     text-align: left;
@@ -18,7 +24,7 @@
 }
 .welcome h2 {
     margin: 0;
-    font-size: clamp(calc(var(--fs-5) * 1.2), 3vw, calc(var(--fs-5) * 1.8));
+    font-size: clamp(calc(var(--fs-5) * 1.15), 2.45vw, calc(var(--fs-5) * 1.55));
     font-weight: 650;
     line-height: 1.14;
     letter-spacing: -.035em;
@@ -48,7 +54,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--s3);
 }
-.welcome-devices .welcome-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.welcome-devices .welcome-options, .welcome .start-options {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:var(--s3);
+    border:0;
+    background:transparent;
+}
+.welcome .start-options { margin-top:var(--s5); }
 .welcome b, .welcome small { display: block; }
 .welcome b { font-size: var(--fs-3); font-weight: 600; }
 .welcome small {
@@ -58,13 +70,21 @@
     line-height: 1.45;
     font-weight: 400;
 }
-.welcome-options button {
+.welcome-options button, .welcome .start-options > button {
     gap: var(--s3);
     padding: var(--s4);
     background: var(--panel);
-    border-color: var(--line);
+    border:1px solid var(--line);
     border-radius: var(--r3);
 }
+.welcome .start-options > button {
+    align-content:center;
+    justify-content:stretch;
+    gap:var(--s1);
+    font-size:var(--fs-3);
+    text-align:left;
+}
+.welcome .start-option-title > span { color:var(--accent-hi); }
 .welcome-options button > .ic:first-child {
     color: var(--accent-hi);
     width: 20px;
@@ -74,7 +94,7 @@
     margin-left: auto;
     color: var(--dim);
 }
-.welcome-options button:hover {
+.welcome-options button:hover, .welcome .start-options > button:hover {
     background: var(--panel2);
     border-color: var(--accent-line);
 }
@@ -82,14 +102,16 @@
 
 /* Center the illustration and its next action as one group, including on short screens. */
 .welcome-connect {
-    --art-size:clamp(185px,32dvh,310px);
+    --art-size:clamp(168px,27dvh,248px);
     display:flex;
     flex-direction:column-reverse;
     align-items:center;
     gap:clamp(var(--s3),2dvh,var(--s5));
     text-align:center;
 }
-.welcome-devices .welcome-connect, .welcome-connect:has(textarea) { --art-size:clamp(138px,22dvh,216px); }
+.welcome-devices .welcome-connect, .welcome-connect:has(textarea), .start-panel:has(.start-options) .welcome-connect {
+    --art-size:clamp(138px,21dvh,192px);
+}
 .welcome-copy { width:min(100%,620px); min-width:0; }
 .welcome-copy p, .welcome-intro p { margin-inline:auto; max-width:54ch; text-wrap:balance; }
 .welcome-copy p { font-size:var(--fs-4); }
@@ -100,11 +122,6 @@
 .welcome-methods button { justify-content: center; }
 .welcome-methods button[aria-busy] .ic { animation: welcome-spin 1s linear infinite; }
 @keyframes welcome-spin { to { transform: rotate(360deg); } }
-/* Keep the USB trigger still when help expands inside the centred empty state. */
-#fleetEmpty > .welcome-devices {
-    align-self:flex-start;
-    margin-block-start:clamp(0px, 50dvh - 420px, 18dvh);
-}
 .welcome-help { text-align:left; width:fit-content; margin-inline:auto; color: var(--text2); font-size: var(--fs-2); }
 .welcome-help summary { display:list-item; width:fit-content; margin-inline:auto; padding: var(--s2) 0; cursor: pointer; }
 .welcome-help summary:hover { color: var(--text); }
@@ -115,36 +132,37 @@
     position:relative;
     display:grid;
     place-items:center;
-    width:min(100%,calc(var(--art-size) * 1.86));
+    width:min(100%,calc(var(--art-size) * 1.48));
     pointer-events:none;
 }
 .welcome-signal img { width:var(--art-size); max-width:74%; height:auto; aspect-ratio:1; object-fit:contain; }
 .welcome-signal > span {
     display:grid; place-items:center;
-    width:clamp(28px,10.5%,54px);
+    width:clamp(28px,12%,44px);
     aspect-ratio:1;
     border-radius:30%;
     position:absolute;
     color:var(--accent-hi);
     background:var(--panel2);
     border:1px solid var(--accent-line);
-    box-shadow:var(--e2);
+    box-shadow:var(--e1);
 }
 .welcome-signal .ic { width:50%; height:50%; }
-.welcome-signal > span:first-child { left:8%; top:21%; transform:rotate(-12deg); }
-.welcome-signal > span:last-child { right:8%; bottom:21%; transform:rotate(12deg); }
+.welcome-signal > span:first-child { left:5%; top:21%; transform:rotate(-8deg); }
+.welcome-signal > span:last-child { right:5%; bottom:21%; transform:rotate(8deg); }
 .welcome .welcome-copy > p[role="alert"] { color:var(--bad); }
 .welcome-copy .start-actions .ic { width:18px; height:18px; }
-.welcome-options > button, .welcome-formats button { text-align:left; }
-.welcome-stories .welcome-intro, .welcome h3 { text-align:center; }
-.welcome-formats { margin-top:var(--s5); }
+.welcome-options > button { text-align:left; }
+.welcome h3 { text-align:center; }
 .welcome .welcome-options button { min-height:84px; }
 @media (max-width:960px) {
     .welcome { --pad:var(--s5); }
     .welcome-options button { padding:var(--s3); gap:var(--s2); }
 }
 @media (max-width:780px) {
-    .welcome-options,.welcome-devices .welcome-options { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+    .welcome-options,.welcome-devices .welcome-options,.welcome .start-options { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+    .welcome .start-options { margin-top:var(--s4); }
+    .welcome .start-options > button { padding:var(--s3) var(--s4); }
     .welcome-options button { gap:var(--s3); }
     .welcome .welcome-options button { min-height:68px; }
     .welcome { --pad:var(--s4); }
@@ -152,10 +170,10 @@
     .welcome-copy p { font-size:var(--fs-3); }
 }
 @media (max-width:620px) {
-    .welcome-connect { --art-size:clamp(145px,26dvh,210px); }
-    .welcome-signal > span:first-child { left:3%; }
-    .welcome-signal > span:last-child { right:3%; }
-    .welcome-devices .welcome-connect,.welcome-connect:has(textarea) { --art-size:clamp(110px,17dvh,152px); }
+    .welcome-connect { --art-size:clamp(136px,22dvh,185px); }
+    .welcome-devices .welcome-connect,.welcome-connect:has(textarea),.start-panel:has(.start-options) .welcome-connect {
+        --art-size:clamp(104px,16dvh,144px);
+    }
     .welcome-copy .start-actions { margin:var(--s4) auto 0; width:min(100%,360px); }
     .welcome-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s1) var(--s2); margin:var(--s4) 0 0; }
     .welcome-methods button { padding:var(--s2); }
@@ -165,8 +183,17 @@
 @media (max-height:650px) {
     .welcome { padding-block:var(--s4); }
     .welcome-connect { --art-size:clamp(112px,23dvh,155px); gap:var(--s2); }
-    .welcome-devices .welcome-connect,.welcome-connect:has(textarea) { --art-size:clamp(86px,16dvh,106px); }
-    .welcome h2 { font-size:calc(var(--fs-5)*1.25); }
+    .welcome-devices .welcome-connect,.welcome-connect:has(textarea),.start-panel:has(.start-options) .welcome-connect { --art-size:clamp(86px,16dvh,106px); }
+    .welcome h2 { font-size:clamp(var(--fs-5),5.5vw,calc(var(--fs-5)*1.25)); }
     .welcome-copy .start-actions,.welcome-methods { margin-top:var(--s3); }
     .welcome-copy p { margin-top:var(--s2); font-size:var(--fs-3); }
+}
+@media (max-width:380px) and (max-height:680px) {
+    .welcome-devices .welcome-connect,.start-panel:has(.start-options) .welcome-connect { --art-size:78px; }
+    .welcome .start-options > button,.welcome .welcome-options > button {
+        padding:var(--s2) var(--s3);
+        min-height:60px;
+    }
+    .welcome h3,.welcome .start-options { margin-top:var(--s3); }
+    .welcome .start-options > button > span:last-child,.welcome small { font-size:var(--fs-1); }
 }

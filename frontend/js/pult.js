@@ -7,7 +7,7 @@
    это те же узлы, что под экраном в конструкторе, их переносят в пульт и
    обратно (pultPlace). Два поля ввода с одним смыслом путали бы. */
 
-const PULT = {apps: {}, appsFor: '', rec: null, recTimer: null};
+const PULT = {apps: {}, appsFor: '', latestVideo: null};
 
 /* Какие узлы переезжают в пульт: id → слот в пульте. */
 /* «Стоп-кадр» и «В окне» в пульте уезжают в док под экраном: полоса над
@@ -35,6 +35,7 @@ function pultSync() {
         if (!on && REC.view === 'scheme' && window.recSchemeSpine) recSchemeSpine();
         if (window.recOverlaySync) recOverlaySync();
     }
+    if (!on && typeof LocalCapture !== 'undefined') LocalCapture.stop(true);
     if (on) pultRender();
     if (window.syncInteractive) syncInteractive();   // в пульте экран живой сразу
 }
@@ -168,7 +169,6 @@ function pultRender() {
     }
     $('pult').classList.toggle('offline', !device.online);
     if (PULT.appsFor !== device.serial && device.online) pultLoadApps(device.serial);
-    if (PULT.recFor !== device.serial) pultRecRestore(device.serial);
     pultCommands();
 }
 
@@ -603,121 +603,124 @@ function pultDownload(url) {
 }
 
 function pultShot() {
-    if (S.active) pultDownload(`/api/devices/${S.active}/screenshot`);
+    return LocalCapture.start(false);
 }
 
 function pultFiles(files) {
     if (S.active && files && files.length) uploadFiles([S.active], [...files]);
 }
 
-let pultRecRequest = 0;
-async function pultRecord() {
+function pultRecord() {
+    if (LocalCapture.active) return LocalCapture.stop();
+    return LocalCapture.start(true);
+}
+
+function pultCaptureStatus(session) {
     const btn = $('btnPultRec');
-    const serial = S.active;
-    if (!serial || PULT.recStarting) return;
-    if (PULT.rec) {
-        if (PULT.recStopping) return;   // стоп уже летит: второй дёрнул бы pull/rm того же файла
-        const recording = PULT.rec, request = ++pultRecRequest;
-        const current = () => request === pultRecRequest && S.active === serial;
-        PULT.recStopping = true;
-        clearInterval(PULT.recTimer);
-        btn.disabled = true;
-        setText(btn.querySelector('span'), t('pult.sohranyayu'));
-        try {
-            const res = await post(`/api/devices/${recording}/record/stop`);
-            pultDownload(res.url);
-            const recent=typeof res.url==='string' && /^\/api\/recordings\/[\p{L}\p{N}_.-]+\.mp4$/u.test(res.url)
-                ? {serial:recording,url:res.url} : null;
-            if(recent && current()) PULT.latestVideo=recent;
-            toast(t('pult.video_sohraneno'), 'ok', recent && current() ? {
-                label:t('capture.from_farm'),
-                onClick:()=>{
-                    if(PULT.latestVideo!==recent || S.active!==recording || S.view!=='device'
-                        || $('modal').classList.contains('on') || !captureAvailable())
-                        return toast(t('capture.closed'));
-                    if(!REC.builder){
-                        if(REC.edit||REC.steps.length){REC.builder=true;pultSync();}
-                        else recNew(false);
-                    }
-                    if(REC.builder && S.active===recording && !$('modal').classList.contains('on'))
-                        captureOpen(recent);
-                },
-            } : undefined);
-            if (current()) pultRecReset();
-        } catch (e) {
-            toast(e.message, 'bad');
-            if (current()) {
-                PULT.recStopping = false;
-                btn.disabled = false;
-                setText(btn.querySelector('span'), t('pult.ostanovit_video', {time: ''}));
+    const on = !!session?.started;
+    btn.disabled = !!session && (!on || session.stopping);
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = !on ? t('capture.mirror_video') : session.external ? t('capture.stop_window') : t('capture.stop_mirror');
+    btn.setAttribute('aria-label', btn.title);
+    btn.querySelector('use').setAttribute('href', on ? '#i-stop' : '#i-video');
+    const elapsed = on ? Math.floor((Date.now() - session.started)/1000) : 0;
+    setText(btn.querySelector('span'), on ? Math.floor(elapsed/60) + ':' + String(elapsed%60).padStart(2,'0') : '');
+}
+
+function pultCaptureSaved(recent, interrupted, size) {
+    if (recent) PULT.latestVideo = recent;
+    const message = interrupted ? t('capture.interrupted')
+        : t('capture.video_done', {size:(size / 1048576).toFixed(2).replace('.',',')});
+    toast(message, interrupted ? '' : 'ok', recent ? {
+        label:t('capture.from_farm'),
+        onClick:()=>{
+            if (PULT.latestVideo !== recent || S.active !== recent.serial || S.view !== 'device'
+                || $('modal').classList.contains('on') || !captureAvailable())
+                return toast(t('capture.closed'));
+            // recNew can automatically select the only other idle phone.
+            // A saved recording must stay bound to the phone it came from.
+            const device = S.devices.find(d => d.serial === recent.serial);
+            if (!device?.online) return toast(t('ai.phone_offline'));
+            if (device.lab_state_error) return toast(t('zone.failure'));
+            if (device.lab_only) return toast(t('zone.isolated'));
+            if (device.busy_job || device.busy_action) return toast(t('device.picker_busy_hint'));
+            if (device.enabled === false) return toast(t('run.device_disabled'));
+            if (S.hidden.has(device.serial)) return toast(t('fleet.hidden_hint'));
+            if (!REC.builder) {
+                if (REC.edit || REC.steps.length) { REC.builder = true; pultSync(); }
+                else recNew(false);
             }
+            if (REC.builder && S.active === recent.serial && !$('modal').classList.contains('on'))
+                captureOpen(recent);
         }
-        return;
+    } : undefined);
+}
+
+function pultCaptureOptions() {
+    if (LocalCapture.active) return toast(t('capture.record_busy'));
+    const serial = S.active;
+    if (!serial || !pultOn()) return;
+    const supported = !!navigator.mediaDevices?.getDisplayMedia;
+    $('mTitle').textContent = t('capture.external');
+    $('mBody').innerHTML = `<div class="pult-capture">
+        <p>${esc(supported ? t('capture.external_help') : t('capture.external_disabled'))}</p>
+        ${supported ? `<small>${esc(t('capture.external_limit'))}</small>
+        <div><button id="pultWindowShot">${esc(t('capture.external_photo'))}</button>
+        <button class="primary" id="pultWindowRec">${esc(t('capture.external_video'))}</button></div>` : ''}
+        <details><summary>${esc(t('capture.previous'))}</summary>
+        <p>${esc(t('capture.previous_help'))}</p>
+        <button class="sm" id="pultPrevious">${esc(t('capture.check_previous'))}</button>
+        <small role="status" id="pultPreviousState"></small></details>
+    </div>`;
+    $('mActs').replaceChildren();
+    openModal();
+    if (supported) {
+        const choose = video => {
+            if (serial !== S.active) return toast(t('capture.closed'));
+            closeModal();
+            return LocalCapture.start(video, true);
+        };
+        $('pultWindowShot').onclick = () => choose(false);
+        $('pultWindowRec').onclick = () => choose(true);
     }
-    const request = ++pultRecRequest;
-    PULT.recStarting = true;
-    btn.disabled = true;
+    const button = $('pultPrevious'), status = $('pultPreviousState');
+    button.onclick = () => pultPreviousCheck(serial, button, status);
+}
+
+// For a recording started by an older client only. Never probe or start ADB
+// during local capture. Check the original session again before explicit stop.
+async function pultPreviousCheck(serial, button, status, since = null) {
+    const current = () => serial === S.active && S.view === 'device'
+        && $('modal').classList.contains('on') && button === $('pultPrevious');
+    if (!current() || button.disabled) return;
+    button.disabled = true;
+    status.textContent = '';
     try {
-        const res = await post(`/api/devices/${serial}/record`);
-        if (request !== pultRecRequest || S.active !== serial) return;
-        PULT.rec = serial;
-        PULT.recStart = Date.now();
-        PULT.recLimit = res.limit || 180;
-        btn.classList.add('on');
-        PULT.recTimer = setInterval(pultRecTick, 1000);
-        pultRecTick();
+        const path = '/api/devices/' + encodeURIComponent(serial) + '/record';
+        const state = await api(path);
+        if (!current()) return;
+        button.textContent = t('capture.check_previous');
+        button.onclick = () => pultPreviousCheck(serial, button, status);
+        if (!state.recording || !Number.isFinite(state.since)) {
+            status.textContent = t('capture.no_previous');
+        } else if (since === null) {
+            button.textContent = t('capture.finish_previous');
+            button.onclick = () => pultPreviousCheck(serial, button, status, state.since);
+        } else if (state.since !== since) {
+            status.textContent = t('capture.previous_changed');
+        } else {
+            const result = await post(path + '/stop');
+            if (!/^\/api\/recordings\/[\p{L}\p{N}_.-]+\.mp4$/u.test(result.url)) throw Error();
+            pultDownload(result.url);
+            if (current()) closeModal();
+        }
     } catch (e) {
-        toast(e.message, 'bad');
+        if (current()) status.textContent = e.message || t('capture.previous_failed');
+        else toast(t('capture.previous_failed'), 'bad');
     } finally {
-        PULT.recStarting = false;
-        if (request === pultRecRequest) btn.disabled = false;
+        if (current()) button.disabled = false;
     }
-}
-
-/* Запись могла начаться до перезагрузки страницы или на другом телефоне —
-   спрашиваем сервер, иначе кнопка «Видео» упиралась бы в «запись уже идёт». */
-async function pultRecRestore(serial) {
-    const request = ++pultRecRequest;
-    PULT.recFor = serial;
-    if (PULT.rec !== serial) pultRecReset();
-    let st;
-    try {
-        st = await api(`/api/devices/${serial}/record`);
-    } catch (e) {
-        return;
-    }
-    if (S.active !== serial || request !== pultRecRequest) return;
-    if (!st.recording) {
-        if (!PULT.recStopping) pultRecReset();
-        return;
-    }
-    PULT.rec = serial;
-    PULT.recStart = st.since * 1000;
-    PULT.recLimit = st.limit || 180;
-    $('btnPultRec').classList.add('on');
-    clearInterval(PULT.recTimer);
-    PULT.recTimer = setInterval(pultRecTick, 1000);
-    pultRecTick();
-}
-
-function pultRecTick() {
-    const s = Math.floor((Date.now() - PULT.recStart) / 1000);
-    $('btnPultRec').setAttribute?.('aria-label',t('pult.ostanovit_video',{time:''}).trim());
-    setText($('btnPultRec').querySelector('span'),
-        t('pult.ostanovit_video', {time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}));
-    /* Android сам обрывает запись через 3 минуты — забираем, что успело. */
-    if (s >= PULT.recLimit) pultRecord();
-}
-
-function pultRecReset() {
-    clearInterval(PULT.recTimer);
-    PULT.rec = null;
-    PULT.recStopping = false;
-    const btn = $('btnPultRec');
-    btn.disabled = false;
-    btn.classList.remove('on');
-    btn.setAttribute?.('aria-label',t('pult.video_ekrana'));
-    setText(btn.querySelector('span'), '');   // в доке — значок; подпись только пока пишем
 }
 
 /* Файл можно бросить и на зону в пульте, и прямо на экран телефона. */

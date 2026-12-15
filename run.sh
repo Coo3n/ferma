@@ -19,7 +19,7 @@ warn() { echo "⚠️  $*" >&2; }
 
 download() {  # download URL FILE — не выполняет скачанный файл
   if command -v curl >/dev/null 2>&1; then curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 --retry 2 --retry-max-time 180 -o "$2" "$1"
-  elif command -v wget >/dev/null 2>&1; then wget -q --timeout=15 --tries=3 -O "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget --timeout=15 --tries=3 -O "$2" "$1"
   elif [ -n "${PY:-}" ]; then "$PY" -c 'import socket, sys, urllib.request; socket.setdefaulttimeout(15); urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$1" "$2"
   else warn 'Для загрузки нужен curl или wget.'; return 1; fi
 }
@@ -89,11 +89,107 @@ find_python() {
   return 1
 }
 
+# Preview does not create files, contact registries or run installation commands.
+PLAN=0
+PROMPT=auto
+MINIMAL=0
+for arg in "$@"; do
+  case "$arg" in
+    --plan) PLAN=1 ;;
+    --interactive) PROMPT=always ;;
+    --minimal) MINIMAL=1 ;;
+    --yes) PROMPT=never ;;
+    --help|-h)
+      printf '%s\n' 'Android Farm   ./run.sh [--plan] [--interactive] [--minimal] [--yes]' \
+        '  --plan          только показать состав установки' \
+        '  --interactive   выбрать комплект вручную' \
+        '  --minimal       без установки scrcpy' \
+        '  --yes           без меню, системные подтверждения сохраняются'
+      exit 0 ;;
+    *) warn "Неизвестный параметр $arg. См. ./run.sh --help"; exit 2 ;;
+  esac
+done
+
+accent='' green='' dim='' normal=''
+if [ -t 1 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != dumb ]; then
+  accent=$'\033[1;36m'; green=$'\033[32m'; dim=$'\033[2m'; normal=$'\033[0m'
+fi
+stage() { printf '\n%s[%s/5]  %s%s\n' "$accent" "$1" "$2" "$normal"; }
+ready() { printf '  %s✓%s  %-11s  %s\n' "$green" "$normal" "$1" "$2"; }
+needed() { printf '  %s↓%s  %-11s  %s\n' "$accent" "$normal" "$1" "$2"; change=1; }
+note() { printf '  %s·%s  %-11s  %s\n' "$dim" "$normal" "$1" "$2"; }
+packages() {
+  printf '\n%sБиблиотеки сервера%s   PyPI / .venv\n' "$accent" "$normal"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue;; esac
+    printf '     %s\n' "$line"
+  done < backend/requirements.txt
+  printf '%s\n' '  pip подберёт зависимости и покажет размеры файлов при загрузке.'
+}
+
+preview() {
+  change=0
+  local source folder
+  source='пакетный менеджер ОС'
+  if [ "$OS" = Darwin ]; then source='Homebrew'; fi
+  printf '\n%sANDROID FARM%s    /    %s    ·    Подготовка\n\n' "$accent" "$normal" "$OS"
+  if [ "$OS" = Darwin ] && { [ -z "$PY" ] || { [ "$MINIMAL" = 0 ] && ! command -v scrcpy >/dev/null 2>&1; }; } && ! find_brew; then
+    note Homebrew 'пакеты macOS · установим с вашего разрешения'
+  fi
+  if [ -n "$PY" ]; then ready Python 'сервер · версия 3.10+'
+  else needed Python "сервер · $source укажет размер пакетов"; fi
+  if [ -x "$VENV/bin/python" ] && cmp -s backend/requirements.txt "$VENV/.requirements.installed" 2>/dev/null; then
+    ready .venv 'библиотеки установлены'
+  else needed .venv 'библиотеки сервера · pip покажет МБ по файлам'; fi
+  if command -v adb >/dev/null 2>&1 || [ -x "$DEPS/platform-tools/adb" ]; then
+    ready adb 'связь с телефонами'
+  elif [ "$OS" = Linux ] && [ "$(uname -m)" != x86_64 ]; then
+    needed adb "связь с телефонами · $source"
+  elif [ "$OS" = Darwin ]; then needed adb 'телефоны · Google, ZIP ≈16,6 МБ'
+  else needed adb 'телефоны · Google, ZIP ≈9,6 МБ'; fi
+  if command -v scrcpy >/dev/null 2>&1; then ready scrcpy 'экран в отдельном окне'
+  elif [ "$MINIMAL" = 1 ]; then note scrcpy 'пропустим · трансляция в браузере останется'
+  else needed scrcpy "отдельное окно · $source, по желанию"; fi
+  folder="${FARM_DATA_DIR:-data}/tls"
+  if [ "${FARM_HTTPS:-1}" = 0 ]; then note HTTPS 'отключён в настройках'
+  elif [ -n "${FARM_TLS_CERT+x}${FARM_TLS_KEY+x}" ] || [ -e "$folder/cert.pem" ] || [ -e "$folder/key.pem" ]; then
+    note HTTPS 'проверим сертификат и ключ'
+  elif command -v mkcert >/dev/null 2>&1 || [ -f "$DEPS/mkcert/mkcert" ]; then
+    note mkcert 'локальный HTTPS · подтвердите доверие при запросе'
+  else needed mkcert 'HTTPS · GitHub ≈4,6–5,3 МБ · проверка SHA-256'; fi
+  printf '\n  %sИИ позже%s     Настройки ИИ в браузере · сейчас 0 МБ\n' "$green" "$normal"
+  if [ "$change" = 1 ]; then
+    printf '  %sОбъём зависит от версии и кэша. Размеры появятся во время установки.%s\n' "$dim" "$normal"
+  fi
+}
+
+choose_setup() {
+  local answer
+  if [ "$PROMPT" = never ]; then return; fi
+  if [ "$PROMPT" = auto ] && { [ "$MINIMAL" = 1 ] || [ "$change" = 0 ] || [ ! -t 0 ] || [ ! -t 1 ]; }; then return; fi
+  while :; do
+    printf '\n  %sEnter%s  Продолжить    2  Без scrcpy    3  Пакеты    0  Выход\n  › ' "$accent" "$normal"
+    if ! IFS= read -r answer; then printf '\n'; exit 0; fi
+    case "$answer" in
+      ''|1) return ;;
+      2) MINIMAL=1; return ;;
+      3) packages ;;
+      0|q|Q) exit 0 ;;
+      *) warn 'Нажмите Enter или выберите 2, 3 или 0.' ;;
+    esac
+  done
+}
+
 PY="${PYTHON:-}"
 if [ -n "$PY" ] && ! py_ok "$PY"; then
   warn 'PYTHON должен указывать на работающий Python 3.10+.'; exit 1
 fi
 if [ -z "$PY" ]; then find_python || true; fi
+preview
+if [ "$PLAN" = 1 ]; then packages; exit 0; fi
+choose_setup
+
+stage 1 "Python"
 if [ -z "$PY" ]; then
   say 'Ставлю Python через пакетный менеджер…'
   case "$OS" in
@@ -105,7 +201,10 @@ if [ -z "$PY" ]; then
 fi
 
 # ---------------------------------------------------------------- .venv + зависимости
+stage 2 "Библиотеки"
+new_env=0
 if [ ! -x "$VENV/bin/python" ]; then
+  new_env=1
   if [ "$OS" = Linux ] && ! "$PY" -c 'import venv, ensurepip' >/dev/null 2>&1; then
     say 'Ставлю поддержку виртуального окружения Python…'
     linux_install python
@@ -115,13 +214,17 @@ if [ ! -x "$VENV/bin/python" ]; then
   "$VENV/bin/python" -m pip install --disable-pip-version-check --upgrade pip
 fi
 # Зависимости — заново, только если список изменился с прошлой установки.
-if ! cmp -s backend/requirements.txt "$VENV/.requirements.installed" 2>/dev/null; then
+if [ "$new_env" = 1 ] || ! cmp -s backend/requirements.txt "$VENV/.requirements.installed" 2>/dev/null; then
   say "Ставлю зависимости (видно ход установки, обычно меньше минуты)…"
   "$VENV/bin/python" -m pip install --disable-pip-version-check -r backend/requirements.txt
   cp backend/requirements.txt "$VENV/.requirements.installed"
+  "$VENV/bin/python" -c 'from pathlib import Path
+size = sum(p.stat().st_size for p in Path(".venv").rglob("*") if not p.is_symlink() and p.is_file())
+print(f"  ✓  Серверное окружение · {size/1_000_000:.1f} МБ на диске")' || true
 fi
 
 # ---------------------------------------------------------------- adb
+stage 3 "Телефоны"
 if command -v adb >/dev/null 2>&1; then
   :   # уже стоит (Homebrew, Android Studio в PATH…)
 elif [ -x "$DEPS/platform-tools/adb" ]; then
@@ -142,6 +245,7 @@ else
   # Не скачалось (нет сети, прокси) — ферма всё равно стартует, просто без
   # телефонов; при следующем запуске попробуем снова.
   if download "https://dl.google.com/android/repository/platform-tools-latest-$PT.zip" "$DEPS/pt.zip"; then
+    "$PY" -c 'import os,sys; print("  ✓  Platform Tools · %.1f МБ скачано" % (os.path.getsize(sys.argv[1])/1_000_000))' "$DEPS/pt.zip" || true
     if command -v unzip >/dev/null 2>&1; then unzip -q -o "$DEPS/pt.zip" -d "$DEPS"
     else "$PY" -m zipfile -e "$DEPS/pt.zip" "$DEPS"; chmod +x "$DEPS/platform-tools/"*; fi
     export PATH="$PWD/$DEPS/platform-tools:$PATH"
@@ -152,7 +256,7 @@ else
 fi
 
 # ---------------------------------------------------------------- scrcpy (необязательно)
-if ! command -v scrcpy >/dev/null 2>&1; then
+if [ "$MINIMAL" = 0 ] && ! command -v scrcpy >/dev/null 2>&1; then
   say 'Ставлю scrcpy (для кнопки «В окне»)…'
   case "$OS" in
     Darwin) if ensure_brew; then brew install scrcpy || warn 'scrcpy не установлен — кнопка «В окне» недоступна.'; fi;;
@@ -162,6 +266,7 @@ if ! command -v scrcpy >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------- запуск
+stage 4 "HTTPS"
 HOST="${FARM_HOST:-127.0.0.1}"
 PORT="${FARM_PORT:-8777}"
 # Проверяем TLS до остановки работающего сервера. Ошибка не откатывает нас на HTTP.
@@ -220,6 +325,7 @@ if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/
   exit 1
 fi
 
+stage 5 "Запуск"
 say "Ферма поднимается на ${URL}"
 ( sleep 2; { command -v open >/dev/null && open "$URL"; } || { command -v xdg-open >/dev/null && xdg-open "$URL"; } || true ) >/dev/null 2>&1 &
 

@@ -1,4 +1,4 @@
-"""The first scenario offers direct choices with and without social templates."""
+"""A first-time operator can start with a template, AI, or a recording."""
 from pathlib import Path
 import subprocess
 
@@ -12,8 +12,9 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const scenarioSource=fs.readFileSync(process.argv[1],'utf8');
 const coreSource=fs.readFileSync(process.argv[2],'utf8');
 const startSource=coreSource.slice(coreSource.indexOf('function startPanel('),coreSource.indexOf('/* Пишем разметку',coreSource.indexOf('function startPanel(')));
-const nodes={scList:{innerHTML:''},'view-scen':{classList:{toggle(){}}}};
-const c={S:{scenariosLoaded:true,scenarios:[]},$:id=>nodes[id],t:x=>x,
+const strings=JSON.parse(fs.readFileSync(process.argv[4],'utf8'));
+const nodes={mTitle:{},mBody:{},mActs:{},scList:{innerHTML:''},'view-scen':{classList:{toggle(){}}}};
+const c={S:{scenariosLoaded:true,scenarios:[]},$:id=>nodes[id],t:k=>strings[k]||k,
  esc:x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
  setHTML:(node,html)=>{node.innerHTML=html},scRenderTrialRecovery:()=>{}};
 vm.createContext(c);vm.runInContext(startSource+'\n'+scenarioSource,c);
@@ -27,33 +28,24 @@ assert.ok(!html.includes('scenarioCreateOpen()'),'empty state must not reopen me
 assert.ok(html.indexOf('Описать задачу ИИ') >= 0 && html.indexOf('Записать на телефоне') >= 0);
 const css=fs.readFileSync(process.argv[3],'utf8');
 assert.ok(css.includes('#view-scen.sc-empty #btnScenRecord'),'header creation control must be hidden only in empty state');
-const draft = {kind:'album',files:[],profile:'@studio',text:'private text'};
-c.localStorage = {getItem:k => k==='farm.story.v1.album' ? JSON.stringify(draft) : null};
-c.recIcon = () => '';
-vm.runInContext(fs.readFileSync(process.argv[4],'utf8'), c);
+const calls=[];
+Object.assign(c,{closeModal(){},openModal(){},aiOpen:()=>calls.push('ai'),recNew:()=>calls.push('record'),
+    showView:name=>calls.push(name),storyFilePick:()=>calls.push('file'),
+    localStorage:{getItem:key=>{throw Error('Opening automation must not read old content drafts')}}});
+c.scenarioCreateOpen();
+const menu = nodes.mBody.innerHTML;
+for(const [,handler] of menu.matchAll(/onclick="([^"]+)"/g)) vm.runInContext(handler,c);
+assert.deepEqual(calls,['gallery','ai','record','file']);
+assert(!menu.includes('storyOpen'));
+c.startHasDraft=()=>true;
 c.scRenderList();
-const welcome = nodes.scList.innerHTML;
-assert.equal((welcome.match(/<button\b/g)||[]).length,5);
-assert(!welcome.includes("scenarioCreateChoose('gallery')"),'the adjacent gallery tab is enough');
-assert(!welcome.includes(draft.text),'private draft leaked to the first screen');
-assert.equal((welcome.match(/welcome\.resume\b/g)||[]).length,1,'only one resumable story');
-const opened = [];
-c.storyEdit = item => opened.push(item);
-for(const kind of ['video','album','post']) {
-    const handler = "storyOpen('" + kind + "')";
-    assert(welcome.includes('onclick="'+handler+'"'));
-    vm.runInContext(handler,c);
-}
-assert.deepEqual(opened.map(x=>x.kind),['video','album','post']);
-assert.equal(opened[1].text,draft.text);
-for(const handler of ["scenarioCreateChoose('record')","aiOpen()"])
-    assert(welcome.includes('onclick="'+handler+'"'));
+assert(nodes.scList.innerHTML.includes(strings['welcome.resume_ai']));
 console.log('DONE');
 '''
     result = subprocess.run(
         [require_node(), '-e', script, str(root / 'frontend/js/scenarios.js'),
          str(root / 'frontend/js/core.js'), str(root / 'frontend/css/empty-states.css'),
-         str(root / 'frontend/js/story-drafts.js')],
+         str(root / 'frontend/strings/ru.json')],
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr

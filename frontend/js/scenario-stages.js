@@ -1,7 +1,7 @@
 'use strict';
 
 /* Этап — непрерывная группа целых блоков. Режим отображения не входит в историю. */
-const STAGES = {flat: false, closed: new Set(), draft: null, linked: null, pending: false};
+const STAGES = {flat: false, closed: new Set()};
 
 function stageUnits() {
     const groups = [];

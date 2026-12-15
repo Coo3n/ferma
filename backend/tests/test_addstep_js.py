@@ -152,12 +152,12 @@ for (const wrap of [true, false]) {
     assert res.returncode == 0, res.stderr
 
 
-def test_addstep_plain_text_and_media_shortcuts():
+def test_addstep_plain_text_and_screen_recording():
     script = r"""
 const assert=require('node:assert/strict'), vm=require('vm'), fs=require('fs');
 const nodes={mTitle:{},mBody:{},mActs:{},addTextValue:{},addTextApply:{}}, added=[], warnings=[];
 const ctx={REC:{steps:[],sel:new Set(),insertAfter:4},S:{active:'one',scenarios:[]},window:{},
-    captureAvailable:()=>true, stageTemplates:()=>{}, esc:String, t:s=>s, recIcon:()=>'',
+    captureAvailable:()=>true, esc:String, t:s=>s, recIcon:()=>'',
     $:id=>nodes[id], modalSheet(){}, openModal(){}, toast:m=>warnings.push(m),
     recLibAdd:p=>added.push(...p.steps)};
 vm.createContext(ctx);
@@ -168,8 +168,8 @@ const build=sel=>ctx.addStepBuildCards(ctx.addStepPlan({sel,depthMax:3,phone:!!c
 ]);
 const cards=build(0);
 const names=list=>Array.from(list,c=>c.preset);
-assert.deepEqual(names(ctx.addStepFrequent(cards)),['launch_app','capture','plain_text','sleep','material','capture_video']);
-assert.deepEqual(names(ctx.addStepActionLists(cards).find(l=>l.key==='media').list),['capture_video','material']);
+assert.deepEqual(names(ctx.addStepFrequent(cards)),['launch_app','capture','plain_text','sleep','capture_video']);
+assert.deepEqual(names(ctx.addStepActionLists(cards).find(l=>l.key==='media').list),['capture_video']);
 assert.equal(ctx.addStepSearch('ввести текст',cards)[0].preset,'plain_text');
 assert(!build(2).some(c=>c.tab==='action'));
 ctx.S.active='';

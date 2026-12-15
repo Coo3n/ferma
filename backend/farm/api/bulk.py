@@ -466,6 +466,12 @@ async def bulk_push(request: Request, serials: str = Query(...), name: str = Que
     src = await _upload(request, name)
     dest = f"{PUSH_DIR}/{src.name}"
     def push(serial):
+        # The mode may have changed during upload. Check inside idle_action,
+        # which holds exclusive ownership until the last device write.
+        device = registry.get(serial)
+        if device is None or getattr(device, "lab_only", False) or getattr(device, "lab_state_error", False):
+            return {"ok": False, "reason": "lab_unavailable", "retryable": False,
+                    "error": "Выберите рабочий телефон вне лаборатории."}
         adb.raw(["push", str(src), dest], serial=serial, timeout=INSTALL_TIMEOUT)
         # Без сканирования файл не виден в галерее до перезагрузки.
         adb.shell(serial, ["am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",

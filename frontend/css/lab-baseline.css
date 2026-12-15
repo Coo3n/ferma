@@ -1,0 +1,17 @@
+#zonePanel .lab-baseline {
+    min-width:0; background:var(--panel); padding-inline:var(--s3);
+    border-radius:var(--r2); font-size:var(--fs-2);
+}
+#zonePanel .lab-baseline table {
+    width:100%; table-layout:fixed; border-collapse:collapse; font-variant-numeric:tabular-nums;
+}
+#zonePanel .lab-baseline :is(th,td) {
+    padding:var(--s2) 0; white-space:normal; overflow-wrap:anywhere; text-align:right;
+    border-top:1px solid var(--line); font-size:var(--fs-1);
+}
+#zonePanel .lab-baseline th { font-weight:500; color:var(--text2); }
+#zonePanel .lab-baseline th:first-child { width:40%; text-align:left; }
+#zonePanel .lab-baseline .lab-drift :last-child { color:var(--warn); font-weight:600; }
+#zonePanel .lab-baseline [role=status]:not(:empty) { padding-top:var(--s2); color:var(--text2); }
+#zonePanel .lab-baseline-actions { display:flex; flex-wrap:wrap; gap:var(--s2); padding-block:var(--s3); }
+#zonePanel .lab-baseline-actions button { min-width:0; height:auto; min-height:var(--ctl); white-space:normal; }

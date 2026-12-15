@@ -163,3 +163,19 @@
     #recMore > .recmore-pop > button { text-align:left; justify-content:flex-start; }
     #recMore > .recmore-pop > button > .ic { flex:none; }
 }
+
+/* Keep the phone available while recording, restore the full editor on pause. */
+@media (max-width:900px) {
+    #work:not(.pult-on) > .col.build:has(#btnRecPause:not([hidden])) > #recSteps {
+        height:clamp(100px,16dvh,160px);
+        min-height:0;
+    }
+    #work:not(.pult-on) > .col.build:has(#btnRecPause:not([hidden])) > #recSteps:has(.emptywrap) {
+        height:auto;
+        max-height:16dvh;
+    }
+    #work .build:has(#btnRecPause:not([hidden])) #recSteps .emptywrap {min-height:0;padding:var(--s2) var(--s3)}
+    #work .build:has(#btnRecPause:not([hidden])) #recSteps .emptybig {padding:0;max-width:100%;margin:0}
+    #work .build:has(#btnRecPause:not([hidden])) #recSteps .emptybig :is(img,h3) {display:none}
+    #work .build:has(#btnRecPause:not([hidden])) #recSteps .emptybig p {margin:0;font-size:var(--fs-2)}
+}

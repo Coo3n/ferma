@@ -732,3 +732,9 @@ a.btn, summary.btn { position:relative; isolation:isolate; overflow:hidden; }
 button, a.btn, summary.btn { background-clip:padding-box; }
 button::before, a.btn::before, summary.btn::before { border-radius:inherit; }
 select:not([multiple]):not([size]) { background-position:right 10px center; }
+
+/* Keep disclosure text, including wrapped labels, inside the touch target. */
+@media(pointer:coarse) {
+    #mBody details > summary:not(.btn) { min-height:44px; align-content:center; }
+    #mBody .pop-seg button, #view-jobs a.job-summary-report { min-height:44px; }
+}

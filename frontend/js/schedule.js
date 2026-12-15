@@ -38,7 +38,6 @@ function schEnsurePolling() {
 }
 
 function schShow() {
-    window.contentCalendar?.mount();
     schEnsurePolling();
     loadSchedules();
 }
@@ -222,18 +221,19 @@ function schOverviewHtml(items) {
     const enabled = items.filter(s => s.enabled);
     const upcoming = enabled.filter(s => !s.scenario_missing && Number.isFinite(s.next_at) && s.next_at > 0)
         .sort((a, b) => a.next_at - b.next_at).slice(0, 4);
-    const attention = enabled.filter(s => s.scenario_missing || !s.next_at);
-    const paused = !enabled.length;
+    const attention = items.filter(s=>schState(s)==='issues');
+    const paused = !enabled.length && !attention.length;
     const title = paused ? 'Все расписания выключены' : upcoming.length ? `Включено ${enabled.length} из ${items.length}` : 'Ближайших запусков пока нет';
     const recovery = attention[0] || items.find(s => !s.scenario_missing) || items[0];
     return `<aside class="sch-overview" aria-labelledby="schOverviewTitle" data-state="${paused ? 'paused' : upcoming.length ? 'planned' : 'attention'}">
       <div class="sch-overview-copy"><h3 id="schOverviewTitle">${title}</h3>
         ${upcoming.length ? `<p class="sch-overview-caption">${esc(schTimezoneLabel())}</p>`
-            : `<p>${paused ? 'Выберите строку, чтобы проверить телефоны и включить запуск.' : 'Проверьте сценарий и выбранные телефоны в настройках расписания.'}</p>`}
+            : `<p>${paused ? 'Откройте расписание, проверьте телефоны и включите запуск.' : 'Проверьте сценарий и телефоны.'}</p>`}
       </div>
+      ${schWeek(paused ? items : enabled.filter(s=>schState(s)==='active'),paused)}
       ${upcoming.length ? `<ol class="sch-upcoming">${upcoming.slice(0, 1).map(s => `<li>
         <button class="sch-upcoming-row" onclick="schViewPlan('${esc(s.id)}')">
-          <span class="sch-upcoming-time">Ближайший: ${s.next_label ? `<time datetime="${new Date(s.next_at * 1000).toISOString()}">${esc(s.next_label)}</time>` : `<span class="sch-when" data-at="${s.next_at}" data-label=""></span>`}</span>
+          <span class="sch-upcoming-time">${esc(t('schedule.next_run'))} · ${s.next_label ? `<time datetime="${new Date(s.next_at * 1000).toISOString()}">${esc(s.next_label)}</time>` : `<span class="sch-when" data-at="${s.next_at}" data-label=""></span>`}</span>
           <b>${esc(s.name)}</b>
         </button></li>`).join('')}</ol>`
         : paused ? '' : `<div class="sch-overview-recovery"><span>${esc(recovery.name)}</span><button class="sm" onclick="schEdit('${esc(recovery.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>${esc(t('schedule.edit_short'))}</button></div>`}
@@ -257,8 +257,28 @@ function schViewPlan(id) {
     card?.querySelector('[aria-controls]')?.focus({preventScroll: true});
 }
 
-function schCalendarIcon() {
-    return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/></svg>';
+function schDial(window) {
+    const minutes = value => { const [h,m] = value.split(':').map(Number); return h*60+m; };
+    const start=minutes(window.from), length=(minutes(window.to)-start+1440)%1440||1440;
+    const turn=(start/2)%360, sweep=Math.min(100,length/7.2);
+    return `<svg viewBox="0 0 42 42" aria-hidden="true" fill="none" stroke="currentColor">
+      <circle cx="21" cy="21" r="17" stroke-width="3" opacity=".19"/>
+      <circle cx="21" cy="21" r="17" stroke-width="3" pathLength="100" stroke-dasharray="${sweep} 100"
+        stroke-linecap="round" transform="rotate(${turn-90} 21 21)"/>
+      <path d="M21 21V12" transform="rotate(${turn} 21 21)" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M21 21V9" transform="rotate(${start%60*6} 21 21)" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="21" cy="21" r="1.6" fill="currentColor"/></svg>`;
+}
+
+function schWeek(items,paused){
+    // Number of configured rules for each weekday, never a promise of dispatch.
+    const counts=SCH_DAYS.map((_,day)=>items.filter(s=>s.days?.includes(day)).length);
+    if(!counts.some(Boolean))return '';
+    const max=Math.max(...counts);
+    return `<div class="sch-week">
+        <span>${esc(paused?t('schedule.week_config'):t('schedule.week_active'))}</span>
+        <ol>${counts.map((n,i)=>`<li><b>${n}</b><i aria-hidden="true" style="--load:${Math.round(100*n/max)}%"></i>${SCH_DAYS[i]}</li>`).join('')}</ol>
+    </div>`;
 }
 
 function schRefreshWhen() {
@@ -284,23 +304,28 @@ function schCardHtml(s) {
     const hint = s.scenario_missing ? t('schedule.missing_hint')
         : empty ? t('schedule.no_phones_hint') : t('schedule.check_plan');
     const runs = `${s.runs_per_day} ${declOfNum(s.runs_per_day, ['запуск', 'запуска', 'запусков'])}`;
-    return `<article class="sch-card" data-id="${esc(s.id)}" data-state="${state === 'issues' ? 'attention' : s.enabled ? 'enabled' : 'paused'}">
-      <div class="sch-head">
-        <span class="sch-mark">${schCalendarIcon()}</span>
-        <button type="button" class="sch-card-open" onclick="schTogglePlan('${esc(s.id)}')" aria-expanded="${open}" aria-controls="schPlan-${esc(s.id)}">
-          <span class="sch-title"><b>${esc(s.name)}</b>
-            ${s.scenario_name === s.name && !s.scenario_missing ? '' : `<span class="dim">${esc(s.scenario_name)}${s.scenario_missing ? ' <em class="sch-bad">— сценарий удалён</em>' : ''}</span>`}</span>
-          <span class="sch-card-open-label">${esc(t('schedule.plan_actions'))} <svg class="ic" aria-hidden="true"><use href="#i-${open ? 'up' : 'down'}"/></svg></span>
-        </button>
-        <p class="sch-meta"><span>${schTargetText(s.target)}</span><span aria-hidden="true">·</span><span title="${esc(t('schedule.per_phone'))}">${runs} на телефон в день</span></p>
-      </div>
-      ${!s.enabled && !s.scenario_missing && s.preview_label ? `<div class="sch-next"><span>Если включить сейчас</span><b>${esc(s.preview_label)}</b></div>` : ''}
-      ${s.enabled || s.scenario_missing ? `<div class="sch-next${hasNext ? '' : ' dim'}${state === 'issues' ? ' sch-needs-attention' : ''}">
-        ${hasNext ? `<span>${esc(t('schedule.next_run'))}</span><b class="sch-when" data-at="${esc(s.next_at)}" data-label="${esc(s.next_label || '')}"></b>${s.next_label ? '<small class="sch-date"></small>' : ''}`
-            : `<b>${esc(next)}</b><small>${esc(hint)}</small>`}
-      </div>` : ''}
-      <div class="sch-timing"><span class="sch-window" title="${esc(schTimezoneLabel())}">${esc(s.window.from)}–${esc(s.window.to)}</span><span>${schDaysText(s.days)}</span></div>
-      <div class="sch-status">${esc(s.enabled ? t('schedule.enabled') : t('schedule.disabled'))}</div>
+    const status = state==='issues' ? t('schedule.filter_issues') : s.enabled ? t('schedule.enabled') : t('schedule.filter_paused');
+    const period=Number(s.window.from.split(':')[0]);
+    const tone=period<6?'night':period<12?'morning':period<18?'day':'evening';
+    return `<article class="sch-card" data-id="${esc(s.id)}" data-state="${state === 'issues' ? 'attention' : s.enabled ? 'enabled' : 'paused'}" data-period="${tone}">
+      <button type="button" class="sch-card-open" onclick="schTogglePlan('${esc(s.id)}')" aria-expanded="${open}" aria-controls="schPlan-${esc(s.id)}" title="${esc(t('schedule.plan_actions'))}">
+        <span class="sch-mark">${schDial(s.window)}</span>
+        <span class="sch-title"><b>${esc(s.name)}</b>
+          ${s.scenario_name && s.scenario_name!==s.name ? `<span>${esc(s.scenario_name)}</span>` : ''}
+          <span class="sch-target">${schTargetText(s.target)}</span>
+        </span>
+        <span class="sch-next">${hasNext ?
+          `<b class="sch-when" data-at="${esc(s.next_at)}" data-label="${esc(s.next_label||'')}"></b><span class="sch-date"></span>`
+          : state==='issues' ? `<b>${esc(next)}</b><span>${esc(hint)}</span>`
+          : s.preview_label ? `<span>${esc(t('schedule.if_enabled'))}</span><b>${esc(s.preview_label)}</b>` : ''}</span>
+        <span class="sch-timing" title="${esc(schTimezoneLabel())}">
+          <b>${esc(s.window.from)}–${esc(s.window.to)}</b>
+          <span>${esc(schDaysText(s.days))}</span>
+          <span>${runs} ${esc(t('schedule.per_device'))}</span>
+        </span>
+        <span class="sch-status">${esc(status)}</span>
+        <svg class="ic sch-chevron" aria-hidden="true"><use href="#i-${open?'up':'down'}"/></svg>
+      </button>
       <div class="sch-plan" id="schPlan-${esc(s.id)}"${open ? '' : ' hidden'}>
       <div class="sch-detail-actions">
         <button class="sm" onclick="schEdit('${esc(s.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>${esc(t('schedule.edit_short'))}</button>
@@ -517,55 +542,61 @@ function schEdit(id, scenarioKey) {
     const kind = cur.target.kind;
     const sel = cur.target.kind === 'serials' ? new Set(cur.target.value) : new Set();
     const phones = schPhoneChoices(sel);
+    const preset = SCH_PRESETS.findIndex(days => days.join() === cur.days.join());
+    const icon = key => `<svg class="ic" aria-hidden="true"><use href="#i-${key}"/></svg>`;
     $('mTitle').textContent = s ? 'Изменить расписание' : 'Добавить расписание';
-    $('mBody').innerHTML = `<div class="sch-form" id="schForm" data-id="${esc(id || '')}" oninput="schScopeRender()" onchange="schScopeRender()">
-      <section class="sch-form-section sch-form-scenario"><h3>Что запускать</h3>
-      <label class="bulk-row">${esc(t('schedule.name_label'))} <input id="schName" value="${esc(cur.name)}" placeholder="${esc(t('schedule.example_name'))}" autocomplete="off"></label>
-      <label class="bulk-row">Сценарий <select id="schScen" onchange="schParamsRender()">${!cur.scenario ? '<option value="" selected disabled>Выберите сценарий</option>' : !S.scenarios.some(x => x.key === cur.scenario)
+    $('mBody').innerHTML = `<div class="sch-form" id="schForm" data-id="${esc(id || '')}" oninput="schScopeEdit(event)" onchange="schScopeEdit(event)">
+      <section class="sch-form-section sch-form-scenario"><h3>${icon('play')}Что запускать</h3>
+      <label class="bulk-row">${esc(t('schedule.name_label'))} <input id="schName" maxlength="80" value="${esc(cur.name)}" placeholder="${esc(t('schedule.example_name'))}" autocomplete="off"></label>
+      <label class="bulk-row">${esc(t('schedule.subject'))} <select id="schScen" onchange="schParamsRender()">${!cur.scenario ? '<option value="" selected disabled>Выберите сценарий</option>' : !S.scenarios.some(x => x.key === cur.scenario)
           ? `<option value="${esc(cur.scenario)}" selected disabled>${esc(t('schedule.scenario_missing', {name: cur.scenario_name || cur.scenario}))}</option>` : ''}${S.scenarios.map(x =>
           `<option value="${esc(x.key)}"${x.key === cur.scenario ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
       <div class="sch-params" id="schParams"></div></section>
-      <section class="sch-form-section sch-form-target"><h3>На каких телефонах</h3>
+      <section class="sch-form-section sch-form-target"><h3>${icon('phone')}${esc(t('schedule.target'))}</h3>
       <div class="bulk-row">
-        <div class="seg sch-kind" role="radiogroup" aria-label="На каких телефонах">
-          ${[['all', 'Все'], ['group', 'Группа'], ['tag', 'Тег'], ['serials', 'Выбрать']].map(([k, w]) =>
-              `<button type="button" class="sm${k === kind ? ' on' : ''}" role="radio" aria-checked="${k === kind}"
-                       data-kind="${k}" onclick="schKind('${k}')">${w}</button>`).join('')}
-        </div>
+        <select class="sch-kind-select" aria-label="${esc(t('schedule.target'))}" onchange="schKind(this.value)">
+          ${[['serials', t('schedule.manual')], ['group', t('schedule.by_group')], ['tag', t('schedule.by_tag')], ['all', t('schedule.all_phones')]]
+              .map(([k, label]) => `<option value="${k}" data-kind="${k}"${kind === k ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+        </select>
         <select id="schGroup" ${kind === 'group' ? '' : 'hidden'} aria-label="Группа">${kind === 'group' && !groups.includes(cur.target.value)
             ? `<option value="${esc(cur.target.value)}" selected>${esc(t('schedule.group_missing', {name: cur.target.value}))}</option>` : ''}${groups.length
             ? groups.map(g => `<option${kind === 'group' && cur.target.value === g ? ' selected' : ''}>${esc(g)}</option>`).join('')
-            : '<option value="">групп пока нет</option>'}</select>
+            : `<option value="">${esc(t('schedule.group_none'))}</option>`}</select>
         <select id="schTag" ${kind === 'tag' ? '' : 'hidden'} aria-label="Тег">${kind === 'tag' && !tags.includes(cur.target.value)
             ? `<option value="${esc(cur.target.value)}" selected>${esc(t('schedule.tag_missing', {name: cur.target.value}))}</option>` : ''}${tags.length
             ? tags.map(t => `<option${kind === 'tag' && cur.target.value === t ? ' selected' : ''}>${esc(t)}</option>`).join('')
-            : '<option value="">тегов пока нет</option>'}</select>
+            : `<option value="">${esc(t('schedule.tag_none'))}</option>`}</select>
         ${phones.length > 6 ? `<div class="sch-phone-tools" id="schPhoneTools" ${kind === 'serials' ? '' : 'hidden'}>
           <input type="search" id="schPhoneQuery" placeholder="${esc(t('schedule.phone_search'))}" aria-label="${esc(t('schedule.phone_search'))}" oninput="schPhoneSearch()">
           <span id="schPhoneCount" role="status">${esc(t('schedule.phone_count', {n:phones.length,picked:sel.size}))}</span></div>` : ''}
         <div class="sch-phones" id="schPhones" tabindex="-1" ${kind === 'serials' ? '' : 'hidden'} onchange="schPhoneCount()">${phones.map(d =>
             `<label class="sch-phone-choice" data-search="${esc(schPhoneText(d))}"><input type="checkbox" value="${esc(d.serial)}"${sel.has(d.serial) ? ' checked' : ''}><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span><b>${esc(d.name || d.serial)}</b><small>${d.absent ? esc(t('schedule.phone_absent')) : d.online ? 'В сети' : 'Не в сети'}${d.group ? ` · ${esc(d.group)}` : ''}${d.name && d.name !== d.serial ? ` · ${esc(d.serial)}` : ''}</small></span></label>`).join('')
-            || '<span class="dim">телефонов не видно</span>'}<span id="schPhoneEmpty" class="dim" hidden>${esc(t('schedule.phone_empty'))}</span></div>
+            || `<span class="dim">${esc(t('schedule.no_devices'))}</span>`}<span id="schPhoneEmpty" class="dim" hidden>${esc(t('schedule.phone_empty'))}</span></div>
+        <div id="schMembers" hidden></div>
+        <span id="schAvailability" hidden></span>
       </div></section>
-      <section class="sch-form-section sch-form-timing"><div class="sch-form-timing-head"><h3>Когда запускать</h3><span class="sch-hint dim" id="schTimezone">${esc(schTimezoneLabel())}</span></div>
-      <div class="sch-presets" role="group" aria-label="${esc(t('schedule.day_group'))}">
-        ${[t('schedule.every_day'),t('schedule.week_days'),t('schedule.week_end')].map((label,i) => `<button type="button" class="sm ghost" data-preset="${i}" onclick="schPreset(this)">${esc(label)}</button>`).join('')}
-      </div>
-      <div class="bulk-row">Дни
-        <div class="sch-days" id="schDays" tabindex="-1" role="group" aria-label="Дни недели">${SCH_DAYS.map((w, i) =>
-            `<button type="button" class="sm${cur.days.includes(i) ? ' on' : ''}" aria-pressed="${cur.days.includes(i)}"
-                     data-day="${i}" onclick="schDay(this)">${w}</button>`).join('')}</div>
-      </div>
+      <section class="sch-form-section sch-form-timing">
+      <div class="sch-form-timing-head"><h3>${icon('timer')}${esc(t('schedule.period'))}</h3><span class="sch-hint dim" id="schTimezone">${esc(schTimezoneLabel())}</span></div>
+      <select class="sch-cycle" aria-label="${esc(t('schedule.day_group'))}" onchange="schPreset(this.selectedOptions[0])">
+        ${[t('schedule.every_day'),t('schedule.week_days'),t('schedule.week_end'),t('schedule.custom_days')].map((label,i) =>
+            `<option data-preset="${i}"${(preset < 0 ? 3 : preset) === i ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+      </select>
+      <div class="sch-days" id="schDays" tabindex="-1" role="group" aria-label="Дни недели" ${preset >= 0 ? 'hidden' : ''}>${SCH_DAYS.map((w, i) =>
+          `<button type="button" class="sm${cur.days.includes(i) ? ' on' : ''}" aria-pressed="${cur.days.includes(i)}"
+                   data-day="${i}" onclick="schDay(this)">${w}</button>`).join('')}</div>
       <div class="sch-inline">
-        <label class="bulk-row">С <input type="time" id="schFrom" value="${esc(cur.window.from)}"></label>
-        <label class="bulk-row">До <input type="time" id="schTo" value="${esc(cur.window.to)}"></label>
-        <label class="bulk-row">Раз в день <input type="number" id="schRuns" min="1" max="10" value="${cur.runs_per_day}"></label>
+        <label class="bulk-row">${esc(t('schedule.start'))}<input type="time" id="schFrom" value="${esc(cur.window.from)}"></label>
+        <label class="bulk-row">${esc(t('schedule.end'))}<input type="time" id="schTo" ${cur.window.to==='24:00'?'data-midnight="true"':''} value="${esc(cur.window.to === '24:00' ? '00:00' : cur.window.to)}"></label>
       </div>
+      <label class="sch-frequency">${esc(t('schedule.frequency'))}<input type="number" id="schRuns" min="1" max="10" inputmode="numeric" value="${cur.runs_per_day}"></label>
+      <p class="sch-cap" id="schCapacity" hidden></p>
       </section>
-      <p class="sch-scope" id="schScope" role="status" aria-live="polite"></p>
       <p class="sch-error" id="schFormError" role="alert" hidden></p>
     </div>`;
-    $('mActs').innerHTML = `<button class="primary" id="schSave" onclick="schSave(this)">${s ? 'Сохранить' : 'Сохранить выключенным'}</button>`;
+    $('mActs').innerHTML = `<div class="sch-summary">
+        <strong id="schScope" role="status" aria-live="polite"></strong>
+        <small>${esc(s?.enabled ? t('schedule.stays_on') : t('schedule.stays_off'))}</small>
+      </div><button class="primary" id="schSave" onclick="schSave(this)">${s ? 'Сохранить' : esc(t('schedule.save_paused'))}</button>`;
     SCH.formParams = {scenario: cur.scenario, values: cur.params || {}};
     schParamsRender();
     schScopeRender();
@@ -585,11 +616,6 @@ function schParamsRender() {
 }
 
 function schKind(kind) {
-    document.querySelectorAll('#schForm .sch-kind button').forEach(b => {
-        const on = b.dataset.kind === kind;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', on);
-    });
     $('schGroup').hidden = kind !== 'group';
     $('schTag').hidden = kind !== 'tag';
     $('schPhones').hidden = kind !== 'serials';
@@ -600,7 +626,8 @@ function schKind(kind) {
 const SCH_PRESETS = [[0,1,2,3,4,5,6], [0,1,2,3,4], [5,6]];
 function schPreset(button) {
     const days = SCH_PRESETS[Number(button.dataset.preset)];
-    if (!days) return;
+    $('schDays').hidden = !!days;
+    if (!days) return schScopeRender();
     for (const day of $('schDays').querySelectorAll('[data-day]')) {
         const on = days.includes(Number(day.dataset.day));
         day.classList.toggle('on', on);
@@ -616,26 +643,69 @@ function schDay(btn) {
     schScopeRender();
 }
 
+function schEndTime() {
+    // HTML time inputs cannot display a stored 24:00. Preserve this boundary
+    // when an existing server schedule is edited without changing its end.
+    const end = $('schTo');
+    return end.value === '00:00' && end.dataset.midnight ? '24:00' : end.value;
+}
+
+function schScopeEdit(event) {
+    const field = event.target;
+    if (field.id === 'schPhoneQuery') return;
+    if (field.id === 'schTo' && field.value !== '00:00') delete field.dataset.midnight;
+    const invalid = $('schForm').querySelector('[aria-invalid="true"]');
+    if (!invalid || invalid.contains(field) || field.matches('.sch-kind-select,.sch-cycle')) {
+        invalid?.removeAttribute('aria-invalid');
+        invalid?.removeAttribute('aria-describedby');
+        $('schFormError').hidden = true;
+    }
+    if (field.id !== 'schName' && !field.closest('#schParams')) schScopeRender();
+}
+
+function schMembers(kind, selected) {
+    const box = $('schMembers');
+    box.hidden = kind === 'serials';
+    if (box.hidden) return;
+    const list = selected.map(d => `<li><span>${esc(d.name || d.serial)}</span><small>${d.online ? 'В сети' : 'Не в сети'}</small></li>`).join('');
+    setHTML(box, `<p>${esc(t('schedule.dynamic_scope'))}</p>${list ? `<ul>${list}</ul>` : ''}`);
+}
+
 function schScopeRender() {
     const box = $('schScope'), form = $('schForm');
     if (!box || !form) return;
-    const kind = form.querySelector('.sch-kind .on')?.dataset.kind || 'serials';
-    const count = kind === 'serials' ? form.querySelectorAll('#schPhones input:checked').length
-        : S.devices.filter(d => kind === 'group' ? d.group === $('schGroup').value
-            : kind === 'tag' ? (d.tags || []).includes($('schTag').value) : true).length;
+    const kind = form.querySelector('.sch-kind-select option:checked')?.dataset.kind;
+    const manual = kind === 'serials';
+    const picked = manual ? new Set([...form.querySelectorAll('#schPhones input:checked')].map(i => i.value)) : null;
+    const selected = S.devices.filter(d => manual ? picked.has(d.serial)
+        : kind === 'group' ? !!$('schGroup').value && d.group === $('schGroup').value
+        : kind === 'tag' ? d.tags?.includes($('schTag').value) : kind === 'all');
+    schMembers(kind, selected);
+    const count = manual ? picked.size : selected.length;
     const days = [...form.querySelectorAll('.sch-days .on')].map(btn => Number(btn.dataset.day));
-    const runs = Number($('schRuns').value);
-    for (const preset of form.querySelectorAll('.sch-presets [data-preset]')) {
-        preset.setAttribute('aria-pressed', String(SCH_PRESETS[preset.dataset.preset].join() === days.join()));
-    }
-    const timing = days.length ? schDaysText(days) : 'Выберите дни';
-    const scope = !count ? (kind === 'serials' ? t('schedule.pick_phones') : t('schedule.empty_selection'))
-        : t('schedule.scope', {n: count,
-        runs: Number.isInteger(runs) && runs >= 1 && runs <= 10 && days.length ? count * runs : 0});
-    const dynamic = kind === 'serials' ? '' : ' Новые телефоны, подходящие под выбор, тоже попадут в расписание.';
-    const summary = timing.charAt(0).toUpperCase() + timing.slice(1) + ' · ' + scope + dynamic
-        + (form.dataset.id ? '' : ' После сохранения проверьте ближайшее время и включите расписание отдельно.');
-    if (box.textContent !== summary) box.textContent = summary;
+    const from = $('schFrom').value, to = schEndTime(), runs = Number($('schRuns').value);
+    const timeValid = !!from && !!to && from < to;
+    const runsValid = Number.isInteger(runs) && runs >= 1 && runs <= 10;
+    // Mirror plan_times: the end is exclusive and MIN_GAP_S is 20 minutes.
+    const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(-2));
+    const possible = timeValid && runsValid ? Math.min(runs, Math.ceil((minutes(to) - minutes(from)) / 20)) : 0;
+    const cap = $('schCapacity');
+    cap.hidden = !possible || possible === runs;
+    if (!cap.hidden) setText(cap, t('schedule.limited', {n: possible, total: runs}));
+    const timing = days.length ? schDaysText(days) : t('schedule.days_required');
+    const status = !S.scenarios.some(x => x.key === $('schScen').value) ? t('schedule.choose_scenario')
+        : !days.length ? timing : !timeValid ? t('schedule.window_invalid') : !runsValid ? t('schedule.runs_invalid')
+        : !count ? (manual ? t('schedule.pick_phones') : t('schedule.empty_selection'))
+        : t('schedule.scope', {n: count, runs: count * possible});
+    const label = days.length && timeValid ? timing.charAt(0).toUpperCase()+timing.slice(1)+' · '+from+'–'+to : '';
+    const offline = count - selected.filter(d => d.online).length;
+    const isolated = selected.filter(d => d.lab_only).length;
+    setText(box, [label, status].filter(Boolean).join(' · '));
+    const warning = $('schAvailability');
+    const note = [offline ? t('schedule.offline_count', {n:offline}) : '',
+        isolated ? t('schedule.lab_count', {n:isolated}) : ''].filter(Boolean).join(' · ');
+    warning.hidden = !note;
+    setText(warning, note);
 }
 
 async function schSave(btn) {
@@ -646,7 +716,7 @@ async function schSave(btn) {
     }
     const form = $('schForm');
     const id = form.dataset.id;
-    const kind = form.querySelector('.sch-kind button.on')?.dataset.kind;
+    const kind = form.querySelector('.sch-kind-select option:checked')?.dataset.kind;
     if (!['all', 'group', 'tag', 'serials'].includes(kind)) return toast('Выберите телефоны', 'bad');
     const value = kind === 'group' ? $('schGroup').value
         : kind === 'tag' ? $('schTag').value
@@ -659,7 +729,7 @@ async function schSave(btn) {
         params: paramsRead(S.scenarios.find(x => x.key === $('schScen').value), 'schp_'),
         target: {kind, value},
         days: [...form.querySelectorAll('.sch-days button.on')].map(b => +b.dataset.day),
-        window: {from: $('schFrom').value, to: $('schTo').value},
+        window: {from: $('schFrom').value, to: schEndTime()},
         runs_per_day: Number($('schRuns').value),
     };
     const errors = [
@@ -668,7 +738,7 @@ async function schSave(btn) {
         [kind === 'tag' && !value, 'schTag', t('schedule.tag_required')],
         [kind === 'serials' && !value.length, 'schPhones', t('schedule.phones_required')],
         [!data.days.length, 'schDays', t('schedule.days_required')],
-        [!data.window.from || !data.window.to || data.window.from >= data.window.to, 'schTo', t('schedule.window_invalid')],
+        [!data.window.from || !data.window.to || data.window.from >= data.window.to, !data.window.from ? 'schFrom' : 'schTo', t('schedule.window_invalid')],
         [!Number.isInteger(data.runs_per_day) || data.runs_per_day < 1 || data.runs_per_day > 10, 'schRuns', t('schedule.runs_invalid')],
     ];
     form.querySelectorAll('[aria-invalid="true"]').forEach(el => {

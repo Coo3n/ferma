@@ -204,7 +204,7 @@ function tpRender() {
       <div class="tp-inputs tp-import-scenario"><label>Сценарий<select id="tpScenario" onchange="tpChange('scenario',this.value)"${disabled}>${S.scenarios.map(s=>`<option value="${esc(s.key)}"${s.key===state.scenario?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
 </div>
       <div class="tp-csv-file"><div class="tp-import-visual" aria-label="Одна строка таблицы — один запуск на телефоне"><svg viewBox="0 0 128 72" aria-hidden="true"><rect x="2" y="10" width="64" height="50" rx="6"/><path d="M2 25h64M2 42h64M24 10v50"/><path class="tp-import-arrow" d="M74 35h15m-5-5 5 5-5 5"/><rect x="99" y="3" width="26" height="66" rx="6"/><path d="M107 10h10m-9 51h8"/></svg><span><b>Разные данные для каждого телефона</b><small>Например: телефон 01 → текст А, телефон 02 → текст Б.</small></span></div><div class="tp-csv-picker"><button type="button" onclick="$('tpCsvFile').click()"${disabled}>${state.csvFileName?'Заменить CSV':'Выбрать CSV'}</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Таблица CSV" onchange="tpFile(this.files[0])"${disabled} hidden></div><p class="tp-readiness-meta">После выбора файла покажем строки. Запуск начнётся только после вашего подтверждения.</p></div>
-      <details class="tp-paste"${state.delimiter!==',' || (state.csv && (!state.csvFileName || state.csvFileEdited))?' open':''}><summary>Формат и ввод вручную</summary><label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label><label class="tp-paste-label">Текст таблицы<textarea id="tpCsv" rows="5" maxlength="1048576" spellcheck="false" placeholder="${esc(sample)}" oninput="tpChange('csv',this.value,false)"${disabled}>${esc(state.csv)}</textarea></label>      <details class="tp-help"><summary>Как подготовить таблицу</summary><p>Первая строка — названия колонок. Укажите serial телефона и параметры сценария. ID аккаунта необязателен: он проверяет текущую привязку, но не переключает вход в приложении. Пароли и ключи не добавляйте.</p><p>До 200 заданий.${state.assetsSupported?' Для файла укажите точное имя с расширением, например clip.mp4; загрузите его в разделе «Файлы для заданий» и выберите для колонки «Файл → параметр».':''}</p><ul>${S.devices.slice(0,20).map(d=>`<li>${esc(d.name || d.serial)} <code>${esc(d.serial)}</code></li>`).join('')}</ul></details></details>
+      <details class="tp-paste"${state.delimiter!==',' || (state.csv && (!state.csvFileName || state.csvFileEdited))?' open':''}><summary>Формат и ввод вручную</summary><label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label><label class="tp-paste-label">Текст таблицы<textarea id="tpCsv" rows="5" maxlength="1048576" spellcheck="false" placeholder="${esc(sample)}" oninput="tpChange('csv',this.value,false)"${disabled}>${esc(state.csv)}</textarea></label>      <details class="tp-help" ontoggle="if(this.open)tpDeviceDirectory(this)"><summary>Как подготовить таблицу</summary><p>Первая строка — названия колонок. Укажите serial телефона и параметры сценария. ID аккаунта необязателен: он проверяет текущую привязку, но не переключает вход в приложении. Пароли и ключи не добавляйте.</p><p>До 200 заданий.${state.assetsSupported?' Для файла укажите точное имя с расширением, например clip.mp4; загрузите его в разделе «Файлы для заданий» и выберите для колонки «Файл → параметр».':''}</p><section class="tp-directory"></section></details></details>
 
       ${preview?.headers?.length ? `<section class="tp-mapping"><h4>Назначение колонок</h4>${preview.headers.map((header,i)=>`<label>${esc(header)}<select data-column="${esc(header)}" onchange="tpMap(this.dataset.column,this.value)"${disabled}><option value="">Не использовать</option>${fields.map(f=>`<option value="${esc(f.value)}"${state.mapping[header]===f.value?' selected':''}>${esc(f.label)}</option>`).join('')}</select></label>`).join('')}</section>` : ''}
       </div></details>`;
@@ -517,6 +517,27 @@ function tpWavePlanHtml(state) {
       ${plan.warnings?.length?`<ul class="tp-wave-warnings">${plan.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}</details></section>`;
     return historical?`<details class="tp-wave-history"><summary>Состав первой волны · строк: ${selected.length}</summary>${content}</details>`:content;
 }
+function tpDeviceDirectory(details) {
+    const root=details.querySelector('.tp-directory');
+    if(!root)return;
+    const previous=root.querySelector('input')?.value||'';
+    root.innerHTML=`<label>${esc(t('package.phone_search'))}<input type="search" autocomplete="off"></label>
+        <div role="status"></div><ul></ul><button class="sm" type="button" hidden>${esc(t('package.phone_more'))}</button>`;
+    const input=root.querySelector('input'),status=root.querySelector('[role=status]'),list=root.querySelector('ul'),more=root.querySelector('button');
+    input.value=previous;
+    function draw(limit=8){
+        const words=input.value.trim().toLowerCase().split(/\s+/);
+        const matches=S.devices.filter(d=>words.every(w=>[d.serial,d.name,d.group].join(' ').toLowerCase().includes(w)));
+        const shown=matches.slice(0,limit);
+        status.textContent=matches.length?t('package.phone_count',{n:shown.length,total:matches.length}):t('package.phone_none');
+        list.innerHTML=shown.map(d=>`<li><span>${esc(d.name||d.group||'')}</span><code>${esc(d.serial)}</code></li>`).join('');
+        more.hidden=shown.length===matches.length;
+        more.onclick=()=>{draw(limit+8);if(more.hidden){status.tabIndex=-1;status.focus({preventScroll:true});}};
+    }
+    input.oninput=()=>draw();
+    draw();
+}
+
 function tpSourceToggle(node) {
     if(!TP || node!==$('tpSourceOptions') || !tpCurrent(TP))return;
     TP.sourceOpen=node.open;

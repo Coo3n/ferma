@@ -95,10 +95,13 @@ def unbind_accounts(ids: list = Body(..., embed=True)):
 
 @router.post("/autobind")
 def autobind(platform: str = Body(...), serials: list[str] | None = Body(None)):
-    """Без serials — раздаём всем телефонам фермы."""
-    if serials is None:
-        serials = [d.serial for d in registry.all()]
-    return {"ok": True, "count": accounts.auto_bind(platform, serials)}
+    """Preserve explicit order, excluding unknown and laboratory devices."""
+    # Keep the lab designation stable until bindings are committed.
+    with registry._lock:
+        eligible = {d.serial: d for d in registry.all()
+                    if not getattr(d, "lab_only", False) and not getattr(d, "lab_state_error", False)}
+        targets = list(eligible) if serials is None else [s for s in serials if s in eligible]
+        return {"ok": True, "count": accounts.auto_bind(platform, targets)}
 
 
 @router.patch("/{account_id}")

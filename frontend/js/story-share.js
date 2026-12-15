@@ -19,17 +19,32 @@ function storyWait(incoming) {
 
 function storyFailure(view, error) {
     if (!view.current()) return;
-    view.box.innerHTML = `<p role="alert">${esc(error.message || t('share.invalid'))}</p>`;
-    $('mActs').innerHTML = view.incoming ? `<button type="button" onclick="storyFilePick()">${esc(t('share.retry'))}</button>` : '';
-    ($('mActs').firstElementChild || $('modal').querySelector('.mhead button'))?.focus();
+    const edit = !view.incoming && view.key && error.status === 400;
+    const retry = view.incoming ? t('share.retry') : edit ? t('share.inspect') : t('common.retry');
+    view.box.innerHTML = `<div class="share-heading"><span aria-hidden="true">${recIcon('scroll')}</span>
+        <h3>${esc(view.incoming ? t('share.not_added') : t('share.not_exported'))}</h3></div>
+        <p role="alert">${esc(error.message || t('share.invalid'))}</p>`;
+    $('mActs').innerHTML = `<button type="button">${esc(retry)}</button>`;
+    const action = $('mActs').firstElementChild;
+    action.onclick = () => {
+        if (view.incoming) return storyFilePick();
+        if (edit) { closeModal(); pickScenario(view.key); scSetDetailTab('content'); return; }
+        storyExportKey(view.key);
+    };
+    action.focus();
 }
 
 async function storyExport(button) {
     const key = button.dataset.key;
     button.closest('details').open = false;
+    return storyExportKey(key);
+}
+
+async function storyExportKey(key) {
     const view = storyWait(false);
+    view.key = key;
     try {
-        storyReview(view, await api('/api/scenarios/' + encodeURIComponent(key) + '/share', {cache:'no-store'}));
+        storyShareReview(view, await api('/api/scenarios/' + encodeURIComponent(key) + '/share', {cache:'no-store'}));
     } catch (error) { storyFailure(view, error); }
 }
 
@@ -45,7 +60,7 @@ async function storyReadFile(file) {
         let parsed;
         try { parsed = JSON.parse(raw); } catch { throw Error(t('share.invalid')); }
         if (parsed?.format !== 'android-farm-story' || !Array.isArray(parsed.steps)) throw Error(t('share.invalid'));
-        storyReview(view, await api('/api/scenarios/share/preview', {
+        storyShareReview(view, await api('/api/scenarios/share/preview', {
             method:'POST', headers:{'Content-Type':'application/json'}, body:raw,
         }));
     } catch (error) { storyFailure(view, error); }
@@ -63,7 +78,7 @@ function storyDownload(story) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function storyReview(view, data) {
+function storyShareReview(view, data) {
     if (!view.current()) return;
     const {box, incoming} = view;
     const {story, steps_text:lines, warnings = []} = data;

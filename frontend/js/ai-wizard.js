@@ -800,6 +800,7 @@ function aiIc(id) {
 function aiRender() {
     const box = $('aiWiz');
     if (!box || !W.open) return;
+    const priorStage = box.querySelector('[aria-current="step"]')?.dataset?.i;
     const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
     const identity = focused && ['data-focus', 'data-in', 'data-in-phone', 'data-act'].find(k => focused.hasAttribute(k));
     const value = identity && focused.getAttribute(identity);
@@ -819,6 +820,14 @@ function aiRender() {
     for (const [key, open] of disclosures) {
         const el = box.querySelector(`details[data-ai-disclosure="${key}"]`);
         if (el) el.open = open;
+    }
+    // Keep progress updates still, but open a different stage at its own heading.
+    if (priorStage != null && Number(priorStage) !== W.stage) {
+        box.scrollTop = 0;
+        if (!$('modal')?.classList?.contains?.('on')) {
+            box.querySelector('[aria-current="step"]')?.focus?.({preventScroll:true});
+        }
+        return;
     }
     if (identity) {
         const el = [...box.querySelectorAll(`[${identity}]`)].find(el => el.getAttribute(identity) === value
@@ -906,9 +915,9 @@ async function aiLoadBlocks() {
 // убираем выбор, чтобы другой пример не затёр его правки.
 function aiTaskExamples() {
     return [
-        ['video', t('ai.example_reel'), t('ai.reel_prompt')],
-        ['layers', t('ai.example_album'), t('ai.album_prompt')],
-        ['scroll', t('ai.example_post'), t('ai.post_prompt')],
+        ['phone', t('ai.example_settings'), t('ai.settings_prompt')],
+        ['search', t('ai.example_search'), t('ai.search_prompt')],
+        ['repeat', t('ai.example_repeat'), t('ai.repeat_prompt')],
     ];
 }
 
@@ -918,7 +927,7 @@ function aiTaskCustom() {
 
 function aiStage0() {
     const busy = W.busy.draft;
-    const phones = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.online);
+    const phones = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.online && !d.lab_only && !d.lab_state_error);
     const scen = (typeof S !== 'undefined' ? S.scenarios : []) || [];
     const qs = W.questions ? `<div class="ai-card" aria-label="Вопросы модели">
         <h3>Уточните</h3>
@@ -1084,7 +1093,7 @@ function aiPhoneMatches(d, query) {
 }
 
 function aiStage2() {
-    const devs = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.enabled !== false && !(S.hidden && S.hidden.has(d.serial)));
+    const devs = (typeof S !== 'undefined' ? S.devices : []).filter(d => d.enabled !== false && !d.lab_only && !d.lab_state_error && !(S.hidden && S.hidden.has(d.serial)));
     const shown = devs.filter(d => aiPhoneMatches(d, W.phoneQuery));
     const selected = devs.find(d => d.serial === W.serial);
     const canRun = selected && selected.online && !aiExpectedError();
@@ -1450,7 +1459,7 @@ function aiClick(e) {
 }
 
 function aiDefaultPhone() {
-    const d = (typeof S !== 'undefined' ? S.devices : []).filter(x => x.online);
+    const d = (typeof S !== 'undefined' ? S.devices : []).filter(x => x.online && !x.lab_only && !x.lab_state_error);
     if (d.length === 1) aiSelectPhone(d[0].serial);
 }
 
@@ -1888,8 +1897,8 @@ async function aiRun(confirmRisky, newTrial = false) {
     const current = () => aiCurrent(tok) && W.serial === serial && W.phoneSeq === phoneSeq && W.editSeq === tok.seq;
     W.runMsg = '';
     const dev = (typeof S !== 'undefined' ? S.devices : []).find(d => d.serial === serial);
-    if (dev && !dev.online) {
-        W.runMsg = t('ai.phone_offline');
+    if (dev && (!dev.online || dev.lab_only || dev.lab_state_error)) {
+        W.runMsg = t(dev.lab_state_error ? 'zone.failure' : dev.lab_only ? 'zone.isolated' : 'ai.phone_offline');
         return aiRender();
     }
     W.req.openRun = (W.req.openRun || 0) + 1;
@@ -2075,9 +2084,12 @@ async function aiSettings(returnToAgent = null) {
     if (typeof apDialogReset === 'function') apDialogReset();
     aiRecoveryOpen();
     W.set = null;
+    W.local = null; W.localErr = ''; W.localMsg = '';
     W.setErr = '';
     W.setEdits = {};
     await Promise.all([aiSetLoad(), aiLocalLoad()]);
+    // Reopen a download for observation only. Connecting requires a live dialog.
+    if (aiSetAlive() && ['queued','running'].includes(W.task2?.state) && !W.setTimer) void aiTaskPoll();
 }
 
 function aiSettingsClose() {
@@ -2200,7 +2212,7 @@ async function aiLocalLoad() {
         W.localErr = e.message;
     }
     // A late local status must not rebuild another provider's form under the cursor.
-    if (typeof AP === 'undefined' || AP.sel === 'local') aiSetPaint();
+    if (typeof AP === 'undefined' || AP.sel === 'local' || (!AP.sel && !W.set?.url)) aiSetPaint();
 }
 
 function aiSetBody() {
@@ -2284,21 +2296,25 @@ async function aiSetClick(e) {
     }
 }
 
-async function aiTaskPoll() {
+async function aiTaskPoll(onEnd) {
     clearTimeout(W.setTimer);
+    W.setTimer = null;
     const t0 = W.task2;
     if (!t0 || !aiSetAlive()) return;
     const tok = aiBegin('task');
     try {
         const r = await aiGet('/local/tasks/' + encodeURIComponent(t0.id));
         if (W.req.task !== tok.n || !aiSetAlive()) return;
+        if (typeof onEnd === 'function' && (r.model !== t0.model || !['queued','running','done','error','cancelled'].includes(r.state)))
+            throw Error(t('ai.local_bad'));
         W.task2 = Object.assign({}, r, {id: t0.id});
+        if (typeof onEnd === 'function' && ['done','error','cancelled'].includes(r.state)) return onEnd(W.task2);
         aiSetPaint();
         if (!['done', 'error', 'cancelled'].includes(r.state)) {
-            if (!document.hidden) W.setTimer = setTimeout(aiTaskPoll, 1000);
+            if (!document.hidden) W.setTimer = setTimeout(() => aiTaskPoll(onEnd), 1000);
             else document.addEventListener('visibilitychange', function f() {
                 document.removeEventListener('visibilitychange', f);
-                aiTaskPoll();
+                if (W.req.task === tok.n && W.task2?.id === t0.id) aiTaskPoll(onEnd);
             });
         } else if (r.state === 'done') {
             aiLocalLoad();
@@ -2306,6 +2322,7 @@ async function aiTaskPoll() {
     } catch (e) {
         if (W.req.task !== tok.n) return;
         W.task2 = Object.assign({}, t0, {state: 'error', error: e.message, can_cancel: false, can_retry: true});
+        if (typeof onEnd === 'function') return onEnd(W.task2);
         aiSetPaint();
     }
 }

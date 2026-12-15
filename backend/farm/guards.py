@@ -206,13 +206,13 @@ class GuardEngine:
             # Отвод — обычный сценарий. Упал внутри — преграда не обойдена, но
             # разбор остальных стражей продолжается: одна кривая ветка не
             # должна лишать сценарий других попыток.
+            from .context import TERMINAL_STEP_ERRORS  # поздний импорт: context знает про guards
             try:
                 ctx.run(guard.action["run"])
                 return True
+            except TERMINAL_STEP_ERRORS:
+                raise
             except Exception as e:  # noqa: BLE001
-                from .context import Cancelled, AccountScreenCheckFailed  # поздний импорт: context знает про guards
-                if isinstance(e, (Cancelled, AccountScreenCheckFailed)):
-                    raise      # отмена пользователем — не «отвод не сработал»
                 ctx.log(f"отвод «{guard.action['run']}» не сработал: {e}")
                 return False
         ctx.key(guard.action["key"])

@@ -1447,62 +1447,49 @@ button.armed {
 
 .bulk-grid button.on b::after { content: " ›"; }
 
-/* Галерея «Скриншоты» */
+/* Loaded previews only. Keep both names and actions readable on narrow panels. */
+.shots-note { margin:0 0 var(--s3); font-size:var(--fs-2); color:var(--text2); line-height:1.5; }
 .shots {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: var(--s3);
+    display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));
+    gap:var(--s4) var(--s3);
 }
-
-.shots figure {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-    min-width: 0;
+.shots figure { margin:0; display:flex; flex-direction:column; gap:var(--s2); min-width:0; }
+.shot-frame {
+    display:grid;
+    place-items:center;
+    height:clamp(140px,30dvh,250px);
+    border-radius:var(--r2);
+    background:var(--well);
+    color:var(--text2);
+    font-size:var(--fs-2);
+    text-align:center;
+    overflow:hidden;
 }
-
-.shots a {
-    display: block;
-    aspect-ratio: 9 / 19;
-    background: var(--well);
-    border: 1px solid var(--line);
-    border-radius: var(--r2);
-    overflow: hidden;
+.shot-frame canvas { width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; }
+.shots figcaption { display:grid; gap:2px; overflow-wrap:anywhere; font-size:var(--fs-2); }
+.shots figcaption small { color:var(--text2); font-variant-numeric:tabular-nums; }
+.shot-missing {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:var(--s2);
+    padding-block:var(--s3);
+    font-size:var(--fs-2);
 }
-
-.shots a:hover {
-    border-color: var(--line-hover);
-}
-
-.shots img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    display: block;
-}
-
-.shots figcaption {
-    font-size: var(--fs-2);
-    color: var(--text2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.shots figure.fail a {
-    display: grid;
-    place-items: center;
-}
-
-.shots figure.fail img {
-    display: none;
-}
-
-.shots figure.fail a::after {
-    content: "не удалось";
-    font-size: var(--fs-2);
-    color: var(--bad);
+.shots:not(:empty) + .shot-missing { margin-top:var(--s3); }
+.shots:not(:empty) + .shot-missing, .shot-missing + .shot-missing { border-top:1px solid var(--line); }
+.shot-missing div { min-width:0; overflow-wrap:anywhere; }
+.shot-missing small { display:block; margin-top:var(--s1); color:var(--text2); }
+.shot-missing button { min-height:44px; height:auto; flex-shrink:0; white-space:normal; max-width:52%; }
+.shots figure button { margin-top:auto; min-height:44px; height:auto; white-space:normal; }
+@media (max-width:540px) {
+    .shots { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s3) var(--s2); }
+    .shots:has(figure:only-child) { grid-template-columns:minmax(0,1fr); }
+    .shots figure button { padding:var(--s1); }
+    #modal .sheet:has(.shots) #mActs { flex-wrap:wrap; gap:var(--s2); }
+    #modal .sheet:has(.shots) #mActs button { min-height:44px; padding-inline:var(--s2); white-space:normal; height:auto; }
+    #modal .sheet:has(.shots) #mActs .sp { display:none; }
 }
 
 /* Окно запуска: выбор конкретных телефонов. Плитки-переключатели с именем,

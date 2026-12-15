@@ -70,10 +70,27 @@ def _text_of(reply: dict) -> str:
     return str(content or "")
 
 
+def _prepare_local(cfg):
+    """Only a successful, explicit local setup opts into on-demand startup."""
+    if not getattr(cfg, "local_on_demand", False) or cfg.key or not cfg.model:
+        return
+    from ..localmodel import ollama
+    if cfg.url != ollama.V1_URL:
+        return
+    current = settings.get()
+    if not current.local_on_demand or current.key or (current.url, current.model) != (cfg.url, cfg.model):
+        return
+    try:
+        ollama.ensure_ready()
+    except OSError as exc:
+        raise VlmError("Не удалось запустить Ollama. Проверьте её в настройках ИИ.") from exc
+
+
 def ask(image_bytes: bytes, prompt: str, cfg: "settings.Settings | None" = None,
         max_tokens: int = 300) -> str:
     cfg = cfg or settings.get()
     url = endpoint(cfg.url)
+    _prepare_local(cfg)
     jpeg = shrink(image_bytes, cfg.max_width)
     body = {
         "model": cfg.model,
@@ -143,6 +160,7 @@ def chat(messages: list, cfg: "settings.Settings | None" = None, images: list | 
     images (bytes) прикрепляются к последнему сообщению пользователя."""
     cfg = cfg or settings.get()
     url = endpoint(cfg.url)
+    _prepare_local(cfg)
     msgs = [dict(m) for m in messages]
     if images:
         parts = [{"type": "image_url", "image_url": {

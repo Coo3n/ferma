@@ -116,10 +116,18 @@ class StepFailed(AssertionError):
     miss: str = ""
 
 
+class TapUncertain(StepFailed):
+    """Тап мог дойти до устройства. Не пропускать и не отправлять повторно."""
+
+
 class AccountScreenCheckFailed(StepFailed):
     """Terminal gate: never retry/skip or collect account-screen artifacts."""
     failure_kind = "account_screen_check"
     private_screen = True
+
+
+# Neither optional steps nor guard/solution handlers can absorb these outcomes.
+TERMINAL_STEP_ERRORS = (Cancelled, AccountScreenCheckFailed, TapUncertain)
 
 
 def _takes_miss(fn) -> bool:
@@ -622,9 +630,9 @@ class DeviceContext(OperationsMixin):
         self.recent_scroll = False
         self.last_tap = (x, y)
         if self.human:
-            control.humanize.tap(self.serial, x, y)
+            self._dispatch_click(control.humanize.tap, self.serial, x, y)
         else:
-            control.tap(self.serial, x, y)
+            self._dispatch_click(control.tap, self.serial, x, y)
 
     def double_tap(self, x: float, y: float) -> None:
         """Двойной тап (лайк по двойному касанию). В человечном режиме точка
@@ -637,13 +645,13 @@ class DeviceContext(OperationsMixin):
             x = min(1.0, max(0.0, x + random.uniform(-0.008, 0.008)))
             y = min(1.0, max(0.0, y + random.uniform(-0.008, 0.008)))
         self.last_tap = (x, y)
-        control.double_tap(self.serial, x, y)
+        self._dispatch_click(control.double_tap, self.serial, x, y)
 
     def long_tap(self, x: float, y: float, duration: float = 0.8) -> None:
         self.check_cancel()
         self._pre_action()
         self.recent_scroll = False
-        control.long_tap(self.serial, x, y, duration)
+        self._dispatch_click(control.long_tap, self.serial, x, y, duration)
 
     def swipe(self, x1: float, y1: float, x2: float, y2: float, duration: float = 0.25) -> None:
         self.check_cancel()
@@ -958,7 +966,7 @@ class DeviceContext(OperationsMixin):
             self._pre_action()
             x, y = control.humanize.point_in(x1, y1, x2, y2)
             self.last_tap = (x, y)
-            control.humanize.tap(self.serial, x, y)
+            self._dispatch_click(control.humanize.tap, self.serial, x, y)
             return
         self.tap((x1 + x2) / 2, (y1 + y2) / 2)
 
@@ -982,23 +990,40 @@ class DeviceContext(OperationsMixin):
                 w, h = self.size
                 x, y = control.humanize.point_in(
                     b["left"] / w, b["top"] / h, b["right"] / w, b["bottom"] / h)
-                self.last_tap = (x, y)
-                self.check_cancel()
-                control.humanize.tap(self.serial, x, y)
-                return
             except (Cancelled, StepFailed):
                 raise
-            except Exception:  # noqa: BLE001 — info недоступен, жмём как обычно
+            except Exception:  # noqa: BLE001 — info недоступен, ввод ещё не начинался
                 pass
+            else:
+                self.last_tap = (x, y)
+                self._dispatch_click(control.humanize.tap, self.serial, x, y)
+                return
+        self._dispatch_click(el.click)
+
+    def _dispatch_click(self, send, *args):
         self.check_cancel()
-        el.click()
+        try:
+            send(*args)
+        except TERMINAL_STEP_ERRORS:
+            raise
+        except Exception as exc:
+            raise TapUncertain("Нет подтверждения нажатия. Проверьте экран телефона перед повтором.") from exc
+
+    def _tap_recovered(self, hit):
+        self._pre_action()
+        x, y = control.to_pixels(self.serial, hit.x, hit.y)
+        if not resolve.observation_valid(self, hit.observation):
+            raise StepFailed("Экран изменился или недоступен после восстановления цели. Нажатие отменено.")
+        self.recent_scroll = False
+        self.last_tap = (hit.x, hit.y)
+        # Одно касание без автоматического переключения транспорта после ошибки.
+        self._dispatch_click(self.shell, ["input", "tap", str(x), str(y)])
 
     def click_if_exists(self, timeout: float = 2, **selector) -> bool:
         el = self.find(timeout=timeout, **selector)
         if el is None:
             return False
-        self.check_cancel()
-        el.click()
+        self._dispatch_click(el.click)
         return True
 
     def exists(self, timeout: float = 2, **selector) -> bool:
@@ -1026,8 +1051,7 @@ class DeviceContext(OperationsMixin):
             if решение == HOLD_SKIP:
                 return
             self.fail(беда)
-        self.check_cancel()
-        el.click()
+        self._dispatch_click(el.click)
         self.sleep(0.3)
         self.check_cancel()
         el.set_text(value)
@@ -1167,7 +1191,7 @@ class DeviceContext(OperationsMixin):
                 pass
         if hit.layer == "point":
             self.log("тап вслепую по координатам: результат не проверен")
-        if hit.layer != "selector":
+        if hit.layer != "selector" and getattr(hit, "observation", None) is None:
             self.log(f"цель найдена слоем «{hit.layer}» ({hit.detail}) — "
                      f"селекторы не совпали, пора обновить сценарий")
             # Тихая поломка: сценарий не упал, и без записи об этом узнают
@@ -1206,6 +1230,8 @@ class DeviceContext(OperationsMixin):
         сравнивать (cv2/numpy): иначе лишний скриншот на каждый клик впустую."""
         try:
             fp = control.stability._fingerprint(self.dump_hierarchy())
+        except (Cancelled, StepFailed):
+            raise
         except Exception:  # noqa: BLE001 — проверка не должна мешать шагу
             return None
         frame = None
@@ -1242,6 +1268,7 @@ class DeviceContext(OperationsMixin):
         «Отправить»/«Купить»/лайка продублировал бы необратимое. Слои vlm и point
         и переключатели не повторяем."""
         if (getattr(hit, "layer", "") != "selector" or hit.checkable
+                or getattr(hit, "observation", None) is not None
                 or getattr(hit, 'repair', None) is not None):
             return False
         from .vlm import safety
@@ -1265,7 +1292,10 @@ class DeviceContext(OperationsMixin):
             before = self._probe() if config.TAPCHECK else None
             if repair is not None and not learn.valid(self, repair):
                 raise StepFailed('экран изменился после поиска нейросетью: цель нужно найти заново')
-            self.tap(hit.x, hit.y)
+            if getattr(hit, "observation", None) is not None:
+                self._tap_recovered(hit)
+            else:
+                self.tap(hit.x, hit.y)
             if before is None:
                 return
             try:
@@ -2361,7 +2391,7 @@ class DeviceContext(OperationsMixin):
             raise                     # потолок останавливает весь прогон, не блок
         except Finished as e:
             self.log(f"блок «{key}» закончен: {e}")   # конец блока, не всего прогона
-        except (Cancelled, AccountScreenCheckFailed):
+        except TERMINAL_STEP_ERRORS:
             raise
         except StepFailed as e:
             # имя блока в сообщении: иначе «не найден элемент» непонятно чей
@@ -2422,7 +2452,7 @@ class DeviceContext(OperationsMixin):
             return False   # человек выключил правила окон для этого сценария
         try:
             return bool(self._guards.try_all(self))
-        except (Cancelled, AccountScreenCheckFailed):
+        except TERMINAL_STEP_ERRORS:
             raise  # отмена пользователем — не сбой стражей, как в retry
         except Exception as e:  # noqa: BLE001 — стражи не должны ронять сценарий
             self.log(f"стражи упали: {e}")
@@ -2496,7 +2526,7 @@ class DeviceContext(OperationsMixin):
                 self._optional_depth = saved_depth + 1 if optional else 0
                 try:
                     return fn()
-                except (Cancelled, AccountScreenCheckFailed):
+                except TERMINAL_STEP_ERRORS:
                     raise
                 except Exception as e:  # noqa: BLE001
                     if getattr(e, "failure_kind", "") == "situation_blocked":
@@ -2564,7 +2594,7 @@ class DeviceContext(OperationsMixin):
                 self._retry_running(frame, i)
                 try:
                     return fn()
-                except (Cancelled, AccountScreenCheckFailed):
+                except TERMINAL_STEP_ERRORS:
                     raise
                 except Exception as e:  # noqa: BLE001
                     last = e

@@ -301,7 +301,18 @@ def test_E_hold_решение_с_исправленной_целью(monkeypatc
     j = _job("je")
     R.runner.jobs[j.id] = j
 
+    # HELD публикуется до сохранения кадра. Для выбора новой цели нужен сам кадр.
+    кадр = threading.Event()
+    записать = R._record_hold
+
+    def сохранить_кадр(*args, **kwargs):
+        записать(*args, **kwargs)
+        кадр.set()
+
+    monkeypatch.setattr(R, "_record_hold", сохранить_кадр)
+
     def человек():
+        assert кадр.wait(timeout=3), "не завершилась запись остановки"
         (d,) = _devs(dv.HOLD)
         assert d["step_index"] == 2 and json.loads(d["miss"]) == OLD_TARGET
         assert d["shot"].startswith("hold_") and (мир / "je" / d["shot"]).is_file()
