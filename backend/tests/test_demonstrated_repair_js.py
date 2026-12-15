@@ -101,3 +101,30 @@ assert(nodes.mActs.innerHTML.includes('Открыть проверенную к�
 '''
     run = subprocess.run([require_node(), '-e', script, str(JS)], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
+
+
+def test_pending_capture_can_return_or_cancel_without_losing_steps():
+    script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+let panel=null,opened=[],paused=0,bar=0,visible=true,reads=0;
+const steps=[{id:7,recordedSerial:'source-phone'}];
+const nodes={mTitle:{},mBody:{set innerHTML(v){this.html=v;panel={};}},mActs:{},modal:{classList:{contains:()=>visible}}};
+const c={REC:{steps,on:true},$:id=>id==='drPending'?panel:id==='drRecording'?{scrollIntoView(){},querySelector:()=>({focus(){}}),remove(){}}:nodes[id],
+ t:k=>k,esc:String,modalSheet(){},openModal(){visible=true},closeModal(){visible=false},
+ openDevice:s=>opened.push(s),recOpen:keep=>assert.equal(keep,true),recPause:()=>{paused++;c.REC.on=false},toast(){},api:()=>{reads++;throw Error('unexpected fetch')}};
+vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';this.dr=DR;',c);c.demonstratedRepairRecordingBar=()=>bar++;
+c.dr.capture={owner:steps,source:{source_serial:'source-phone',device_name:'Source',scenario_name:'Story'}};
+const capture=c.dr.capture;
+(async()=>{
+ await c.demonstratedRepairOpen('different-job');assert.equal(reads,0);assert(nodes.mActs.innerHTML.includes('demonstration.return'));assert(nodes.mActs.innerHTML.includes('demonstration.cancel'));
+ c.demonstratedRepairPendingAction('return');assert.deepEqual(opened,['source-phone']);assert.equal(c.dr.capture,capture);assert.equal(c.REC.steps,steps);assert.equal(paused,0);assert.equal(bar,1);
+ await c.demonstratedRepairOpen('different-job');
+ c.dr.capture={...capture};c.demonstratedRepairPendingAction('cancel');assert(c.dr.capture);assert.equal(paused,0,'stale dialog cancelled a new capture');
+ c.demonstratedRepairPending();c.demonstratedRepairPendingAction('cancel');assert.equal(c.dr.capture,null);assert.equal(c.REC.steps,steps);assert.equal(paused,1);
+ c.dr.capture={...capture,owner:[]};c.REC.on=true;c.demonstratedRepairPending();assert(!nodes.mActs.innerHTML.includes('demonstration.return'));
+ c.demonstratedRepairPendingAction('return');assert.equal(opened.length,1);
+ c.demonstratedRepairPendingAction('cancel');assert.equal(c.dr.capture,null);assert.equal(paused,1,'cancel paused a different recording');assert.equal(c.REC.steps,steps);
+})().catch(e=>{console.error(e);process.exit(1)});
+'''
+    run = subprocess.run([require_node(), '-e', script, str(JS)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr

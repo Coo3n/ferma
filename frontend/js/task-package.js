@@ -195,11 +195,16 @@ function tpRender() {
     const fields = [{value:'serial',label:'Телефон · serial'}, {value:'account_id',label:'Аккаунт · ID'},
         ...Object.entries(sc?.params || {}).map(([name,spec]) => ({value:'param:'+name,label:spec?.label || name})),
         ...(state.assetsSupported ? tpFileParams(sc).map(([name,spec])=>({value:'file:'+name,label:'Файл → '+(spec?.label || name)})) : [])];
+    const sampleFields = Object.keys(sc?.params || {}).filter(name => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)
+        && !/(password|secret|token|key|login|account)/i.test(name)
+        && !sc.params[name]?.secret && !sc.params[name]?.sensitive).slice(0, 3);
+    const sample = [['serial', ...sampleFields], ['PHONE-01', ...sampleFields.map(() => '…')]]
+        .map(row => row.join(state.delimiter || ',')).join('\n');
     const source = state.grid?tpDraftGridHtml(state):`<details id="tpSourceOptions" class="tp-source-options"${!preview?.valid || state.sourceOpen || state.error?' open':''} ontoggle="tpSourceToggle(this)"><summary><span>${preview?.valid?'Таблица и настройки':'Выберите CSV с данными'}</span><span id="tpCsvSource" role="status">${esc(tpCsvSource(state))}${preview?.valid?` · ${esc(sc?.name || state.scenario)}`:''}</span></summary><div class="tp-source-content">
       <div class="tp-inputs tp-import-scenario"><label>Сценарий<select id="tpScenario" onchange="tpChange('scenario',this.value)"${disabled}>${S.scenarios.map(s=>`<option value="${esc(s.key)}"${s.key===state.scenario?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
 </div>
       <div class="tp-csv-file"><div class="tp-import-visual" aria-label="Одна строка таблицы — один запуск на телефоне"><svg viewBox="0 0 128 72" aria-hidden="true"><rect x="2" y="10" width="64" height="50" rx="6"/><path d="M2 25h64M2 42h64M24 10v50"/><path class="tp-import-arrow" d="M74 35h15m-5-5 5 5-5 5"/><rect x="99" y="3" width="26" height="66" rx="6"/><path d="M107 10h10m-9 51h8"/></svg><span><b>Разные данные для каждого телефона</b><small>Например: телефон 01 → текст А, телефон 02 → текст Б.</small></span></div><div class="tp-csv-picker"><button type="button" onclick="$('tpCsvFile').click()"${disabled}>${state.csvFileName?'Заменить CSV':'Выбрать CSV'}</button><input id="tpCsvFile" type="file" accept=".csv,text/csv,.tsv" aria-label="Таблица CSV" onchange="tpFile(this.files[0])"${disabled} hidden></div><p class="tp-readiness-meta">После выбора файла покажем строки. Запуск начнётся только после вашего подтверждения.</p></div>
-      <details class="tp-paste"${state.delimiter!==',' || (state.csv && (!state.csvFileName || state.csvFileEdited))?' open':''}><summary>Формат и ввод вручную</summary><label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label><label class="tp-paste-label">Текст таблицы<textarea id="tpCsv" rows="5" maxlength="1048576" spellcheck="false" placeholder="serial,message&#10;PHONE-01,Первое сообщение&#10;PHONE-02,Второе сообщение" oninput="tpChange('csv',this.value,false)"${disabled}>${esc(state.csv)}</textarea></label>      <details class="tp-help"><summary>Как подготовить таблицу</summary><p>Первая строка — названия колонок. Укажите serial телефона и параметры сценария. ID аккаунта необязателен: он проверяет текущую привязку, но не переключает вход в приложении. Пароли и ключи не добавляйте.</p><p>До 200 заданий.${state.assetsSupported?' Для файла укажите точное имя с расширением, например clip.mp4; загрузите его в разделе «Файлы для заданий» и выберите для колонки «Файл → параметр».':''}</p><ul>${S.devices.slice(0,20).map(d=>`<li>${esc(d.name || d.serial)} <code>${esc(d.serial)}</code></li>`).join('')}</ul></details></details>
+      <details class="tp-paste"${state.delimiter!==',' || (state.csv && (!state.csvFileName || state.csvFileEdited))?' open':''}><summary>Формат и ввод вручную</summary><label>Разделитель<select onchange="tpChange('delimiter',this.value)"${disabled}><option value=","${state.delimiter===','?' selected':''}>Запятая</option><option value=";"${state.delimiter===';'?' selected':''}>Точка с запятой</option><option value="&#9;"${state.delimiter==='\t'?' selected':''}>Табуляция</option></select></label><label class="tp-paste-label">Текст таблицы<textarea id="tpCsv" rows="5" maxlength="1048576" spellcheck="false" placeholder="${esc(sample)}" oninput="tpChange('csv',this.value,false)"${disabled}>${esc(state.csv)}</textarea></label>      <details class="tp-help"><summary>Как подготовить таблицу</summary><p>Первая строка — названия колонок. Укажите serial телефона и параметры сценария. ID аккаунта необязателен: он проверяет текущую привязку, но не переключает вход в приложении. Пароли и ключи не добавляйте.</p><p>До 200 заданий.${state.assetsSupported?' Для файла укажите точное имя с расширением, например clip.mp4; загрузите его в разделе «Файлы для заданий» и выберите для колонки «Файл → параметр».':''}</p><ul>${S.devices.slice(0,20).map(d=>`<li>${esc(d.name || d.serial)} <code>${esc(d.serial)}</code></li>`).join('')}</ul></details></details>
 
       ${preview?.headers?.length ? `<section class="tp-mapping"><h4>Назначение колонок</h4>${preview.headers.map((header,i)=>`<label>${esc(header)}<select data-column="${esc(header)}" onchange="tpMap(this.dataset.column,this.value)"${disabled}><option value="">Не использовать</option>${fields.map(f=>`<option value="${esc(f.value)}"${state.mapping[header]===f.value?' selected':''}>${esc(f.label)}</option>`).join('')}</select></label>`).join('')}</section>` : ''}
       </div></details>`;
@@ -266,14 +271,22 @@ function tpAssetsHtml(state,scenario) {
     const expanded=state.assetsOpen || state.assets.length || state.uploadProgress || state.assetError;
     return `<details id="tpAssetsOptions" class="tp-assets-options"${expanded?' open':''} ontoggle="tpAssetsToggle(this)"><summary id="tpAssetsHeading">Файлы для заданий <span class="tp-readiness-meta">${state.assets.length?`Выбрано: ${state.assets.length}`:'Необязательно'}</span></summary>${tpAssetsContent(state,scenario)}</details>`;
 }
+function tpViewSourceScenario() {
+    if (!TP || !tpCurrent(TP) || TP.busy || TP.pending || TP.uploadProgress || TP.assetLoading) return;
+    const key = TP.scenario;
+    if (!S.scenarios.some(s => s.key === key)) return toast('Сценарий больше недоступен.', 'bad');
+    closeModal();
+    showView('scen');
+    pickScenario(key);
+}
 function tpAssetsContent(state,scenario) {
     if(state.assetsSupported===false)return '';
     const disabled=state.busy?' disabled':'';
     if(state.assetsSupported!==true)return `<section class="tp-assets" aria-labelledby="tpAssetsHeading">${state.assetLoading?'<p role="status">Проверяю доступность загрузки файлов…</p>':`<p class="tp-error" role="alert">${esc(state.assetError)}</p><button type="button" onclick="tpLoadAssets()"${disabled}>Повторить проверку файлов</button>`}</section>`;
     const params=tpFileParams(scenario);
     return `<section class="tp-assets" aria-labelledby="tpAssetsHeading" aria-busy="${!!state.uploadProgress}">
-      <p class="tp-note-text">${state.grid?'Добавьте файлы и выберите нужный в каждой строке таблицы.':'Добавьте файлы и укажите их точные имена в CSV.'}</p>
-      ${params.length?`<label class="tp-file">Добавить файлы<input type="file" multiple onchange="tpUploadAssets(this.files)"${disabled} aria-describedby="tpAssetsHelp"></label><p id="tpAssetsHelp" class="tp-readiness-meta">До 128 МБ на файл · до 200 файлов · всего 1 ГБ. На телефон отправим при запуске задания.</p>`:'<p class="tp-note">В сценарии нет подходящего текстового параметра. Добавьте параметр для пути к файлу и используйте его в шагах сценария.</p>'}
+      ${params.length ? `<p class="tp-note-text">${state.grid?'Добавьте файлы и выберите нужный в каждой строке таблицы.':'Добавьте файлы и укажите их точные имена в CSV.'}</p>` : ''}
+      ${params.length?`<label class="tp-file">Добавить файлы<input type="file" multiple onchange="tpUploadAssets(this.files)"${disabled} aria-describedby="tpAssetsHelp"></label><p id="tpAssetsHelp" class="tp-readiness-meta">До 128 МБ на файл · до 200 файлов · всего 1 ГБ. На телефон отправим при запуске задания.</p>`:'<p class="tp-note">В сценарии нет подходящего текстового параметра. Для загрузки файла добавьте параметр пути в сценарий.</p><button class="sm" type="button" onclick="tpViewSourceScenario()">Открыть сценарий</button>'}
       ${state.uploadProgress?`<p role="status">${esc(state.uploadProgress)}</p>`:''}
       ${state.assetError?`<p class="tp-error" role="alert">${esc(state.assetError)}</p>`:''}
       ${state.assets.length?`<ul class="tp-asset-list">${state.assets.map(a=>`<li><div><strong>${esc(a.name)}</strong><small>${esc(tpAssetSize(a.size))} · На ферме · в этом запуске не передан</small></div><button type="button" class="sm" data-asset="${esc(a.id)}" onclick="tpRemoveAsset(this.dataset.asset)" aria-label="Убрать из запуска ${esc(a.name)}"${disabled}>Убрать</button></li>`).join('')}</ul>`:''}
@@ -665,8 +678,8 @@ function tpRequirementsHtml(state) {
       <p class="tp-readiness-meta">Необязательно. Условия сохранятся с запуском для следующих запусков и повторов. После принятия изменить их можно в новом запуске. Расхождение не блокирует запуск.</p>
       <div class="tp-requirements-fields"><label for="tpRequirementsApi">Минимальный Android API<input id="tpRequirementsApi" type="text" inputmode="numeric" maxlength="3" placeholder="Например, 33" value="${esc(draft.min_api)}" oninput="tpRequirementsEdit('min_api',this.value)" aria-describedby="tpRequirementsError"${disabled}></label>
       <label for="tpRequirementsEmulator">Эмуляторы<select id="tpRequirementsEmulator" onchange="tpRequirementsEdit('emulator_policy',this.value)"${disabled}><option value="unspecified"${draft.emulator_policy!=='physical_only'?' selected':''}>Без ограничений</option><option value="physical_only"${draft.emulator_policy==='physical_only'?' selected':''}>Только физические устройства</option></select></label></div>
-      <p class="tp-readiness-meta">Приложения: точный package и versionCode, до 8. Версия — внутренний номер, не название вроде «1.2».</p>
-      <div class="tp-requirements-apps">${draft.apps.map((app,i)=>`<div class="tp-requirements-app"><label for="tpRequirementsPackage${i}">Package ${i+1}<input id="tpRequirementsPackage${i}" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="com.example.app" value="${esc(app.package)}" oninput="tpRequirementsEdit('package',this.value,${i})" aria-describedby="tpRequirementsError"${disabled}></label><label for="tpRequirementsVersion${i}">Точный versionCode<input id="tpRequirementsVersion${i}" type="text" inputmode="numeric" maxlength="24" placeholder="42" value="${esc(app.version_code)}" oninput="tpRequirementsEdit('version_code',this.value,${i})" aria-describedby="tpRequirementsError"${disabled}></label><button type="button" class="sm" onclick="tpRequirementsRemove(${i})" aria-label="Убрать приложение ${i+1}"${disabled}>Убрать</button></div>`).join('')}</div>
+      <p class="tp-readiness-meta">Можно добавить до 8 приложений. Укажите ID и внутренний номер сборки, например 42.</p>
+      <div class="tp-requirements-apps">${draft.apps.map((app,i)=>`<div class="tp-requirements-app"><label for="tpRequirementsPackage${i}">ID приложения ${i+1} (package)<input id="tpRequirementsPackage${i}" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="com.example.app" value="${esc(app.package)}" oninput="tpRequirementsEdit('package',this.value,${i})" aria-describedby="tpRequirementsError"${disabled}></label><label for="tpRequirementsVersion${i}">Номер сборки (versionCode)<input id="tpRequirementsVersion${i}" type="text" inputmode="numeric" maxlength="24" placeholder="42" value="${esc(app.version_code)}" oninput="tpRequirementsEdit('version_code',this.value,${i})" aria-describedby="tpRequirementsError"${disabled}></label><button type="button" class="sm" onclick="tpRequirementsRemove(${i})" aria-label="Убрать приложение ${i+1}"${disabled}>Убрать</button></div>`).join('')}</div>
       <button id="tpRequirementsAdd" type="button" class="sm" onclick="tpRequirementsAdd()"${state.busy || draft.apps.length>=8?' disabled':''}>Добавить приложение</button>
       <p id="tpRequirementsError" class="tp-error" role="status"${validation.error?'':' hidden'}>${esc(validation.error)}</p></details>`;
 }
@@ -1133,8 +1146,13 @@ function tpTransferredTo(row) {
     return /^[a-f0-9]{32}$/.test(row?.transferred_to_package_id || '') && Array.isArray(row.attempts) && !row.attempts.length
         && ['pending','cancelled'].includes(row.status)?row.transferred_to_package_id:'';
 }
+function tpUnconfirmedResult(row) {
+    const evidence = row.attempts?.at(-1)?.outcome_evidence ?? row.outcome_evidence;
+    return row.status === 'passed' && ['not_observed', 'needs_review'].includes(evidence);
+}
 function tpNeedsAttention(row) {
     if(tpTransferredTo(row))return false;
+    if(tpUnconfirmedResult(row))return true;
     return !(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)
         && !['pending','queued','running','preparing','executing','cancelling'].includes(row.status);
 }
@@ -1190,12 +1208,13 @@ function tpRenderPackage(state) {
     const renderedRows=attention?attentionRows:rows;
     const hasAccounts=rows.some(row=>String(row.account_id || row.account?.id || '').trim());
     const scenario=S.scenarios.find(s=>s.key===pkg.scenario)?.name || pkg.scenario || 'Результат запуска';
-    const allClean=rows.length>0 && rows.every(r=>r.status==='passed' && r.attempts?.at(-1)?.clean_trial===true);
+    const allClean=rows.length>0 && rows.every(r=>!tpUnconfirmedResult(r) && r.status==='passed' && r.attempts?.at(-1)?.clean_trial===true);
     const allSettled=rows.length>0 && rows.every(row=>tpTransferredTo(row) || (row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true));
     const series=tpSeriesSelected(state);
     const counts={completed:0,active:0,parked:0,pending:0,failed:0,unknown:0,review:0,cancelled:0,reconciled:0,transferred:0};
     for(const row of rows){
         if(tpTransferredTo(row))counts.transferred++;
+        else if(tpUnconfirmedResult(row))counts.review++;
         else if(row.status==='passed' && row.attempts?.at(-1)?.clean_trial===true)counts.completed++;
         else if(['queued','running','preparing','executing','cancelling'].includes(row.status))counts.active++;
         else if(row.status==='parked')counts.parked++;
@@ -1206,7 +1225,8 @@ function tpRenderPackage(state) {
         else if(row.status==='cancelled')counts.cancelled++;
         else counts.review++;
     }
-    const resultSummary=allClean?`Все задания завершены · ${rows.length}`:counts.transferred===rows.length && rows.length?'Все задания переданы в новый запуск':`Без замечаний: ${counts.completed} из ${rows.length-counts.transferred}`;
+    const unconfirmed=rows.filter(row=>!tpTransferredTo(row) && tpUnconfirmedResult(row)).length;
+    const resultSummary=unconfirmed ? `Без подтверждения результата · ${unconfirmed} из ${rows.length-counts.transferred}` : allClean?`Все задания завершены · ${rows.length}`:counts.transferred===rows.length && rows.length?'Все задания переданы в новый запуск':`Без замечаний: ${counts.completed} из ${rows.length-counts.transferred}`;
     const resultCounts=[['active','В работе'],['parked','На паузе'],['pending','Не запускались'],['failed','Ошибки'],['unknown','Результат неизвестен'],['reconciled','Проверены человеком'],['review','Нужна проверка'],['cancelled','Отменены'],['transferred','Передано']]
         .filter(([key])=>counts[key]).map(([key,label])=>`<span>${label}: ${counts[key]}</span>`).join('');
     const finalRunning=!rows.some(r=>r.status==='pending' && !tpTransferredTo(r)) && rows.some(r=>['queued','running','preparing','executing'].includes(r.status));
@@ -1226,7 +1246,7 @@ function tpRenderPackage(state) {
         const last=row.attempts?.at(-1),job=row.job_id || last?.job_id;
         const successor=tpTransferredTo(row);
         const statusLabel=successor?'Передана в новый запуск':row.resolution?.kind==='operator_confirmed_complete'?'Проверено вами · повторяться не будет':row.status==='passed' && last?.clean_trial!==true?'Завершена · нужна проверка':tpStatus(row.status);
-        const evidence=last?.outcome_evidence;
+        const evidence=last?.outcome_evidence ?? row.outcome_evidence;
         const outcome=({execution_completed:'Сценарий завершён',not_observed:'Нет подтверждения результата',needs_review:'Нужна проверка результата'})[typeof evidence==='string'?evidence:''] || evidence?.label || '';
         return `<tr role="row" id="tpResult-${esc(row.row_id)}" tabindex="-1"><td role="cell"><span class="tp-result-label" aria-hidden="true">Строка</span>${esc(row.line)}${row.row_id===pkg.trial_row_id?' · проба':''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Телефон</span>${esc(row.serial)}</td>${hasFiles?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Доставка файлов</span>${tpRowFiles(row)}</td>`:''}${hasAccounts?`<td role="cell"><span class="tp-result-label" aria-hidden="true">Аккаунт</span>${esc(String(row.account_id || row.account?.id || '').trim() || '—')}</td>`:''}<td role="cell"><span class="tp-result-label" aria-hidden="true">Состояние</span>${esc(statusLabel)}${row.status==='unknown' && !row.resolution?'<small class="tp-unknown-result">Проверьте результат вручную. Эта строка не будет запущена повторно.</small>':''}${!row.resolution && (row.error || last?.error)?`<small class="tp-error">${esc(row.error || last.error)}</small>`:''}</td><td role="cell"><span class="tp-result-label" aria-hidden="true">Результат</span>${!row.resolution && outcome?`<small>${esc(outcome)}</small>`:''}${row.resolution?.kind==='operator_confirmed_complete'?`<details class="tp-review-evidence"><summary>Результат проверен человеком</summary><p>${esc(row.resolution.evidence)}</p><small>${esc(tpReadinessTime(row.resolution.reviewed_at))} · Исход прогона неизвестен; это не подтверждение фермы.</small>${row.error || last?.error?`<small>${esc(row.error || last.error)}</small>`:''}</details>`:''}${row.can_reconcile?`<button type="button" class="sm" data-row="${esc(row.row_id)}" onclick="tpReviewOpen(this.dataset.row)"${disabled}>Проверить результат</button>`:''}${successor?`<button type="button" class="sm" data-package="${esc(successor)}" onclick="tpShow(this.dataset.package)"${disabled}>Открыть новый запуск</button>`:job?(state.unavailableJobs?.has(job)?'<small role="status">Журнал запуска недоступен. Сохранённый результат — в этой строке.</small>':`<button class="sm" data-job="${esc(job)}" onclick="return tpOpenJob(this.dataset.job)"${disabled}>Открыть запуск</button>`):'—'}</td></tr>`;
     }).join('')}</tbody></table></div>`:''}
@@ -1320,7 +1340,7 @@ async function tpList() {
         if (!list.length) {
             state.packageList=[];state.packageListFilter='all';
             const resume=typeof tpDraftResumeLink==='function'?tpDraftResumeLink():'';
-            state.root.innerHTML=`<div class="tp-history-empty-state"><section class="tp-history-empty" aria-labelledby="tpHistoryEmptyTitle" role="status"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><div><h3 id="tpHistoryEmptyTitle">Запусков пока нет</h3><p>Выберите сценарий и телефоны, затем задайте данные для каждой строки.</p></div></section>${resume}</div>`;return;
+            state.root.innerHTML=`<div class="tp-history-empty-state"><section class="tp-history-empty" aria-labelledby="tpHistoryEmptyTitle" role="status"><img class="dialog-art" src="assets/illustrations/farm-ready.png" width="120" height="120" alt=""><div><h3 id="tpHistoryEmptyTitle">Запусков пока нет</h3><p>Выберите сценарий и телефоны, затем задайте данные для каждой строки.</p></div></section>${resume}</div>`;return;
         }
         state.packageList=list;state.packageListFilter='all';
         state.root.innerHTML=`${typeof tpDraftResumeLink==='function'?tpDraftResumeLink():''}<div id="tpPackageList">${tpPackageListMarkup(list,'all',S.scenarios)}</div>`;

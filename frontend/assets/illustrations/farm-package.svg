@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="rear" x1="0" y1="0" x2=".28" y2="1">
+      <stop stop-color="#aa9983"/><stop offset=".18" stop-color="#6e6f67"/><stop offset=".72" stop-color="#414643"/><stop offset="1" stop-color="#252925"/>
+    </linearGradient>
+    <linearGradient id="lining" x1="0" y1=".1" x2=".3" y2=".84">
+      <stop stop-color="#424d45"/><stop offset=".55" stop-color="#242e29"/><stop offset="1" stop-color="#101612"/>
+    </linearGradient>
+    <linearGradient id="mintEdge" x1=".8" y1="0" x2=".86" y2=".85">
+      <stop stop-color="#9df4b5"/><stop offset=".2" stop-color="#56cf80"/><stop offset=".82" stop-color="#20834f"/><stop offset="1" stop-color="#115b38"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".08" y1="0" x2=".48" y2=".93">
+      <stop stop-color="#a1f2b8"/><stop offset=".47" stop-color="#69db94"/><stop offset=".82" stop-color="#4cc486"/><stop offset="1" stop-color="#289261"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".48" y2="1">
+      <stop stop-color="#f0ffeb"/><stop offset=".3" stop-color="#d7ffdf"/><stop offset="1" stop-color="#a4f6c0"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1=".05" x2=".21" y2="1">
+      <stop stop-color="#5a5d58"/><stop offset=".46" stop-color="#444946"/><stop offset="1" stop-color="#282e2a"/>
+    </linearGradient>
+    <linearGradient id="side" x1=".14" y1="0" x2=".3" y2="1">
+      <stop stop-color="#404540"/><stop offset=".46" stop-color="#303430"/><stop offset="1" stop-color="#1f2421"/>
+    </linearGradient>
+    <linearGradient id="flap" x1=".1" y1="0" x2=".49" y2=".98">
+      <stop stop-color="#77766b"/><stop offset=".29" stop-color="#565953"/><stop offset="1" stop-color="#3e433f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".1" y1="0" x2=".21" y2="1">
+      <stop stop-color="#fff3dc"/><stop offset=".32" stop-color="#bcbdb3" stop-opacity=".55"/><stop offset=".85" stop-color="#979e98" stop-opacity=".08"/><stop offset="1" stop-color="#111511"/>
+    </linearGradient>
+    <radialGradient id="warm" gradientUnits="userSpaceOnUse" cx="70" cy="228" r="152">
+      <stop stop-color="#ffe2b7"/><stop offset=".32" stop-color="#ffd395" stop-opacity=".5"/><stop offset="1" stop-color="#ffdfae" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="fine" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="1.3"/></filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.5"/></filter>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>
+    <path id="tile" d="M197 67H304Q352 67 352 115V230Q352 277 304 277H197Q150 277 150 230V115Q150 67 197 67Z"/>
+    <clipPath id="tileFace"><use href="#tile"/></clipPath>
+    <rect id="square" width="49" height="49" rx="14"/>
+    <g id="apps"><use href="#square" x="195" y="115"/><use href="#square" x="258" y="115"/><use href="#square" x="195" y="178"/><use href="#square" x="258" y="178"/></g>
+    <path id="box" d="M86 221 238 279 417 209L414 364Q414 382 395 390L254 451Q241 457 227 451L104 397Q87 390 87 371Z"/>
+    <clipPath id="boxFace"><use href="#box"/></clipPath>
+    <path id="left" d="M87 214L238 273L197 329Q190 339 178 334L46 278Q35 273 43 263L74 219Q79 212 87 214Z"/>
+    <path id="right" d="M239 273L410 202Q418 199 424 206L467 253Q475 263 463 268L306 334Q296 338 288 330Z"/>
+  </defs>
+  <!-- Back flaps and the dark inside of the carton. -->
+  <path d="M81 224 47 175Q39 163 53 158L183 114Q198 109 209 120L257 157 307 115Q316 106 329 111L451 145Q465 149 457 162L418 217 238 285Z" fill="url(#rear)"/>
+  <path d="M49 176Q39 163 53 158L183 114M312 112Q319 108 329 111L451 145Q465 149 457 162" stroke="#ffe8be" stroke-opacity=".54" stroke-width="4" filter="url(#fine)"/>
+  <path d="M84 215 251 154 419 204 409 283 234 334 97 282Z" fill="url(#lining)"/>
+  <path d="M89 213 251 154 416 204" stroke="#8f948b" stroke-opacity=".44" stroke-width="6" filter="url(#fine)"/>
+  <!-- A raised app tile, tilted slightly out of the box. -->
+  <g transform="rotate(-10 251 172)">
+    <use href="#tile" transform="translate(15 5)" fill="url(#mintEdge)"/>
+    <use href="#tile" fill="url(#mint)"/>
+    <g clip-path="url(#tileFace)">
+      <use href="#tile" stroke="#cdfed7" stroke-width="13" opacity=".47" filter="url(#soft)"/>
+      <use href="#tile" stroke="url(#glass)" stroke-width="5" filter="url(#fine)"/>
+      <use href="#apps" fill="#096a3b" opacity=".55" transform="translate(3 5)" filter="url(#soft)"/>
+      <use href="#apps" fill="#77d89a" transform="translate(2 3)"/>
+      <use href="#apps" fill="url(#glass)" stroke="#effff0" stroke-opacity=".55" stroke-width="1.5"/>
+      <path d="M118 204 226 261 381 235V331H118Z" fill="#0c3827" opacity=".78" filter="url(#shadow)"/>
+    </g>
+  </g>
+  <use href="#box" fill="url(#body)"/>
+  <g clip-path="url(#boxFace)">
+    <path d="M238 274Q241 313 239 463H423V196Z" fill="url(#side)"/>
+    <use href="#box" stroke="url(#rim)" stroke-width="12" filter="url(#soft)"/>
+    <ellipse cx="235" cy="362" rx="5" ry="80" fill="#91998d" opacity=".17" filter="url(#soft)"/>
+    <path d="M88 276V377Q88 390 104 397" stroke="#d7b889" opacity=".23" stroke-width="10" filter="url(#soft)"/>
+    <g fill="#070e0a" opacity=".8" filter="url(#shadow)" transform="translate(4 17)">
+      <use href="#left"/><use href="#right"/>
+    </g>
+    <path d="m295 375 61-26" stroke="#596058" stroke-width="18" stroke-linecap="round" filter="url(#soft)"/>
+    <path d="m294 372 61-26" stroke="#111612" stroke-width="16" stroke-linecap="round"/>
+  </g>
+  <!-- Soft, rolled edges along the open flaps. -->
+  <use href="#left" transform="translate(1 7)" fill="#2a2f2a"/>
+  <use href="#right" transform="translate(0 7)" fill="#171c19"/>
+  <use href="#left" fill="url(#flap)" stroke="url(#rim)" stroke-width="2"/>
+  <use href="#right" fill="url(#body)" stroke="url(#rim)" stroke-width="2"/>
+  <use href="#left" fill="url(#warm)" opacity=".32"/>
+  <use href="#left" stroke="url(#warm)" stroke-width="6" filter="url(#soft)"/>
+  <path d="M44 265 75 220Q80 213 89 216L236 273 408 203Q417 199 423 207L454 241" stroke="url(#rim)" stroke-width="6" filter="url(#fine)"/>
+  <path d="M239 275 289 329Q297 337 306 333L463 267" stroke="#858d82" opacity=".35" stroke-width="4" filter="url(#fine)"/>
+</svg>

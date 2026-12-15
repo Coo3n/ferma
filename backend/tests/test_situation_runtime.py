@@ -52,6 +52,19 @@ def test_no_rules_does_not_observe():
     assert ctx.reads == 0
 
 
+def test_legacy_context_without_scenario_metadata_keeps_no_rule_path():
+    from farm.situation_runtime import SituationRuntime
+    assert SituationRuntime(SimpleNamespace()).recover('step_missing') is False
+
+
+def test_leaf_owner_does_not_require_parent_scenario_metadata():
+    from farm.situation_runtime import SituationRuntime
+    ctx = Context([rule()])
+    del ctx.scenario_key
+    assert SituationRuntime(ctx).recover('step_missing') is True
+    assert ctx.actions == [('back', {})]
+
+
 def test_application_handler_uses_only_own_bindings_and_checks_result():
     from farm.situation_runtime import SituationRuntime
     ctx = Context([rule(bindings={'login': {'source': 'account', 'platform': 'demo', 'field': 'login'}})])

@@ -40,7 +40,8 @@ function demonstratedRepairError(error) {
     toast(DR.error, 'bad');
 }
 async function demonstratedRepairOpen(jobId) {
-    if (DR.busy || DR.capture) return toast('Сначала завершите или отмените текущий показ.', 'bad');
+    if (DR.capture) return demonstratedRepairPending();
+    if (DR.busy) return toast(t('demonstration.loading'));
     const seq = ++DR.seq, owner = $('mBody')?.firstElementChild;
     DR.busy = true;
     try {
@@ -52,7 +53,8 @@ async function demonstratedRepairOpen(jobId) {
     finally { DR.busy = false; }
 }
 async function demonstratedRepairResume() {
-    if (DR.busy || DR.capture) return;
+    if (DR.capture) return demonstratedRepairPending();
+    if (DR.busy) return;
     const saved = store.get(DR_KEY, null);
     if (!saved?.payload) return toast('Сохранённого показанного исправления нет.', 'bad');
     const seq = ++DR.seq, owner = $('mBody')?.firstElementChild;
@@ -109,6 +111,7 @@ function demonstratedRepairPaint() {
       <p>Покажите короткую последовательность вместо упавшего шага. Создадим отдельную копию сценария и проверим её на одном телефоне.</p>
       <details><summary>Исходный сбой сохранён</summary><p>${esc(source.original_error || '')}</p><p>Исходный сценарий и прежний запуск останутся в истории без изменений.</p></details>
       ${!payload && !c ? '<p class="rro-warning">Действия во время показа выполняются на телефоне. Сначала вручную верните приложение к месту сбоя. Для показа нужен пустой редактор записи: сохраните имеющийся черновик отдельно.</p>' : ''}
+      ${!payload && !c && typeof REC !== 'undefined' && REC.steps?.length && S.active ? '<button type="button" class="sm" onclick="closeModal();recOpen(true)">Открыть текущий черновик</button>' : ''}
       ${payload || c ? `<p>Записано действий: ${(c?.replacement || payload.steps).length}. Они заменят один шаг; затем проверим текст результата.</p>
       <label for="drText">Какой текст должен быть на экране после исправления?</label>
       <input id="drText" maxlength="500" value="${esc(c?.expected.text || payload.expected.text)}" ${c || DR.submitted ? 'disabled' : ''} oninput="if(!DR.submitted){DR.payload.expected.text=this.value;demonstratedRepairRemember()}">
@@ -279,13 +282,38 @@ async function demonstratedRepairRecord() {
     const capture = {source, owner:REC.steps, minId:REC.nextId, id:crypto.randomUUID().replaceAll('-', '')};
     DR.capture = capture;
     closeModal(); openDevice(source.source_serial); recOpen(true);
+    demonstratedRepairRecordingBar();
+    await recStart();
+}
+function demonstratedRepairRecordingBar() {
+    if (!DR.capture) return;
+    $('drRecording')?.remove();
     const toolbar = document.createElement('div'); toolbar.id = 'drRecording'; toolbar.className = 'warn';
     toolbar.innerHTML = '<div class="dr-recording-copy"><strong>Записываем исправление шага</strong>'
         + '<details><summary>Как закончить показ</summary><p>Выполните только действия вместо одного упавшего шага: до 12 шагов записи. Не удаляйте и не переставляйте шаги до завершения показа. Если ошиблись, отмените показ и начните заново.</p></details></div>'
         + '<div class="dr-recording-actions"><button type="button" class="primary" onclick="demonstratedRepairFinish()">Показ закончен</button>'
         + '<button type="button" onclick="demonstratedRepairCancelRecording()">Отменить показ</button></div>';
     $('recBanner').insertAdjacentElement('beforebegin', toolbar);
-    await recStart();
+}
+function demonstratedRepairPending() {
+    const capture = DR.capture;
+    if (!capture) return;
+    const source = capture.source, owned = capture.owner === REC.steps;
+    $('mTitle').textContent = t('demonstration.pending_title');
+    $('mBody').innerHTML = `<section id="drPending" class="dr-pending"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><div><strong>${esc(source.device_name || source.source_serial)}</strong><p>${esc(source.scenario_name || '')}</p><p>${esc(owned ? t('demonstration.pending_hint') : t('demonstration.stale_hint'))}</p></div></section>`;
+    $('drPending')._capture = capture;
+    $('mActs').innerHTML = `<button type="button" class="danger" onclick="demonstratedRepairPendingAction('cancel')">${esc(t('demonstration.cancel'))}</button><span class="sp"></span>${owned ? `<button type="button" class="primary" onclick="demonstratedRepairPendingAction('return')">${esc(t('demonstration.return'))}</button>` : ''}`;
+    modalSheet('wide', 'repair-rollout-sheet'); openModal();
+}
+function demonstratedRepairPendingAction(action) {
+    if (!$('drPending') || $('drPending')._capture !== DR.capture || !$('modal')?.classList.contains('on')) return;
+    if (action === 'cancel') { demonstratedRepairCancelRecording(); closeModal(); return; }
+    if (action !== 'return' || DR.capture.owner !== REC.steps) return;
+    const serial = DR.capture.source.source_serial;
+    closeModal(); openDevice(serial); recOpen(true);
+    demonstratedRepairRecordingBar();
+    $('drRecording')?.scrollIntoView({block:'nearest'});
+    $('drRecording')?.querySelector('button')?.focus();
 }
 function demonstratedRepairCancelRecording() {
     if (!DR.capture) return;

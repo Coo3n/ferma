@@ -9,7 +9,7 @@ def test_usage_truth_and_dialog_ownership():
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 let panel={isConnected:true}, open=true;const requests=[];
-const ctx={console,W:{},aiSetClick(){},aiSetAlive:()=>open,$:id=>id==='aiSet'?panel:null,
+const ctx={t:k=>k,console,W:{},aiSetClick(){},aiSetAlive:()=>open,$:id=>id==='aiSet'?panel:null,
  api:()=>new Promise((resolve,reject)=>requests.push({resolve,reject})),
  esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
@@ -27,7 +27,7 @@ const read=s=>vm.runInContext(s,ctx);
  requests[0].resolve({actual:{complete:true,today:{calls:99},recent:[]}});await old;
  assert.equal(read('AP.usage.today.calls'),3,'old dialog cannot overwrite new usage');
  const failed=ctx.apUsageLoad();requests[2].reject(Error('private error text'));await failed;
- html=ctx.apUsageHTML();assert(html.includes('Не удалось обновить'));assert(!html.includes('private error text'));assert(!read('AP.usageBusy'));
+ html=ctx.apUsageHTML();assert(html.includes('ai.usage_load_error'));assert(!html.includes('private error text'));assert(!read('AP.usageBusy'));
 })().catch(e=>{console.error(e);process.exit(1)});
 """
     result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)

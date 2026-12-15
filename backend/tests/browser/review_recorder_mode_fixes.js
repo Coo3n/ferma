@@ -50,7 +50,7 @@ async (browserPage) => {
       const saveReq=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/recorder/save');
       await page.locator('#mActs .primary').click();await saveReq;await page.keyboard.press('Escape');
       await page.locator('#recSteps .rs-head').first().click();
-      const input=page.locator('#recSteps input[oninput^="recEditValue(1,"]');
+      const input=page.locator('#recSteps :is(input,textarea)[oninput^="recEditValue(1,"]');
       await input.fill('live edit during save');
       measurements.pending=await page.evaluate(()=>({submitting:REC.submitting,value:REC.steps[0].args.value,view:S.view}));
       await releaseSave();await page.waitForFunction(()=>!REC.submitting);

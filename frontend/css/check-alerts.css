@@ -1,0 +1,64 @@
+/* Keep the clicked row in place as the sheet grows downwards. */
+#modal .sheet.inbox-sheet { align-self:flex-start; margin-top:8dvh; }
+@media(max-width:540px), (max-height:570px) {
+    #modal .sheet.inbox-sheet { margin-top:12px; }
+}
+.inbox-sheet .inbox-item.inbox-failed .runs-more { flex-basis:100%; }
+@supports selector(details::details-content) {
+    @media(min-width:541px) {
+        .inbox-sheet .inbox-item.inbox-failed {
+            display:grid; grid-template-columns:minmax(0,1fr) auto;
+        }
+        .inbox-sheet .inbox-failed .runs-more,
+        .inbox-sheet .inbox-failed .runs-more[open]::details-content { display:contents; }
+        .inbox-sheet .inbox-failed .runs-more-body {
+            grid-column:1/-1; max-width:none; flex-direction:row;
+        }
+    }
+}
+.inbox-sheet .inbox-tools {
+    position:sticky; top:0; z-index:2; background:var(--panel);
+    display:flex; flex-wrap:wrap; gap:var(--s2); box-shadow:0 -16px 0 var(--panel);
+}
+.inbox-sheet .inbox-tools:has(:not([hidden])) { padding-bottom:var(--s3); }
+.inbox-sheet .inbox-tools #inboxSearch {
+    position:static; flex:1 1 232px; min-width:0; margin:0; box-shadow:none;
+}
+.inbox-sheet #inboxCheckFilter { min-width:0; max-width:100%; min-height:40px; width:auto; flex:1 1 190px; }
+.inbox-sheet .check-alert {
+    background:var(--panel2); border:1px solid var(--line); border-radius:var(--r2); overflow:hidden;
+}
+.inbox-sheet .check-alert > summary {
+    display:flex; gap:var(--s2); align-items:center; padding:var(--s3) var(--s4);
+    min-height:44px; cursor:pointer; list-style:none; line-height:1.45;
+}
+.inbox-sheet .check-alert > summary::-webkit-details-marker { display:none; }
+.inbox-sheet .check-alert > summary span { min-width:0; flex:1; overflow-wrap:anywhere; }
+.inbox-sheet .check-alert > summary strong { color:var(--text2); }
+.inbox-sheet .check-alert.rejected > summary strong { color:var(--bad); }
+.inbox-sheet .check-alert small, .inbox-sheet .check-note {
+    display:block; font-size:var(--fs-2); color:var(--text2); line-height:1.45;
+}
+.inbox-sheet .check-alert .check-phones {
+    border-top:1px solid var(--line); background:var(--panel); max-height:28dvh; overflow-y:auto;
+}
+.inbox-sheet .check-alert .check-hint {
+    padding:0 var(--s4) var(--s3); overflow-wrap:anywhere;
+}
+.inbox-sheet .check-phones > :is(button,div) {
+    display:flex; align-items:center; width:100%; min-height:44px; height:auto; text-align:left;
+    justify-content:space-between; padding:var(--s2) var(--s4); gap:var(--s2); white-space:normal;
+    border-radius:0; font-size:var(--fs-2);
+}
+.inbox-sheet .check-phones > button span { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
+.inbox-sheet .check-phones small { flex:none; }
+.inbox-sheet .check-phones > button .ic { flex:none; }
+.inbox-sheet .check-alert :is(summary,button):focus-visible { outline-offset:-3px; }
+@media(hover:hover) {
+    .inbox-sheet .check-alert > summary:hover, .inbox-sheet .check-phones > button:hover { background:var(--panel3); }
+}
+@media(max-width:540px) {
+    .inbox-sheet #inboxCheckFilter { width:100%; flex-basis:100%; }
+    .inbox-sheet .check-phones > :is(button,div), .inbox-sheet .check-alert > summary,
+    .inbox-sheet .check-alert .check-hint { padding-inline:var(--s3); }
+}

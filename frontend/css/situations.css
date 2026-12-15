@@ -18,20 +18,89 @@
 .situation-settings > summary { cursor: pointer; color: var(--text2); padding-block: var(--s2); }
 .situation-settings label { display: block; margin-top: var(--s2); color: var(--text2); }
 .situation-settings input { width: 100%; margin-top: var(--s1); }
-.situation-rules { padding: var(--s3) 0; border-bottom: 1px solid var(--line-soft); }
-.situation-rules h4 { margin: 0 0 var(--s2); font-size: var(--fs-3); }
+.situation-rules { padding: 0; }
+.situation-rules h4 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); font-size: var(--fs-3); }
+.situation-rules h4 > .ic { color: var(--busy); }
 .situation-rules ol { list-style: none; padding: 0; margin: 0; }
-.situation-rules li { padding-block: var(--s3); border-top: 1px solid var(--line-soft); }
+.situation-rules li { padding-block: var(--s3); }
+.situation-rules li + li { border-top: 1px solid var(--line-soft); }
 .situation-rules details { margin-top: var(--s2); }
 .situation-rules summary { color: var(--text2); cursor: pointer; font-size: var(--fs-2); }
 .situation-history li { display: grid; gap: var(--s1); }
 .situation-history span { color: var(--text2); font-size: var(--fs-2); }
+.situation-rule-heading { margin-bottom: var(--s2); }
+.situation-scope-label { display: flex; align-items: center; gap: var(--s2); overflow-wrap: anywhere; }
+.situation-scope-label > .ic { width: 14px; height: 14px; flex: none; }
+.situation-disabled { display: inline-flex; align-items: center; gap: var(--s1); color: var(--dim); font-size: var(--fs-1); }
+.situation-disabled > .ic { width: 14px; height: 14px; }
+.situation-flow { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.situation-flow-row { display: grid; grid-template-columns: 20px 82px minmax(0, 1fr); align-items: start; gap: var(--s2); font-size: var(--fs-2); }
+.situation-flow-row > .ic { width: 18px; height: 18px; margin-top: 2px; color: var(--busy); }
+.situation-flow-row.actions > .ic { color: var(--accent); }
+.situation-flow-row.result > .ic { color: var(--ok); }
+.situation-flow dt { color: var(--text2); }
+.situation-flow dd { margin: 0; overflow-wrap: anywhere; }
+.situation-history-disclosure { padding-top: var(--s2); }
+.situation-history-disclosure > summary { min-height: 32px; align-content: center; }
+.situation-rules .situation-empty { margin: 0; padding-block: var(--s1); max-width: 62ch; font-size: var(--fs-2); line-height: var(--lh); }
+#recSituations { padding: 0 var(--s3) var(--s3); }
+#recSituations:empty { display: none; }
+.situation-legacy-toggle { gap: var(--s2); margin-top: var(--s2); max-width: 100%; white-space: normal; }
+.situation-legacy-toggle > .ic { flex: none; color: var(--text2); }
 @container build (max-width: 420px) {
     .situation-teaching-head { align-items: flex-start; }
     .situation-result { grid-template-columns: minmax(0, 1fr); }
     .situation-result > button { grid-row: auto; grid-column: 1; justify-self: start; }
+    .situation-flow-row { grid-template-columns: 18px minmax(0, 1fr); gap: var(--s1) var(--s2); }
+    .situation-flow-row dd { grid-column: 2; }
 }
 @media (pointer: coarse) {
     #modal:has(#situationForm) button, .situation-teaching button,
     .situation-actions button, .situation-scope label { min-height: 44px; }
+}
+
+.situation-rules > ol { padding:0; margin:var(--s3) 0 0; list-style:none; }
+.situation-rule { padding:var(--s3); background:var(--panel); border:1px solid var(--line); border-radius:var(--r2); margin:0 0 var(--s2); }
+.situation-flow { margin:var(--s2) 0; gap:var(--s1); }
+.situation-rule-actions { margin-left:auto; flex:none; gap:var(--s1); align-self:flex-start; }
+.situation-history-disclosure { margin-top:var(--s2); padding-top:var(--s2); border-top:1px solid var(--line-soft); }
+
+
+.situation-rule-actions > button { background:var(--panel2); border:1px solid var(--line); }
+
+.situation-rule-heading { align-items:flex-start; }
+.situation-rule-actions > button { width:var(--ctl); min-height:var(--ctl); padding:var(--s2); }
+.situation-rule-actions > button.armed { width:auto; }
+@media (pointer:coarse) { .situation-rule-actions > button { width:44px; min-height:44px; } }
+
+/* Teaching is a compact mode bar with its exit always visible. */
+.situation-teaching { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2) var(--s3); padding:var(--s2) var(--s3); }
+.situation-teaching[hidden] { display:none; }
+.situation-teaching > p { flex:1 1 260px; margin:0; font-size:var(--fs-2); }
+.situation-teaching > .situation-error { flex-basis:100%; }
+.situation-teaching > .situation-actions { flex:none; margin-left:auto; }
+#recMore[hidden], #recModeTitle[hidden] { display:none; }
+#recModeTitle { font-size:var(--fs-3); }
+#btnPultBack { width:auto; min-width:var(--ctl); padding-inline:var(--s2); background:transparent; }
+#btnPultBack > span { display:inline; font-size:var(--fs-2); }
+@container build (max-width:620px) { #btnPultBack > span { display:none; } }
+
+.rec-situations-dialog .pop.has-situations .pop-empty-guide > img, .rec-situations-dialog .pop.has-situations .pop-empty-guide > div { display:none; }
+.rec-situations-dialog .pop.has-situations .pop-empty-guide { justify-content:flex-end; padding:0; }
+
+.sit-compare { border-top:1px solid var(--line-soft); }
+.sit-compare > summary { min-height:40px; padding:var(--s2); align-content:center; border-radius:var(--r1); }
+.sit-compare > summary:is(:hover, :focus-visible) { background:var(--hover-surface); color:var(--text); }
+.sit-check-body { font-size:var(--fs-2); overflow-wrap:anywhere; }
+.sit-check-body > p { margin-top:0; }
+.sit-check-controls { display:flex; flex-wrap:wrap; gap:var(--s2); }
+.sit-check-controls select { flex:1 1 165px; min-width:0; max-width:100%; }
+.sit-check-controls button { flex:1 1 auto; }
+.sit-check-result:not(:empty) { display:grid; gap:var(--s2); margin-top:var(--s2); padding:var(--s3); background:var(--bg); border-radius:var(--r2); }
+.sit-check-result p { margin:0; }
+.sit-check { display:flex; align-items:flex-start; gap:var(--s2); }
+.sit-check .ic { flex:none; margin-top:2px; color:var(--warn); }
+.sit-check.is-match .ic { color:var(--ok); }
+@media (pointer:coarse) {
+    .sit-compare > summary, .sit-check-controls :is(select,button) { min-height:44px; }
 }

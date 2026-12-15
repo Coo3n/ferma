@@ -38,9 +38,10 @@ function filesOpen() {
     modalSheet('wide', 'files-sheet');
     $('mBody').innerHTML = '<div class="files" id="files"></div>';
     $('mActs').innerHTML = `
-      <button class="sm" onclick="filesMkdir()"><svg class="ic"><use href="#i-plus"/></svg>${esc(t('files.novaya_papka'))}</button>
-      <label class="sm btn-like"><svg class="ic"><use href="#i-upload"/></svg>${esc(t('files.zagruzit'))}
-        <input type="file" multiple hidden onchange="filesUpload(this.files);this.value=''"></label>
+      <button class="sm" id="filesNewFolder" onclick="filesMkdir()"><svg class="ic"><use href="#i-plus"/></svg>${esc(t('files.novaya_papka'))}</button>
+      <label class="sm btn-like" role="button" tabindex="0"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();$('filesUploadInput').click()}"><svg class="ic"><use href="#i-upload"/></svg>${esc(t('files.zagruzit'))}
+        <input type="file" id="filesUploadInput" multiple hidden onchange="filesUpload(this.files);this.value=''"></label>
       <span class="sp"></span>
       <button class="sm danger" id="filesDel" onclick="filesDelete(this)"><svg class="ic"><use href="#i-trash"/></svg><span></span></button>
       <button class="primary" id="filesGet" onclick="filesDownload()"><svg class="ic"><use href="#i-download"/></svg><span></span></button>`;
@@ -112,24 +113,29 @@ function filesRender() {
     const root = `<button class="files-place${FILES.path === FILES.root ? ' on' : ''}" onclick="filesGo()">
         <svg class="ic"><use href="#i-phone"/></svg>${esc(t('files.m_root'))}</button>`;
     box.innerHTML = `
-      <nav class="files-side" aria-label="${esc(t('files.razdel'))}">${places}${root}</nav>
+      <nav class="files-side" aria-label="${esc(t('files.razdel'))}" ${!places && !FILES.parent ? 'hidden' : ''}>${places}${root}</nav>
       <div class="files-main">
         <div class="files-bar">
-          <button class="sm" ${FILES.parent ? '' : 'disabled'} onclick="filesGo(FILES.parent)" title="${esc(t('files.naverh'))}"
+          <button class="sm" ${FILES.parent ? '' : 'disabled hidden'} onclick="filesGo(FILES.parent)" title="${esc(t('files.naverh'))}"
               aria-label="${esc(t('files.naverh'))}"><svg class="ic"><use href="#i-up"/></svg></button>
           <div class="files-crumbs">${filesCrumbs()}</div>
-          <button class="sm ghost" onclick="filesAll()" ${FILES.busy || !FILES.items.length ? 'disabled' : ''}>${esc(t('files.vybrat_vse'))}</button>
+          <button id="filesAllButton" class="sm ghost" onclick="filesAll()" ${FILES.busy || !FILES.items.length ? 'disabled hidden' : ''}>${esc(t('files.vybrat_vse'))}</button>
         </div>
         <div class="files-list scroll" id="filesList">${filesRows()}</div>
         <div class="files-drop" aria-hidden="true">${esc(t('files.peretaschite'))}</div>
       </div>`;
     filesSelSync();
+    const crumbs = box.querySelector?.('.files-crumbs');
+    if (crumbs) crumbs.scrollLeft = crumbs.scrollWidth;
 }
 
 function filesRows() {
-    if (FILES.busy) return `<div class="empty" role="status">${esc(t('agent.zagruzka'))}</div>`;
-    if (FILES.error) return emptyBig({art: 'device', title: esc(t('files.net_papki')), text: esc(FILES.error)});
-    if (!FILES.items.length) return emptyBig({art: 'job', title: esc(t('files.pusto')), text: esc(t('files.pusto_text'))});
+    if (FILES.busy) return `<div role="status" class="files-loading">${esc(t('agent.zagruzka'))}
+        <div class="skel-list" aria-hidden="true">${[66, 54, 74, 46].map(w =>
+            `<div class="skel-row"><span class="sk skel-av sq"></span><span class="sk sk-line" style="--w:${w}%"></span></div>`).join('')}</div></div>`;
+    if (FILES.error) return emptyBig({art: 'device', title: esc(t('files.net_papki')), text: esc(FILES.error),
+        action: {label: 'Повторить загрузку', icon: 'refresh', onClick: 'filesGo(FILES.path)'}});
+    if (!FILES.items.length) return emptyBig({image:'assets/illustrations/farm-phone-search-empty.png', title: esc(t('files.pusto')), text: esc(t('files.pusto_text'))});
     const rows = FILES.items.slice(0, FILES.shown).map((it, i) => `
       <div class="files-row${FILES.sel.has(it.path) ? ' sel' : ''}" data-i="${i}">
         <input type="checkbox" ${FILES.sel.has(it.path) ? 'checked' : ''} onchange="filesToggle(${i}, ${filesRequest})"
@@ -174,6 +180,14 @@ function filesAll() {
 }
 
 function filesSelSync() {
+    const unavailable = !!(FILES.busy || FILES.error);
+    if ($('filesNewFolder')) $('filesNewFolder').disabled = unavailable;
+    const upload = $('filesUploadInput');
+    if (upload) {
+        upload.disabled = unavailable;
+        upload.parentElement.setAttribute('aria-disabled', String(unavailable));
+        upload.parentElement.tabIndex = unavailable ? -1 : 0;
+    }
     const paths = filesSelectedPaths();
     FILES.sel = new Set(paths);
     document.querySelectorAll('.files-row').forEach(row => {
@@ -183,6 +197,8 @@ function filesSelSync() {
         row.querySelector('input').checked = on;
     });
     const n = FILES.sel.size;
+    if ($('filesAllButton')) setText($('filesAllButton'), n && n === FILES.items.length
+        ? t('files.unselect') : t('files.vybrat_vse'));
     const get = $('filesGet'), del = $('filesDel');
     if (filesDeletePrompt && (filesDeletePrompt.btn !== del || filesDeletePrompt.key !== filesSelectionKey(paths))) filesDeleteDisarm();
     if (!get) return;
@@ -253,7 +269,7 @@ function filesDownload() {
 }
 
 async function filesUpload(files) {
-    if (FILES.busy || FILES.uploading) return;
+    if (FILES.busy || FILES.error || FILES.uploading) return;
     const serial = FILES.serial, path = FILES.path, box = $('files'), request = filesRequest;
     const batch = [...files];
     FILES.uploading = true;
@@ -280,7 +296,7 @@ async function filesUpload(files) {
 }
 
 function filesMkdir() {
-    if (FILES.busy) return;
+    if (FILES.busy || FILES.error) return;
     const serial = FILES.serial, path = FILES.path;
     let prompt;
     promptModal(t('files.novaya_papka'), t('files.imya_papki'), '', t('files.sozdat'), async value => {
@@ -296,6 +312,19 @@ function filesMkdir() {
             && $('mBody').firstElementChild === prompt) filesOpenAgain();
     });
     prompt = $('mBody').firstElementChild;
+    const cancel = $('mCancel');
+    if (!cancel) return;
+    cancel.onclick = () => {
+        if (prompt !== $('mBody').firstElementChild) return;
+        closeModal();
+        if (S.active === serial && FILES.serial === serial) filesOpenAgain();
+    };
+    for (const control of [cancel, $('mInput'), $('mOk')]) {
+        control?.addEventListener('keydown', ev => {
+            if (ev.key !== 'Escape') return;
+            ev.preventDefault(); ev.stopPropagation(); cancel.click();
+        });
+    }
 }
 
 /* promptModal занимает то же окно — возвращаем файлы на то же место. */

@@ -19,7 +19,7 @@ return {ctx,nodes,listeners};
 }
 function element(extra={}) {return {isConnected:true,parentElement:null,closest:()=>null,getBoundingClientRect:()=>({left:10,top:10,right:110,bottom:50,width:100,height:40}),...extra};}
 const tests=[
-['accounts anchor',()=>{const {ctx}=setup();const add=element();ctx.document.querySelector=s=>s==='#btnAccAdd'?add:null;ctx.document.querySelectorAll=s=>s==='#btnAccAdd'?[add]:[]; assert.equal(ctx.coachFind(vm.runInContext('COACH_TOURS.accounts()[0]',ctx)),add);}],
+['accounts anchor',()=>{const {ctx}=setup();const add=element();ctx.document.querySelector=s=>s==='#btnAccAdd'?add:null;ctx.document.querySelectorAll=s=>s==='#btnAccAdd'?[add]:[]; assert.equal(ctx.coachFind(vm.runInContext("COACH_TOURS.accounts().find(step=>step.sel==='#btnAccAdd')",ctx)),add);}],
 ['visible matching instance',()=>{const {ctx}=setup();const hidden=element({closest:s=>s.includes('[hidden]')?{}:null}),visible=element();ctx.document.querySelector=()=>hidden;ctx.document.querySelectorAll=()=>[hidden,visible]; assert.equal(ctx.coachFind({sel:'.matching'}),visible);}],
 ['Escape dismisses both help modes',()=>{const {ctx,nodes,listeners}=setup();let removed=0;nodes.onb={remove:()=>removed++};vm.runInContext('ONB.tour=[{}]; ONB.opener={isConnected:true,focus:()=>{}}',ctx);const event={key:'Escape',target:{tagName:'BUTTON'},preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true}};listeners.keydown[0](event);assert.equal(removed,1);assert.equal(vm.runInContext('ONB.tour',ctx),null);assert.equal(event.prevented,true);assert.equal(event.stopped,true);vm.runInContext("COACH.key='fleet'; COACH.opener={isConnected:true,focus:()=>{}}",ctx);nodes.coach={remove:()=>removed++};const ev={...event,prevented:false,stopped:false};listeners.keydown[1](ev);assert.equal(removed,2);assert.equal(vm.runInContext('COACH.key',ctx),'');assert.equal(ev.prevented,true);assert.equal(ev.stopped,true);}]
 ];
@@ -57,6 +57,25 @@ const {ctx}=setup();let welcome=0;ctx.onbOpen=()=>welcome++;
 assert.equal(ctx.coachStart('accounts',true),false);ctx.coachHelp();
 assert.equal(welcome,0);assert.equal(vm.runInContext('COACH.key',ctx),'');
 }]);
+tests.push(['held repair gets a short tour, punctuation in search is not intercepted',()=>{
+const {ctx,listeners}=setup();
+ctx.S.view='jobs';const button=element();
+ctx.document.querySelectorAll=sel=>sel.includes('jobRepairHold')?[button]:[];
+assert.equal(ctx.coachScreen(true),'held');
+let started=0;
+ctx.coachStart=key=>{assert.equal(key,'held');started++;return true};
+const event={key:'?',target:{closest:()=>({})},preventDefault(){},stopImmediatePropagation(){}};
+listeners.keydown[1](event);assert.equal(started,0);
+listeners.keydown[1]({...event,key:'F1'});assert.equal(started,1);
+}]);
+tests.push(['repair, stage and creation dialogs have their own help',()=>{
+const {ctx,nodes}=setup();
+for(const [selector,route] of [['.repair-sheet .rp-workspace','repair'],['.stage-arrange','boundaries'],['.scenario-create','create']]){
+  nodes.modal={classList:{contains:()=>true},querySelector:s=>s===selector?element():null};
+  assert.equal(ctx.coachScreen(true),route);
+  assert(vm.runInContext('COACH_TOURS.'+route+'().length',ctx)>=2);
+}
+}]);
 tests.push(['unrelated modal never highlights stale run action or opens welcome',()=>{
 const {ctx,nodes}=setup();let welcome=0;ctx.onbOpen=()=>welcome++;
 nodes.modal={classList:{contains:()=>true},contains:()=>false};nodes.rdGo=element();
@@ -82,7 +101,7 @@ const {ctx}=setup();
 const pult=vm.runInContext('COACH_TOURS.pult()',ctx);
 assert.equal(pult[0].sel,'#screen');assert(!pult[0].part,'phone image must not be cropped to list preview height');
 const builder=vm.runInContext('COACH_TOURS.builder()',ctx);
-assert(builder.some(step=>step.sel==='#recSide > summary'),'popup handling must be discoverable through main help');
+assert(builder.some(step=>step.sel==='#btnRecSituations'),'popup handling must be discoverable through main help');
 const search=vm.runInContext('COACH_TOURS.fleet()[1]',ctx);
 assert.equal(search.up,'.find','search includes its icon and control border');
 }]);

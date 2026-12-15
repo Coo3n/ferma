@@ -39,10 +39,50 @@ function pultSync() {
     if (window.syncInteractive) syncInteractive();   // в пульте экран живой сразу
 }
 
+// Keep the app list visible and let each secondary control group expand
+// independently. The editor still owns its original text/keyboard controls.
+function pultSections() {
+    const body = document.querySelector('#pult .pult-body');
+    if (!body) return;
+    if (!body.classList.contains('grouped')) {
+        body.classList.add('grouped');
+        body.append($('pultCmdSect'));
+        for (const section of body.querySelectorAll('.pult-sect')) {
+            if (section.querySelector('#pultAppsSeg')) continue;
+            const heading = section.querySelector('h4');
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'pult-expand';
+            control.setAttribute('aria-expanded', 'false');
+            for (const node of [...heading.childNodes]) {
+                if (node.nodeName !== 'BUTTON') control.append(node);
+            }
+            heading.prepend(control);
+            section.classList.add('pult-fold');
+            control.onclick = () => {
+                const open = control.getAttribute('aria-expanded') !== 'true';
+                const keyboard = section.querySelector('#kbCapture');
+                if (!open && keyboard?.checked) {
+                    keyboard.checked = false;
+                    keyboard.dispatchEvent(new Event('change', {bubbles:true}));
+                }
+                control.setAttribute('aria-expanded', String(open));
+                if (open) section.scrollIntoView({block:'nearest'});
+            };
+        }
+    }
+    if ($('kbCapture')?.checked) {
+        $('kbCapture').closest('.pult-fold')?.querySelector('.pult-expand')?.setAttribute('aria-expanded','true');
+    }
+}
+
 function pultPlace(on) {
     PULT_MOVES.forEach(([id, slot]) => {
         const node = $(id);
         if (!node) return;
+        if (slot === 'text' && $('textInput')) {
+            $('textInput').placeholder = on ? t('pult.text_short') : t('device.tekst_v_pole_na');
+        }
         if (!node._home) node._home = {parent: node.parentNode, next: node.nextSibling};
         if (on) {
             const target = document.querySelector(`.pult-slot[data-slot="${slot}"]`);
@@ -51,6 +91,7 @@ function pultPlace(on) {
             node._home.parent.insertBefore(node, node._home.next);
         }
     });
+    if (on) pultSections();
 }
 
 /* «Записать сценарий»: новый сценарий и сразу запись. Если recNew открыл
@@ -68,6 +109,7 @@ function recBegin(command) {
 
 /* Из конструктора обратно к пульту. Шаги не теряются — остаются черновиком. */
 function pultBack() {
+    if (window.situationActive && (situationActive() || SITUATION.editor)) return situationPending();
     if (REC.on) recPause();
     REC.builder = false;
     pultSync();
@@ -83,12 +125,26 @@ function pultSkelChips(widths) {
 
 function pultRender() {
     const device = S.devices.find(d => d.serial === S.active);
-    $('pult').classList.toggle('loading', !device);
-    if (!device) return;
+    $('pult').classList.toggle('loading', !device && !S.devicesLoaded);
+    $('pult').classList.toggle('missing', !device && !!S.devicesLoaded);
+    if (!device) {
+        if (S.devicesLoaded) {
+            setText($('pultName'), S.devicesError ? t('common.load_error') : t('pult.choose_phone'));
+            $('pultName').title = $('pultName').textContent;
+        }
+        return;
+    }
     setText($('pultName'), device.name);
     $('pultName').title = device.name;
+    const charge = $('pultCharge');
+    charge.hidden = device.battery == null;
+    if (!charge.hidden) {
+        charge.classList.toggle('low', !device.charging && device.battery <= BATTERY_LOW);
+        charge.classList.toggle('charging', !!device.charging);
+        charge.title = device.charging ? t('pult.charging') : t('pult.charge');
+        setText(charge.querySelector('span'), `${device.battery}%`);
+    }
     const bits = [];
-    if (device.battery != null) bits.push(`${device.battery}%${device.charging ? ' ⚡' : ''}`);
     if (device.temperature != null && device.temperature >= 40) bits.push(`${Math.round(device.temperature)}°`);
     if (device.group) bits.push(device.group);
     new Set((device.accounts || []).map(a => PLATFORM_NAMES[a.platform] || a.platform)).forEach(p => bits.push(p));
@@ -105,6 +161,12 @@ function pultRender() {
         : continues ? t('pult.prodolzhit_zapis', {n: continues}) : t('pult.zapisat_stsenariy'));
     $('btnRecBegin').title = REC.edit ? t('pult.prodolzhit_pravku_title', {name: REC.edit.meta.name || REC.edit.key}) : '';
 
+    if (!device.online && PULT.appsFor === device.serial) {
+        PULT.appsFor = '';
+        PULT.appsRequest = (PULT.appsRequest || 0) + 1;
+        ++pultRecentsRequest;
+    }
+    $('pult').classList.toggle('offline', !device.online);
     if (PULT.appsFor !== device.serial && device.online) pultLoadApps(device.serial);
     if (PULT.recFor !== device.serial) pultRecRestore(device.serial);
     pultCommands();
@@ -115,14 +177,21 @@ function pultRender() {
 function pultTagsRender(device) {
     const box = $('pultTags');
     const tags = device.tags || [];
-    const key = device.serial + '|' + tags.join('|');
+    const key = JSON.stringify([device.serial, tags]);
     if (box.dataset.key === key) return;
+    const expanded = box.dataset.serial === device.serial && box.querySelector('details')?.open;
     box.dataset.key = key;
-    box.innerHTML = tags.map(tg => `<span class="tagchip pult-tag"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><span class="pult-tag-name" title="${esc(tg)}">${esc(tg)}</span><button class="pult-tag-x"
+    box.dataset.serial = device.serial;
+    const chips = tags.map(tg => `<span class="tagchip pult-tag"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><span class="pult-tag-name" title="${esc(tg)}">${esc(tg)}</span><button class="pult-tag-x"
             aria-label="${esc(t('pult.snyat_teg', {teg: tg}))}" title="${esc(t('pult.snyat_teg', {teg: tg}))}"
             onclick="pultTagRemove(this.dataset.t)" data-t="${esc(tg)}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span>`).join('')
         + `<button class="sm pult-tag-add" onclick="pultTagAdd()" title="${esc(t('pult.teg_title'))}">
-            <svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>${esc(tags.length ? t('pult.esche_teg') : t('pult.plus_teg'))}</button>`;
+            <svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>${esc(t('pult.plus_teg'))}</button>`;
+    box.innerHTML = tags.length ? `<details class="pult-tag-editor"${expanded ? ' open' : ''}>
+        <summary><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>
+        <span>Теги · ${tags.length}</span><small>${esc(tags.join(', '))}</small>
+        <svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <div>${chips}</div></details>` : chips;
 }
 
 async function pultTagsSave(tags) {
@@ -153,14 +222,24 @@ function pultTagRemove(tag) {
 const PULT_APP_SEARCH_FROM = 12;
 const PULT_BRAND_PKG = /^(com|org)\.(samsung|sec|google|miui|xiaomi|huawei|oppo|coloros|oplus|vivo|realme|oneplus|motorola|sonymobile|lge|qualcomm|mediatek)\b/;
 
-async function pultLoadApps(serial) {
+function pultRefreshApps() {
+    const serial = S.active;
+    if (!serial) return;
+    if (!$('pultRecents').hidden) return pultRecents();
+    delete PULT.apps[serial];
+    if (PULT.labelsFor) delete PULT.labelsFor[serial];
+    return pultLoadApps(serial, PULT.tab);
+}
+
+async function pultLoadApps(serial, tab = 'own') {
     const request = PULT.appsRequest = (PULT.appsRequest || 0) + 1;
     PULT.appsFor = serial;
-    pultAppsTab('own');
+    pultAppsTab(tab);
     const box = $('pultApps');
     const ownsLoad = () => request === PULT.appsRequest && PULT.appsFor === serial;
     const current = () => ownsLoad() && S.active === serial && $('pultApps') === box;
     if (!PULT.apps[serial] || !(PULT.own || {})[serial]) {
+        document.querySelectorAll('#pultAppsSeg [data-n]').forEach(n => setText(n, '…'));
         box.innerHTML = `<div class="pult-app-skel" aria-label="${esc(t('pult.zagruzhayu'))}">${
             pultSkelChips([64, 96, 80, 72, 104, 60, 88])}</div>`;
         try {
@@ -172,8 +251,12 @@ async function pultLoadApps(serial) {
         } catch (e) {
             if (!ownsLoad()) return;
             const showError = current();
-            PULT.appsFor = '';
-            if (showError) box.innerHTML = `<span class="dim">${esc(t('pult.ne_zagruzilis', {error: e.message}))}</span>`;
+            if (!showError) PULT.appsFor = '';
+            else {
+                document.querySelectorAll('#pultAppsSeg [data-n]').forEach(n => setText(n, '—'));
+                box.innerHTML = `<div class="pult-failed" role="status"><span>${esc(t('pult.ne_zagruzilis', {error: e.message}))}</span>
+                    <button class="sm" onclick="pultRefreshApps()">${esc(t('common.retry'))}</button></div>`;
+            }
             return;
         }
     }
@@ -208,7 +291,7 @@ async function pultAppLabels(serial) {
         PULT.labelsFor[serial] = false;   // не вышло — в следующий раз попробуем снова
         return;
     }
-    if (S.active === serial) pultAppsRender(serial);
+    if (S.active === serial && PULT.appsFor === serial && PULT.apps[serial]) pultAppsRender(serial);
 }
 
 function pultAppName(serial, pkg) {
@@ -220,12 +303,6 @@ function pultAppsRender(serial) {
     const box = $('pultApps');
     const all = PULT.apps[serial] || [];
     const own = (PULT.own || {})[serial];
-    if (!all.length && own) {
-        setText(document.querySelector('#pultAppsSeg [data-n="own"]'), '0');
-        setText(document.querySelector('#pultAppsSeg [data-n="sys"]'), '0');
-        box.innerHTML = `<span class="dim">${t('pult.svoih_prilozheniy_net')}</span>`;
-        return;
-    }
     const rows = all.map(pkg => ({pkg, name: pultAppName(serial, pkg)}));
     /* Одинаковые названия различаем хвостом пакета: «Заметки · samsung.notes». */
     const count = {};
@@ -268,9 +345,18 @@ function pultAppsRender(serial) {
     const chip = r => `<button class="chip" data-live data-pkg="${esc(r.pkg)}" title="${esc(r.pkg)}">${pultAvatar(r.name, r.pkg)}${esc(r.name)}${
         r.dup ? ` <small class="dim">${esc(appTail(r.pkg))}</small>` : ''}</button>`;
     let html = shown.map(chip).join('');
-    if (!shown.length && (own || all.length)) html = `<span class="dim">${t('pult.nichego_ne_nashlos')}</span>`;
+    if (!shown.length && (own || all.length)) {
+        const label = needle ? t('pult.nichego_ne_nashlos') : PULT.tab === 'sys'
+            ? t('pult.empty_system') : t('pult.svoih_prilozheniy_net');
+        html = `<span role="status" class="pult-hint">${esc(label)}</span>`;
+    }
     const list = box.querySelector('.pult-app-list');
+    const activePackage = list.querySelector?.('button:focus')?.dataset.pkg;
     list.innerHTML = html;
+    if (activePackage) {
+        const match = [...list.querySelectorAll('button')].find(btn => btn.dataset.pkg === activePackage);
+        if (match) match.focus({preventScroll:true});
+    }
     list.onclick = ev => {
         const btn = ev.target.closest('button');
         if (!btn) return;
@@ -295,6 +381,18 @@ function pultAvatar(name, pkg) {
 
 /* «Свои» / «Системные» / «Открытые» — один раздел. Открытые — то, что
    висит в недавних, их можно закрыть. */
+function pultAppsTabKey(event) {
+    const tabs = Array.from(event.currentTarget.querySelectorAll('button'));
+    const i = tabs.indexOf(event.target);
+    if (i < 0) return;
+    const next = ({ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1})[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    tabs[next].focus();
+    pultAppsTab(tabs[next].dataset.k);
+}
+
 function pultAppsTab(kind) {
     const open = kind === 'open';
     if (!open) {
@@ -302,8 +400,10 @@ function pultAppsTab(kind) {
         PULT.query = '';
         if (S.active && PULT.apps[S.active]) pultAppsRender(S.active);
     }
-    document.querySelectorAll('#pultAppsSeg button').forEach(b =>
-        b.setAttribute('aria-selected', String(b.dataset.k === kind)));
+    document.querySelectorAll('#pultAppsSeg button').forEach(b => {
+        b.setAttribute('aria-selected', String(b.dataset.k === kind));
+        b.tabIndex = b.dataset.k === kind ? 0 : -1;
+    });
     $('pultApps').hidden = open;
     $('pultRecents').hidden = !open;
     if (open) pultRecents();
@@ -317,12 +417,14 @@ async function pultRecents() {
     if (!serial || !box) return;
     const request = ++pultRecentsRequest;
     const current = () => request === pultRecentsRequest && S.active === serial && $('pultRecents') === box;
-    if (!box.querySelector('.chip')) box.innerHTML = pultSkelChips([88, 64, 104]);
+    box.innerHTML = pultSkelChips([88, 64, 104]);
+    box.onclick = null;
     let pkgs;
     try {
         pkgs = await api(`/api/devices/${serial}/recents`);
     } catch (e) {
-        if (current()) box.innerHTML = `<span class="pult-hint">${t('pult.ne_prochitat')}</span>`;
+        if (current()) box.innerHTML = `<div class="pult-failed" role="status"><span>${t('pult.ne_prochitat')}</span>
+            <button type="button" class="sm" onclick="pultRecents()">${esc(t('common.retry'))}</button></div>`;
         return;
     }
     if (!current()) return;
@@ -370,7 +472,14 @@ function pultPendingCommand() {
 }
 
 function pultCommands() {
-    if (!S.scenariosLoaded) return;   // заготовки из разметки стоят, пока список не пришёл
+    if (!S.scenariosLoaded) {
+        if (S.scenariosError && PULT.cmdSig !== 'error') {
+            PULT.cmdSig = 'error';
+            $('pultCmds').innerHTML = `<div class="pult-failed" role="status"><span>${esc(t('common.load_error'))}</span>
+                <button class="sm" onclick="loadScenarios()">${esc(t('common.retry'))}</button></div>`;
+        }
+        return;
+    }
     const cmds = (S.scenarios || []).filter(s => s.command);
     const pending = pultPendingCommand();
     const sig = JSON.stringify([cmds.map(s => [s.key, s.name, s.description]), S.active,
@@ -383,6 +492,17 @@ function pultCommands() {
     else if (!cmds.length) box.innerHTML = `<span class="pult-hint">${t('cmd.pusto')}</span>`;
     else box.innerHTML = cmds.map(s => `<button class="chip cmd" ${PULT.cmdBusy ? 'disabled' : 'data-live'} data-cmd="${esc(s.key)}"
         title="${esc(s.description || '')}"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg>${esc(s.name)}</button>`).join('');
+    if (!pending && cmds.length > 8) {
+        box.insertAdjacentHTML('afterbegin', '<input class="pult-command-search" type="search" aria-label="Поиск по командам" placeholder="Найти команду"><span class="pult-hint" role="status" hidden>Команды не найдены</span>');
+        const query = box.querySelector('input');
+        const hint = box.querySelector('[role="status"]');
+        const buttons = [...box.querySelectorAll('[data-cmd]')];
+        query.oninput = () => {
+            const needle = query.value.trim().toLowerCase();
+            for (const item of buttons) item.hidden = !item.textContent.toLowerCase().includes(needle);
+            hint.hidden = buttons.some(item => !item.hidden);
+        };
+    }
     box.onclick = ev => {
         const button = ev.target.closest('button');
         if (!button) return;
@@ -506,7 +626,23 @@ async function pultRecord() {
         try {
             const res = await post(`/api/devices/${recording}/record/stop`);
             pultDownload(res.url);
-            toast(t('pult.video_sohraneno'), 'ok');
+            const recent=typeof res.url==='string' && /^\/api\/recordings\/[\p{L}\p{N}_.-]+\.mp4$/u.test(res.url)
+                ? {serial:recording,url:res.url} : null;
+            if(recent && current()) PULT.latestVideo=recent;
+            toast(t('pult.video_sohraneno'), 'ok', recent && current() ? {
+                label:t('capture.from_farm'),
+                onClick:()=>{
+                    if(PULT.latestVideo!==recent || S.active!==recording || S.view!=='device'
+                        || $('modal').classList.contains('on') || !captureAvailable())
+                        return toast(t('capture.closed'));
+                    if(!REC.builder){
+                        if(REC.edit||REC.steps.length){REC.builder=true;pultSync();}
+                        else recNew(false);
+                    }
+                    if(REC.builder && S.active===recording && !$('modal').classList.contains('on'))
+                        captureOpen(recent);
+                },
+            } : undefined);
             if (current()) pultRecReset();
         } catch (e) {
             toast(e.message, 'bad');
@@ -566,6 +702,7 @@ async function pultRecRestore(serial) {
 
 function pultRecTick() {
     const s = Math.floor((Date.now() - PULT.recStart) / 1000);
+    $('btnPultRec').setAttribute?.('aria-label',t('pult.ostanovit_video',{time:''}).trim());
     setText($('btnPultRec').querySelector('span'),
         t('pult.ostanovit_video', {time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}));
     /* Android сам обрывает запись через 3 минуты — забираем, что успело. */
@@ -579,6 +716,7 @@ function pultRecReset() {
     const btn = $('btnPultRec');
     btn.disabled = false;
     btn.classList.remove('on');
+    btn.setAttribute?.('aria-label',t('pult.video_ekrana'));
     setText(btn.querySelector('span'), '');   // в доке — значок; подпись только пока пишем
 }
 
@@ -612,7 +750,9 @@ function pultMoreFit() {
     const anchor = more.getBoundingClientRect(), work = $('work').getBoundingClientRect();
     const gap = 8;
     const above = anchor.top - Math.max(0, work.top) - gap * 2;
-    const below = Math.min(innerHeight, work.bottom) - anchor.bottom - gap * 2;
+    const foot = document.querySelector('#pult .pult-foot')?.getBoundingClientRect();
+    const limit = foot && foot.left < anchor.right && foot.top > anchor.bottom ? foot.top : work.bottom;
+    const below = Math.min(innerHeight, work.bottom, limit) - anchor.bottom - gap * 2;
     const up = above >= below;
     menu.style.top = up ? 'auto' : 'calc(100% + var(--s2))';
     menu.style.bottom = up ? 'calc(100% + var(--s2))' : 'auto';

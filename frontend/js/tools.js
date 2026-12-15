@@ -14,8 +14,10 @@ function toolsRegister(tool) {
 }
 
 function toolsTilesHtml(list) {
-    return list.map(tool => `<button onclick="toolsRun('${esc(tool.id)}')">
-        <svg class="ic" aria-hidden="true"><use href="#i-${esc(tool.icon)}"/></svg>
+    const ordered = [...list.filter(t => t.id === 'agent'), ...list.filter(t => t.id !== 'agent')];
+    return ordered.map(tool => `<button data-tool="${esc(tool.id)}" onclick="toolsRun('${esc(tool.id)}')">
+        ${tool.id === 'agent' ? '<img src="assets/illustrations/popup-guide.png" alt="" width="68" height="68">'
+            : `<svg class="ic" aria-hidden="true"><use href="#i-${esc(tool.icon)}"/></svg>`}
         <b>${esc(tool.title)}</b><span>${esc(tool.sub)}</span></button>`).join('');
 }
 
@@ -25,7 +27,7 @@ function toolsBackButton() {
 
 function toolsOpen() {
     $('mTitle').textContent = t('tools.zagolovok');
-    $('mBody').innerHTML = `<div class="bulk-grid">${toolsTilesHtml(TOOLS)}</div>`;
+    $('mBody').innerHTML = `<div class="bulk-grid tool-choices">${toolsTilesHtml(TOOLS)}</div>`;
     $('mActs').innerHTML = `<span class="sp"></span><button onclick="closeModal()">${esc(t('tools.zakryt'))}</button>`;
     modalSheet('wide');
     openModal();

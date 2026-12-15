@@ -1,0 +1,126 @@
+#modal .sheet.capture-sheet { width:min(680px,96vw); }
+.capture,.cap-side { display:flex; flex-direction:column; gap:var(--s3); min-width:0; }
+.capture > .seg { align-self:start; max-width:100%; }
+.capture .seg button { height:auto; min-height:36px; white-space:normal; }
+.capture p { color:var(--text2); line-height:1.45; margin:0 0 var(--s3); }
+.capture small { color:var(--dim); font-size:var(--fs-2); line-height:1.45; display:block; }
+.cap-grid { display:grid; grid-template-columns: minmax(0, .86fr) minmax(0,1.14fr); gap:var(--s4); }
+.cap-row,#capRef,#capMarks > div { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); }
+#capTimeline { margin-top:var(--s3); }
+.cap-stage { display:grid; place-items:center; background:var(--panel2); border-radius:12px; min-height:160px; }
+.cap-frame { position:relative; max-width:100%; }
+.cap-frame > img,.cap-frame video { display:block; max-width:100%; width:auto; height:auto; max-height:min(48dvh,420px); border-radius:8px; }
+#capPlayer { cursor:crosshair; touch-action:none; }
+#capBox,#capPoint { position:absolute; pointer-events:none; outline:2px solid var(--accent); background:var(--accent-dim); border-radius:6px; box-shadow:0 0 0 1px var(--accent-ink) inset; }
+#capPoint { width:20px; height:20px; border-radius:50%; transform:translate(-50%,-50%); }
+#capRef img { max-width:55%; max-height:56px; border-radius:4px; }
+.cap-list { overflow:auto; max-height:min(29dvh,240px); }
+.capture #capQuery,.capture #capSeek { width:100%; margin:0; min-width:0; }
+.capture .cap-list button { width:100%; text-align:left; height:auto; min-height:40px; white-space:normal; overflow-wrap:anywhere; background:transparent; border:1px solid transparent; justify-content:space-between; padding:var(--s2); }
+.capture .cap-list button:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+.capture .cap-list button[aria-pressed=true] { background:var(--accent-dim); border-color:var(--accent-line); color:var(--accent-hi); }
+#capMarks > div button:first-child { flex:1; }
+#capMarks > div button:last-child { width:40px; justify-content:center; }
+#capRefresh { align-self:start; margin-top:auto; }
+#capError { color:var(--bad); }
+#capError:empty,#recRun:has(#runFrom option:only-child:not([value=""])) :is(.run-from,.run-single) { display:none; }
+@media(max-width:580px) {
+    .capture .seg button { padding:var(--s2); font-size:var(--fs-2); }
+    .cap-grid { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+    .cap-stage { min-height:0; }
+    .cap-frame > img,.cap-frame video { max-height:27dvh; }
+    .cap-list { max-height:22dvh; }
+    #modal .capture-sheet #mActs { gap:var(--s1); }
+    #modal .capture-sheet #mActs button { height:auto; min-height:40px; padding-inline:var(--s2); white-space:normal; }
+}
+
+@media(max-width:580px) {
+    #capPhoto .cap-stage { display:none; }
+    #capPhoto .cap-stage.expanded { display:grid; }
+    #capPhoto .cap-frame > img { max-height:34dvh; }
+    #capPhoto .cap-row { gap:var(--s1); }
+    #capPhoto .cap-row button { padding-inline:var(--s1); }
+    #capPhoto .cap-side { gap:var(--s2); }
+    #capRef img { max-height:36px; }
+}
+
+#capTimeline { margin-top:0; align-items:start; }
+#capFiles { padding:var(--s3) 0; }
+.cap-import {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
+    padding:var(--s4); gap:var(--s4); margin-bottom:var(--s3);
+    background:var(--panel2); border-radius:var(--r3);
+}
+.cap-import svg { flex:none; width:clamp(108px,25vw,164px); max-width:100%; height:auto; }
+.cap-import div { flex:1 1 232px; min-width:0; }
+.cap-import strong { font-size:var(--fs-5); }
+.capture .cap-import p { line-height:1.45; color:var(--text2); margin:var(--s1) 0 0; }
+#capFiles .cap-row { justify-content:center; }
+@media (min-width:581px) {
+    #capFiles #capDemo { width:auto; flex:0 1 270px; }
+}
+.cap-help[open] > small { display:block; line-height:1.55; margin:var(--s2) 0; }
+#capMarks label:has(input:checked) { color:var(--accent-hi); }
+@media (max-width:520px) { .cap-import { text-align:center; gap:var(--s2); } }
+#capFiles .cap-row > * { min-height:40px; min-width:0; max-width:100%; }
+#capTimeline .cap-film { display:grid; gap:var(--s2); min-width:0; }
+#capTimeline .cap-film .cap-row { justify-content:space-between; }
+#capTimeline .cap-film .cap-stage { min-height:0; }
+#capTimeline .cap-film video { max-height:min(42dvh,370px); }
+#capTimeline .cap-side, #capAI { overflow-wrap:anywhere; }
+#capProgress { font-size:var(--fs-3); line-height:1.45; }
+#capProgress:empty, #capMarks:empty { display:none; }
+#capAI { display:grid; gap:var(--s2); padding:var(--s3); border-radius:var(--r2); background:var(--panel2); }
+#capAI button { min-height:40px; height:auto; white-space:normal; }
+#capAI summary,.cap-help summary { color:var(--text2); cursor:pointer; padding-block:var(--s2); font-size:var(--fs-2); }
+#capAI summary:hover,.cap-help summary:hover { color:var(--text); }
+#capPartial { display:flex; gap:var(--s2); color:var(--warn); font-size:var(--fs-2); }
+#capFrames { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s1); }
+#capFrames img { width:100%; border-radius:var(--r1); }
+#capMarks { max-height:min(38dvh,315px); }
+#capMarks > div { gap:var(--s1); border-bottom:1px solid var(--line); }
+#capMarks > div button:first-child { flex:1 1 0; min-width:0; }
+#capMarks > div button:nth-child(2) { width:40px; justify-content:center; color:var(--dim); }
+#capMarks > div label { flex-basis:100%; padding:var(--s2); color:var(--warn); }
+#capMarks > div button small { margin-top:var(--s1); }
+#capVideo:has(#capAI:not([hidden])) #capMarks { max-height:16dvh; }
+.capture-stage-menu { display:grid; gap:var(--s1); }
+.capture-stage-menu button { justify-content:flex-start; min-height:42px; }
+.capture-stage-menu p { line-height:1.5; font-size:var(--fs-2); color:var(--text2); }
+.capture-stage-menu p:empty { display:none; }
+@media (max-width:580px) {
+    #capTimeline .cap-film video { max-height:22dvh; }
+    #capTimeline .cap-film { gap:var(--s1); }
+    #capTimeline .cap-side { gap:var(--s2); }
+    #capTimeline .cap-film .cap-row { gap:var(--s1); }
+    #capTimeline .cap-film .cap-row button { min-height:36px; }
+    #capAI { padding:var(--s2); gap:var(--s1); }
+    #capMarks { max-height:25dvh; }
+    #capFiles .cap-row > * { width:100%; }
+    #modal .capture-sheet #mActs #capApply { flex:1; min-width:0; }
+    #modal .capture-sheet #mActs .sp { display:none; }
+}
+
+#capSource { width:100%; min-width:0; max-width:100%; font-size:var(--fs-2); text-overflow:ellipsis; }
+#capAI { grid-template-columns:minmax(0,1fr); }
+#capMarks > div { border:1px solid transparent; border-bottom-color:var(--line); border-radius:var(--r1); }
+@media(hover:hover) {
+    #capMarks > div:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+    #capMarks > div > button:hover { background:transparent; border-color:transparent; }
+    #capMarks > div > button:nth-child(2):hover { color:var(--bad); }
+}
+
+#capScreen { cursor:crosshair; }
+#capMatches canvas { width:56px; height:40px; flex:none; background:var(--well); border-radius:var(--r2); }
+#capMatches button { gap:var(--s2); }
+#capMatches button span { min-width:0; flex:1; }
+#capMatches button[aria-pressed=true] small { color:var(--text2); }
+#capMatches button[aria-pressed=true] { box-shadow:inset 3px 0 var(--accent); }
+#capPhoto > p { margin-bottom:var(--s2); }
+#capExpand { display:none; }
+@media(max-width:580px) {
+    #capExpand:not([hidden]) { display:flex; color:var(--accent-hi); margin-bottom:var(--s2); }
+    #capPreview.expanded { margin-bottom:var(--s2); }
+    #capMatches button { min-height:54px; }
+    #capMatches canvas { width:44px; height:36px; }
+}

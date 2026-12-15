@@ -150,3 +150,45 @@ for (const wrap of [true, false]) {
 """
     res = subprocess.run([node, "-e", script, str(JS.parent)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
+
+
+def test_addstep_plain_text_and_media_shortcuts():
+    script = r"""
+const assert=require('node:assert/strict'), vm=require('vm'), fs=require('fs');
+const nodes={mTitle:{},mBody:{},mActs:{},addTextValue:{},addTextApply:{}}, added=[], warnings=[];
+const ctx={REC:{steps:[],sel:new Set(),insertAfter:4},S:{active:'one',scenarios:[]},window:{},
+    captureAvailable:()=>true, stageTemplates:()=>{}, esc:String, t:s=>s, recIcon:()=>'',
+    $:id=>nodes[id], modalSheet(){}, openModal(){}, toast:m=>warnings.push(m),
+    recLibAdd:p=>added.push(...p.steps)};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const build=sel=>ctx.addStepBuildCards(ctx.addStepPlan({sel,depthMax:3,phone:!!ctx.S.active}),[
+    {key:'launch_app',group:'apps',title:'Открыть приложение'},
+    {key:'sleep',group:'wait',title:'Пауза'}
+]);
+const cards=build(0);
+const names=list=>Array.from(list,c=>c.preset);
+assert.deepEqual(names(ctx.addStepFrequent(cards)),['launch_app','capture','plain_text','sleep','material','capture_video']);
+assert.deepEqual(names(ctx.addStepActionLists(cards).find(l=>l.key==='media').list),['capture_video','material']);
+assert.equal(ctx.addStepSearch('ввести текст',cards)[0].preset,'plain_text');
+assert(!build(2).some(c=>c.tab==='action'));
+ctx.S.active='';
+assert(!names(build(0)).includes('capture'));
+assert(names(build(0)).includes('capture_video'));
+ctx.addStepTextOpen();
+const input=nodes.addTextValue, apply=nodes.addTextApply;
+input.value='  \n'; input.oninput(); apply.onclick();
+assert(apply.disabled); assert.equal(added.length,0);
+input.value='Строка 1\n<строка 2> '; input.oninput();
+assert(!apply.disabled);
+ctx.REC.insertAfter=8;
+apply.onclick();
+assert.equal(added.length,0); assert.equal(warnings.length,1);
+ctx.addStepTextOpen();
+apply.onclick();
+assert.equal(added.length,1);
+assert.equal(added[0].kind,'type'); assert.equal(added[0].args.value,input.value);
+assert.equal(added[0].args.clear,false);
+"""
+    result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

@@ -67,7 +67,7 @@ function stHistNote() {
     const sig = stSig(now);
     if (sig === stHist.lastSig) return;
     const time = Date.now();
-    const structure = snap => JSON.stringify(snap.steps.map(s => [s.id, s.parent ?? null]));
+    const structure = snap => JSON.stringify(snap.steps.map(s => [s.id, s.parent ?? null, s.stage?.id, s.stage?.title]));
     if (time - stHist.at > ST_HIST_MERGE_MS || structure(now) !== structure(stHist.last)) {
         stHist.undo.push(stHist.last);
         if (stHist.undo.length > ST_HIST_MAX) stHist.undo.shift();
@@ -159,10 +159,10 @@ document.addEventListener('keydown', ev => {
 });
 
 document.addEventListener('keydown', ev => {
-    if (ev.key !== 'Escape' || S.view !== 'device' || !REC.sel.size) return;
+    if (ev.defaultPrevented || ev.key !== 'Escape' || S.view !== 'device' || !REC.sel.size) return;
     if (document.querySelector('#modal.on')) return;   // Esc закрывает модалку, не выбор
-    REC.sel.clear();
-    recRender();
+    ev.preventDefault();
+    recSelClear();
 });
 
 /* Клик мимо выделенных шагов снимает выделение: по экрану телефона, по
@@ -172,7 +172,7 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('pointerdown', ev => {
     if (S.view !== 'device' || !REC.sel.size || ev.button !== 0) return;
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.target.closest('#recSteps, #recScheme, .selbar, .selbar-pop, .rs-menu, #modal, #tip, #toast')) return;
+    if (ev.target.closest('#recSteps, #stepFinder, #recScheme, .selbar, .selbar-pop, .rs-menu, #modal, #tip, #toast')) return;
     recSelClear();
 });
 
@@ -184,7 +184,6 @@ document.addEventListener('pointerdown', ev => {
     document.querySelectorAll('details.recmore[open], details.selbar-menu[open], details.dl-menu[open], details.held-more[open]').forEach(menu => {
         if (!menu.contains(ev.target)) menu.open = false;
     });
-    if (REC.menuFor != null && !ev.target.closest('.rs-menu, .rs-more-btn')) recRowMenuClose();
 }, true);
 
 /* Меню «⋯» карточки решения — поверх всего (fixed), а не внутри списка с
@@ -236,7 +235,7 @@ function recStepsCopy() {
         const head = ids.has(step.id) && typeof blockRepeatHead === 'function' && blockRepeatHead(step);
         if (head) ids.add(head.id);
     });
-    REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) blockInside(s).forEach(c => ids.add(c.id)); });
+    REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) (s.args?.pair_id ? blockPairGroup(s) : blockInside(s)).forEach(c => ids.add(c.id)); });
     const chosen = REC.steps.filter(s => ids.has(s.id));
     if (!chosen.length || chosen.some(s => !Number.isSafeInteger(s.id) || typeof s.kind !== 'string')) return;
     if (stClipboardHasOrphanBreak(chosen)) {
@@ -281,6 +280,12 @@ function recStepsPaste() {
         const chain = blockChain(branch);
         if (chain.length) { const outer = recFind(chain.at(-1)); insert = REC.steps.indexOf(blockInside(outer).at(-1) || outer) + 1; }
     }
+    if (REC.steps[insert]?.args?.otherwise) insert += blockOf(REC.steps[insert]).length;
+    const stages = new Map();
+    for (const c of copies) if (c.stage) {
+        if (!stages.has(c.stage.id)) stages.set(c.stage.id,recStepUid());
+        c.stage = {...c.stage,id:stages.get(c.stage.id)};
+    }
     REC.params = params;
     REC.steps.splice(insert, 0, ...copies);
     REC.sel = new Set(copies.map(s => s.id));
@@ -293,6 +298,7 @@ function recStepsPaste() {
 
 const stOrigSave = window.recSave;
 window.recSave = function () {
+    if ($('recValidation')) $('recValidation').hidden = true;
     stHistNote();
     return stOrigSave.apply(this, arguments);
 };
@@ -354,9 +360,10 @@ for (const name of ['recSubmit', 'recModeOff', 'recTeachSubmit']) {
    конструкторе оставался прежний сценарий. Черновик правки лежит под ключом
    сценария и не теряется. */
 function recNew(command) {
-    if (REC.situationSession || REC.situationRuleEdit) return toast(t('situations.finish_current'), 'bad');
+    if (REC.situationSession || REC.situationRuleEdit) return situationPending();
+    if (typeof storyRelease === 'function') storyRelease();
     if (command !== undefined) REC.command = !!command;
-    if (!S.active || !(S.devices.find(d => d.serial === S.active) || {}).online) {
+    if (!S.active || !S.devices.some(d => d.serial === S.active && d.online && !d.busy_job && d.enabled !== false && !S.hidden.has(d.serial))) {
         return pickPhone('На каком телефоне записывать?', serial => {
             openDevice(serial);
             recNew(command);
@@ -459,6 +466,12 @@ function stCopyOf(step) {
 function recDup(id) {
     const index = REC.steps.findIndex(step => step.id === id);
     if (index < 0) return;
+    if (blockIsHead(REC.steps[index])) {
+        const old = REC.sel;
+        REC.sel = new Set([id]);
+        try { recSelDup(); } finally { REC.sel = old; recRender(); }
+        return;
+    }
     const copy = stCopyOf(REC.steps[index]);
     REC.steps.splice(index + 1, 0, copy);
     REC.open = copy.id;
@@ -498,42 +511,51 @@ function recSelAll() {
     recRender();
 }
 
-/* Панель над выделенными шагами — один ряд: главное (обернуть в блок,
-   дублировать, удалить) на виду, редкое (необязательные, повторы, паузы,
-   выбрать все) — под «Ещё». Три ряда кнопок с десятком разных слов читались
-   как приборная панель. */
+// Keep the selection visible while scrolling, without covering the next steps.
 function recSelBar() {
-    const paste = stClipboard ? '<button class="sm" onclick="recStepsPaste()" title="Буфер шагов этой вкладки · Ctrl/⌘+V">Вставить шаги</button>' : '';
-    if (!REC.sel.size) return paste ? `<div class="selbar" role="toolbar" aria-label="Буфер шагов">${paste}</div>` : '';
+    if (!REC.sel.size) return stClipboard ? `<div class="selbar" role="toolbar" aria-label="Буфер шагов">
+        <button class="sm" onclick="recStepsPaste()" title="Буфер шагов этой вкладки · Ctrl/⌘+V">Вставить шаги</button></div>` : '';
+    return `<div class="selbar step-selection" role="toolbar" aria-label="${esc(t('rec.sel_aria'))}">
+        <span class="selbar-n"><b>${REC.sel.size}</b> выбрано</span>
+        ${typeof stageGroup === 'function' && !REC.teach && !REC.situationSession && !REC.situationRuleEdit
+            ? `<button class="sm" onclick="stageGroup()" aria-haspopup="dialog">${recIcon('layers')} ${esc(t('stage.collect'))}</button>`
+            : `<button class="sm ghost step-copy" onclick="recStepsCopy()">${recIcon('copy')} Копировать</button>`}
+        <button class="sm" onclick="recSelActions()" aria-haspopup="dialog">${esc(t('rec.sel_esche'))} ${recIcon('right')}</button>
+        <button class="sm ghost" onclick="recSelClear()" title="${esc(t('rec.sel_snyat_podskazka'))}" aria-label="${esc(t('rec.sel_snyat_podskazka'))}">${recIcon('x')}</button>
+    </div>`;
+}
+
+function recSelActions() {
+    const chosen = stSelected();
+    if (!chosen.length) return;
+    const flex = chosen.filter(step => ST_FLEX.has(step.kind));
+    const optional = flex.length && flex.every(step => step.optional);
     const retries = [0, 1, 2, 3, 5].map(n =>
         `<option value="${n}">${n ? t('rec.sel_povtorov', {n}) : t('rec.sel_bez_povtorov')}</option>`).join('');
-    return `<div class="selbar" role="toolbar" aria-label="${esc(t('rec.sel_aria'))}">
-    <span class="selbar-n"><b>${REC.sel.size}</b> выбрано</span>
-    <details class="selbar-menu">
-      <summary class="sm">${recIcon('layers')} ${esc(t('rec.sel_obernut'))}</summary>
-      <div class="selbar-pop">
+    $('mTitle').textContent = 'Действия · ' + recStepsCount(chosen.length);
+    $('mActs').replaceChildren();
+    $('mBody').innerHTML = `<div class="selection-sheet">
+        <div class="selection-grid">
+        <button onclick="recSelDup()">${recIcon('copy')} ${esc(t('rec.sel_dublirovat'))}</button>
+        <button onclick="recStepsCopy()">${recIcon('clipboard')} Копировать</button>
+        ${stClipboard && !REC.teach ? `<button onclick="recStepsPaste()">${recIcon('plus')} Вставить шаги</button>` : ''}
+        ${REC.steps.length > chosen.length ? `<button onclick="recSelAll()">${recIcon('check-square')} ${esc(t('rec.sel_vse'))}</button>` : ''}
+        </div>
+        <details><summary>${recIcon('branch')} ${esc(t('rec.sel_obernut'))}</summary>
+          <div class="selection-grid">
         <button class="sm ghost" onclick="recSelBlock('loop')" title="${esc(t('rec.blok_povtor_podskazka'))}">${recIcon('repeat')} ${esc(t('rec.blok_povtor'))}</button>
         <button class="sm ghost" onclick="recSelBlock('chance')" title="${esc(t('rec.blok_shans_podskazka'))}">${recIcon('dices')} ${esc(t('rec.blok_shans'))}</button>
         <button class="sm ghost" onclick="recSelBlock('until')" title="${esc(t('rec.blok_poka_podskazka'))}">${recIcon('search')} ${esc(t('rec.blok_poka'))}</button>
         <button class="sm ghost" onclick="recSelBlock('if_seen')" title="${esc(t('rec.blok_esli_podskazka'))}">${recIcon('eye')} ${esc(t('rec.blok_esli'))}</button>
-      </div>
-    </details>
-    <button class="sm" onclick="recStepsCopy()" title="Буфер шагов этой вкладки · Ctrl/⌘+C">${recIcon('copy')} Копировать</button>${paste}
-    <button class="sm danger" onclick="recSelDelete()">${recIcon('trash')} ${esc(t('rec.sel_udalit'))}</button>
-    <details class="selbar-menu">
-      <summary class="sm">${recIcon('sliders')} ${esc(t('rec.sel_esche'))}</summary>
-      <div class="selbar-pop selbar-options">
-        <div class="selbar-group">
-        <span class="selbar-group-title">Правка выбранных шагов</span>
-        <button class="sm ghost" onclick="recSelDup()">${recIcon('copy')} ${esc(t('rec.sel_dublirovat'))}</button>
-        <button class="sm ghost" onclick="recSelAll()">${recIcon('check-square')} ${esc(t('rec.sel_vse'))}</button>
-        </div>
-        <div class="selbar-group">
-        <span class="selbar-group-title">При ошибке</span>
-        <button class="sm ghost" onclick="recSelOptional()" title="${esc(t('rec.sel_neobyaz_podskazka'))}">${recIcon('shield')} ${esc(t('rec.sel_neobyaz'))}</button>
+          </div>
+        </details>
+        <details><summary>${recIcon('timer')} ${flex.length ? 'Паузы и обработка ошибок' : 'Пауза после шагов'}</summary>
+          <div class="selbar-options">
+        <div class="selbar-group" ${flex.length ? '' : 'hidden'}>
+        <button class="sm ghost" onclick="recSelOptional()" title="${optional ? 'При ошибке остановить сценарий' : esc(t('rec.sel_neobyaz_podskazka'))}">${recIcon('shield')} ${optional ? 'Сделать обязательными' : esc(t('rec.sel_neobyaz'))}</button>
         <label class="selbar-field"><span>${recIcon('repeat')} ${esc(t('rec.sel_povtory'))}</span>
         <select class="sm" onchange="recSelRetries(this.value)" aria-label="${esc(t('rec.sel_povtory_aria'))}">
-          <option value="">${esc(t('rec.sel_povtory'))}</option>${retries}</select>
+          <option value="">Оставить как есть</option>${retries}</select>
         </label></div>
         <div class="selbar-group">
         <label for="selPause" class="selbar-group-title">${recIcon('timer')} ${esc(t('rec.sel_pauza'))}</label>
@@ -541,11 +563,24 @@ function recSelBar() {
           <input type="number" id="selPause" min="0.1" step="0.1" value="1" aria-label="${esc(t('rec.sel_pauza_sek'))}"> ${esc(t('rec.sel_sek'))}
           <button class="sm" onclick="recSelPause()">${recIcon('plus')} ${esc(t('rec.sel_vstavit'))}</button></div>
         </div>
-      </div>
-    </details>
-    <span class="sp"></span>
-    <button class="sm ghost" onclick="recSelClear()" title="${esc(t('rec.sel_snyat_podskazka'))}" aria-label="${esc(t('rec.sel_snyat_podskazka'))}">✕</button>
-  </div>`;
+          </div>
+        </details>
+        <button class="sm ghost danger" onclick="recSelDelete()">${recIcon('trash')} ${esc(t('rec.sel_udalit'))} выбранные шаги</button>
+    </div>`;
+    const content = $('mBody').firstElementChild;
+    const proceed = ev => {
+        if (!ev.target.closest('button,select')) return;
+        const now = stSelected();
+        if (now.length !== chosen.length || chosen.some((s,i)=>s !== now[i])) {
+            ev.stopImmediatePropagation();
+            closeModal();
+            return toast('Выбор изменился. Проверьте шаги повторно.', 'bad');
+        }
+        if (ev.type === 'change' || ev.target.closest('button')) closeModal();
+    };
+    content.addEventListener('click',proceed,true);
+    content.addEventListener('change',proceed,true);
+    openModal();
 }
 
 function stSelected() {
@@ -585,7 +620,7 @@ function recSelPause() {
     const after = new Map();   // id последнего шага → шаг, после которого пауза
     REC.steps.forEach(step => {
         if (!chosen.has(step.id)) return;
-        const tail = blockOf(step);
+        const tail = step.args?.pair_id ? blockPairGroup(step) : blockOf(step);
         after.set(tail[tail.length - 1].id, step);
     });
     const out = [];
@@ -594,20 +629,21 @@ function recSelPause() {
         const owner = after.get(step.id);
         if (owner) {
             out.push({id: REC.nextId++, kind: 'sleep', args: {seconds: seconds},
-                param: null, note: '', warn: '', parent: owner.parent ?? null});
+                param: null, note: '', warn: '', parent: owner.parent ?? null,
+                ...(owner.stage ? {stage:{...owner.stage}} : {})});
         }
     }
     REC.steps = out;
     recRender();
     recSave();
-    toast(`пауз добавлено: ${chosen.size}`);
+    toast(`пауз добавлено: ${after.size}`);
 }
 
 function recSelDup() {
     /* Отмечен заголовок блока — копируем весь блок, иначе пустой заголовок
        вставал внутрь оригинала. Связи parent переводим на копии. */
     const ids = new Set(stSelected().map(s => s.id));
-    REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) blockInside(s).forEach(c => ids.add(c.id)); });
+    REC.steps.forEach(s => { if (ids.has(s.id) && blockIsHead(s)) (s.args?.pair_id ? blockPairGroup(s) : blockInside(s)).forEach(c => ids.add(c.id)); });
     const chosen = REC.steps.filter(s => ids.has(s.id));
     if (!chosen.length) return;
     const last = REC.steps.indexOf(chosen[chosen.length - 1]);
@@ -628,10 +664,23 @@ function recSelDup() {
     toast(`продублировано: ${copies.length}`);
 }
 
-function recSelDelete() {
-    if (!recCanDelete(REC.steps.filter(step => REC.sel.has(step.id)))) return;
-    const count = REC.sel.size;
-    REC.steps = REC.steps.filter(step => !REC.sel.has(step.id));
+function recSelDelete(confirmed = null) {
+    const ids = new Set(REC.sel);
+    for (const step of REC.steps) {
+        if (ids.has(step.id) && blockIsHead(step)) {
+            (step.args?.pair_id ? blockPairGroup(step) : blockInside(step)).forEach(c => ids.add(c.id));
+        }
+    }
+    if (!recCanDelete(REC.steps.filter(step => ids.has(step.id)))) return;
+    const count = ids.size;
+    const deleting = REC.steps.filter(step => ids.has(step.id));
+    if (confirmed && (confirmed.length !== deleting.length || deleting.some((s,i) => s !== confirmed[i])))
+        return toast('Выделение изменилось. Проверьте шаги перед удалением.', 'bad');
+    if (!confirmed && count > REC.sel.size) {
+        return confirmModal('Удалить вложенные шаги?', '<p>Выбрано ' + REC.sel.size + '. Вместе с содержимым блоков будет удалено ' + count + '.</p>',
+            'Удалить все ' + count, () => recSelDelete(deleting), true);
+    }
+    REC.steps = REC.steps.filter(step => !ids.has(step.id));
     REC.sel.clear();
     recPrune();
     recRender();
@@ -737,7 +786,7 @@ document.addEventListener('mouseout', ev => {
 function stDiffKey(step) {
     const fallbacks = step.selector && window.recFallbacks ? recFallbacks(step) : [];
     return JSON.stringify({
-        kind: step.kind, args: step.args,
+        kind: step.kind, args: step.args, stage: step.stage,
         sel: step.selector ? [step.selector.args, ...fallbacks] : null,
         param: step.param || null, note: step.kind === 'click' ? step.note || '' : '',
         texts: step.texts || [], point: step.point || null, any: step.any || null,
@@ -770,9 +819,10 @@ function stLcs(a, b) {
 function stFieldChanges(x, y) {
     const out = [];
     const same = (u, v) => JSON.stringify(u) === JSON.stringify(v);
+    if (!same(x.stage,y.stage)) out.push('этап');
     const ax = x.args || {}, ay = y.args || {};
     for (const key of new Set([...Object.keys(ax), ...Object.keys(ay)])) {
-        if (!same(ax[key], ay[key])) out.push(`${key}: «${ax[key] ?? ''}» → «${ay[key] ?? ''}»`);
+        if (!same(ax[key], ay[key])) out.push(`${({value:"Текст",clear:"Очистить поле",seconds:"Секунды",times:"Повторы"})[key] || key}: «${ax[key] ?? ''}» → «${ay[key] ?? ''}»`);
     }
     const fb = s => (s.selector && window.recFallbacks ? [s.selector.args, ...recFallbacks(s)] : null);
     if (!same(fb(x), fb(y))) out.push('что искать');
@@ -877,6 +927,7 @@ function stRunSettingsCurrent(settings = REC.runSettings) {
 }
 
 function recRunOpen() {
+    if ($('recValidation')) $('recValidation').hidden = true;
     if (!S.active) {
         toast('сначала откройте телефон', 'bad');
         return;
@@ -933,12 +984,16 @@ function stRunBuild() {
     box.innerHTML = `
     <div class="run-main">
       <div id="runStatus" role="status" aria-live="polite"></div>
-      <div class="run-ctl"><button class="primary" id="btnRunGo" onclick="recRunGo()"
-              title="Проверить текущие шаги без сохранения сценария">
-        ${recIcon('play')} Пробный запуск</button></div>
+      <div class="run-ctl">
+        <div class="run-note" id="runNote" hidden></div>
+        <button class="sm run-validate" onclick="recValidate(true)">${recIcon('check')} Проверить без запуска</button>
+        <button class="primary" id="btnRunGo" onclick="recRunGo()" aria-describedby="runNote"
+                aria-label="Запустить на телефоне · ${esc((S.devices || []).find(d => d.serial === S.active)?.name || S.active)}"
+                title="Выполнить действия на телефоне без сохранения сценария">${recIcon('play')} Запустить на телефоне</button>
+      </div>
       <button class="sm ghost run-close" onclick="recRunClose()" aria-label="Закрыть панель пробы">${recIcon('x')}</button>
     </div>
-    <div class="run-note" id="runNote" hidden></div>
+    <div id="runIssues" role="status"></div>
     <details class="run-settings" id="runSettings" ${settings?.expanded ? 'open' : ''}>
       <summary>Настройки пробы</summary>
       <div class="run-settings-body">
@@ -953,10 +1008,8 @@ function stRunBuild() {
         <span class="seg" role="group" aria-label="Скорость">${ST_SPEEDS.map(([v, t]) =>
         `<button type="button" class="${REC.runSpeed === v ? 'on' : ''}" aria-pressed="${REC.runSpeed === v}"
           data-speed="${v}" onclick="stSetSpeed('${v}')" title="${esc(t)}">${v}×</button>`).join('')}</span></span>
-      <button class="sm ghost run-validate" onclick="recValidate()">${recIcon('check')} Проверить шаги без запуска</button>
       </div>
-    </details>
-    <div id="runIssues"></div>`;
+    </details>`;
     stRunSyncOptions();
     if (settings) {
         const index = REC.steps.findIndex(step => String(step.id) === String(settings.stepId));
@@ -1005,6 +1058,13 @@ function stRunNote() {
     if (repeat) parts.push(`Повторить команду ${repeat.args.times} раз · с текущего экрана`);
     else if (only) parts.push(`Только шаг ${from + 1} · с текущего экрана`);
     else if (from) parts.push(`С шага ${from + 1} · с текущего экрана`);
+    if ((only || from) && REC.steps.length > 1 && typeof recLabel === 'function') {
+        const first = REC.steps[from];
+        const unit = only && first && blockIsHead(first) ? (first.args?.pair_id && !first.args.otherwise ? blockPairGroup(first) : blockOf(first)) : [first];
+        const last = only ? unit.at(-1) : REC.steps.at(-1);
+        if (last && last !== first) parts.push('До шага ' + (REC.steps.indexOf(last) + 1) + ' включительно');
+    }
+    if (!from && !only) parts.push(REC.steps.length === 1 ? 'Один шаг' : `Шаги 1–${REC.steps.length}`);
     if (REC.runSpeed !== '1') parts.push(`Скорость ${REC.runSpeed}×`);
     if ($('runShots') && !$('runShots').checked) parts.push('Без снимков');
     note.hidden = !parts.length;
@@ -1033,71 +1093,117 @@ function stRunSyncOptions() {
     if (at >= 0) select.value = String(at);
     else if (keepId) stRunMissingStep(select, keepId);
     stRunNote();
+    if (REC.run?.stale && REC.runOpen) stRunRenderStatus();
+    if (REC.issuesCurrent && !REC.issuesCurrent()) stClearOldIssues();
+}
+
+function stClearOldIssues() {
+    REC.issuesCurrent = null;
+    REC.issues.clear();
+    if ($('runIssues')) $('runIssues').innerHTML = '';
+    if ($('recValidation')) $('recValidation').hidden = true;
 }
 
 /* Валидация: ошибки и предупреждения по шагам. Ошибка останавливает запуск,
    предупреждение — нет. */
-async function recValidate() {
+async function recValidate(structureOnly = false) {
     if (!REC.steps.length) {
         toast('ещё нет ни одного шага', 'bad');
         return null;
     }
-    if (!REC.runOpen) recRunOpen();
+    if (!structureOnly && !REC.runOpen) recRunOpen();
+    const standalone = structureOnly && !REC.runOpen && $('recValidation');
+    if (standalone) {
+        standalone.hidden = false;
+        standalone.textContent = 'Проверяем структуру без действий на телефоне…';
+    }
     const current = stEditorCurrent();
     const body = recPayload(REC.edit ? REC.edit.meta : recMeta());
-    if (S.active) body.serial = S.active;
+    if (S.active && !structureOnly) body.serial = S.active;
     let result;
     try {
         result = await post('/api/recorder/validate', body);
     } catch (e) {
-        if (current()) toast(e.message, 'bad');
+        if (current() && standalone) standalone.textContent = 'Не удалось проверить шаги. ' + e.message;
+        else if (current()) toast(e.message, 'bad');
         return null;
     }
     if (!current()) return null;
     REC.issues = new Map();
+    REC.issuesCurrent = current;
     for (const item of result.errors.concat(result.warnings)) {
         const list = REC.issues.get(item.step) || [];
         list.push(item);
         REC.issues.set(item.step, list);
     }
+    if (standalone) {
+        standalone.innerHTML = `<div class="stage-bar"><b>${result.ok && !result.warnings.length ? 'Структура проверена' : 'Проверьте замечания'} · без запуска</b>
+            <button class="sm ghost" onclick="$('recValidation').hidden=true" aria-label="Закрыть результат проверки">×</button></div><div id="recValidationIssues"></div>`;
+        stRenderIssues('recValidationIssues');
+        return result;
+    }
     stRenderIssues();
     stRunPaint();
-    if (result.ok && !result.warnings.length) toast('проверка пройдена: замечаний нет', 'ok');
+    if (structureOnly && $('runIssues') && result.ok && !result.warnings.length) {
+        $('runIssues').innerHTML = `<div class="run-ok-txt">${recIcon('check')} Структура проверена без запуска.</div>`;
+    }
+    if ((structureOnly || !result.ok) && $('recRun')) $('recRun').scrollTop = 0;
     return result;
 }
 
-function stRenderIssues() {
-    const box = $('runIssues');
+function stRenderIssues(target = 'runIssues') {
+    const box = $(target);
     if (!box) return;
-    const rows = [];
-    let errors = 0, warns = 0;
-    for (const [step, list] of REC.issues) {
+    if (REC.issuesCurrent && !REC.issuesCurrent()) return stClearOldIssues();
+    const errors = [], warnings = [];
+    for (const [step,list] of REC.issues) {
         for (const item of list) {
-            if (item.level === 'error') errors++; else warns++;
-            const where = step >= 0 ? `<a href="#" onclick="recRunShow(${step});return false">шаг ${step + 1}</a>` : 'сценарий';
-            rows.push(`<div class="iss ${item.level}"><svg class="ic"><use href="#i-${item.level === 'error' ? 'alert' : 'info'}"/></svg>
-        <span>${where}: ${esc(item.text)}</span></div>`);
+            const error = item.level === 'error';
+            const valid = Number.isInteger(step) && step >= 0 && !!REC.steps[step];
+            const reason = `<span><b>${valid ? 'Шаг ' + (step + 1) : 'Сценарий'}</b> · ${esc(item.text)}</span>`;
+            const cls = `iss ${error ? 'error' : 'warning'}`;
+            (error ? errors : warnings).push(valid
+                ? `<button type="button" class="${cls}" onclick="stIssueOpen(${step})">${reason}${recIcon('right')}</button>`
+                : `<div class="${cls}">${reason}</div>`);
         }
     }
+    const rows = errors.concat(warnings);
     if (!rows.length) {
         box.innerHTML = '';
         return;
     }
-    const title = [errors ? `${errors} ${errors === 1 ? 'ошибка' : 'ошибок'}` : '',
-        warns ? `${warns} ${warns === 1 ? 'замечание' : 'замечаний'}` : ''].filter(Boolean).join(' · ');
-    box.innerHTML = `<details class="iss-box ${errors ? 'has-err' : ''}" ${errors ? 'open' : ''}>
-      <summary>${errors ? recIcon('alert') : recIcon('info')} ${title}</summary>${rows.join('')}</details>`;
+    const title = errors.length ? 'Исправьте перед запуском' : 'Можно запустить с замечаниями';
+    const counts = [errors.length ? 'Ошибок · ' + errors.length : '', warnings.length ? 'Замечаний · ' + warnings.length : ''].filter(Boolean).join('  /  ');
+    const more = rows.length > 1 ? `<details><summary>${counts}</summary>${rows.slice(1).join('')}</details>` : '';
+    box.innerHTML = `<div class="run-feedback ${errors.length ? 'blocking' : ''}">
+        <strong>${recIcon(errors.length ? 'alert' : 'info')} ${title}</strong>${rows[0]}${more}</div>`;
 }
 
-/* Показать шаг: в Списке открывает и прокручивает строку, на Схеме — карточку. */
+function stIssueOpen(index) {
+    if (REC.issuesCurrent && !REC.issuesCurrent()) {
+        stClearOldIssues();
+        return toast('Шаги изменились. Проверьте их ещё раз.');
+    }
+    recRunShow(index);
+}
+
+/* Вернуть весь экран редактированию и раскрыть свёрнутых родителей. */
 function recRunShow(index) {
     const step = REC.steps[index];
     if (!step) return;
+    if (REC.runOpen && !REC.run?.active && !REC.runStarting) recRunClose();
+    if ($('recValidation')) $('recValidation').hidden = true;
+    if (typeof stepSearchReset === 'function') stepSearchReset();
+    if (REC.fold?.size) for (const id of blockChain(step)) REC.fold.delete(id);
     REC.open = step.id;
     recSetView('list');
     recRender();
     const row = document.querySelector(`#recSteps .rs[data-id="${step.id}"]`);
-    if (row) row.scrollIntoView({block: 'center', behavior: 'smooth'});
+    if (row) {
+        const list = $('recSteps');
+        if (list) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        row.querySelector('.rs-text')?.focus({preventScroll:true});
+    }
 }
 
 async function stEnsureSaved() {
@@ -1228,6 +1334,11 @@ async function recRunGo() {
 }
 
 async function recRunStart() {
+    if (REC.runOpen && REC.runSettings && !stRunSettingsCurrent()) {
+        recRunOpen();
+        toast('Телефон или сценарий изменился. Проверьте цель пробы.', 'bad');
+        return;
+    }
     const pending = stRunPendingCommand();
     if (pending) return stRunRecoverCommand(pending);
     if (!blockEmptyCheck()) return;
@@ -1394,12 +1505,13 @@ function stRunRenderStatus() {
         return;
     }
     if (!run) {
+        if (go) go.classList.toggle('primary', true);
         setHTML(box, '');
         return;
     }
     const job = run.job;
     const total = job.step_total || REC.steps.length;
-    const done = Math.max(0, job.step_index + (run.active ? 0 : 1));
+    const done = Math.max(0, Number(job.step_index) || 0);
     const pct = job.status === 'passed' ? 100 : total ? Math.min(100, Math.round(done / total * 100)) : 0;
     const stale = run.stale
         ? '<div class="run-note">Сценарий изменён после запуска — подсветка шагов скрыта.</div>' : '';
@@ -1430,7 +1542,7 @@ function stRunRenderStatus() {
 /* Ленты шагов: видно весь ход одним взглядом, клик — к шагу. */
 function stRunChips(run) {
     const timeline = (run.job && run.job.timeline) || [];
-    if (timeline.length < 2 || run.stale) return '';
+    if (timeline.length < 2 || run.stale || !run.active || timeline.length > 10) return '';
     return '<div class="jchips run-chips">' + timeline.map((t, k) => {
         const now = run.active && k === timeline.length - 1;
         return `<button class="jchip ${now ? 'now' : t.status}" onclick="recRunShow(${t.i})"
@@ -1458,7 +1570,7 @@ function stRunResult(job) {
     const fromStep = run && REC.steps[run.from];
     /* Проверка заголовка блока прогоняет и шаги внутри — «следующий» идёт
        за блоком, а не внутрь него (иначе те же шаги шли бы второй раз). */
-    const next = run ? run.from + (fromStep && blockIsHead(fromStep) ? blockOf(fromStep).length : 1) : 0;
+    const next = run ? run.from + (fromStep && blockIsHead(fromStep) ? (fromStep.args?.pair_id && !fromStep.args.otherwise ? blockPairGroup(fromStep) : blockOf(fromStep)).length : 1) : 0;
     if (job.status === 'passed' && run && run.only && !run.stale && next < REC.steps.length) {
         return `<span class="run-ok-txt">✓ шаг ${run.from + 1} прошёл</span>
       <button class="sm primary" onclick="recRunStep(${next})">Следующий шаг: ${esc(recLabel(REC.steps[next]))}</button>`;
@@ -1468,29 +1580,33 @@ function stRunResult(job) {
       ${stReportLink(job)}`;
     }
     if (job.status === 'cancelled') return '<span>остановлен</span>';
-    const info = job.error_info || {title: job.error || 'упал', hint: '', kind: 'other'};
+    const info = job.error_info || {};
     /* Журнал отсортирован по номеру шага (повторы в цикле сведены), поэтому
        «последний» — это самый дальний шаг, а не упавший. Ищем упавший. После
        правки списка номера из запуска уже не те — кнопки не показываем. */
     const last = run && run.stale ? null
         : (timeline.find(t => t.status === 'failed')
             || (job.step_index >= 0 ? {i: job.step_index} : null));
+    const step = Number.isInteger(last?.i) && REC.steps[last.i] ? last.i : null;
     const shot = (job.artifacts || []).includes('99_failure.jpg')
-        ? `<a target="_blank" href="/api/jobs/${job.id}/artifacts/99_failure.jpg">кадр падения</a>` : '';
-    /* Одна главная кнопка — повторить; «показать» и ссылки — тихо. Раньше
-       после падения рядом стояло пять равных действий. */
-    const buttons = last ? `<button class="sm primary" onclick="recRunFrom(${last.i})">Повторить с шага ${last.i + 1}</button>
-      <button class="sm ghost" onclick="recRunShow(${last.i})">Показать шаг</button>` : '';
-    return `<div class="run-fail-box">
-      <b>${info.timeout ? 'Не дождались' : 'Сбой'}${last ? ` на шаге ${last.i + 1}` : ''}: ${esc(info.title)}</b>
-      ${info.hint ? `<p>${esc(info.hint)}</p>` : ''}
-      <div class="runprog-acts">${buttons}<span class="sp-end"></span>${shot} ${stReportLink(job)}</div></div>`;
+        ? `<a target="_blank" rel="noopener" href="/api/jobs/${encodeURIComponent(job.id)}/artifacts/99_failure.jpg">Снимок</a>` : '';
+    const uncertain = ['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(info.kind);
+    const edit = step == null ? '' : `<button class="sm primary" onclick="recRunShow(${step})">Открыть шаг ${step + 1}</button>`;
+    const retry = step == null || uncertain ? '' : run?.only
+        ? `<button class="sm ghost" onclick="recRunStep(${run.from})">Повторить пробу шага</button>`
+        : `<button class="sm ghost" onclick="recRunFrom(${step})">Повторить с шага ${step+1}</button>`;
+    const hint = info.hint || (uncertain ? 'Сначала проверьте результат действия на телефоне.'
+        : step != null ? 'Сверьте шаг с экраном телефона.' : '');
+    return `<div class="run-fail-box${edit ? ' can-edit' : ''}">
+      <b>${info.timeout ? 'Время ожидания истекло' : 'Сбой'}${step != null ? ` на шаге ${step+1}` : ''} · ${esc(info.title || job.error || 'Проба не завершена')}</b>
+      ${hint ? `<p>${esc(hint)}</p>` : ''}
+      <div class="runprog-acts">${edit}${retry}${shot} ${stReportLink(job)}</div></div>`;
 }
 
 function stReportLink(job) {
     /* Не сырой JSON, а карточка запуска: там шаги, снимок и точка нажатия. */
     return (job.artifacts || []).includes('report.json')
-        ? `<a href="#" onclick="showView('jobs');pickJob('${job.id}');return false">подробно</a>` : '';
+        ? `<a href="#" onclick="showView('jobs');pickJob('${job.id}');return false">Отчёт</a>` : '';
 }
 
 /* ------------------------------------------------- журнал задач (jobs.js) */
@@ -1524,6 +1640,8 @@ const ST_SHOTS_KEY = 'farm.rec.shots';
 /* «Запуск приложения: com.vkontakte.android» → «… «VK»»: пакет знакомого
    приложения человеку ничего не говорит. */
 function jobLabelWords(label) {
+    // Older recorded runs may have saved the same caption as both label and note.
+    label = String(label || '').replace(/^Нажать («[^»]+») — \1$/, 'Нажать $1');
     /* Старая серверная подпись «Тап по элементу: pkg:id/iv_likes — «iv_likes»»
        → «Нажать «iv_likes»»: человеку не нужен ни пакет, ни слово «элемент». */
     const tap = /^Тап по элементу(?::\s*(?:[\w.]+:id\/)?([^\s—]+))?(?:\s+—\s+«?([^»]+)»?)?$/.exec(String(label || ''));
@@ -1574,15 +1692,14 @@ window.jobProgressHtml = jobProgressHtml;
 /* «Пауза»: от и до. Пустое «до» — ровно столько секунд, как раньше. */
 function recSleepEditor(step) {
     const a = step.args;
-    return `<div class="blk-ed-row">
-        <span class="blk-ed-k">${esc(t('rec.sleep_ot'))}</span>
-        <input type="number" class="blk-ed-n" min="0" step="any" value="${esc(a.seconds ?? '')}"
-               aria-label="${esc(t('rec.sleep_ot'))}" oninput="recEditValue(${step.id}, this.value)">
-        <span>${esc(t('rec.do'))}</span>
-        <input type="number" class="blk-ed-n" min="0" step="any" value="${esc(a.seconds_max ?? '')}"
-               aria-label="${esc(t('rec.do'))}" oninput="recSleepMax(${step.id}, this.value)">
-        <span class="dim">${esc(t('rec.sleep_sek'))}</span>
-        <button class="sm" title="Вынести в параметры" onclick="recParam(${step.id})">{}</button>
+    return `<div class="rec-sleep-fields">
+        <label>${esc(t('rec.sleep_ot'))}, ${esc(t('rec.sleep_sek'))}
+            <input type="number" min="0" step="any" value="${esc(a.seconds ?? '')}" oninput="recEditValue(${step.id}, this.value)">
+        </label>
+        <label>${esc(t('rec.sleep_max'))}, ${esc(t('rec.sleep_sek'))}
+            <input type="number" min="0" step="any" value="${esc(a.seconds_max ?? '')}" oninput="recSleepMax(${step.id}, this.value)">
+        </label>
+        <button class="sm" onclick="recParam(${step.id})">${esc(t('rec.sleep_param'))}</button>
       </div>
       <p class="blk-ed-hint">${esc(t('rec.sleep_do_hint'))}</p>`;
 }

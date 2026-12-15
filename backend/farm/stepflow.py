@@ -63,6 +63,30 @@ def _cut(stmts: list, keep, line_map: dict) -> tuple[list, bool]:
     for st in stmts:
         if isinstance(st, (ast.For, ast.If)) and st.lineno in line_map:
             inner, inner_cut = _cut(st.body, keep, line_map)
+            if isinstance(st, ast.If) and st.orelse and isinstance(st.orelse[0], ast.Pass):
+                # Generated pairs use a mapped pass as the «Иначе» header. Never
+                # flatten both arms into a sequence when a range cuts this block.
+                marker, *other = st.orelse
+                fallback, other_cut = _cut(other, keep, line_map)
+                first, second = keep(st.lineno), keep(marker.lineno)
+                cut |= inner_cut or other_cut or not first or not second
+                if first and not inner:
+                    # Checking «Если» means one complete decision, including
+                    # «Иначе» when the condition is false.
+                    out.append(st)
+                    continue
+                if first or (second and not inner):
+                    # A direct check of «Иначе» only tests its own arm.
+                    if second and not fallback:
+                        fallback = other
+                    st.body = inner or [ast.copy_location(ast.Pass(), st)]
+                    st.orelse = [marker, *fallback] if second else []
+                    out.append(st)
+                else:
+                    # Explicitly starting inside an arm bypasses its guard, as
+                    # with other blocks. Ignore the opposite arm entirely.
+                    out.extend(inner or fallback)
+                continue
             if keep(st.lineno) and not inner_cut:
                 out.append(st)
                 continue

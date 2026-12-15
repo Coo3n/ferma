@@ -14,6 +14,21 @@ const COACH_OFF_KEY = 'farm.onb.off';       // общий с onboarding.js «б�
 const COACH = {key: '', steps: [], i: 0, opener: null, raf: 0, lastScreen: ''};
 
 const COACH_TOURS = {
+    repair: () => [
+        {sel:'#rpChoose #rpSearch', title:t('coach.pick_t'),text:t('coach.pick')},
+        {sel:'#rpChoose .rp-options',title:t('coach.teach_t'),text:t('coach.teach')},
+        {sel:'#rpDiff .rp-new',title:t('coach.proof_t'),text:t('coach.proof')},
+        {sel:'#rpPersist',up:'.rp-persist',title:t('coach.once_t'),text:t('coach.once')},
+    ],
+    boundaries: () => [
+        {sel:'.stage-arrange .stage-name input',title:t('coach.group_t'),text:t('coach.group')},
+        {sel:'.stage-arrange [data-boundary]',title:t('coach.boundary_t'),text:t('coach.boundary')},
+        {sel:'#stageApply',title:t('coach.apply_t'),text:t('coach.apply')},
+    ],
+    create: () => [
+        {sel:'.story-shortcuts',title:t('coach.story_t'),text:t('coach.story')},
+        {sel:'.scenario-create',title:t('coach.scen_new_t'),text:t('coach.scen_new')},
+    ],
     start: () => [
         {sel: '#startTask', title: t('coach.start_task_t'), text: t('coach.start_task')},
         {sel: '#startContent .start-actions .primary', title: t('coach.start_next_t'), text: t('coach.start_next')},
@@ -36,6 +51,7 @@ const COACH_TOURS = {
         {sel: '#galList .gal-card:not(.gal-skel)', part: true, title: t('coach.gallery_card_t'), text: t('coach.gallery_card')},
     ],
     schedule: () => [
+        {sel:'#schList .start-actions .primary',title:t('schedule.first_title'),text:t('schedule.first_help')},
         {sel: '#btnSchNew', title: t('coach.schedule_new_t'), text: t('coach.schedule_new')},
         {sel: '#schList .sch-card', part: true, title: t('coach.schedule_card_t'), text: t('coach.schedule_card')},
     ],
@@ -49,6 +65,7 @@ const COACH_TOURS = {
         {sel: '#fleet .tile', title: t('coach.fleet_tile_t'), text: t('coach.fleet_tile')},
         {sel: '#selAllLabel', up: 'button', title: t('coach.fleet_select_t'), text: t('coach.fleet_select')},
         {sel: '#runbar', title: t('coach.fleet_bar_t'), text: t('coach.fleet_bar')},
+        {sel:'#fleetEmpty .welcome-methods .primary',title:t('fleet.empty_title'),text:t('welcome.subtitle')},
     ],
     pult: () => [
         {sel: '#screen', title: t('coach.pult_screen_t'), text: t('coach.pult_screen')},
@@ -59,29 +76,47 @@ const COACH_TOURS = {
         {sel: '#btnRecBegin', title: t('coach.pult_rec_t'), text: t('coach.pult_rec')},
     ],
     builder: () => [
+        {sel: '.stage-structure button', title:t('coach.structure_t'),text:t('coach.structure')},
         {sel: '#btnRecStart', title: t('coach.build_rec_t'), text: t('coach.build_rec')},
         {sel: ['#recSteps:has(.rs)', '#recScheme:has(.gr-node)'], part: true, title: t('coach.build_steps_t'), text: t('coach.build_steps')},
         {sel: '#recSteps .rs', title: t('coach.build_one_t'), text: t('coach.build_one')},
         {sel: 'button[onclick="recLibOpen()"]', title: t('coach.build_add_t'), text: t('coach.build_add')},
         {sel: '#btnRecRun', title: t('coach.build_check_t'), text: t('coach.build_check')},
-        {sel: '#recSide > summary', title: t('coach.pop_head_t'), text: t('coach.build_popups')},
+        {sel: '#btnRecSituations', title: t('coach.pop_head_t'), text: t('coach.build_popups')},
         {sel: '#btnRecSave', title: t('coach.build_save_t'), text: t('coach.build_save')},
     ],
     scen: () => [
+        {sel:'#scList .welcome-formats',title:t('welcome.create'),text:t('welcome.social')},
         {sel: '#scList .sc', part: true, title: t('coach.scen_list_t'), text: t('coach.scen_list')},
+        {sel:'#storyImportEmpty',title:t('share.from_file'),text:t('coach.import_file')},
         {sel: '#btnScenRecord', title: t('coach.scen_new_t'), text: t('coach.scen_new')},
+        {sel: '.sc-acts .sc-extra summary',title:t('share.export'),text:t('coach.export_file')},
         {sel: ['#scContent .sc-what', '#scSteps'], part: true, title: t('coach.scen_steps_t'), text: t('coach.scen_steps')},
     ],
+    held: () => [
+        {sel:'#view-jobs .held-bar .held-main[onclick*="jobRepairHold"]', title:t('coach.repair_t'),text:t('coach.repair')},
+        {sel:'#view-jobs .held-bar summary',title:t('coach.more_t'),text:t('coach.more')},
+    ],
     jobs: () => [
+        {sel:'#jobList .start-actions .primary',title:t('jobs.first_title'),text:t('jobs.first_text')},
+        {sel:'#jobSearch',up:'.jobs-search',title:t('coach.jobs_search_t'),text:t('coach.jobs_search')},
+        {sel:'#jobStatusFilter',title:t('coach.jobs_filter_t'),text:t('coach.jobs_filter')},
+        {sel:'#queueForecast > summary',title:t('coach.jobs_queue_t'),text:t('coach.jobs_queue')},
         {sel: '#jobList .rgroup .rg-head', title: t('coach.jobs_group_t'), text: t('coach.jobs_group')},
         {sel: '#jobList .job', part: true, title: t('coach.jobs_list_t'), text: t('coach.jobs_list')},
+        {sel:'#jobSummary',part:true,title:t('coach.jobs_result_t'),text:t('coach.jobs_result')},
+        {sel:'.job-failure-diagnostics > summary',title:t('coach.jobs_details_t'),text:t('coach.jobs_details')},
         {sel: '#btnCancelAll', title: t('coach.jobs_stop_t'), text: t('coach.jobs_stop')},
     ],
     deviations: () => [
+        {sel:'#dvnList .start-actions .primary',title:t('section.deviations'),text:t('problems.empty_hint')},
         {sel: '#dvnKinds summary', title: t('coach.dvn_kinds_t'), text: t('coach.dvn_kinds')},
         {sel: '#dvnList .dvn', part: true, title: t('coach.dvn_list_t'), text: t('coach.dvn_list')},
     ],
     accounts: () => [
+        {sel:'#accList .start-actions .primary',title:t('accounts.pusto_title'),text:t('accounts.pusto_text')},
+        {sel:'#accSearch',up:'.acc-search',title:t('coach.acc_search_t'),text:t('coach.acc_search')},
+        {sel:'#accStatusFilter',part:true,title:t('coach.acc_filter_t'),text:t('coach.acc_filter')},
         {sel: '#btnAccAdd', title: t('coach.acc_add_t'), text: t('coach.acc_add')},
         {sel: '#accDetail .acc-binding-button', title: t('coach.acc_bind_t'), text: t('coach.acc_bind')},
         {sel: '#accList .acc-item-open', part: true, title: t('coach.acc_list_t'), text: t('coach.acc_list')},
@@ -139,11 +174,15 @@ function coachOff() {
 function coachScreen(force) {
     const modal = $('modal');
     if (modal && modal.classList.contains('on')) {
+        if (modal.querySelector?.('.repair-sheet .rp-workspace')) return 'repair';
+        if (modal.querySelector?.('.stage-arrange')) return 'boundaries';
+        if (modal.querySelector?.('.scenario-create')) return 'create';
         return ['rdScen', 'rdWho', 'rdGo'].some(id => {
             const el = $(id);
             return el && modal.contains(el) && coachVisible(el);
         }) ? 'run' : '';
     }
+    if (S.view === 'jobs' && coachFind(COACH_TOURS.held()[0])) return 'held';
     if (S.view === 'scen' && coachVisible($('aiWiz'))) return 'ai';
     if (S.view === 'device') {
         if (!window.REC) return '';
@@ -191,14 +230,14 @@ function coachStart(key, manual, auto) {
     COACH.steps = steps;
     COACH.i = 0;
     COACH.manual = !!manual;
-    COACH.opener = document.activeElement;
+    COACH.opener = document.activeElement?.closest?.('details:not([open])')?.querySelector('summary') || document.activeElement;
     const root = document.createElement('div');
     root.className = 'coach';
     root.id = 'coach';
     root.innerHTML = `<div class="coach-hole" aria-hidden="true"></div>
       <div class="coach-card" role="dialog" aria-modal="true" aria-labelledby="coachTitle"
            aria-describedby="coachText" tabindex="-1">
-        <div class="coach-top"><span class="coach-n" id="coachN"></span>${manual
+        <div class="coach-top"><span class="coach-n" id="coachN"></span>${manual && !$('modal')?.classList.contains('on')
             ? `<button class="coach-link" onclick="coachToWelcome()">${esc(t('coach.vse_o_ferme'))}</button>` : ''}</div>
         <h3 id="coachTitle"></h3>
         <p id="coachText"></p>
@@ -230,9 +269,12 @@ function coachShow() {
     setText($('coachTitle'), step.title);
     setText($('coachText'), step.text);
     $('coachBack').hidden = COACH.i === 0;
+    const skip = document.querySelector('.coach-acts .ghost');
+    if (skip) skip.hidden = last;
     setText($('coachNext'), last ? t('coach.ponyatno') : t('coach.dalee'));
     coachPlace();
     if ($('coachNext')) $('coachNext').focus({preventScroll: true});
+    requestAnimationFrame(() => { if (COACH.key) coachPlace(); });
 }
 
 const COACH_PAD = 6, COACH_GAP = 14, COACH_EDGE = 12;
@@ -357,7 +399,16 @@ document.addEventListener('scroll', coachReflow, true);
 /* Пока идёт тур, клавиатура — его: стрелки, Esc, Tab по кнопкам карточки.
    Ловим в capture, чтобы горячие клавиши приложения не сработали под ним. */
 document.addEventListener('keydown', ev => {
-    if (!COACH.key) return;
+    if (!COACH.key) {
+        if (!['?', 'F1'].includes(ev.key) || ev.defaultPrevented || ev.isComposing || ev.repeat || ev.ctrlKey || ev.metaKey
+            || ev.altKey || window.liveKeysOn?.() || $('onb')) return;
+        if (ev.key === '?' && (ev.target?.isContentEditable || ev.target?.closest?.('input,textarea,select,[role="textbox"]'))) return;
+        const key = coachScreen(true);
+        if (!key || !coachStart(key, true)) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        return;
+    }
     const card = document.querySelector('.coach-card');
     if (ev.key === 'Tab') {
         const items = [...card.querySelectorAll('button:not([hidden]):not(:disabled)')];

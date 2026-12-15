@@ -39,9 +39,16 @@
         clearTimeout(timer);
         timer = 0;
         tip.classList.remove('on');
-        if (target) target.removeAttribute('aria-describedby');
+        tip.hidden = true;
+        if (target) {
+            const ids = (target.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== tip.id);
+            if (ids.length) target.setAttribute('aria-describedby', ids.join(' '));
+            else target.removeAttribute('aria-describedby');
+        }
         target = null;
     }
+
+    window.hideFarmTip = hide;
 
     function place(el) {
         const r = el.getBoundingClientRect();
@@ -61,7 +68,7 @@
 
     function show(el) {
         const text = textOf(el);
-        if (!text || !el.isConnected) return;
+        if (!text || !el.isConnected || !el.getClientRects().length || target !== el || el.closest('details[open] > summary, [aria-expanded="true"]')) return;
         /* data-tip-trunc: подсказка нужна, только если текст не влез. */
         if (el.dataset.tipTrunc && el.scrollWidth <= el.clientWidth) return;
         /* «Крупно — видно экран»: до тире — заголовок, после — пояснение.
@@ -79,15 +86,17 @@
             keys.appendChild(kbd);
         });
         tip.id = 'tip';
-        el.setAttribute('aria-describedby', 'tip');
+        const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        el.setAttribute('aria-describedby', [...new Set([...ids, tip.id])].join(' '));
         tip.style.left = tip.style.top = '0px';
+        tip.hidden = false;
         place(el);
         tip.classList.add('on');
     }
 
     function enter(ev) {
         const el = ev.target.closest && ev.target.closest('[title],[data-tip]');
-        if (!el || el === target) return;
+        if (!el || el === target || (ev.type === 'focusin' && !el.matches(':focus-visible'))) return;
         hide();
         if (!textOf(el)) return;
         target = el;
@@ -99,6 +108,11 @@
         if (target && (ev.type === 'focusout' || !target.contains(ev.relatedTarget))) hide();
     }
 
+    // A disclosure can open after pointerdown moved focus to its summary.
+    document.addEventListener('toggle', e => {
+        if (target && e.target.open && e.target.contains(target)) hide();
+    }, true);
+    document.addEventListener('click', hide, true);
     document.addEventListener('pointerover', enter);
     document.addEventListener('pointerout', leave);
     document.addEventListener('focusin', enter);

@@ -162,6 +162,10 @@ assert(/held-main" onclick="jobRepairHold\('j9'\)"/.test(bar));
 // миниатюра ведёт туда же, куда главная кнопка, а не в новую вкладку
 assert(/<button type="button" class="held-shot" onclick="jobRepairHold\('j9'\)"/.test(bar));
 assert(bar.includes("openDevice('s1')"));
+const heldMenu=bar.split('class="runs-more-body"')[1];
+for(const item of heldMenu.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)) {
+ assert(item[1].includes('<svg'), 'every held action has an icon');
+}
 assert.strictEqual((bar.match(/held-main/g) || []).length, 1);
 // на самом устройстве «открыть устройство» лишнее
 const onDev = ctx.decisionBar(job, {onDevice: true});
@@ -177,6 +181,34 @@ assert(/held-main" onclick="decideJob\('j9','go'\)"/.test(blind));
 assert(!blind.includes('jobRepairHold'));
 assert(ctx.decisionBar({...job, status: 'running'}) === '');
 assert(!ctx.decisionBar({...job, repairable: false}).includes('jobRepairHold'));
+// --- list actions follow visible rows; loading failure keeps its error.
+const mark={hidden:false}, menu={hidden:false,querySelector:()=>mark};
+const listNode={innerHTML:''};
+const kindNode={innerHTML:''};
+ctx.$=id=>id==='issueHistoryActions'?menu:id==='dvnList'?listNode:id==='dvnKinds'?kindNode:null;
+ctx.setHTML=(node,html)=>{if(node)node.innerHTML=html;};
+ctx.emptyBig=o=>JSON.stringify(o);
+ctx.document.querySelectorAll=()=>[];
+ctx.S.deviationsLoaded=true;
+ctx.S.deviations=[];
+ctx.renderDeviations();
+assert(menu.hidden);
+ctx.S.deviations=[{...fail,seen:true}];
+ctx.renderDeviations();assert(!menu.hidden,'existing rows can be cleared');
+assert(mark.hidden,'all rows are seen');
+ctx.S.deviations[0].seen=false;
+ctx.renderDeviations();assert(!mark.hidden);
+ctx.S.deviations[0].seen=true;
+vm.runInContext('DVN.unseenOnly=true',ctx);
+ctx.renderDeviations();assert(menu.hidden,'filtered empty results hide actions');
+assert(listNode.innerHTML.includes(ctx.t('problems.no_matches')));
+ctx.S.deviationsLoaded=false;
+ctx.api=async()=>{throw Error('offline');};
+ctx.pollDeviations().then(()=>{
+ assert(menu.hidden);
+ assert(listNode.innerHTML.includes(ctx.t('common.load_error')),'load failure is not empty success');
+ assert(listNode.innerHTML.includes('pollDeviations()'),'retry survives');
+}).catch(error=>{console.error(error);process.exitCode=1;});
 """
 
 

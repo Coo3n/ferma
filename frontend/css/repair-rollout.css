@@ -42,3 +42,7 @@
     #drPanel .dr-outcome { align-items: flex-start; gap: var(--s3); }
     #drPanel .dr-outcome > img { width: 64px; height: 64px; flex-basis: 64px; }
 }
+
+.dr-pending { display:flex; gap:var(--s4); align-items:flex-start; }
+.dr-pending > .ic { flex:none; width:var(--s6); height:var(--s6); color:var(--busy); }
+.dr-pending p { margin:var(--s2) 0 0; color:var(--text2); line-height:var(--lh); }

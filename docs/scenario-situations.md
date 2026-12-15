@@ -31,3 +31,30 @@
 Список конкретных команд и итогов фиксируется в журнале выполнения и финальном сообщении. Проверки с настоящими телефонами, аккаунтами и пользовательскими сценариями в этот проход не проводились; внешняя отправка или публикация не подтверждается одним экранным условием.
 
 Системное окно автоматически обрабатывается только при свежем подтверждении контекста приложения. Последний запуск приложения сам по себе не разрешает действия на экране другого приложения; если владельца окна нельзя надёжно установить, требуется человек.
+
+### Проверка восстановления сеанса — 10 декабря 2026
+
+Продолжение после перезапуска не повторяет уже внедрённую систему. Дополнительно исправлены и воспроизведены тестами случаи:
+
+- Подтверждённое сервером действие после потери ответа добавляется в показ ровно один раз, даже если оператор успел приостановить запись. Запись после этого остаётся на паузе.
+- Проверка квитанции с другого телефона не записывает действие в его контекст и не теряет ожидающее подтверждение исходного телефона.
+- Поздний ответ открытия/восстановления показа не заменяет новый черновик, включая добавление и редактирование шагов на месте без замены массива. Изменённые параметры также сохраняются.
+
+Свежая изолированная регрессия: **181 passed** по 15 файлам (`test_situation*.py`, branch, guards, execution revision и repair). `node --check frontend/js/situations.js` и проверка пробелов diff прошли. Новые случаи сначала воспроизведены как падающие тесты, затем проверены после исправления. Реальные телефоны и пользовательские данные не использовались; повторной браузерной проверки в этом продолжении не проводилось.
+
+Полный запуск `pytest -q backend/tests` выявил **21 failed, 5186 passed, 8 skipped**. Шесть падений относились к пути без правил: прежние контексты поиска/ожидания не всегда содержат `scenario_key`. После двух новых RED→GREEN воспроизведений доступ к метаданным стал необязательным. Финальная расширенная регрессия по 18 файлам, включая AI expected result и обычные виды шагов: **292 passed**.
+
+Оставшиеся **15 падений** повторены отдельно (120 тестов в этих файлах прошли). Они не исправлялись в продолжении работы над сеансами; весь репозиторий не объявляется зелёным:
+
+- `test_account_scenario_handoff_js.py::test_account_scenario_switch_keeps_parameter_input_and_normal_table_access`
+- `test_account_scenario_handoff_js.py::test_data_mode_prepares_phone_rows_without_dispatch_and_resets_on_normal_entry`
+- `test_audit_ui_js.py::test_stale_popup_responses_do_not_restore_or_hide_other_scenario`
+- `test_builder_deep_ux_js.py::test_builder_deep_ux`
+- `test_gallery_full_audit.py::test_recipe_runtime_branches` — четыре варианта `telegram_one` с `False/True`.
+- `test_gallery_full_audit.py::test_telegram_all_channels_rounds_and_back_navigation`
+- `test_modal_keyboard_js.py::test_modal_keyboard_boundaries[escape]`
+- `test_recorder_mode_fixes_js.py::test_first_manual_step_enables_save_and_removing_last_disables_it`
+- `test_resilience_ui.py::test_resilience_ui_runs_without_phone_and_ignores_stale_requests`
+- `test_review_fixes.py::test_optional_depth_не_наследуется`
+- `test_selection_recovery_js.py::test_late_popup_toggle_does_not_retarget_selected_scenario`
+- `test_steptools_js.py::test_steptools_helpers`

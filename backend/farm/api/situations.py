@@ -62,6 +62,25 @@ def history(identity: str, revision: str = ''):
                        and (not revision or e.get('revision') == revision)][:50]}
 
 
+@router.get('/rules/{identity}/compare')
+def compare(identity: str, serial: str, revision: str, scenario: str = '', package: str = ''):
+    from ..devices import registry
+    from ..situation_runtime import compare_window
+    device = registry.get(serial)
+    if not device or not device.online:
+        raise HTTPException(409, 'Телефон недоступен. Подключите его или выберите другой.')
+    ruleset = _call(situations.list_rules, scenario=scenario, package=package)
+    rule = next((r for r in ruleset['rules'] if r['id'] == identity and r['revision'] == revision), None)
+    if not rule:
+        raise HTTPException(409, 'Решение изменилось или удалено. Откройте список заново.')
+    try:
+        return compare_window(rule, serial)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except Exception:
+        raise HTTPException(503, 'Не удалось прочитать экран. Проверьте подключение и повторите.') from None
+
+
 @router.put('/rules/{identity}')
 def update(identity: str, payload: dict = Body(...)):
     rule = dict(payload.get('rule') or {})
@@ -81,6 +100,11 @@ def delete(identity: str, scope: str, scenario: str = '', package: str = '', exp
 @router.post('/teaching')
 def begin(payload: dict = Body(...)):
     return _call(get_service().begin, payload)
+
+
+@router.get('/teaching/active')
+def active(job_id: str, held_at: float):
+    return {'session': _call(get_service().active, job_id, held_at)}
 
 
 @router.get('/teaching/{identity}')

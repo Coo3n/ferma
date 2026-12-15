@@ -1,0 +1,210 @@
+/* Второй уровень навигации. У текущей страницы нет действия. */
+.area-nav a[aria-current="page"] { cursor: default; }
+@media (min-width: 1024px) {
+    body > header { gap: var(--s4); }
+    body > header .navbtn { padding-inline: var(--s3); }
+    body > header .navbtn:not(.on) { background: transparent; }
+    body > header .navbtn:not(.on):hover { background: var(--panel2); }
+    body > header .farm-tools > .desk-tools-trigger {
+        display: inline-flex; align-items: center; gap: var(--s2);
+        padding: var(--s2) var(--s3); width: auto;
+        background: transparent; border-color: transparent; color: var(--text2);
+    }
+    body > header .farm-tools:is([open],:hover) > .desk-tools-trigger {
+        background: var(--panel2); color: var(--text);
+    }
+    #main .area-nav.area-nav-inline { gap: var(--s2); }
+    #main .area-nav a {
+        font-weight: 500; border: 0; min-height: 36px;
+        padding: var(--s2) var(--s3); font-size: var(--fs-3);
+    }
+    #main .area-nav a[aria-current="page"] {
+        color: var(--text); background: transparent; font-weight: 650;
+    }
+    #main .area-nav a[aria-current="page"]::before {
+        position: absolute; content: ""; left: var(--s3); right: var(--s3);
+        bottom: 0; height: 2px; background: var(--accent); border-radius: var(--pill);
+    }
+    #main .area-nav a:first-child { margin-left: calc(-1 * var(--s3)); }
+    #main .area-nav a[href]:hover { color: var(--text); background: var(--panel2); }
+    #main .area-nav a > b:not(:empty) { font-size: var(--fs-2); font-weight: 500; color: var(--text2); }
+    #main .area-nav a > b:empty { display: none; }
+}
+@media (max-width: 1023px) {
+    body > header .farm-tools > .desk-tools-trigger > span { display: none; }
+    body > header .farm-tools > .desk-tools-trigger { width: 40px; padding: 0; justify-content: center; }
+}
+body > header .farm-tools kbd { margin-left:auto; color:var(--text2); }
+body > header .farm-tools .recmore-pop > hr {
+    border: 0; border-top: 1px solid var(--line); margin: var(--s2) var(--s3);
+}
+body > header .farm-tools .recmore-pop > button:last-of-type {
+    margin-top: 0; border: 0; border-radius: var(--r2);
+}
+body > header .farm-tools .recmore-pop { right: 0; }
+body > header:has(#navDeviations:not([hidden])) .farm-tools button[onclick*="inboxOpen"] { display:none; }
+
+/* Карточка аккаунта. Панель сохранения нужна только во время правки. */
+#view-accounts .acc-editor-footer:has(#accReset[hidden]):has(#accEditError[hidden]):has(#accSaveState:empty) { display:none; }
+#view-accounts .acc-editor { padding-bottom: var(--s4); }
+#view-accounts .acc-editor-footer { margin-bottom: calc(-1 * var(--s4)); }
+#view-accounts .acc-extra > summary {
+    gap: var(--s3); justify-content: start; padding: var(--s3);
+    color: var(--text); flex-wrap: wrap;
+}
+#view-accounts .acc-extra > summary small { color: var(--text2); font-size: var(--fs-2); }
+#view-accounts .acc-extra > summary::after { margin-left:auto; }
+#view-accounts .acc-extra > #accDelete { margin-top: var(--s4); }
+#view-accounts .acc-list-footer #btnAccExport { gap:var(--s2); min-height: 36px; font-size: var(--fs-2); }
+@media (min-width: 1024px) {
+    #view-accounts .acc-editor { padding: clamp(20px, 2vw, 32px); padding-bottom: var(--s4); }
+    #view-accounts .acc-detail-head .acc-close { display:none; }
+    #view-accounts .acc-binding .acc-section-heading { gap: var(--s3); }
+    #view-accounts .acc-extra { margin-top:var(--s4); }
+}
+@media (max-width: 760px) {
+    #view-accounts .acc-extra > summary { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:var(--s1) var(--s2); }
+    #view-accounts .acc-extra > summary small { grid-column:1; }
+    #view-accounts .acc-extra > summary::after { grid-column:2; grid-row:1 / 3; }
+}
+
+/* Каталог: один ряд на профиль, статус и телефон в отдельных колонках. */
+#view-accounts .acc-filter-fields { gap: var(--s2); background: transparent; border: 0; }
+#view-accounts .acc-filter-fields label { background:var(--panel); border:1px solid var(--line); border-radius:var(--r2); }
+#view-accounts .acc-filter-fields label:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+#view-accounts .acc-list-footer { padding-block:var(--s2); }
+#view-accounts .acc-item:has([aria-current="true"]) { box-shadow:inset 3px 0 var(--accent); }
+#view-accounts .acc-item.sel:not(:has([aria-current="true"])) { background: var(--panel2); border-color:transparent; }
+#view-accounts .acc-item-open:is(:hover,:focus) { background:transparent; }
+#view-accounts .acc-identity strong.acc-long-name { display:flex; white-space:nowrap; }
+#view-accounts .acc-long-name > span:first-child { overflow:hidden; text-overflow:ellipsis; }
+#view-accounts .acc-long-name > span:last-child { flex:none; }
+#view-accounts .acc-status { background: transparent; display: inline-flex; gap:var(--s2); align-items:center; padding: 0; }
+#view-accounts .acc-status::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; flex:none; }
+#view-accounts .acc-detail-head { border:0; padding-bottom:0; margin-bottom:var(--s5); }
+#view-accounts .acc-state-field { margin:0; flex-direction:column; align-items:start; gap:var(--s1); font-size:var(--fs-1); }
+#view-accounts .acc-state-field select { min-width:154px; width:100%; min-height:36px; border-radius:var(--r2); }
+#view-accounts .acc-state-field select:has([value="active"]:checked) { color:var(--accent-hi); background-color:var(--accent-dim); border-color:var(--accent-line); }
+#view-accounts .acc-state-field select:has([value="login"]:checked) { color:var(--warn); background-color:var(--warn-dim); }
+#view-accounts .acc-state-field select:has([value="banned"]:checked) { color:var(--bad); background-color:var(--bad-dim); }
+#view-accounts .acc-state-field option { color:var(--text); background:var(--panel); }
+#view-accounts .acc-binding { background:var(--well); border:1px solid var(--line); padding:var(--s4); border-radius:var(--r3); }
+#view-accounts .acc-binding-button { background:var(--panel2); border:1px solid var(--line); }
+#view-accounts .acc-binding-button:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+#view-accounts .acc-binding-change { padding-left:var(--s3); border-left:0; color:var(--text2); }
+#view-accounts .acc-session-hint { font-size:var(--fs-1); margin-top:var(--s3); }
+#view-accounts .acc-extra > summary small { margin:0; }
+#view-accounts .acc-selection-actions > [role="status"] { font-size:var(--fs-2); color:var(--text2); }
+#view-accounts .acc-selection-actions { gap:var(--s3); }
+@media (min-width:1024px) {
+    #view-accounts:not(.acc-empty) .acc-workspace { grid-template-columns:minmax(0, 1fr) clamp(480px, 46vw, 760px); }
+    #view-accounts .acc-master { background:var(--bg); padding-inline: var(--s3); }
+    #view-accounts .acc-detail { align-self:start; max-height:calc(100% - var(--s5) * 2); margin: var(--s5); }
+    #view-accounts .acc-detail-head .acc-social { width:52px; height:52px; }
+    #view-accounts .acc-detail-head h2 { font-size:var(--fs-5); }
+    #view-accounts .acc-filter-fields { margin-top: var(--s4); }
+    #view-accounts .acc-item-open { min-height:54px; }
+    #view-accounts .acc-item-open .acc-social { width:32px; height:32px; }
+    #view-accounts .acc-item-open .acc-social > span { width:20px; height:20px; }
+    #view-accounts .acc-check { min-width:44px; }
+    #view-accounts .acc-row-meta { overflow:hidden; }
+    #view-accounts .acc-search-empty { padding-top:var(--s6); }
+    #view-accounts .acc-master:has(.acc-search-empty) + .acc-detail { display:none; }
+    #view-accounts .acc-workspace:has(.acc-search-empty) { grid-template-columns:1fr; }
+    #view-accounts .acc-master:has(.acc-search-empty) .acc-filter-fields {
+        max-width:none;
+        width:calc(100% - clamp(480px, 46vw, 760px) - 2 * var(--s3) - 1px);
+    }
+}
+@container account-list (min-width: 560px) {
+    #view-accounts .acc-row-facts { width:48%; max-width:none; display:grid; grid-template-columns:minmax(110px,1fr) minmax(0,1.3fr); align-items:center; column-gap:var(--s3); }
+    #view-accounts .acc-row-phone, #view-accounts .acc-status { font-size:var(--fs-2); }
+}
+@container (max-width: 474px) {
+    #view-accounts .acc-detail-head { flex-wrap:wrap; }
+    #view-accounts .acc-detail-head .acc-state-field { grid-column:1 / -1; flex-direction:row; width:100%; align-items:center; gap:var(--s3); }
+    #view-accounts .acc-state-field select { min-width:0; width:auto; flex:1; }
+    #view-accounts .acc-binding { padding:var(--s3); }
+}
+#accPlatformMark { display:inline-grid; position:absolute; top:50%; left:var(--s2); transform:translateY(-50%); pointer-events:none; z-index:1; }
+#accPlatformMark .acc-social { width:26px; height:26px; }
+#accPlatformMark .acc-social > span { width:18px; height:18px; }
+.acc-platform-choice { position:relative; display:block; min-width:0; width:100%; }
+#modal .acc-platform-choice select { padding-left:44px; min-height:44px; }
+#modal .acc-new-extra summary { display:flex; align-items:center; justify-content:space-between; padding-inline:var(--s3); border-radius:var(--r2); background:var(--panel2); }
+#modal .acc-new-extra[open] summary { margin-bottom:var(--s3); }
+#modal .acc-new-extra { border:0; }
+#modal .acc-import-format .fmt { max-width:100%; flex-wrap:wrap; }
+@media (max-width:640px) {
+    #view-accounts .acc-selection-actions > [role="status"] { flex: 1 1 120px; }
+    #view-accounts .acc-selection-actions { align-items:center; gap:var(--s2); }
+    #view-accounts .acc-selection-actions #btnAccMore { padding-inline:var(--s2); }
+}
+
+/* Аккаунты. Привязка и доступность телефона живут отдельно от статуса входа. */
+#view-accounts .acc-filter-fields label:has(#accReviewCount) { position:relative; }
+#view-accounts #accReviewCount { display:none; }
+@container account-list (min-width:510px) {
+    #view-accounts #accReviewCount:not([hidden]) {
+        display:block; pointer-events:none; position:absolute; top:50%; right:var(--s6);
+        transform:translateY(-50%); color:var(--warn); font-size:var(--fs-1);
+        background:var(--warn-dim); padding:var(--s1) var(--s2); border-radius:var(--r1);
+    }
+}
+#view-accounts .acc-filter-fields label:has(#accStatusFilter:focus) #accReviewCount { visibility:hidden; }
+#view-accounts .acc-binding {
+    --link-tone:var(--busy);
+    background:color-mix(in srgb,var(--link-tone) 7%,var(--well));
+    border-color:color-mix(in srgb,var(--link-tone) 24%,var(--line));
+    display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+    gap:var(--s3) var(--s4);
+}
+#view-accounts .acc-binding[data-link="online"] { --link-tone:var(--accent); }
+#view-accounts .acc-binding:is([data-link="offline"],[data-link="unknown"]) { --link-tone:var(--warn); }
+#view-accounts .acc-link-state { display:contents; }
+#view-accounts .acc-link-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s2); font-size:var(--fs-2); color:var(--text2); }
+#view-accounts .acc-link-meta h3 { margin:0 auto 0 0; font-size:var(--fs-3); color:var(--text); font-weight:600; }
+#accOnline { color:var(--link-tone); display:flex; align-items:center; gap:var(--s2); }
+#accOnline:not(:empty)::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+#accPhoneCharge { width:52px; height:12px; }
+#accPhoneCharge::-webkit-meter-bar { background:var(--panel3); border:none; }
+#accPhoneCharge::-webkit-meter-optimum-value { background:var(--accent); }
+#accPhoneCharge::-webkit-meter-suboptimum-value { background:var(--warn); }
+#accChargeText { font-variant-numeric:tabular-nums; }
+#view-accounts .acc-phone-frame {
+    display:grid; place-items:center; position:relative; grid-row:1 / 4; width:52px; height:88px;
+    background:var(--well); border-radius:var(--r3); border:2px solid color-mix(in srgb,var(--link-tone) 56%,var(--line));
+    box-shadow:0 0 0 6px color-mix(in srgb,var(--link-tone) 8%,transparent);
+    margin-inline:var(--s2);
+}
+#view-accounts .acc-phone-frame::before,#view-accounts .acc-phone-frame::after { position:absolute; content:""; border-radius:var(--pill); height:3px; background:var(--line-hover); }
+#view-accounts .acc-phone-frame::before { top:var(--s1); width:10px; }
+#view-accounts .acc-phone-frame::after { bottom:var(--s1); width:20px; }
+#view-accounts .acc-phone-frame .acc-social { width:26px; height:26px; }
+#view-accounts .acc-phone-frame .acc-social > span { width:17px; height:17px; }
+#view-accounts .acc-result-help { display:none; }
+.acc-phone-dialog .acc-save-note { font-size:var(--fs-2); color:var(--text2); }
+@media (min-width:1024px) {
+    #view-accounts:has(#accSearch:focus) .acc-result-help { display:flex; align-items:center; gap:var(--s2); color:var(--text2); font-size:var(--fs-1); padding-right:var(--s2); }
+    #view-accounts .acc-result-help kbd { border:1px solid var(--line-hover); border-radius:var(--r1); padding:2px var(--s1); font:inherit; }
+}
+#view-accounts .acc-binding .acc-session-hint { margin:0; font-size:var(--fs-2); line-height:1.45; }
+#view-accounts .acc-binding :is(.acc-binding-button,.acc-open-phone) { background:var(--panel); min-height:40px; }
+#view-accounts .acc-binding :is(.acc-binding-button,.acc-open-phone):hover { background:var(--hover-surface); border-color:var(--hover-line); }
+#view-accounts .acc-binding .acc-open-phone { color:var(--link-tone); border-color:color-mix(in srgb,var(--link-tone) 30%,transparent); }
+#view-accounts .acc-item:has(.acc-status--login) .acc-status,
+#view-accounts .acc-item:has(.acc-status--banned) .acc-status { padding:var(--s1) var(--s2); margin-left:calc(-1 * var(--s2)); justify-self:start; }
+#view-accounts .acc-status--login { background:var(--warn-dim); }
+#view-accounts .acc-status--banned { background:var(--bad-dim); }
+#view-accounts .acc-detail-head .acc-social { box-shadow:0 0 0 5px var(--panel2); }
+#view-accounts .acc-item-open .acc-social { width:36px; height:36px; }
+#view-accounts .acc-item-open .acc-social > span { width:23px; height:23px; }
+@container (max-width:500px) {
+    #view-accounts .acc-binding { grid-template-columns:minmax(0,1fr); }
+    #view-accounts .acc-phone-frame { display:none; }
+    #view-accounts .acc-binding .acc-phone-controls { flex-wrap:wrap; }
+    #view-accounts .acc-binding .acc-binding-button { flex:1 1 190px; }
+}
+@media(min-width:1024px) and (hover:hover) and (pointer:fine) {
+    #view-accounts:not(:has(.acc-check input:checked)) .acc-item:not(:hover,:focus-within) .acc-check input { opacity:0; }
+}

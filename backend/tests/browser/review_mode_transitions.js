@@ -120,7 +120,7 @@ async (browserPage) => {
       await page.locator('#mActs .primary').click();await saving;
       await page.keyboard.press('Escape');
       await page.locator('#recSteps .rs-head').nth(1).click();
-      await page.locator('#recSteps input[oninput^="recEditValue(2,"]').fill('live edit during save');
+      await page.locator('#recSteps :is(input,textarea)[oninput^="recEditValue(2,"]').fill('live edit during save');
       record('editable after escaping pending save',await page.evaluate(()=>({submitting:REC.submitting,value:REC.steps[1].args.value,modal:$('modal').classList.contains('on')})));
       await releaseSave();
       await page.waitForFunction(()=>!REC.submitting);

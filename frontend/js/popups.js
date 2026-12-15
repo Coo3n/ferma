@@ -52,6 +52,7 @@ function popActionText(action, rule) {
 }
 
 function popWhere(rule) {
+    if (!rule.source) return 'Область не указана';
     return rule.source === 'global' ? t('pop.vse_prilozheniya') : recApp(rule.source).replace(/[«»]/g, '');
 }
 
@@ -320,14 +321,15 @@ function popNew(package_, serial) {
 }
 
 function popChoiceHtml(v) {
-    if (v.node && v.choice) return vpChoiceHtml(t('pop.uznavat_po'));
+    if (v.node && v.choice) return '<strong>Как узнать окно</strong>' + vpChoiceHtml(t('pop.uznavat_po'))
+        + (POP.act === 'click' ? `<p>Куда нажать · ${esc(recNodeLabel(v.node))}</p>${v.node.clickable === true ? '' : '<label><input id="popTargetCheck" type="checkbox"> Я проверил на экране, что этот элемент можно нажать</label>'}` : '');
     const art = '<img class="pop-guide-art" src="assets/illustrations/popup-guide.png" width="104" height="104" alt="">';
     if (v.list?.length) return `<div class="pop-pick-guide"><div class="pop-guide-intro">${art}<div>
       <h3>${v.node ? 'Выберите другую кнопку' : 'Выберите кнопку на снимке'}</h3>
-      <p>${v.node ? 'Этот элемент не подходит для правила. Нажмите другую кнопку или выберите её ниже.' : 'Или нажмите её название ниже — например, «Закрыть».'}</p>
+      <p>${v.node ? 'Этот элемент не подходит для правила. Нажмите другую кнопку или выберите её ниже.' : 'В списке есть и обычные надписи. Проверьте место нажатия.'}</p>
       </div></div>${v.list.length > 6 ? '<input class="pop-pick-search" type="search" placeholder="Найти кнопку" aria-label="Найти кнопку" oninput="popPickFilter(this.value)">' : ''}
-      <div class="pop-pick-buttons" role="group" aria-label="Кнопки на экране">${v.list.map((node, i) =>
-        `<button type="button" class="pop-pick-button" onclick="vpPick(VP.list[${i}])">${recIcon('hand')}<span>${esc(recNodeLabel(node) || t('how.element'))}</span>${recIcon('right')}</button>`).join('')}</div>
+      <div class="pop-pick-buttons" role="group" aria-label="Элементы на экране">${v.list.map((node, i) =>
+        `<button type="button" class="pop-pick-button" onclick="vpPick(VP.list[${i}])">${recIcon('hand')}<span>${esc(recNodeLabel(node) || t('how.element'))}${node.clickable === true ? ' · кнопка' : ' · сверить'}</span>${recIcon('right')}</button>`).join('')}</div>
       <p class="pop-pick-none" hidden>Кнопка не найдена. Попробуйте другое название.</p></div>`;
     return `<div class="pop-pick-guide" role="status"><div class="pop-guide-intro">${art}<div><h3>Кнопки пока не найдены</h3>
       <p>Откройте нужное окно на телефоне и обновите снимок.</p></div></div>
@@ -347,6 +349,10 @@ async function popSave() {
     const current = () => VP.token === token && side?.isConnected
         && $('vpSide') === side && $('modal').classList.contains('on');
     if (!current() || POP.saving?.token === token) return;
+    if (POP.act === 'click' && $('popTargetCheck')?.checked === false) {
+        $('popTargetCheck').focus();
+        return toast('Проверьте место нажатия и подтвердите выбор.', 'bad');
+    }
     const when = repairParseSel(VP.choice);
     if (!when) return;
     // Фиксируем выбранное правило до вырезки: за время await picker может смениться.

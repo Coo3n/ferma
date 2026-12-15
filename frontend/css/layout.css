@@ -44,7 +44,7 @@ body > header h1 .mark {
     place-items: center;
     border-radius: var(--r2);
     color: var(--accent);
-    background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 22%, transparent), color-mix(in srgb, var(--accent) 5%, transparent));
+    background: var(--accent-dim);
     box-shadow: inset 0 0 0 1px var(--accent-line);
     flex: 0 0 auto;
 }
@@ -83,38 +83,10 @@ body > header h1 .wm {
     position: relative;
 }
 
-/* Активный раздел — заливка и черта снизу, без рамки: тройное
-   выделение (рамка+заливка+черта) спорило с кнопками на панели ниже. */
-.navbtn.on {
-    color: var(--text);
-    background: var(--panel2);
-    border-color: transparent;
+.navbtn.on, .navbtn.on:hover:not(:disabled) {
+    background:var(--accent-dim);
+    color:var(--accent-hi);
 }
-
-/* Подчёркивание активного раздела разъезжается из центра. Заливка и цвет
-   переключаются мгновенно и не показывают направление; растущая черта
-   даёт переходу точку отсчёта — глаз цепляется за неё и понимает, что
-   сменился раздел, а не просто перекрасилась кнопка.
-
-   scaleX по псевдоэлементу, а не ширина: анимация ширины считается
-   раскладкой на каждом кадре, transform — нет. */
-.navbtn::after {
-    content: "";
-    position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: 2px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent-fill);
-    transform: scaleX(0);
-    transition: transform var(--mid) var(--ease-out);
-}
-
-.navbtn.on::after {
-    transform: scaleX(1);
-}
-
 .navbtn[hidden] {
     display: none
 }
@@ -186,27 +158,7 @@ main {
     min-height: 0;
 }
 
-/* Раздел не подменяется, а въезжает: контент поднимается и проявляется.
-   Смена без движения читается как перезагрузка страницы — непонятно, ты
-   перешёл или всё моргнуло. */
-/* Без анимации появления (2026-10-17): «Все запуски / Проблемы /
-   Расписание» — три отдельных раздела со своей панелью, и сдвиг на 8px
-   при каждом клике по вкладке выглядел как прыжок всего экрана вместе
-   с самими вкладками. Раздел меняется мгновенно и стоит на месте. */
-.view.on {
-    display: flex;
-}
-
-@keyframes view-in {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
+.view.on { display:flex; }
 
 /* Полоса действий вверху каждого вида — единственное место для кнопок
    раздела, поэтому выглядит одинаково везде. */

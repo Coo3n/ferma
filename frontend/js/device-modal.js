@@ -7,6 +7,7 @@
 
 function closeModal() {
     if ($('aiSet') && typeof apDialogReset === 'function') apDialogReset();
+    $('mBody')?.querySelectorAll?.('.story-form video').forEach(video => video.pause());
     $('modal').classList.remove('on');
     /* Размер листа (modalSheet) — только для своего диалога: следующий
        обязан открыться обычной ширины. */
@@ -49,7 +50,7 @@ function modalActions(device) {
         : `<button type="button" class="sm ghost" onclick="hideDevice(${serial})">
              <svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg>Скрыть из списка</button>`;
     return `
-    <details class="recmore device-info-more"><summary class="btn sm" aria-label="Другие действия с телефоном"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>Ещё</summary><div class="recmore-pop">
+    <details class="recmore device-info-more"><summary class="btn sm" aria-label="Другие действия с телефоном">Имя и видимость</summary><div class="recmore-pop">
       <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
         <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
       ${visibility}
@@ -131,7 +132,8 @@ async function deviceInfo(serial) {
     const detailsOpen = !!owner.querySelector('details')?.open;
     $('mTitle').textContent = device.name;
     $('mBody').innerHTML = deviceBody(device, {detailsOpen});
-    $('mActs').innerHTML = modalActions(device);
+    // При медленном ответе сохраняем открытое меню и фокус на действии.
+    if (!known || known.online !== device.online) $('mActs').innerHTML = modalActions(device);
 }
 
 /* Диалог подтверждения и ввода строки — замена нативным confirm()/prompt().
@@ -153,7 +155,7 @@ function confirmModal(title, html, okLabel, onOk, danger) {
         onOk();
     };
     openModal();
-    $('mOk').focus();
+    $(danger ? 'mCancel' : 'mOk').focus();
 }
 
 function promptModal(title, label, value, okLabel, onOk, hint = '') {

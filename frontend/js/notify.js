@@ -3,27 +3,75 @@
    три сигнала разом: число в заголовке вкладки, короткий звук и системное
    уведомление браузера, если вкладка не на виду.
 
-   Разрешение на уведомления браузер даёт только по клику человека — просим
-   один раз, на первом клике по странице, и больше не пристаём. */
+   Разрешение спрашиваем только при явном включении уведомлений. */
 
-const NOTIFY = {held: 0, title: document.title};
-
-function notifyHeld(held) {
-    const было = NOTIFY.held;
+const NOTIFY = {held:0, episodes:null, title:document.title};
+function alertSoundOn() {
+    try { return localStorage.getItem('farm.alert.sound') !== 'off'; } catch { return true; }
+}
+function alertSound(value) {
+    try { localStorage.setItem('farm.alert.sound', value ? 'on' : 'off'); }
+    catch { toast(t('alerts.storage'), 'bad'); }
+}
+function alertDesktopOn() {
+    try { return localStorage.getItem('farm.alert.desktop') !== 'off'; } catch { return true; }
+}
+function alertDesktop(value) {
+    try { localStorage.setItem('farm.alert.desktop', value ? 'on' : 'off'); }
+    catch { toast(t('alerts.storage'), 'bad'); }
+    if (!value && NOTIFY.banner) {
+        NOTIFY.banner.close();
+        NOTIFY.banner = null;
+    }
+}
+async function alertPermission(button) {
+    if (!window.Notification) return;
+    button.disabled = true;
+    try {
+        const permission = await Notification.requestPermission();
+        if (permission === 'granted') {
+            alertDesktop(true);
+            button.hidden = true;
+            const label = $('alertDesktopLabel');
+            if (label) {
+                label.hidden = false;
+                label.querySelector('input').focus();
+            }
+        } else {
+            button.disabled = permission === 'denied';
+            button.textContent = button.disabled ? t('alerts.blocked') : t('alerts.enable');
+        }
+    } catch { button.disabled = false; toast(t('alerts.blocked'),'bad'); }
+}
+function notifyHeld(held, episodes) {
+    // Один телефон мог продолжить работу, пока другой остановился.
+    const next = Array.isArray(episodes) && episodes.length === held
+        ? new Set(episodes.map(item => JSON.stringify(item))) : null;
+    const arrived = NOTIFY.episodes && next
+        ? [...next].some(key => !NOTIFY.episodes.has(key)) : held > NOTIFY.held;
+    NOTIFY.episodes = next;
     NOTIFY.held = held;
-    document.title = held ? t('notify.zagolovok_vkladki', {n: held, title: NOTIFY.title}) : NOTIFY.title;
-    if (held <= было) return;
+    const title = held ? t('notify.zagolovok_vkladki', {n:held,title:NOTIFY.title}) : NOTIFY.title;
+    if (document.title !== title) document.title = title;
+    if (!held && NOTIFY.banner) {
+        NOTIFY.banner.close();
+        NOTIFY.banner = null;
+    }
+    if (!arrived) return;
+    if (!document.hidden && typeof pollJobs === 'function') pollJobs();
     notifyBeep();
-    if (document.hidden && window.Notification && Notification.permission === 'granted') {
+    if (document.hidden && alertDesktopOn() && window.Notification && Notification.permission === 'granted') {
         try {
             const n = new Notification(t('notify.ferma_zhdet'), {
                 body: held === 1 ? t('notify.odin_zhdet') : t('notify.zhdut_resheniya', {n: held}),
                 tag: 'farm-held',
                 renotify: true,
             });
+            NOTIFY.banner = n;
             n.onclick = () => {
                 window.focus();
-                showView('deviations');
+                if (typeof inboxOpen === 'function' && !document.querySelector('#modal.on')) inboxOpen();
+                else if (!document.querySelector('#modal.on')) showView('deviations');
                 n.close();
             };
         } catch (e) {
@@ -57,7 +105,7 @@ function notifyPower(devices) {
         toast(text, st === 'ok' ? 'ok' : 'bad');
         if (st === 'ok' || st === 'low') return;
         notifyBeep();
-        if (document.hidden && window.Notification && Notification.permission === 'granted') {
+        if (document.hidden && alertDesktopOn() && window.Notification && Notification.permission === 'granted') {
             try { new Notification(t('notify.ferma_zhdet'), {body: text, tag: 'farm-power-' + d.serial}); } catch (e) { /* только звук */ }
         }
     });
@@ -66,6 +114,7 @@ function notifyPower(devices) {
 /* Два коротких тона без файла: ферма работает без интернета, а лишний
    ассет ради одного писка не нужен. */
 function notifyBeep() {
+    if (!alertSoundOn()) return;
     try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return;
@@ -94,7 +143,4 @@ document.addEventListener('click', () => {
         if (Ctx && !NOTIFY.audio) NOTIFY.audio = new Ctx();
         if (NOTIFY.audio && NOTIFY.audio.state === 'suspended') NOTIFY.audio.resume();
     } catch (e) { /* без звука */ }
-    if (window.Notification && Notification.permission === 'default') {
-        Notification.requestPermission().catch(() => {});
-    }
 }, {once: true, capture: true});

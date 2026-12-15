@@ -112,3 +112,22 @@ def test_switch_while_waiting_for_reservation_does_not_dispatch():
  assert.equal(storage.has('farm.run.pending-command.v1'),false);console.log('DONE');
 })().catch(e=>{console.error(e);process.exitCode=1});
 ''')
+
+
+def test_long_command_list_can_be_filtered_without_running_a_command():
+    run_js(r'''
+const a=pult(),c=a.c,box=a.nodes.pultCmds,query={},hint={};
+c.S.scenarios=Array.from({length:45},(_,i)=>({key:String(i+1),name:'Тест '+(i+1),command:true}));
+const rows=c.S.scenarios.map(s=>({textContent:s.name}));
+box.insertAdjacentHTML=(pos,html)=>{assert(html.includes('type="search"'));};
+box.querySelector=selector=>selector==='input'?query:hint;
+box.querySelectorAll=()=>rows;
+c.pultCommands();
+query.value='тЕСТ 45';query.oninput();
+assert.deepEqual(rows.filter(item=>!item.hidden),[rows[44]]);assert(hint.hidden);
+query.value='нет такой команды';query.oninput();
+assert(rows.every(item=>item.hidden));assert(!hint.hidden);
+query.value='';query.oninput();
+assert(rows.every(item=>!item.hidden));assert(hint.hidden);
+assert.equal(requests.length,0);console.log('DONE');
+''')

@@ -18,6 +18,10 @@ const DD_PATHS={
  history:'M3 5v5h5 M3 10a9 9 0 1 1 1 7 M12 7v5l3 2'};
 function ddIcon(name){return `<svg class="dd-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${DD_PATHS[name]||DD_PATHS.system}"/></svg>`;}
 
+function ddErrorHtml(message, retry, disabled=false, previous=false){
+    return `<div class="dd-error" role="alert"><div class="dd-error-line">${ddIcon('attention')}<b>${esc(t('diagnostics.error_title'))}</b><button type="button" class="sm" onclick="${retry}" ${disabled?'disabled':''}>${esc(t('common.retry'))}</button></div><details class="dd-error-details"><summary>${esc(t('diagnostics.error_details'))}</summary><p>${esc(message)}</p>${previous?`<p>${esc(t('diagnostics.error_previous'))}</p>`:''}</details></div>`;
+}
+
 function ddCheckCount(n){const k=n%100;return `${n} ${k>=11&&k<=14?'проверок':n%10===1?'проверка':n%10>=2&&n%10<=4?'проверки':'проверок'}`;}
 function ddValue(value) {
     if (value === true) return 'Да';
@@ -45,7 +49,7 @@ function ddReportHtml(report, index=0, historical=false) {
       ${attention.length?`<section class="dd-attention-list" aria-label="Сигналы, требующие внимания">${attention.map(c=>`<div><span class="dd-attention-mark">${ddIcon('attention')}</span><span>${esc(c.title)}</span><b>${esc(ddValue(c.value))}</b></div>`).join('')}</section>`:''}
       ${!historical&&!saved?'<p class="dd-storage-error" role="status">История не сохранена. Скачайте JSON, чтобы не потерять измерения.</p>':''}
       <div class="dd-section-heading"><h4>Каталог проверок <span class="dd-total">${checks.length}</span></h4><span>Наблюдения и доступность интеграций</span></div>
-      <div class="dd-filter-bar"><label class="dd-search">${ddIcon('search')}<input type="search" placeholder="Найти проверку" aria-label="Найти проверку" oninput="ddFilter(this)"></label><select aria-label="Статус проверки" onchange="ddFilter(this)"><option value="all">Все статусы</option>${Object.entries(DD_STATUS).map(([k,v])=>`<option value="${k}">${v} · ${count(k)}</option>`).join('')}</select></div><p class="dd-filter-result" role="status" hidden></p>
+      ${ddFiltersHtml(count)}
       <div class="dd-groups">${Object.entries(DD_GROUPS).map(([id,title])=>{
         const rows=checks.filter(c=>c.group===id);if(!rows.length)return '';
         const warnings=rows.filter(c=>c.status==='attention').length,observed=rows.filter(c=>['observed','attention'].includes(c.status)).length;
@@ -60,6 +64,9 @@ function ddReportHtml(report, index=0, historical=false) {
       ${changes.length?`<details class="dd-changes"><summary>Что изменилось · ${changes.length}</summary>${changes.map(c=>`<p><b>${esc(labels[c.signal_id]||c.signal_id)}</b>: ${esc(c.before_status==='unknown'?'Не измерено':ddValue(c.before))} → ${esc(c.after_status==='unknown'?'Не измерено':ddValue(c.after))}</p>`).join('')}<p class="dd-context">Потеря наблюдения не означает исчезновение признака.</p></details>`:''}
       <footer class="dd-report-footer"><span>${historical?'Исторический снимок':saved?'Сохранено в истории телефона':'Снимок текущей проверки'}</span><button type="button" class="sm ghost" data-dd-index="${index}" onclick="ddDownload(Number(this.dataset.ddIndex))">${ddIcon('download')} Скачать JSON</button></footer>
       <p class="dd-footnote">Отсутствие признаков вмешательства не доказывает участие человека или допуск сервисом.</p></div>`;
+}
+function ddFiltersHtml(count){
+    return `<div class="dd-filter-bar"><label class="dd-search">${ddIcon('search')}<input type="search" placeholder="Найти проверку" aria-label="Найти проверку" oninput="ddFilter(this)"></label><select aria-label="Статус проверки" onchange="ddFilter(this)"><option value="all">Все статусы</option>${Object.entries(DD_STATUS).map(([k,v])=>`<option value="${k}">${v} · ${count(k)}</option>`).join('')}</select></div><p class="dd-filter-result" role="status" hidden></p>`;
 }
 function ddFilter(control){
     const root=control.closest('.device-diagnostics'),query=root.querySelector('input[type="search"]').value.trim().toLocaleLowerCase(),state=root.querySelector('select').value;
@@ -94,10 +101,10 @@ async function ddRequest(history) {
         if(!current()||box!==$('devCapabilityReport'))return;
         if(!history){box._diagnosticReports=[result];box.innerHTML=ddReportHtml(result);return;}
         const items=result.items||[];box._diagnosticReports=items.map(x=>x.report);
-        box.innerHTML=items.length?`<div class="dd-history"><p class="dd-context">Последние ${items.length} событий. Старые измерения не подтверждают текущее состояние телефона.</p>${items.map((item,index)=>`<details class="dd-history-event"><summary>${esc(devCapabilityTime(item.checked_at))}<span>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Измерение не удалось'}</span></summary>${item.report?ddReportHtml(item.report,index,true):'<p>Предыдущие измерения сохранены отдельно. Ошибка не означает отсутствие признаков.</p>'}</details>`).join('')}</div>`:'<div class="dd-empty"><h3>Проверок пока нет</h3><p>Запустите «Проверку устройства», чтобы сохранить первый результат и затем видеть изменения.</p></div>';
+        box.innerHTML=items.length?`<div class="dd-history"><p class="dd-context">Последние ${items.length} событий. Старые измерения не подтверждают текущее состояние телефона.</p>${items.map((item,index)=>`<details class="dd-history-event"><summary>${esc(devCapabilityTime(item.checked_at))}<span>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Измерение не удалось'}</span></summary>${item.report?ddReportHtml(item.report,index,true):'<p>Предыдущие измерения сохранены отдельно. Ошибка не означает отсутствие признаков.</p>'}</details>`).join('')}</div>`:`<div class="dd-empty">${ddIcon('history')}<div><h3>Проверок пока нет</h3><p>Запустите «Проверку устройства», чтобы сохранить первый результат и затем видеть изменения.</p></div></div>`;
     } catch(error) {
         if(current()&&box===$('devCapabilityReport')){
-            box.innerHTML=`<div class="dd-error" role="alert"><h3>${history?'История недоступна':'Не удалось проверить устройство'}</h3><p>${esc(error.message||'Проверьте подключение и повторите.')}</p><p>Повторите действие кнопкой выше. Неизвестный результат не считается успешной проверкой.</p></div>`;
+            box.innerHTML=ddErrorHtml(error.message||t('diagnostics.error_title'),`ddRequest(${history}).catch(()=>{})`);
         }
         throw error;
     }
@@ -116,14 +123,11 @@ function deviceDiagnosticsOpen(){
     view.root=$('ddRoot');modalSheet('wide','device-diagnostics-sheet');openModal();ddViewRender(view);return ddViewHistory(view);
 }
 function ddLabHtml(view){
-    return `<section class="dd-lab"><div class="dd-lab-heading">${ddIcon('lab')}<div><h3>Измерьте то, что видит приложение</h3><p>Касания, датчики, VPN и свойства тестового ключа — на выбранном телефоне.</p></div></div>
-      <p class="dd-context">Для ADB-проверок установка не нужна. Device Lab — отдельная отладочная сборка с доступом к Google и вашему настроенному HTTPS-зонду; разрешение на геолокацию запрашивается на телефоне.</p>
-      <ol class="dd-lab-steps"><li><div><b>Установите Device Lab</b><p>APK из комплекта фермы. Подпись существующего приложения должна совпадать; данные автоматически не удаляются.</p></div><button type="button" class="sm" onclick="ddLabAction('install')" ${view.busy?'disabled':''}>${ddIcon('download')} Установить</button></li>
-      <li><div><b>Выполните измерения на телефоне</b><p>Открытие переключит экран на Device Lab. Коснитесь панели, запишите датчики, запустите пробу Keystore и нажмите «Сохранить отчёт текущей сессии».</p></div><button type="button" class="sm" onclick="ddLabAction('open')" ${view.busy?'disabled':''}>${ddIcon('phone')} Открыть</button></li>
-      <li><div><b>Прочитайте сохранённый результат</b><p>Импортируются только счётчики и диагностические признаки, без координат и сырых событий касания.</p></div><button type="button" class="sm" onclick="ddLabAction('report')" ${view.busy?'disabled':''}>${ddIcon('refresh')} Прочитать</button></li></ol>
-      ${view.labNotice?`<p class="dd-progress" role="status">${esc(view.labNotice)}</p>`:''}${view.labError?`<p class="dd-error" role="alert">${esc(view.labError)}</p>`:''}
-      ${view.labResult?`<div class="dd-lab-result"><h4>Сохранённые измерения Device Lab</h4><p class="dd-context">${esc(view.labResult.notice)}</p>${(view.labResult.checks||[]).map(ddCheckHtml).join('')}</div>`:''}
-      <p class="dd-footnote">Для свежей сессии с серверной проверкой откройте вкладку «Сессия». Google Play Integrity требует Cloud-настройки. Отладочная сборка сама видна средствам диагностики.</p></section>`;
+    return `<section class="dd-lab"><div class="dd-lab-heading">${ddIcon('lab')}<div><h3>${esc(t('diagnostics.lab_title'))}</h3><p>${esc(t('diagnostics.lab_intro'))}</p></div></div>
+      <ol class="dd-lab-steps">${[['install','download',t('diagnostics.lab_install'),t('diagnostics.lab_install_hint')],['open','phone',t('diagnostics.lab_open'),t('diagnostics.lab_open_hint')],['report','refresh',t('diagnostics.lab_read'),t('diagnostics.lab_read_hint')]].map(([action,icon,label,hint])=>`<li>${ddIcon(icon)}<p>${esc(hint)}</p><button type="button" class="sm" onclick="ddLabAction('${action}')" ${view.busy||view.loading?'disabled':''}>${esc(label)}</button></li>`).join('')}</ol>
+      <details class="dd-lab-details"><summary>${esc(t('diagnostics.lab_details'))}</summary><p>${esc(t('diagnostics.lab_signature'))}</p><p>${esc(t('diagnostics.lab_boundary'))}</p><p>${esc(t('diagnostics.lab_steps'))}</p><p>${esc(t('diagnostics.lab_import'))}</p><p>${esc(t('diagnostics.lab_limitations'))}</p></details>
+      ${view.labNotice?`<p class="dd-progress" role="status">${esc(view.labNotice)}</p>`:''}${view.labError?ddErrorHtml(view.labError,`ddLabAction('${view.labRetryAction||'report'}')`,view.busy):''}
+      ${view.labResult?`<div class="dd-lab-result"><h4>Сохранённые измерения Device Lab</h4><p class="dd-context">${esc(view.labResult.notice)}</p>${(view.labResult.checks||[]).map(ddCheckHtml).join('')}</div>`:''}</section>`;
 }
 function ddOutcomeLocalNow(){
     const now=new Date();return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -209,15 +213,21 @@ function ddOutcomeHtml(view){
         const detail=matched?`Замер до решения${Number.isFinite(age)?` за ${Math.max(0,Math.round(age/60))} мин`:''}${counts?` · ${counts}`:''}`:'Нет замера до решения за последние 24 часа';
         return `<li class="dd-outcome-row"><span class="dd-outcome-state dd-outcome-${Object.hasOwn(labels,fact.outcome)?fact.outcome:'unknown'}">Указано: ${esc(label)}</span><time>${esc(devCapabilityTime(fact.decided_at))}</time>${ddOutcomeRunHtml(fact)}<small>${esc(detail)}</small></li>`;
     }).join('');
-    return `<section class="dd-outcomes" aria-labelledby="ddOutcomesTitle"><div class="dd-outcomes-head"><div><h3 id="ddOutcomesTitle">Исходы вашего сервиса</h3><p>Укажите полученный ответ. Ферма не проверяет его подлинность.</p></div></div>
+    return `<section class="dd-outcomes" aria-labelledby="ddOutcomesTitle"><div class="dd-outcomes-head"><div><h3 id="ddOutcomesTitle">${esc(t('diagnostics.outcomes_title'))}</h3></div><button type="button" class="sm ${view.outcomeFormOpen?'ghost':'primary'}" aria-expanded="${!!view.outcomeFormOpen}" aria-controls="ddOutcomeEditor" onclick="ddOutcomeToggle()" ${view.outcomeBusy?'disabled':''}>${esc(view.outcomeFormOpen?t('diagnostics.outcome_close'):t('diagnostics.outcome_add'))}</button></div><div id="ddOutcomeEditor" ${view.outcomeFormOpen?'':'hidden'}>
       <form class="dd-outcome-form" onsubmit="ddOutcomeSave(event)" oninput="ddOutcomeDraftInput(this)" onchange="ddOutcomeDraftInput(this)"><label>Исход<select name="outcome" required ${view.outcomeBusy?'disabled':''}>${Object.entries(labels).map(([id,label])=>`<option value="${id}"${draft.outcome===id?' selected':''}>${label}</option>`).join('')}</select></label><label>Когда получен<input name="decided_at" type="datetime-local" value="${esc(draft.decided_at)}" required ${view.outcomeBusy?'disabled':''}></label>
       <label class="dd-outcome-job">Запуск (необязательно)<select name="job_id" aria-describedby="ddOutcomeJobsStatus" ${view.outcomeBusy?'disabled':''}><option value=""${!selectedJob?' selected':''}>Без привязки</option>${missingChoice?`<option value="${esc(selectedJob)}" selected disabled>Выбранный запуск недоступен</option>`:''}${jobOptions}</select></label>
-      <button type="submit" class="sm" ${view.outcomeBusy?'disabled':''}>${view.outcomeBusy?'Сохраняю…':'Записать исход'}</button></form>
-      <p class="dd-outcome-status" id="ddOutcomeJobsStatus" role="status" ${jobsStatus?'':'hidden'}>${jobsStatus}</p>
+      <button type="submit" class="sm primary" ${view.outcomeBusy?'disabled':''}>${view.outcomeBusy?'Сохраняю…':'Записать исход'}</button></form>
+      <p class="dd-outcome-status" id="ddOutcomeJobsStatus" role="status" ${jobsStatus?'':'hidden'}>${jobsStatus}</p></div>
       ${view.outcomeLoading?'<p class="dd-outcome-status" role="status">Загружаю решения…</p>':''}${view.outcomeError?`<p class="dd-outcome-error" role="alert">${esc(view.outcomeError)}</p>`:''}
       ${rows?`<ul class="dd-outcome-list">${rows}</ul>`:!view.outcomeLoading&&!view.outcomeError?'<p class="dd-outcome-status">Решений пока нет.</p>':''}
-      <p class="dd-outcome-caveat">Причина решения не установлена. Указанная связь с запуском и близкий по времени замер не подтверждают подлинность ответа сервиса и не объясняют его.</p></section>`;
+      <details class="dd-outcome-caveat"><summary>${ddIcon('unknown')}${esc(t('diagnostics.outcome_limits'))}</summary><p>${esc(t('diagnostics.outcome_authenticity'))} ${esc(t('diagnostics.outcome_caveat'))}</p></details></section>`;
 }
+function ddOutcomeToggle(){
+    const view=DD_VIEW;if(!ddViewCurrent(view)||view.outcomeBusy)return;
+    view.outcomeFormOpen=!view.outcomeFormOpen;ddOutcomeRender(view);
+    view.root.querySelector(view.outcomeFormOpen?'.dd-outcome-form select':'.dd-outcomes-head button')?.focus();
+}
+
 async function ddOutcomeLoad(view){
     if(!ddViewCurrent(view))return;
     const seq=++view.outcomeSequence;view.outcomeLoading=true;view.outcomeError='';ddOutcomeRender(view);
@@ -232,7 +242,7 @@ async function ddOutcomeSave(event){
     const view=DD_VIEW,form=event.currentTarget;
     if(!ddViewCurrent(view)||!view.root.contains(form)||view.outcomeBusy||!form.reportValidity())return;
     const outcome=form.elements.outcome.value,raw=form.elements.decided_at.value,jobId=form.elements.job_id?.value||'';
-    view.outcomeDraft={outcome,decided_at:raw,job_id:jobId};
+    view.outcomeFormOpen=true;view.outcomeDraft={outcome,decided_at:raw,job_id:jobId};
     const date=new Date(raw);
     if(!['allow','challenge','deny'].includes(outcome)||!raw||!Number.isFinite(date.getTime())){
         view.outcomeError='Укажите исход и точное время решения.';ddOutcomeRender(view);return;
@@ -246,9 +256,17 @@ async function ddOutcomeSave(event){
     try{
         await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/service-outcomes',{
             method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:[{outcome,decided_at:date.toISOString(),...(jobId?{job_id:jobId}:{})}]})});
-        if(ddViewCurrent(view)){view.outcomeDraft={outcome:'allow',decided_at:ddOutcomeLocalNow(),job_id:''};await ddOutcomeLoad(view);}
+        if(ddViewCurrent(view)){view.outcomeFormOpen=false;view.outcomeDraft={outcome:'allow',decided_at:ddOutcomeLocalNow(),job_id:''};await ddOutcomeLoad(view);}
     }catch(error){if(ddViewCurrent(view))view.outcomeError=error.message||'Исход не сохранён.';}
     finally{view.outcomeBusy=false;ddOutcomeRender(view);}
+}
+// Long history has many checks. Build each report only when its disclosure opens.
+function ddHistoryExpand(details,index){
+    const view=DD_VIEW;
+    if(!ddViewCurrent(view)||view.tab!=='history'||!details.isConnected||!details.open)return;
+    const target=details.querySelector('.dd-history-body'),item=view.items[index];
+    if(!target||target.hasChildNodes()||!item?.report)return;
+    target.innerHTML=ddReportHtml({...item.report,history:{changes:item.changes||[]}},index,true);
 }
 function ddViewRender(view){
     if(!ddViewCurrent(view))return;
@@ -256,14 +274,22 @@ function ddViewRender(view){
     let content='';
     if(view.tab==='session')content=ddVerificationHtml(view);
     else if(view.tab==='lab')content=ddLabHtml(view);
-    else if(view.tab==='history')content=ddOutcomeHtml(view)+(view.items.length?`<div class="dd-history"><h3>Замеры телефона</h3>${view.items.map((item,index)=>`<details class="dd-history-event"><summary><span>${ddIcon('history')} ${esc(devCapabilityTime(item.checked_at))}</span><b>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Замер не получен'}</b></summary>${item.report?ddReportHtml({...item.report,history:{changes:item.changes||[]}},index,true):'<p>Это не результат успешной проверки. Предыдущие измерения сохранены отдельно.</p>'}</details>`).join('')}</div>`:!view.loading?'<div class="dd-empty"><h3>Замеров пока нет</h3><p>После первого замера здесь появятся результаты этого телефона.</p></div>':'');
-    else content=report?ddReportHtml(report,0,!report.history?.saved):!view.loading?`<div class="dd-empty">${ddIcon('system')}<h3>Проверок пока нет</h3><p>Нажмите «Проверить окружение» — соберём данные Android, оборудования и сети без установки приложений.</p></div>`:'';
-    view.root.innerHTML=`<div class="dd-device-header"><div class="dd-device-identity"><span class="dd-device-symbol">${ddIcon('phone')}</span><div><strong>${esc(view.name)}</strong><p>Окружение и подлинность данных</p></div></div><button type="button" class="primary" onclick="ddViewRun()" ${view.busy||view.loading?'disabled':''}>${ddIcon('refresh')}${view.busy?'Выполняется…':'Проверить окружение'}</button></div>
+    else if(view.tab==='history')content=ddOutcomeHtml(view)+(view.items.length?`<div class="dd-history"><h3>Замеры телефона</h3>${view.items.map((item,index)=>`<details class="dd-history-event" ontoggle="ddHistoryExpand(this,${index})"><summary><span>${ddIcon('history')} ${esc(devCapabilityTime(item.checked_at))}</span><b>${item.report?`${item.report.summary?.measured||0} измерений`:item.error_code==='offline'?'Телефон был не в сети':'Замер не получен'}</b></summary>${item.report?'<div class="dd-history-body"></div>':'<p>Это не результат успешной проверки. Предыдущие измерения сохранены отдельно.</p>'}</details>`).join('')}</div>`:!view.loading&&!view.error?`<div class="dd-empty">${ddIcon('history')}<div><h3>Замеров пока нет</h3><p>После первого замера здесь появятся результаты этого телефона.</p></div></div>`:'');
+    else content=report?ddReportHtml(report,0,!report.history?.saved):!view.loading&&!view.error?`<div class="dd-empty">${ddIcon('system')}<div><h3>Проверок пока нет</h3><p>Нажмите «Проверить окружение» — соберём данные Android, оборудования и сети без установки приложений.</p></div></div>`:'';
+    const previous=view.tab==='history'&&view._items===view.items?view.root.querySelector('.dd-history'):null;
+    const focus=view.root.querySelector(':focus')?.id;
+    const html=`<div class="dd-device-header"><div class="dd-device-identity"><span class="dd-device-symbol">${ddIcon('phone')}</span><div><strong>${esc(view.name)}</strong><p>Окружение и подлинность данных</p></div></div><button type="button" class="primary" onclick="ddViewRun()" ${view.busy||view.loading?'disabled':''}>${ddIcon('refresh')}${view.busy?'Выполняется…':'Проверить окружение'}</button></div>
       <div class="dd-view-tabs" role="tablist" aria-label="Раздел диагностики" onkeydown="ddViewTabKey(event)">${Object.entries(DD_TABS).map(([id,[label,icon]])=>`<button type="button" class="${view.tab===id?'is-active':''}" role="tab" id="ddTab-${id}" aria-controls="devCapabilityReport" aria-selected="${view.tab===id}" tabindex="${view.tab===id?0:-1}" onclick="ddViewTab('${id}')">${ddIcon(icon)}${label}</button>`).join('')}</div>
       ${view.busy&&!['lab','session'].includes(view.tab)?'<p class="dd-progress" role="status">Собираю данные телефона. Обычно до 20 секунд. Настройки не меняются.</p>':''}
       ${view.loading?'<p class="dd-progress" role="status">Загружаю последний сохранённый результат…</p>':''}
-      ${view.error?`<div class="dd-error" role="alert"><b>Не удалось получить данные</b><p>${esc(view.error)}</p>${view.report?'<p>Ниже — предыдущий результат с прежним временем замера.</p>':''}<button class="sm" type="button" onclick="ddViewRetry()">Повторить</button></div>`:''}
+      ${view.error?ddErrorHtml(view.error,'ddViewRetry()',view.busy||view.loading,!!view.report):''}
       <div id="devCapabilityReport" class="dev-capability-report" role="tabpanel" aria-labelledby="ddTab-${view.tab}">${content}</div>`;
+    if(view._html!==html){
+        view._html=html;view.root.innerHTML=html;
+        if(previous)view.root.querySelector('.dd-history')?.replaceWith(previous);
+        if(focus)$(focus)?.focus({preventScroll:true});
+    }
+    view._items=view.items;
     const box=$('devCapabilityReport');box._serial=view.serial;box._diagnosticReports=view.tab==='overview'?[view.report]:view.items.map(i=>i.report);
 }
 async function ddViewHistory(view){
@@ -273,7 +299,7 @@ async function ddViewHistory(view){
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.error=error.message||'История недоступна.';}
     finally{if(ddViewCurrent(view)&&seq===view.sequence){view.loading=false;ddViewRender(view);if(view.tab==='session'&&!view.verificationLoaded)ddVerificationLoad(view);}}
 }
-function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name))return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history'){ddOutcomeLoad(view);if(!view.outcomeJobsLoaded&&!view.outcomeJobsLoading)ddOutcomeJobsLoad(view);}}
+function ddViewTab(name){const view=DD_VIEW;if(!ddViewCurrent(view)||!Object.hasOwn(DD_TABS,name)||name===view.tab)return;view.tab=name;ddViewRender(view);$('ddTab-'+name)?.focus();if(name==='session'&&!view.verificationLoaded)ddVerificationLoad(view);if(name==='history'){ddOutcomeLoad(view);if(!view.outcomeJobsLoaded&&!view.outcomeJobsLoading)ddOutcomeJobsLoad(view);}}
 function ddViewTabKey(event){if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=Object.keys(DD_TABS),i=tabs.indexOf(DD_VIEW?.tab);ddViewTab(tabs[event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length]);}
 function ddViewRetry(){const view=DD_VIEW;if(ddViewCurrent(view)&&!view.busy)return view.retryAction==='run'?ddViewRun():ddViewHistory(view);}
 async function ddViewRun(){
@@ -281,14 +307,14 @@ async function ddViewRun(){
     const seq=++view.sequence;view.busy=true;view.error='';view.retryAction='run';view.tab='overview';ddViewRender(view);
     try{const report=await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics');if(!ddViewCurrent(view)||seq!==view.sequence)return;
         view.report=report;
-        if(report.history?.saved)view.items.unshift({id:report.history.report_id,checked_at:report.checked_at,report,changes:report.history.changes});
+        if(report.history?.saved)view.items=[{id:report.history.report_id,checked_at:report.checked_at,report,changes:report.history.changes},...view.items];
         view.items=view.items.slice(0,20);
     }catch(error){if(ddViewCurrent(view)&&seq===view.sequence)view.error=error.message||'Проверка недоступна.';}
     finally{if(ddViewCurrent(view)&&seq===view.sequence){view.busy=false;ddViewRender(view);view.root.querySelector('.dd-device-header button')?.focus();}}
 }
 async function ddLabAction(action){
     const view=DD_VIEW;if(!ddViewCurrent(view)||view.busy||view.loading||!['install','open','report'].includes(action))return;
-    const seq=++view.sequence;view.busy=true;view.labError='';view.labNotice={install:'Устанавливаю APK. Это может занять до 90 секунд…',open:'Открываю Device Lab на телефоне…',report:'Читаю сохранённые измерения…'}[action];ddViewRender(view);
+    const seq=++view.sequence;view.busy=true;view.labError='';view.labRetryAction=action;view.labNotice={install:'Устанавливаю APK. Это может занять до 90 секунд…',open:'Открываю Device Lab на телефоне…',report:'Читаю сохранённые измерения…'}[action];ddViewRender(view);
     try{const result=await api('/api/devices/'+encodeURIComponent(view.serial)+'/diagnostics/lab/'+action,{method:'POST'});if(!ddViewCurrent(view)||seq!==view.sequence)return;
         if(action==='report')view.labResult=result;
         view.labNotice={install:'Device Lab установлен. Теперь откройте его и выполните измерения.',open:'Приложение открыто на телефоне. Выполните измерения и сохраните отчёт.',report:'Сохранённый отчёт прочитан. Его давность не подтверждена.'}[action];

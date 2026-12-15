@@ -49,6 +49,9 @@ def run_js(body):
 def test_neutral_proposal_and_explicit_conditions_use_only_bounded_reads():
     run_js(r'''
 start();const html=c.rdMatchHtml();assert.ok(html.includes('rdMatchDisclosure'));assert.ok(html.includes('Из группы'));
+assert.equal((html.match(/<details/g)||[]).length,1,'application filters should be one disclosure deep');
+for (const field of ['rdMatchApi','rdMatchPackage','rdMatchVersion'])
+  assert(html.indexOf('id="'+field+'"') > 0 && html.indexOf('id="'+field+'"') < html.indexOf('id="rdMatchPropose"'));
 await c.rdMatchPropose();assert.deepEqual(Array.from(c.RD.picked),[],'proposal changed manual selection');
 assert.deepEqual(Array.from(state().proposal.serials),['a','b']);
 assert.equal(requests.filter(r=>r.url==='/api/devices/readiness').length,0,'neutral shortlist probed devices');

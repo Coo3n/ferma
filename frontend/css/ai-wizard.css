@@ -183,3 +183,75 @@
 .ai-disclosure[open] > summary { margin-bottom: var(--s2); color: var(--text); }
 .ai-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r1); }
 .ai-disclosure > .ai-build-mode { margin: 0; }
+
+/* Keep the saved-actions panel steady while it refreshes. */
+.ai-block-picker { padding-top: var(--s3); }
+.ai-block-empty { margin-block: var(--s2); }
+.ai-block-loading { min-height: 1.5em; margin: 0; }
+.ai-block-refresh, .ai-download { background: var(--panel3); border: 1px solid var(--line-hover); }
+.ai-download { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ctl); padding: var(--s2) var(--s3); border-radius: var(--r2); color: var(--text); text-decoration: none; }
+.ai-download:hover { background: var(--panel2); }
+.ai-bar .ai-settings { background: var(--panel2); border-color: var(--line-hover); }
+
+/* Indent children without squeezing the text on small screens. */
+.ai-steps .ai-st { margin-inline-start: min(calc(var(--level, 0) * var(--s4)), 18%); }
+.ai-steps .ai-frame { box-shadow: inset 3px 0 0 var(--accent); background: var(--panel3); }
+.ai-steps .ai-frame .ai-lab { font-weight: 600; }
+.ai-steps .ai-frame small { font-weight: 400; }
+.ai-steps .ai-acts button { min-width: 36px; min-height: 36px; }
+@media (pointer: coarse) {
+    .ai-steps .ai-acts button { min-width: 44px; min-height: 44px; }
+}
+
+/* Без боковой сводки не растягиваем поле задачи на весь монитор. */
+#aiWiz:has(.ai-compose) > * { max-width:min(1160px,100%); }
+#aiWiz:has(.ai-solo .ai-compose) > * { max-width:min(820px,100%); }
+.ai-head { grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s3); }
+.ai-head .ai-bar { grid-column:1/-1; }
+.ai-head .ai-meta { justify-content:flex-end; }
+.ai-stepper button:disabled { opacity:1; color:var(--dim); }
+.ai-stepper button:not(:disabled):hover { background:var(--hover-surface); }
+.ai-card { border:1px solid var(--line-soft); gap:var(--s4); min-width:0; }
+.ai-compose label { gap:var(--s2); min-width:0; }
+.ai-compose textarea[data-in="task"] { min-height:8.5em; padding:var(--s3); line-height:1.55; }
+.ai-compose select { min-height:40px; }
+.ai-examples { display:flex; flex-wrap:wrap; gap:var(--s2); margin-top:calc(-1 * var(--s2)); }
+.ai-examples[hidden] { display:none; }
+.ai-examples button.sm {
+    gap:var(--s2); min-height:40px; background:var(--panel2); color:var(--text);
+    border:1px solid var(--line-soft); border-radius:var(--r2);
+}
+.ai-examples button.sm .ic { width:18px; height:18px; color:var(--accent); }
+.ai-examples button.sm:nth-child(2) .ic { color:var(--busy); }
+.ai-examples button.sm:nth-child(3) .ic { color:var(--warn); }
+.ai-examples button.sm:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+.ai-compose .ai-disclosure { border-block:1px solid var(--line-soft); }
+.ai-compose .ai-disclosure[open] { padding-bottom:var(--s3); }
+.ai-compose .ai-row button.primary { min-height:44px; }
+@container (min-width: 720px) {
+    .ai-compose { padding:var(--s5); }
+    .ai-examples button.sm { padding-inline:var(--s4); }
+}
+@container (max-width: 560px) {
+    .ai-head { display:flex; flex-wrap:wrap; gap:var(--s2); }
+    .ai-head .ai-bar { width:100%; }
+    .ai-stepper button { justify-content:center; padding-inline:var(--s1); }
+    .ai-compose { gap:var(--s3); padding:var(--s3); }
+    .ai-examples { gap:var(--s1); margin:0; }
+    .ai-examples button.sm { min-height:44px; flex:auto; padding-inline:var(--s2); gap:var(--s1); }
+    .ai-compose textarea[data-in="task"] { min-height:9.5em; }
+    .ai-compose select { min-height:44px; }
+}
+
+.ai-compose .ai-next {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--s3); padding:var(--s4);
+    background:var(--panel2); border-radius:var(--r2); font-size:var(--fs-3);
+}
+.ai-next > div { flex:1 1 270px; }
+.ai-next .ai-note { margin:var(--s1) 0 0; }
+.ai-next button { min-height:44px; justify-content:center; }
+@media(max-width:520px) {
+    .ai-compose .ai-next { padding:var(--s3); }
+    .ai-next button { width:100%; }
+    .ai-compose .ai-examples button.sm { justify-content:center; }
+}

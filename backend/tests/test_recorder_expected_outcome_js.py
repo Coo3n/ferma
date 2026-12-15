@@ -7,6 +7,42 @@ from farm.recorder.steps import normalize_steps
 from test_mode_regressions_js import run_js
 
 
+def test_fresh_recording_suggests_free_name_and_slug_but_edits_keep_their_key():
+    run_js(["recorder.js"], r"""
+blockEmptyCheck=()=>true;recRunAfterPending=()=>false;
+REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];
+const title='Записанный сценарий', key=recSlug(title);
+S.scenarios=[{name:title,key},{name:'Other',key:key+'_2'}];
+recSaveForm();
+const html=node('mBody').innerHTML;
+assert.ok(html.includes('id="recName" value="'+title+' · 3"'));
+assert.ok(html.includes('id="recKey" value="'+key+'_3"'));
+assert.equal((html.match(/<details\b/g)||[]).length,2);
+REC.edit={key,meta:{name:title,description:'Телефон'}};
+recSaveForm();
+const edit=node('mBody').innerHTML;
+assert.ok(edit.includes('type="hidden" id="recKey" value="'+key+'"'));
+assert.ok(edit.includes('id="recName" value="'+title+'"'));
+assert.ok(edit.includes('value="Телефон"'));
+assert.ok(edit.includes('rec-save-notice'));
+""")
+
+
+def test_pending_name_conflict_does_not_offer_to_overwrite_a_different_file():
+    run_js(["blocks.js", "recorder.js"], r"""
+REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];REC.params={};
+node('recKey').value='first';node('recName').value='Title';node('recDesc').value='';
+let reject;
+post=()=>new Promise((resolve,failure)=>{reject=failure;});
+const save=recSubmit(false);
+node('recKey').value='second';
+reject(Error('уже существует'));
+await save;
+assert.equal(node('recSaveError').hidden,true);
+assert(!node('recSaveError').innerHTML.includes('recSubmit(true)'));
+""")
+
+
 def test_recorded_save_attaches_exact_final_screen_check_without_mutating_draft():
     run_js(["blocks.js", "recorder.js"], r"""
 REC.steps=[{id:1,kind:'sleep',args:{seconds:1}}];REC.params={};

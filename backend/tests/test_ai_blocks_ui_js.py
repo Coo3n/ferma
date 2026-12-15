@@ -14,7 +14,7 @@ const ctx={console,confirm:()=>true,t:k=>k,esc:v=>String(v??''),$:()=>node,windo
  net:async(method,path,body)=>{calls.push({method,path,body});return handler(method,path,body)}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+`
  aiRender=()=>{};aiLive=()=>{};aiCall=(m,p,b)=>net(m,p,b);
- this.f={W,aiDraft,aiLoadBlocks,aiClose,aiChange,aiStage0};`,ctx);
+ this.f={W,aiDraft,aiLoadBlocks,aiClose,aiChange,aiStage0,aiHeader};`,ctx);
 const {W}=ctx.f;
 (async()=>{
  Object.assign(W,{open:true,task:'Открыть настройки',useBlocks:true,blocks:[{key:'settings',bundle_revision:'revision',eligible:true}],blockKeys:['settings']});
@@ -43,6 +43,9 @@ const {W}=ctx.f;
  assert.equal(W.useBlocks,false);assert.equal(W.task,task,'changing mode preserves task');
  W.draftMsg='сначала укажите адрес нейросети в настройках';
  assert(ctx.f.aiStage0()[0].includes('Настроить подключение'),'missing AI endpoint must link to settings');
+ assert(!ctx.f.aiHeader().includes('data-act="settings"'),'connection recovery keeps one settings entry');
+ W.draftMsg='';W.useBlocks=true;W.blocks=[];W.busy.blocks=true;
+ assert(ctx.f.aiStage0()[0].includes('ai-block-empty'),'refresh must preserve the previous empty state');
 })().catch(e=>{console.error(e);process.exit(1)});
 """
 

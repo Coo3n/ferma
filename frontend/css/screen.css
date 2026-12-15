@@ -303,12 +303,6 @@
     display: flex;
     border-left: 1px solid var(--line-soft);
     background: var(--panel);
-    animation: pult-in var(--mid) var(--ease-out);
-}
-
-/* Конструктор появляется так же мягко, как уходит пульт. */
-.work:not(.pult-on) > .build {
-    animation: pult-fade var(--mid) var(--ease-out);
 }
 
 @keyframes pult-in {
@@ -353,9 +347,13 @@
     text-overflow: ellipsis;
 }
 
-.pult-slot[data-slot="held"]:not(:empty) {
+.pult-slot[data-slot="held"]:has(#deviceHeldBar:not(:empty)) {
     padding: var(--s2) var(--s3) 0;
 }
+
+/* В пульте карточка прокручивается под закреплёнными командами.
+   Меню «Ещё» сохраняет собственный слой поверх них. */
+#pult #deviceHeldBar { z-index: auto; }
 
 .pult-body {
     flex: 1;
@@ -409,7 +407,6 @@
 }
 
 .pult-app-list {
-    margin-top: var(--s3);
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -494,13 +491,17 @@
     height: 40px;
     padding: 0 10px;
     border: 0;
-    border-radius: var(--pill);
+    border-radius: var(--r1);
     background: transparent;
     color: var(--text2);
 }
 .pult-dock .dk::before { content: none; }
-.pult-dock .dk:hover:not(:disabled) { background: var(--panel3); color: var(--text); }
-.pult-dock .dk:active:not(:disabled) { transform: scale(.94); }
+.pult-dock .dk:hover:not(:disabled), .pult-dock .dk-slot > button:hover:not(:disabled) {
+    background: var(--hover-surface);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--hover-line);
+}
+.pult-dock .dk:active:not(:disabled) { background: var(--line); }
 .pult-dock .dk .ic { width: 18px; height: 18px; }
 .pult-dock .dk span:empty { display: none; }
 .dk-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
@@ -806,10 +807,9 @@ button.pult-tag-add {
 .dk-slot { display: contents; }
 .pult-dock .dk-slot > button {
     min-width: 40px; height: 40px; min-height: 40px; padding: 0 10px; justify-content: center;
-    border: 0; border-radius: var(--pill); background: transparent; color: var(--text2); font-size: 0; gap: 0;
+    border: 0; border-radius: var(--r1); background: transparent; color: var(--text2); font-size: 0; gap: 0;
 }
 .pult-dock .dk-slot > button::before { content: none; }
-.pult-dock .dk-slot > button:hover { background: var(--panel3); color: var(--text); }
 .pult-dock .dk-slot > button .ic { width: 18px; height: 18px; margin: 0; }
 
 /* Первый кадр не пришёл за 8 с: под крутилкой — почему и «Подключить заново». */
@@ -865,7 +865,7 @@ button.pult-tag-add {
 }
 button.pult-tag-add::before { content: none; }
 button.pult-tag-add .ic { width: 12px; height: 12px; }
-button.pult-tag-add:hover { border-color: var(--accent-line); color: var(--text); background: var(--accent-dim); }
+button.pult-tag-add:hover { border-color: var(--hover-line); color: var(--text); background: var(--hover-surface); }
 .pult-tag { gap: 4px; min-height: 28px; box-sizing: border-box; }
 button.pult-tag-add { min-height: 28px; }
 .pult-tag .ic { width: 11px; height: 11px; color: var(--accent); }
@@ -873,48 +873,96 @@ button.pult-tag-add { min-height: 28px; }
 
 /* «Свои · Системные · Открытые» — своей строкой во всю ширину: рядом с
    заголовком в панели ~380px последняя вкладка обрезалась. */
-.pult-sect h4:has(.pult-seg) { flex-wrap: wrap; }
-.pult-seg { flex: 1 0 100%; margin-left: 0; }
+.pult-seg { display: flex; margin: 0 0 var(--s2); width: 100%; }
 .pult-seg button { flex: 1; justify-content: center; }
 
-/* Пульт, вторая редакция (2026-10-25): панель читается как три слоя —
-   «кто телефон» сверху, карточки задач посередине, «запустить / записать»
-   внизу. Раньше всё лежало плоским списком одного веса. Карточки на --panel2,
-   чипы внутри них на --panel3 (hover — на --line). */
+/* Заголовок остаётся рядом с зеркалом. Внутри пульта прокручиваются инструменты. */
 .pult-head {
     flex-wrap: wrap;
     align-items: flex-start;
     row-gap: var(--s2);
-    padding: var(--s3) var(--s4) var(--s4);
+    padding: var(--s2) var(--s4) var(--s3);
 }
-.pult-head .crumb { margin-left: calc(var(--s2) * -1); color: var(--dim); }
+.pult-head .crumb { margin-left: calc(var(--s2) * -1); color: var(--text2); }
 .pult-head .pult-diagnostics { margin-left: auto; }
 .pult-id { flex: 1 1 100%; gap: 2px; }
+.pult-title { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); }
+.pult-charge { display:inline-flex; align-items:center; flex:none; gap:var(--s1); padding:var(--s1) var(--s2);
+    color:var(--text2); background:var(--panel2); border-radius:var(--r1); font:500 var(--fs-2)/1.25 var(--sans); font-variant-numeric:tabular-nums; }
+.pult-charge.low { color:var(--warn); background:var(--warn-dim); }
+.pult-charge.charging { color:var(--accent-hi); background:var(--accent-dim); }
+#pult.loading .pult-charge, .pult-charge[hidden] { display:none; }
+.pult-tags { max-height:96px; overflow:auto; scrollbar-width:thin; }
+.pult-meta:empty { display:none; }
 .pult-id strong { font-size: var(--fs-5); font-weight: 650; line-height: 1.2; }
 .pult-meta { font-size: var(--fs-2); }
 
-.pult-body { gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); }
-.pult-sect {
-    padding: var(--s2) var(--s3) var(--s3);
-    border-radius: var(--r3);
-    background: var(--panel2);
+.pult-body { gap: 0; padding: 0 var(--s4); scroll-padding-block: var(--s3); }
+.pult-sect { min-width: 0; padding: var(--s3) 0; }
+.pult-sect + .pult-sect { border-top: 1px solid var(--line); }
+.pult-sect h4 { margin-bottom: var(--s2); color: var(--text); font-size: var(--fs-3); }
+.pult-sect h4 > .ic { color: var(--accent-hi); width: var(--icon-lg); height: var(--icon-lg); flex: none; }
+.pult-sect h4 > button { color: var(--text2); }
+.pult-sect h4 > button .ic, .pult-head button .ic, .pult-sect .sm .ic { width: var(--icon-md); height: var(--icon-md); flex: none; }
+.pult-hint { color: var(--text2); }
+@media (min-width: 901px) and (max-height: 840px) {
+    .pult-sect { padding-block: var(--s2); }
+    .pult-sect h4 { margin-bottom: var(--s1); }
 }
-.pult-sect h4 { margin-bottom: var(--s1); color: var(--text); }
+.pult-refresh { margin-left:auto; }
+#pult .sk-chip { background-color:var(--panel3); }
+#pult .pult-app-skel, #pultCmds:has(> .sk) { animation:none; }
+#pult.loading .pult-sect h4 > :not(:first-child) { visibility:visible; }
+#pult.loading .pult-sect h4 > button { visibility:hidden; }
+.pult-disconnected { display:none; font-size:var(--fs-2); color:var(--dim); }
+#pult.missing :is(.pult-body,.pult-foot,.pult-tags,.pult-charge,.pult-meta,.pult-diagnostics) { display:none; }
+#pult.missing #pultName { white-space:normal; }
+#pult.offline .pult-disconnected { display:block; }
+#pult:is(.offline,.loading) :is(.pult-refresh, #pultAppsSeg, #pultRecents, .pult-shortcuts),
+#pult.offline #pultApps { display:none; }
+.pult-failed { display:flex; flex:1 0 auto; align-items:center; flex-wrap:wrap; gap:var(--s2); width:100%;
+    background:var(--panel); padding:var(--s2); border-radius:var(--r2); color:var(--text2); font-size:var(--fs-2); }
+.pult-failed span { flex:1 1 130px; overflow-wrap:anywhere; }
+.pult-failed button { background:var(--panel3); }
+.pult-app-status { margin:0; font-size:var(--fs-2); color:var(--text2); }
+.pult-app-list .chip, .pult-chips .chip { max-width:100%; overflow-wrap:anywhere; white-space:normal; height:auto; text-align:left; }
+.pult-app-list .chip:focus-visible, .pult-app-q:focus-visible { outline-offset:-2px; }
 .pult-chips .chip,
-.pult-apps .chip { background: var(--panel3); }
+.pult-apps .chip { background: var(--panel2); border-radius: var(--r2); }
 .pult-chips .chip:hover:not(:disabled),
-.pult-apps .chip:hover:not(:disabled) { background: var(--line); }
-.pult-seg { background: var(--well); }
-.pult-seg button[aria-selected="true"] { background: var(--panel3); }
+.pult-apps .chip:hover:not(:disabled) { background: var(--hover-surface); box-shadow: inset 0 0 0 1px var(--hover-line); }
+.pult-seg { background: var(--well); border-radius: var(--r2); }
+.pult-seg button[aria-selected="false"]:hover { background: var(--hover-surface); color: var(--text); }
+.pult-seg button { border-radius: var(--r1); min-height:32px; min-width:0; gap:var(--s1); padding:0 var(--s1); color:var(--text2); }
+.pult-seg button[data-k="sys"] { flex-grow:1.26; }
+.pult-seg button[aria-selected="true"] { background:var(--accent-dim); color:var(--accent-hi); }
+.pult-seg .tab-n { color:inherit; font-weight:500; }
 button.pult-job:hover { background: var(--panel3); }
 
-/* Файлы: зона перетаскивания светлее фона карточки, кнопка под ней тихая. */
-.pult-sect:has(.pult-drop) .pult-drop { border-color: var(--line-hover); background: var(--well); }
-.pult-sect:has(.pult-drop) .pult-files { margin-top: var(--s2); background: var(--panel3); }
+/* У файлов отдельное состояние для перетаскивания. */
+.pult-sect:has(.pult-drop) .pult-drop { gap:var(--s3); border-color:var(--line-hover); background:var(--well); }
+.pult-drop .ic { color:var(--text2); flex:none; width:var(--icon-lg); height:var(--icon-lg); }
+.pult-drop b { display:block; }
+.pult-sect:has(.pult-drop) .pult-drop:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+.pult-sect:has(.pult-drop) .pult-drop:is(:focus-visible, .drag) { background:var(--accent-dim); border-color:var(--accent-line); }
+.pult-sect:has(.pult-drop) .pult-files { margin-top: var(--s2); background: var(--panel2); }
+@media (min-width:901px) {
+    .pult-sect:has(.pult-drop) { display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--s1); }
+    .pult-sect:has(.pult-drop) .pult-files { grid-area:1 / 2; margin-top:0; }
+    .pult-sect .pult-drop { grid-column:1 / -1; padding-block:var(--s2); }
+    .pult-sect:has(.pult-drop) h4 { margin:0; }
+}
 
 /* Низ: «Запустить» — тихая кнопка, «Записать» — единственная зелёная. */
 .pult-foot { padding: var(--s3) var(--s4); background: var(--panel); grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "run record"; }
-.pult-sect > .pult-tools { margin-top: var(--s3); justify-content: flex-start; background: var(--panel3); border-color: var(--line); }
+.pult-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s2); margin-top:var(--s2); }
+.pult-shortcuts button { padding-inline:var(--s1); justify-content:center; min-height:36px; background:var(--panel2); white-space:normal; }
+.pult-sect .pult-shortcuts button:hover:not(:disabled), .pult-sect .pult-files:hover:not(:disabled) {
+    background: var(--hover-surface);
+    border-color: var(--hover-line);
+}
+#pult .pult-foot > button { min-height: 40px; }
+.pult-foot { border-top: 1px solid var(--line-soft); }
 
 /* Док: у частых кнопок (назад, домой, недавние, скриншот) видна подпись —
    остальные остаются значками с подсказкой. Узкая сцена — только значки. */
@@ -940,6 +988,40 @@ button.pult-job:hover { background: var(--panel3); }
     .work.pult-on > .mirror { display: flex; }
     .work.pult-on > .pult { border-left: none; }
     .work.pult-on .pult-body { flex: none; overflow: visible; }
+    .work.pult-on { scroll-padding-bottom:72px; }
+    .pult-foot { position:sticky; bottom:0; z-index:3; border-top:1px solid var(--line);
+        padding:var(--s2) var(--s3) max(var(--s2), env(safe-area-inset-bottom)); }
+    #pult .pult-foot :is(button,#btnRecBegin) { width:100%; max-width:none; min-height:42px; height:auto; padding-inline:var(--s2); }
+    #pult .pult-foot button > span { white-space:normal; overflow-wrap:anywhere; text-align:center; }
+    .pult-title { gap:var(--s3); }
+}
+@media (max-width:900px) and (max-height:740px) {
+    .work.pult-on, .work.pult-on.mirror-off { grid-template-rows:55dvh max-content; }
+    .work.pult-on > .mirror { min-height:0; }
+    .work.pult-on > .mirror .stage { min-height:0; }
+    .work.pult-on .pult-dock { margin-block:var(--s2); }
+}
+@media (max-width:900px) and (max-height:565px) {
+    .work.pult-on, .work.pult-on.mirror-off { grid-template-rows:max(220px,70dvh) max-content; }
+    .work.pult-on .pult-foot { position:static; }
+}
+@media (max-width:380px) {
+    .pult-head, .work.pult-on .pult-body { padding-inline:var(--s3); }
+    .pult-shortcuts button { gap:var(--s1); }
+    #pult .pult-foot #btnRecBegin { font-size:var(--fs-2); gap:var(--s1); }
+    #pultDock .dk:has(.dk-l) { padding-inline:var(--s2); }
+    #pultDock .pult-more > summary { padding-inline:var(--s2); }
+}
+@media (pointer:coarse) {
+    .pult-seg button, .pult-shortcuts button, .pult-sect .pult-files, .pult-apps .chip, .pult-chips .chip { min-height:40px; }
+    .pult-drop b + span { display:none; }
+    .pult-dock .dk, .pult-dock .pult-more > summary { min-height:44px; }
+}
+@media (min-width:901px) and (max-height:590px) {
+    .work.pult-on > .pult { overflow:auto; scroll-padding-bottom:64px; }
+    .work.pult-on .pult-body { flex:none; overflow:visible; }
+    .work.pult-on .pult-head { flex:none; }
+    .pult-foot { position:sticky; bottom:0; z-index:3; }
 }
 
 /* В конструкторе ввод текста спрятан за «Ввести текст»: шаг «ввести» нужен не

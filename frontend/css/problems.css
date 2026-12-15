@@ -1,0 +1,143 @@
+/* Incident list, current stops and recent failures. */
+
+#view-deviations #dvnList:not(:has(> .emptywrap)) {
+    display:grid;
+    grid-template-columns:minmax(0, 980px);
+    justify-content:center;
+    align-content:start; grid-auto-rows:max-content;
+    gap:var(--s3);
+    padding:var(--s5);
+}
+#view-deviations #dvnList:has(> .single) { grid-template-columns:minmax(0,820px); padding-top:clamp(var(--s5),9dvh,100px); }
+#dvnList .issue-heading {
+    display:flex; align-items:center; gap:var(--s3); width:100%;
+    margin:var(--s4) 0 var(--s1); font-size:var(--fs-5); font-weight:600; letter-spacing:-.02em;
+}
+#dvnList .issue-heading:first-child { margin-top:0; }
+.issue-heading span {
+    display:inline-grid; place-content:center;
+    padding:0 var(--s2); min-width:var(--s5); height:var(--s5); box-sizing:border-box;
+    background:var(--panel3); color:var(--text2); border-radius:var(--pill); font-size:var(--fs-2);
+}
+#dvnList button.issue-run {
+    --tone:var(--warn);
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+    gap:var(--s4); padding:var(--s4); width:100%; min-width:0; height:auto;
+    text-align:left; white-space:normal; overflow-wrap:anywhere; font-weight:400;
+    border-radius:var(--r3); color:var(--text); background:var(--panel);
+    border:1px solid color-mix(in srgb,var(--tone) 19%,var(--panel));
+}
+#dvnList button.issue-run.failed { --tone:var(--bad); }
+#dvnList button.issue-run.single {
+    padding:var(--s5); gap:var(--s5);
+    background:color-mix(in srgb,var(--tone) 5%,var(--panel));
+}
+#dvnList button.issue-run:hover { border-color:var(--tone); background:color-mix(in srgb,var(--tone) 10%,var(--panel)); }
+.issue-run img { object-fit:contain; width:112px; height:auto; }
+.issue-copy { min-width:0; display:grid; gap:var(--s2); line-height:1.4; }
+.issue-copy strong { font-weight:600; font-size:var(--fs-4); text-wrap:pretty; }
+.issue-run.single strong { font-size:var(--fs-5); letter-spacing:-.015em; }
+.issue-run .issue-source,.issue-run .issue-action,.issue-symbol { display:flex; align-items:center; gap:var(--s2); }
+.issue-run .issue-source { color:var(--text2); font-size:var(--fs-2); }
+.issue-run .issue-step { color:var(--text2); font-size:var(--fs-3); }
+.issue-run .issue-action { font-weight:550; color:var(--tone); white-space:nowrap; }
+.issue-symbol, .issue-run.single .issue-action {
+    background:color-mix(in srgb,var(--tone) 13%,var(--panel));
+    color:var(--tone); padding:var(--s3); border-radius:var(--r2); justify-content:center;
+}
+.issue-run.single .issue-action { background:var(--tone); color:var(--well); }
+#view-deviations #dvnList .dvn {
+    border:1px solid var(--line); padding:var(--s4); box-shadow:none;
+    background:var(--panel); min-width:0;
+}
+#view-deviations #dvnList .dvn.seen { opacity:1; background:var(--bg); }
+#view-deviations #dvnList .dvn-kind i { border-radius:50%; }
+#view-deviations #dvnList .dvn-title { line-height:1.4; }
+#view-deviations #dvnList .dvn-meta { display:flex; flex-wrap:wrap; line-height:1.5; color:var(--text2); }
+#view-deviations #dvnList .dvn-acts { display:flex; margin-top:var(--s2); gap:var(--s3); }
+#view-deviations #dvnList .dvn-repair { margin:0; }
+#view-deviations #dvnList .dvn-group-toggle {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:var(--s3) var(--s4); min-height:40px; margin:var(--s2) 0 0; height:auto;
+    color:var(--text2); background:var(--panel); font-size:var(--fs-2); border-radius:var(--r2);
+}
+#dvnList .dvn-group-toggle::after {
+    content:''; width:var(--s4); height:var(--s4); background:currentColor;
+    mask:var(--disclosure-chevron) center / contain no-repeat;
+}
+#dvnList .dvn-group-toggle[aria-expanded=true]::after { transform:rotate(180deg); }
+#view-deviations #dvnList .dvn-group-toggle:hover { background:var(--panel2); color:var(--text); }
+@media (min-width:800px) {
+    #view-deviations #dvnList .dvn-main:has(> .dvn-acts) {
+        grid-template-columns:minmax(0,1fr) minmax(0, auto); column-gap:var(--s4);
+    }
+    #view-deviations #dvnList .dvn-main > .dvn-acts {
+        grid-area:1/2/4/3; align-self:center; justify-content:flex-end; max-width:260px; margin:0;
+    }
+    #view-deviations #dvnList .dvn-main > :is(.dvn-kind,.dvn-title,.dvn-meta) { grid-column:1; }
+}
+#view-deviations #dvnList .dvn-group-more > article { margin-top:var(--s3); }
+#view-deviations .deviation-filters { padding-top:var(--s4); gap:var(--s3); }
+@media (max-width:720px) {
+    #view-deviations #dvnList:not(:has(> .emptywrap)) { padding:var(--s4); }
+    #dvnList button.issue-run, #dvnList button.issue-run.single {
+        grid-template-columns:auto minmax(0,1fr); padding:var(--s4); gap:var(--s3);
+    }
+    #dvnList button.issue-run.single { grid-template-columns:minmax(0,1fr); }
+    .issue-run img { width:92px; justify-self:center; }
+    .issue-run .issue-action { grid-column:2; justify-self:start; }
+    .issue-run.single .issue-action { grid-column:1; justify-self:stretch; margin-top:var(--s2); }
+    .issue-run.single strong { font-size:var(--fs-4); }
+    .issue-symbol { padding:var(--s2); align-self:start; }
+    #dvnList button.issue-run:not(.single) { grid-template-columns:minmax(0,1fr); gap:var(--s2); padding:var(--s3); }
+    .issue-run:not(.single) .issue-symbol { display:none; }
+    .issue-run:not(.single) .issue-action { grid-column:1; min-height:32px; }
+    .issue-run:not(.single) .issue-source .ic { color:var(--tone); }
+    .issue-run:not(.single) .issue-copy { gap:var(--s1); }
+    .issue-run:not(.single) strong { font-size:var(--fs-3); }
+}
+
+#issueTools #failureClusters > button, #issueTools #vlmChip, #issueHistoryActions button {
+    display:flex; align-items:center; gap:var(--s2); width:100%; min-height:40px;
+    justify-content:flex-start; text-align:left; white-space:normal;
+    padding:var(--s2) var(--s3); background:transparent; border-color:transparent;
+}
+#issueTools #failureClusters > button:hover, #issueTools #vlmChip:hover, #issueHistoryActions button:hover { background:var(--panel3); }
+#issueTools #vlmChip small { margin-left:auto; }
+#issueTools #issueHistoryActions:not([hidden]) {
+    display:grid; border-top:1px solid var(--line); padding-top:var(--s2); margin-top:var(--s2);
+}
+@media (max-width:760px) {
+    #view-deviations > .deviations-heading:has(.area-nav-inline) {
+        display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s2);
+        padding:var(--s3);
+    }
+    #view-deviations #deviationsActions { grid-area:1/2; }
+    #view-deviations #deviationsActions summary { padding-inline:var(--s2); }
+    #view-deviations #deviationFilters {
+        display:flex; flex-wrap:nowrap; padding-top:0; border-top:0; gap:var(--s2);
+    }
+    #view-deviations.dvn-empty #deviationFilters { display:none; }
+    #view-deviations #dvnKinds { order:1; flex:none; }
+    #view-deviations #dvnKinds summary { min-width:40px; min-height:40px; justify-content:center; padding:var(--s2); }
+    #view-deviations #dvnKinds summary :is(.chev,span) { display:none; }
+    #view-deviations #dvnKinds:has(:checked:not([value=""])) summary { background:var(--accent-dim); color:var(--accent-hi); }
+    #view-deviations #dvnSearch { min-height:40px; min-width:0; max-width:none; }
+}
+
+/* The title and metadata share the hit area. Picture and menu stay independent. */
+#dvnList .dvn-main:has(.issue-open) { position:relative; }
+#dvnList .issue-open {
+    position:static; display:inline-flex; align-items:center; gap:var(--s2);
+    color:inherit; font:inherit; text-align:left; height:auto; min-height:32px;
+    background:none; padding:0; border:0; white-space:normal; overflow-wrap:anywhere; max-width:100%;
+}
+#dvnList .issue-open::before { content:none; }
+#dvnList .issue-open::after { content:''; position:absolute; inset:0; }
+#dvnList .issue-open .ic { flex:none; color:var(--text2); }
+#dvnList .dvn:has(.issue-open:is(:hover,:focus-visible)) { background:var(--hover-surface); border-color:var(--hover-line); }
+#dvnList .issue-open:is(:hover,:focus-visible) .ic { color:var(--accent-hi); }
+#dvnList .dvn-main:has(.issue-open) .dvn-acts { position:relative; justify-self:start; }
+@media (min-width:800px) {
+    #dvnList .dvn-main:has(.issue-open) .dvn-acts { justify-self:end; }
+}

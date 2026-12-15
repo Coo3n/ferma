@@ -38,6 +38,7 @@ assert.equal(side.innerHTML,'recovered');
 
 def test_first_manual_step_enables_save_and_removing_last_disables_it():
     run_js(["recorder.js"], r"""
+node('btnPultBack').setAttribute=function(k,v){this[k]=v};
 disableWithReason=(el,off)=>{el.disabled=off};
 recBlocksFix=()=>{};recSchemeSpine=()=>{};recSchemeRefresh=()=>{};
 recSelBar=()=>'';recRow=()=>'';recSave=()=>{};recPrune=()=>{};recUndo=()=>{};emptyBig=()=>'';

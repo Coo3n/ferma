@@ -1,0 +1,76 @@
+/* Keep the title, optional description, and two full-row disclosures in one column. */
+#recSaveDialogForm {
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--s2);
+}
+#recSaveDialogForm :is(input:not([type="checkbox"]),.rec-save-field) {
+    min-width:0;
+    width:100%;
+}
+#recSaveDialogForm .rec-save-name { padding-bottom:0; }
+#recSaveDialogForm #recDesc { margin-bottom:var(--s1); min-height:40px; }
+#recSaveDialogForm > details {
+    min-width:0;
+    padding:0;
+    border:0;
+    border-radius:var(--r2);
+    background:var(--panel2);
+}
+#recSaveDialogForm > details > summary {
+    display:flex;
+    align-items:center;
+    gap:var(--s2);
+    min-height:44px;
+    padding:var(--s2) var(--s3);
+    color:var(--text);
+    font-size:var(--fs-3);
+    font-weight:550;
+    line-height:1.35;
+    border-radius:inherit;
+    list-style:none;
+}
+#recSaveDialogForm > details > summary::-webkit-details-marker { display:none; }
+#recSaveDialogForm > details > summary::after { margin-left:auto; }
+#recSaveDialogForm > details > summary:hover { background:var(--hover-surface); }
+#recSaveDialogForm > details[open] > summary { background:var(--accent-dim); }
+#recSaveDialogForm > details > summary .ic,
+#recSaveDialogForm #recExpectedFlag { color:var(--accent-hi); }
+#recSaveDialogForm :is(.rec-save-advanced,.rec-save-expected-fields) {
+    padding:var(--s3);
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--s3);
+}
+#recSaveDialogForm .rec-save-field small {
+    font-size:var(--fs-1);
+    color:var(--text2);
+    line-height:var(--lh);
+}
+#recSaveDialogForm .rec-save-check { align-items:flex-start; min-height:40px; padding-block:var(--s2); }
+#recSaveDialogForm .rec-save-check input { flex:none; }
+#modal #recSaveDialogForm .rec-save-notice {
+    display:flex;
+    align-items:flex-start;
+    gap:var(--s2);
+    padding:var(--s2) 0 0;
+    border:none;
+    background:transparent;
+    color:var(--text2);
+}
+#recSaveDialogForm .rec-save-notice .ic { flex:none; color:var(--warn); }
+#recSaveDialogForm :is(#recSaveError,#recExpectedAppStatus) { scroll-margin-block:var(--s3); }
+#modal #recSaveDialogForm input[aria-invalid=true] { border-color:var(--bad); outline-color:var(--bad); box-shadow:none; }
+#modal #recSaveDialogForm input[aria-invalid=true]:focus { outline:2px solid var(--bad); outline-offset:2px; }
+#mActs:has(.rec-save-stay) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:var(--s2);
+}
+#mActs .rec-save-stay { min-width:0; cursor:pointer; }
+#mActs .rec-save-stay + .sp { display:none; }
+@media(max-width:480px) {
+    #modal .sheet:has(#recSaveDialogForm) :is(.mhead,#mBody,#mActs) { padding:var(--s3); }
+    #recSaveDialogForm .rec-save-app button,
+    #recSaveDialogForm .rec-save-app input { flex:1 1 100%; }
+    #mActs:has(.rec-save-stay) button { min-height:44px; padding-inline:var(--s2); }
+    #mActs .rec-save-stay { min-height:44px; white-space:normal; line-height:1.3; }
+}

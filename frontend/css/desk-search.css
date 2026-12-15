@@ -1,0 +1,30 @@
+#modal .sheet.desk-search {
+    width: min(100%, 560px);
+    align-self: flex-start;
+    margin-top: clamp(0px, (100dvh - 630px) / 2, 18dvh);
+}
+#modal .desk-search #mBody {
+    display: flex;
+    flex-direction: column;
+    padding: var(--s3);
+    gap: var(--s2);
+}
+#modal .desk-search #mActs { display: none; }
+#deskQuery { flex: none; width: 100%; min-height: 44px; font-size: var(--fs-3); }
+#deskResults {
+    max-height: min(52dvh, 432px); min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+#deskResults [role="option"] {
+    display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr) auto;
+    gap: var(--s3); padding: var(--s2) var(--s3); min-height: 46px;
+    color: var(--text); border-radius: var(--r2); cursor: pointer;
+}
+#deskResults [role="option"] span { overflow-wrap: anywhere; font-size: var(--fs-3); }
+#deskResults [role="option"] small { font-size: var(--fs-2); color: var(--text2); }
+#deskResults [role="option"] .ic { width: 18px; height: 18px; color: var(--text2); }
+#deskResults [role="option"]:hover { background: var(--panel2); }
+#deskResults [aria-selected="true"] { background: var(--accent-dim); }
+#deskResults [aria-selected="true"] :is(.ic,span) { color: var(--accent-hi); }
+#deskNotice { padding: var(--s3); color: var(--text2); font-size: var(--fs-3); line-height: var(--lh); }

@@ -19,7 +19,7 @@
 .rd-flow-summary strong { font-size: var(--fs-3); }
 .rd-flow-summary span, .rd-flow-note { color: var(--text2); }
 .rd-flow-proof { margin: var(--s2) 0 0; padding-top: var(--s2); border-top: 1px solid var(--line-soft); color: var(--text2); font-size: var(--fs-2); }
-.rd-suggest { border: 1px solid var(--line-soft); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--panel); }
+.rd-suggest { min-width:0; }
 .rd-suggest > summary { cursor: pointer; color: var(--text); font-weight: 600; }
 .rd-suggest-controls { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .rd-suggest-controls label { display: grid; gap: var(--s1); color: var(--text2); font-size: var(--fs-2); }
@@ -27,3 +27,134 @@
 .rd-suggest p { margin: var(--s2) 0 0; color: var(--text2); font-size: var(--fs-2); }
 .rd-flow-note { font-size: var(--fs-2); line-height: var(--lh); margin-top: var(--s5); max-width: 70ch; }
 @media (max-width: 600px) { .rd-flow-progress { gap: var(--s2); font-size: var(--fs-2); } }
+
+.rd .rd-recipients { margin-block: var(--s2); padding-block: var(--s2); }
+.rd-flow-summary-main { display: flex; align-items: flex-start; gap: var(--s3); padding-block: var(--s2); }
+.rd-flow-summary-main > .ic { flex: none; width: var(--icon-lg); height: var(--icon-lg); margin-top: var(--s1); color: var(--accent); }
+.rd-flow-summary-main > div { display: grid; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.rd-flow-summary-main span { font-size: var(--fs-2); }
+.rd-readiness-loading { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0; color: var(--text2); font-size: var(--fs-2); }
+.rd-readiness-loading > i { flex: none; width: var(--icon-sm); height: var(--icon-sm); border: 2px solid var(--line); border-top-color: var(--accent); border-radius: var(--pill); animation: rd-readiness-spin 1s linear infinite; }
+@keyframes rd-readiness-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rd-readiness-loading > i { animation: none; } }
+
+.rd-outside { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s2); margin:var(--s2) 0; color:var(--warn); }
+.rd-outside summary { cursor:pointer; }
+.rd-outside ul { max-height:120px; overflow:auto; overflow-wrap:anywhere; color:var(--text); }
+
+/* На узкой панели название сценария важнее декоративной иллюстрации. */
+@media (max-width:480px) {
+    .rd-scenario-choice > img { display:none; }
+    .rd-scenario-choice #rdScen { min-height:40px; padding-right:var(--s6); text-overflow:ellipsis; }
+    .rd-flow .rd-flow-progress {
+        display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+        font-size:var(--fs-1); line-height:1.4; padding-bottom:0; border-bottom:0;
+    }
+    .rd-flow-progress li { padding-bottom:var(--s2); border-bottom:2px solid var(--line); }
+    .rd-flow-progress [aria-current="step"] { border-color:var(--accent); }
+    #modal #mActs:has(#rdFlowBack:not([hidden])) {
+        display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch; gap:var(--s2);
+    }
+    #mActs:has(#rdFlowBack) .sp { display:none; }
+    #modal #mActs:has(#rdFlowBack) button { min-width:0; white-space:normal; padding-inline:var(--s2); }
+}
+
+/* Search, counts and bulk actions stay outside the scrolling phone list. */
+.rd-pick-tools { display:flex; flex-wrap:wrap; gap:var(--s1); align-items:center; min-width:0; }
+.rd-pick-tools button { white-space:normal; overflow-wrap:anywhere; }
+.rd-pick-count { font-size:var(--fs-2); color:var(--text2); }
+.rd-pick-list { scroll-padding:var(--s1); scrollbar-gutter:stable; }
+.rd-pick-list button.rd-ph:not(.on):hover:not(:disabled) { background:var(--hover-surface); border-color:var(--hover-line); }
+.rd-pick-list button.rd-ph.on:hover:not(:disabled) { background:var(--accent-dim); }
+.rd-pick .rd-pick-outside:empty { display:none; }
+.rd-pick .rd-ph-meta > small { max-width:100%; overflow-wrap:anywhere; }
+.rd-pick .rd-outside details { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:540px) {
+    .rd-pick-tools { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); width:100%; }
+    .rd-pick-tools button.sm { padding:var(--s2); justify-content:center; }
+    .rd-pick .rd-pick-bar { gap:var(--s1); }
+}
+
+/* Keep the first device in place as selection changes. The progress row
+   provides the divider, the summary retains the scenario being assigned. */
+.rd-flow .rd-recipients { margin-block:0; padding-block:0; border:0; }
+.rd-flow .rd-recipient-summary { align-items:center; }
+.rd-flow .rd-recipient-editor { gap:var(--s2); margin:0; }
+.rd-flow .rd-pick { min-width:0; margin:0; }
+.rd-flow .rd-pick-list { padding:0; scroll-padding:var(--s1); }
+.rd-flow .rd-pick-list button.rd-ph:focus-visible { outline-offset:-3px; }
+.rd-flow .rd-pick-list button.rd-ph { padding:var(--s2) var(--s3); }
+.rd-flow .rd-pick-list button.rd-ph:hover:not(:disabled) { border-color:var(--accent); }
+.rd-flow .rd-pick-list button.rd-ph.on:hover:not(:disabled) { background:color-mix(in srgb,var(--accent) 18%,var(--panel)); }
+.rd-review-phones { color:var(--text2); font-size:var(--fs-2); }
+.rd-review-phones summary { cursor:pointer; }
+.rd-review-phones ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--s1) var(--s3); padding:0; margin:var(--s2) 0; list-style:none; max-height:clamp(160px,24dvh,240px); overflow:auto; }
+.rd-flow-summary-main > div { flex:1; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s3); }
+.rd-flow-summary-main > div > span { grid-column:1/-1; }
+.rd-review-phones { min-width:0; max-width:100%; }
+.rd-review-phones[open] { grid-column:1/-1; }
+.rd-review-phones li { display:flex; gap:var(--s2); align-items:baseline; justify-content:space-between; }
+.rd-review-phones li small { text-align:end; font-size:var(--fs-2); }
+.rd-review-phones li.first { color:var(--accent-hi); }
+.rd-review-phones li { padding:var(--s2); background:var(--panel2); border-radius:var(--r1); }
+.rd-review-phones li > span { color:inherit; }
+.rd-review-phones summary { white-space:nowrap; }
+.rd-flow-only { margin:0; color:var(--warn); font-size:var(--fs-2); overflow-wrap:anywhere; }
+.rd-flow .rd-trial-plan:has(#rdTrialRow[hidden]) { display:none; }
+.rd-flow .rd-trial-plan {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:var(--s2);
+    align-items:center; padding:var(--s3); margin-block:var(--s2); border-radius:var(--r2);
+    background:var(--warn-dim); border:1px solid var(--warn-line);
+}
+.rd-flow .rd-trial-plan:has(input:checked) { background:var(--accent-dim); border-color:var(--accent-line); }
+.rd-flow .rd-trial { margin:0; align-items:center; }
+.rd-flow .rd-trial input { margin:0; width:17px; height:17px; flex:none; }
+#rdTrialHint { grid-column:1/-1; color:var(--text2); font-size:var(--fs-2); line-height:1.45; }
+.rd-trial-choice:not([hidden]) { display:flex; min-width:0; gap:var(--s2); align-items:center; font-size:var(--fs-2); color:var(--text2); }
+.rd-trial-choice select { flex:1; min-width:0; max-width:100%; text-overflow:ellipsis; }
+@media (max-width:560px) {
+    .rd-flow .rd-trial-plan { grid-template-columns:minmax(0,1fr); }
+    .rd-flow-summary-main > .ic { display:none; }
+    .rd-flow-summary-main { padding:0; }
+    .rd-flow-summary-main > div { gap:var(--s2); }
+    .rd-flow-summary-main > div > strong { line-height:1.35; }
+    .rd-review-phones { max-width:132px; }
+    .rd-review-phones[open] { max-width:100%; }
+    .rd-review-phones summary { white-space:normal; }
+}
+@media (max-width:480px) {
+    .rd-flow .rd-recipient-summary > button[aria-expanded=true] { display:none; }
+}
+.rd-flow .rd-advice { margin-top:var(--s2); color:var(--text2); font-size:var(--fs-2); overflow-wrap:anywhere; }
+.rd-flow .rd-advice summary { cursor:pointer; padding-block:var(--s2); color:var(--text); }
+.rd-flow .rd-advice > div { background:var(--panel); border:1px solid var(--line); border-radius:var(--r2); padding:var(--s3); display:grid; gap:var(--s2); line-height:var(--lh); }
+.rd-flow .rd-advice p { margin:0; }
+.rd-flow .rd-advice strong { font-weight:600; color:var(--text); }
+.rd-flow .rd-advice button { justify-self:start; white-space:normal; }
+.rd-flow .rd-advanced-actions > .rd-flow-options { margin:0; }
+.rd-flow .rd-advanced-actions > .rd-flow-options[open] { padding-bottom:var(--s2); }
+.rd-flow .rd-suggest-controls :is(button,input) { min-height:40px; }
+.rd-flow .rd-repeat { display:flex; align-items:center; justify-content:space-between; margin-block:var(--s2); gap:var(--s3); }
+.rd-flow .rd-repeat input { flex:none; width:80px; min-height:40px; }
+.rd-flow .rd-check:has(.rd-counts:only-child) { background:none; padding:var(--s1) 0; margin:var(--s2) 0; border:none; }
+.rd-flow .rd-recipient-copy { flex:1; }
+.rd-flow .rd-recipient-summary > button { padding-inline:var(--s2); }
+.rd-flow .rd-presets { border:0; padding-block:0; margin-block:var(--s2); }
+.rd-flow .rd-pick-list { max-height:clamp(184px,32dvh,312px); }
+@media (max-width:560px) {
+    .rd-flow .rd-pick-list { max-height:clamp(184px,26dvh,248px); }
+}
+.rd-flow .rd-advanced-actions:not(:has(> details[open])):has(> :not([hidden]) ~ :not([hidden])) {
+    grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch;
+}
+.rd-flow .rd-advanced-actions > .rd-group-mode { white-space:normal; text-align:start; height:auto; }
+.rd-flow .rd-advanced-actions > details:not([open]) > summary { height:100%; }
+.rd-flow .rd-advanced-actions { display:grid; min-width:0; gap:var(--s2); padding-block-start:var(--s1); align-items:start; }
+.rd-flow .rd-advanced-actions .rd-group-mode { justify-self:start; }
+.rd-flow .rd-pick-tools > button:disabled { display:none; }
+.rd-flow .rd-match, .rd-flow .rd-suggest { scroll-margin-block:var(--s2); }
+@media (max-width:540px) {
+    .rd-flow .rd-pick-tools { grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); }
+    .rd-flow .rd-pick-tools:not(:has(button:enabled)) { display:none; }
+    .rd-flow .rd-pick-tools button { min-width:0; }
+}

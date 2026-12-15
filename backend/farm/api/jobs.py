@@ -20,8 +20,9 @@ router = APIRouter(prefix="/api/jobs")
 
 
 @router.get("")
-def list_jobs(limit: int = 60, serial: Optional[str] = None, batch: Optional[str] = None):
-    return runner.list_jobs(limit=limit, serial=serial, batch=batch)
+def list_jobs(limit: int = 60, serial: Optional[str] = None, batch: Optional[str] = None,
+              include_held: bool = False):
+    return runner.list_jobs(limit=limit, serial=serial, batch=batch, include_held=include_held)
 
 
 @router.post("/cancel_all")
@@ -139,6 +140,24 @@ def export_csv():
     return Response(jobs_csv(runner.list_jobs(limit=10 ** 9)).encode("utf-8"),
                     media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/metrics/steps")
+def step_metrics(ids: str):
+    """Read only the recorded results for one page of selected, finished runs."""
+    wanted = list(dict.fromkeys(ids.split(",")))
+    if len(wanted) > 100 or any(not item or len(item) > 128 for item in wanted):
+        raise HTTPException(422, "Передайте от 1 до 100 идентификаторов запусков")
+    fields = ("i", "uid", "label", "status", "secs", "degraded")
+    records = []
+    for job_id in wanted:
+        job = runner.get(job_id)
+        if job is None or job.status not in ("passed", "failed"):
+            continue
+        steps = [{key: entry[key] for key in fields if key in entry}
+                 for entry in list(job.timeline) if "open" not in entry]
+        records.append({"id": job_id, "timeline": steps})
+    return {"jobs": records}
 
 
 @router.get("/{job_id}")

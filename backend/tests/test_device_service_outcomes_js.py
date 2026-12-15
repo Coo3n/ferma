@@ -12,13 +12,19 @@ const nodes={ddRoot:{innerHTML:'',querySelector:()=>null,contains:()=>true},moda
 const pending=[];
 const ctx={S:{active:'one'},$:id=>nodes[id],esc:v=>String(v??'').replace(/</g,'&lt;'),
  devCapabilityTime:v=>v,ddIcon:()=>'',api:(url,opts)=>new Promise((resolve,reject)=>pending.push({url,opts,resolve,reject}))};
-vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+ctx.t=k=>JSON.parse(fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'../strings/ru.json'),'utf8'))[k]||k;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 vm.runInContext("DD_VIEW={serial:'one',name:'Phone',root:$('ddRoot'),tab:'history',report:null,items:[],busy:false,loading:false,error:'',sequence:0,outcomeReport:null,outcomeLoading:false,outcomeError:'',outcomeSequence:0}",ctx);
 ctx.ddViewRender=()=>{};
 (async()=>{
  const view=vm.runInContext('DD_VIEW',ctx);
  let html=ctx.ddOutcomeHtml(view);
- assert(html.includes('Исходы вашего сервиса') && html.includes('Записать исход') && html.includes('Ферма не проверяет его подлинность'));
+ assert(html.includes('id="ddOutcomeEditor" hidden'),'form starts collapsed');
+ ctx.ddOutcomeToggle();assert(view.outcomeFormOpen,'add result opens editor');
+ view.outcomeDraft={outcome:'deny',decided_at:'2026-12-01T10:30',job_id:''};
+ ctx.ddOutcomeToggle();assert(!view.outcomeFormOpen);ctx.ddOutcomeToggle();
+ assert(view.outcomeDraft.outcome==='deny'&&view.outcomeDraft.decided_at==='2026-12-01T10:30','collapse preserves the draft');
+ assert(!ctx.ddOutcomeHtml(view).includes('id="ddOutcomeEditor" hidden'));
+ assert(html.includes('Результаты сервиса · вручную') && html.includes('Записать исход') && html.includes('Ферма не проверяет его подлинность'));
  assert(html.includes('datetime-local') && html.includes('Запуск (необязательно)') && html.includes('Без привязки'));
  let loading=ctx.ddOutcomeLoad(view);
  assert(pending[0].url.endsWith('/one/diagnostics/service-outcomes'));
@@ -35,11 +41,13 @@ ctx.ddViewRender=()=>{};
  assert(posted.events[0].decided_at.endsWith('Z'));
  pending.shift().resolve({inserted:1});
  await new Promise(setImmediate);
+ assert(!view.outcomeFormOpen,'successful save closes editor');
  assert(pending[0].url.endsWith('/one/diagnostics/service-outcomes'));
  ctx.S.active='two';pending.shift().resolve({facts:[],coverage:{outcomes:0,matched:0}});await saving;
  assert(view.outcomeReport.facts[0].outcome==='challenge','late result from old device is discarded');
  ctx.S.active='one';saving=ctx.ddOutcomeSave({preventDefault(){},currentTarget:{elements:{outcome:{value:'deny'},decided_at:{value:'2026-12-01T11:15'}},reportValidity:()=>true}});
  pending.shift().reject(Error('Save failed'));await saving;
+ assert(view.outcomeFormOpen,'failed save keeps editor open');
  html=ctx.ddOutcomeHtml(view);assert(html.includes('Save failed')&&html.includes('value="deny" selected')&&html.includes('value="2026-12-01T11:15"'),'failed save keeps the input');
  loading=ctx.ddOutcomeLoad(view);pending.shift().reject(Error('<unsafe>'));await loading;
  html=ctx.ddOutcomeHtml(view);assert(html.includes('&lt;unsafe>')&&!html.includes('<unsafe>'));
@@ -57,7 +65,7 @@ const root={innerHTML:'',contains:()=>true},nodes={ddRoot:root,modal:{classList:
 const pending=[];
 const ctx={S:{active:'one'},$:id=>nodes[id],esc:v=>String(v??'').replace(/</g,'&lt;'),devCapabilityTime:v=>v,
  api:(url,opts)=>new Promise((resolve,reject)=>pending.push({url,opts,resolve,reject}))};
-vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+ctx.t=k=>JSON.parse(fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'../strings/ru.json'),'utf8'))[k]||k;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 vm.runInContext("DD_VIEW={serial:'one',root:$('ddRoot'),tab:'history',outcomeSequence:0,outcomeDraft:{outcome:'allow',decided_at:'2026-12-01T10:00',job_id:''}}",ctx);
 ctx.ddViewRender=()=>{};
 const form={elements:{outcome:{value:'deny'},decided_at:{value:'2026-12-01T12:30'},job_id:{value:''}},reportValidity:()=>true};
@@ -145,7 +153,7 @@ def test_exact_outcome_rows_show_own_versions_and_explicit_unknowns():
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
 const ctx={esc:v=>String(v??'').replace(/</g,'&lt;'),devCapabilityTime:v=>v,
  api:()=>{throw Error('render must not dispatch')}};
-vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+ctx.t=k=>JSON.parse(fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'../strings/ru.json'),'utf8'))[k]||k;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 function fact(outcome,version,bundle){return {outcome,decided_at:'2026-12-01T10:00:10Z',source:'imported_claim',
  run_binding:{state:'matched',evidence:{bundle_revision:bundle.repeat(64),environment:{state:'observed',
  apps:[{package:'com.example.demo',version_code:version,android:'15',language:'en-US'}]}}}}}

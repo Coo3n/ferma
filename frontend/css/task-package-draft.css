@@ -104,18 +104,25 @@
  .tp-remainder-controls {align-items:stretch;flex-direction:column}
  .tp-remainder-controls label {flex:auto}
  .tp-remainder-controls button {width:100%;height:auto}
- .tp-draft-remainder {max-height:none;overflow:visible;border:0;border-radius:0}
- .tp-draft-remainder table,.tp-draft-remainder tbody {display:block;width:100%;min-width:0}
- .tp-draft-remainder thead {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
- .tp-draft-remainder tbody {display:grid;gap:var(--s3)}
- .tp-draft-remainder tbody>tr {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel)}
- .tp-draft-remainder tbody td,.tp-draft-remainder tbody tr>th:first-child {position:static;display:block;width:auto;min-width:0;max-width:none;padding:0;border:0;box-shadow:none;background:transparent;overflow-wrap:anywhere}
- .tp-draft-remainder tbody tr>th:first-child {padding-bottom:var(--s2);border-bottom:1px solid var(--line)}
- .tp-draft-remainder .tp-draft-field-label {display:block;margin-bottom:var(--s1);font-size:var(--fs-2);line-height:1.5;color:var(--text2)}
- .tp-draft-remainder input,.tp-draft-remainder select,.tp-draft-remainder textarea {min-width:0;max-width:100%;box-sizing:border-box;font-size:var(--fs-4)}
- .tp-draft-remainder .tp-draft-trial input {width:18px;min-width:18px}
- .tp-draft-remainder .tp-draft-status {padding-top:var(--s2);border-top:1px solid var(--line)}
- .tp-draft-remainder .tp-draft-fixed,.tp-draft-remainder .tp-draft-cell-error,.tp-draft-remainder code {max-width:none}
- .tp-draft-remainder .tp-row-files {min-width:0;max-width:none}
- .tp-draft-remainder summary {min-height:44px}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) {max-height:none;overflow:visible;border:0;border-radius:0}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) table,:is(.tp-draft-remainder,.tp-draft-account-rows) tbody {display:block;width:100%;min-width:0}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) thead {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) tbody {display:grid;gap:var(--s3)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) tbody>tr {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) tbody td,:is(.tp-draft-remainder,.tp-draft-account-rows) tbody tr>th:first-child {position:static;display:block;width:auto;min-width:0;max-width:none;padding:0;border:0;box-shadow:none;background:transparent;overflow-wrap:anywhere}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) tbody tr>th:first-child {padding-bottom:var(--s2);border-bottom:1px solid var(--line)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) .tp-draft-field-label {display:block;margin-bottom:var(--s1);font-size:var(--fs-2);line-height:1.5;color:var(--text2)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) input,:is(.tp-draft-remainder,.tp-draft-account-rows) select,:is(.tp-draft-remainder,.tp-draft-account-rows) textarea {min-width:0;max-width:100%;box-sizing:border-box;font-size:var(--fs-4)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) .tp-draft-trial input {width:18px;min-width:18px}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) .tp-draft-status {padding-top:var(--s2);border-top:1px solid var(--line)}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) .tp-draft-fixed,:is(.tp-draft-remainder,.tp-draft-account-rows) .tp-draft-cell-error,:is(.tp-draft-remainder,.tp-draft-account-rows) code {max-width:none}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) .tp-row-files {min-width:0;max-width:none}
+ :is(.tp-draft-remainder,.tp-draft-account-rows) summary {min-height:44px}
+}
+
+@media(max-width:600px) {
+ .tp-draft-account-rows thead:has(select) { position:static; display:block; width:auto; height:auto; clip-path:none; white-space:normal; }
+ .tp-draft-account-rows thead tr { display:grid; gap:var(--s2); }
+ .tp-draft-account-rows thead th:not(:has(select)) { display:none; }
+ .tp-draft-account-rows thead th:has(select) { position:static; min-width:0; }
 }

@@ -6,16 +6,18 @@
 .device-connect p, .device-connect ul, .device-connect ol { margin: 0; }
 .dc-usb-intro { color: var(--text2); line-height: 1.55; }
 .dc-usb-guide { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: center; gap: var(--s4); }
-.dc-usb-illustration { width: 220px; height: 220px; object-fit: contain; }
+.dc-usb-illustration { width: 100%; max-width: 220px; height: auto; object-fit: contain; }
 .dc-modes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); padding: var(--s1); background: var(--well); border-radius: var(--r2); }
-.dc-modes button { justify-content: center; min-height: calc(var(--ctl) + var(--s1)); border-color: transparent; background: transparent; }
-.dc-modes button[aria-pressed="true"] { background: var(--panel3); color: var(--accent-hi); }
+.dc-modes button { justify-content: center; min-height: 44px; border-color: transparent; background: transparent; }
+.dc-modes .ic { flex: none; width: var(--icon-lg); height: var(--icon-lg); }
+.dc-modes button[aria-pressed="false"]:hover { background: var(--hover-surface); }
+.dc-modes button[aria-pressed="true"] { background: var(--accent-dim); color: var(--accent-hi); }
 .dc-instructions { display: grid; gap: var(--s3); padding: var(--s1) 0; list-style: none; }
 .dc-instructions li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s3); align-items: start; }
 .dc-step-number { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--accent-line); border-radius: 50%; color: var(--accent-hi); font-size: var(--fs-2); font-weight: 600; }
 .dc-instructions b { display: block; font-size: var(--fs-3); font-weight: 600; }
 .dc-instructions p { margin-top: var(--s1); color: var(--text2); font-size: var(--fs-2); line-height: 1.5; }
-.dc-usb-check { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line-soft); }
+.dc-usb-check { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); }
 .dc-usb-check .dc-note { max-width: 34ch; }
 .dc-usb-check .dc-actions { flex: 0 0 auto; }
 .dc-form { display: grid; gap: var(--s2); }
@@ -41,21 +43,15 @@
 .dc-state.ready { color: var(--accent); }
 .dc-device button { min-height: 44px; flex: 0 0 auto; }
 .device-connect :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 480px) {
+@media (max-width: 620px) {
+    .device-connect { gap: var(--s3); }
     .dc-usb-guide { grid-template-columns: minmax(0, 1fr); }
-    .dc-usb-illustration { display: block; width: 144px; height: 144px; margin-inline: auto; }
-    .dc-usb-check {
-        position: sticky;
-        bottom: calc(-1 * var(--s4));
-        z-index: 1;
-        align-items: stretch;
-        flex-direction: column;
-        padding: var(--s2) 0 var(--s4);
-        background: var(--panel2);
-    }
-    .dc-usb-check .dc-note { display: none; }
-    .dc-usb-check .dc-actions button { width: 100%; }
-    .dc-device { align-items: start; flex-direction: column; }
+    .dc-usb-illustration { display: none; }
+    .dc-usb-check { align-items: stretch; flex-direction: column; gap: var(--s2); }
+    .dc-usb-check .dc-note { max-width: none; }
+    .dc-usb-check .dc-actions button, .dc-wifi-guide .dc-actions button { width: 100%; min-height: 44px; }
+    .dc-device { align-items: stretch; flex-direction: column; }
+    .dc-device button { justify-content: center; }
     .device-connect-sheet .mbody { padding: var(--s4); }
     .device-connect-sheet .mhead { padding-inline: var(--s4); }
 }
@@ -82,3 +78,61 @@
     .dc-network-intro img { width: 72px; height: 72px; }
     .dc-network-intro b { font-size: var(--fs-3); }
 }
+
+.device-connect #dcScanButton { background: var(--panel3); border: 1px solid var(--line-hover); color: var(--text); }
+.device-connect #dcScanButton:hover:not(:disabled) { background: var(--hover-surface); border-color: var(--hover-line); }
+.dc-error { display: flex; align-items: flex-start; gap: var(--s2); font-size: var(--fs-2); }
+.dc-error > .ic { flex: 0 0 16px; margin-top: 2px; }
+.dc-error > div { flex: 1; min-width: 0; }
+.dc-error > button { flex: 0 0 auto; align-self: center; }
+.dc-error details { margin-top: var(--s1); color: var(--text2); }
+.dc-error summary { cursor: pointer; width: fit-content; }
+.dc-error details p { margin-top: var(--s2); }
+.dc-wifi-help > summary { cursor: pointer; font-size: var(--fs-3); font-weight: 600; }
+.dc-wifi-help[open] > summary { margin-bottom: var(--s3); }
+@media (max-width: 480px) {
+    .dc-error { flex-wrap: wrap; }
+    .dc-error > button { margin-left: calc(16px + var(--s2)); }
+}
+
+/* Device choice: consistent cards without fetching live phone screenshots. */
+.phone-pick.phone-pick-cards { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--s2); }
+.phone-pick.phone-pick-cards > button { position: relative; grid-template-columns: 44px minmax(0, 1fr) 16px; gap: var(--s1) var(--s3); padding: var(--s3); min-height: 88px; border: 1px solid var(--line); background: var(--panel); align-content: center; }
+.phone-pick.phone-pick-cards > button:hover:not(:disabled, .on) { border-color: var(--hover-line); background: var(--hover-surface); }
+.phone-pick.phone-pick-cards > button.on .phone-pick-art { color: var(--accent-hi); }
+.phone-pick.phone-pick-cards > button.on { border-color: var(--accent-line); background: var(--accent-dim); }
+.phone-pick.phone-pick-cards .phone-pick-art { display: grid; place-items: center; grid-column: 1; grid-row: 1 / 4; width: 44px; height: 58px; border-radius: var(--r2); background: var(--well); color: var(--text2); }
+.phone-pick.phone-pick-cards .phone-pick-art > .ic { width: 28px; height: 38px; }
+.phone-pick.phone-pick-cards b { grid-column: 2; grid-row: 1; }
+.phone-pick.phone-pick-cards .phone-pick-state { display: flex; align-items: center; gap: var(--s1); grid-column: 2; grid-row: 2; color: var(--text2); font-size: var(--fs-1); }
+.phone-pick.phone-pick-cards .phone-pick-state .dot { flex: 0 0 6px; width: 6px; height: 6px; }
+.phone-pick.phone-pick-cards .phone-pick-group { grid-column: 2; grid-row: 3; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-pick.phone-pick-cards .phone-pick-current { grid-column: 3; grid-row: 1; color: var(--accent); }
+@media (max-width: 480px) { .phone-pick.phone-pick-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* Large farms remain searchable without growing the dialog vertically. */
+.sheet.phone-picker-sheet { width: 940px; }
+.phone-picker-toolbar { display:flex; align-items:center; gap:var(--s3); margin-bottom:var(--s3); }
+.phone-picker-search { display:flex; align-items:center; gap:var(--s2); flex:1; min-width:0; border:1px solid var(--line); border-radius:var(--r2); padding:0 var(--s3); background:var(--well); }
+.phone-picker-search > .ic { flex:none; color:var(--text2); }
+.phone-picker-search input { width:100%; min-width:0; border:0; background:transparent; color:var(--text); box-shadow:none; }
+.phone-picker-search:focus-within { border-color:var(--accent); }
+.phone-picker-search input:focus { outline:none; box-shadow:none; }
+#phonePickerCount { color:var(--text2); font-size:var(--fs-1); white-space:nowrap; }
+.phone-picker-sheet .phone-pick-cards { grid-template-columns:repeat(3,minmax(0,1fr)); max-height:54dvh; align-content:start; }
+.phone-picker-sheet .phone-pick-cards > button { min-width:0; min-height:88px; }
+.phone-pick.phone-pick-cards > button[hidden] { display:none; }
+.phone-picker-empty { padding:var(--s5); text-align:center; color:var(--text2); }
+@media (max-width:760px) { .phone-picker-sheet .phone-pick-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:480px) { .phone-picker-toolbar { flex-wrap:wrap; gap:var(--s2); } .phone-picker-search { flex-basis:100%; } .phone-picker-sheet .phone-pick-cards { grid-template-columns:minmax(0,1fr); } }
+
+.phone-picker-results { position:relative; }
+.phone-picker-sheet .phone-pick-cards { min-height:min(350px,48dvh); }
+.phone-picker-empty { position:absolute; inset:0; margin:0; display:grid; place-items:center; pointer-events:none; }
+.phone-picker-empty[hidden] { display:none; }
+.phone-picker-sheet .phone-pick-cards { height:min(440px,50dvh); }
+
+.phone-picker-empty { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:var(--s3); }
+.phone-picker-empty img { width: min(180px, 24dvh); height: min(180px, 24dvh); object-fit:contain; }
+@media (max-height: 500px) { .phone-picker-empty img { display: none; } }
+.phone-picker-empty[hidden] { display:none; }

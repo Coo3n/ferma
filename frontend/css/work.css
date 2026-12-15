@@ -982,11 +982,19 @@ button.held-shot:hover {
 
 /* A selected scenario keeps its identity while the work area changes. */
 .sc-detail[data-tab="checks"] > #scSteps,
+.sc-detail[data-tab="checks"] > #scSituations,
 .sc-detail[data-tab="checks"] > #scPopups,
 .sc-detail[data-tab="params"] > #scSteps,
+.sc-detail[data-tab="params"] > #scSituations,
 .sc-detail[data-tab="params"] > #scPopups { display: none; }
-.sc-detail > #scParams { padding-bottom: 0; border-bottom: 0; }
-.sc-detail > #scSteps { margin-top: 0; padding-top: var(--s4); }
+.sc-detail > .box { padding-inline: 0; border-bottom: 0; }
+.sc-detail > #scParams { padding-bottom: 0; }
+.sc-detail > #scSteps { margin-top: 0; padding-top: var(--s4); padding-bottom: var(--s4); }
+.sc-detail > #scSituations, .sc-detail > #scPopups { border-top: 1px solid var(--line-soft); }
+#scSteps .sc-steps { max-width: none; gap: var(--s1); }
+#scSteps .sc-steps li { min-height: 44px; padding-block: var(--s2); }
+#scSteps .sc-steps li.wait { min-height: 36px; }
+#scSteps .sc-steps .sc-lbl { min-width: 0; overflow-wrap: anywhere; }
 .sc-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
 .sc-detail-head > div:first-child { flex: 1; min-width: 0; }
 .sc-detail-head .sc-meta { margin: 0; }
@@ -997,7 +1005,11 @@ button.held-shot:hover {
 .sc-detail-nav button { position: relative; gap: var(--s2); min-height: 44px; padding: var(--s2) var(--s4); border: 0; border-radius: 0; background: transparent; color: var(--text2); }
 .sc-detail-nav button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .sc-detail-nav button > span { color: var(--dim); font-size: var(--fs-2); }
-.sc-detail-nav button:hover { color: var(--accent-hi); }
+.sc-detail-nav button:hover:not(:disabled) { color:var(--text); background:var(--hover-surface); }
+.sc-detail-nav button[aria-pressed=true]:hover:not(:disabled) { background:transparent; }
+.sc-detail-nav button { border-radius:var(--r2) var(--r2) 0 0; }
+#scSteps .sc-steps > li:hover { background:var(--hover-surface); border-color:var(--hover-line); }
+#scSteps .sc-steps li:hover .sc-vis { background:var(--panel3); }
 .sc-content:empty { display: none; }
 .sc-settings { padding-top: var(--s5); }
 .sc-settings-head h3 { margin: 0 0 var(--s1); font-size: var(--fs-3); }
@@ -1218,4 +1230,119 @@ button.held-shot:hover {
 @media (max-width: 540px) {
     .rd-recipient-summary { flex-wrap: wrap; }
     .rd-parameters-heading .rd-table-link { justify-content: flex-start; }
+}
+
+/* Lift the device's active hold above the working canvas. */
+#deviceHeldBar:not(:empty) { position: relative; z-index: 6; flex: 0 0 auto; }
+#deviceHeldBar > .held-bar { background: color-mix(in srgb, var(--warn) 7%, var(--panel)); box-shadow: var(--e2); margin-bottom: var(--s3); }
+
+/* The saved scenario is readable before opening the phone editor. */
+#scCards > .sc { padding:var(--s3) var(--s4); overflow-wrap:anywhere; }
+#scCards > .sc .health { flex-wrap:wrap; gap:var(--s1) var(--s2); }
+#scCards > .sc .rec-mark { color:var(--dim); }
+#scCards > .sc.on .rec-mark { color:var(--accent); }
+#scCards > .sc .nm { display:flex; align-items:baseline; gap:var(--s2); }
+#scCards > .sc .nm .ic { flex:none; margin:0; align-self:flex-start; margin-top:0.2em; }
+#scCards > .sc .nm > span {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3;
+    white-space:normal; overflow-wrap:anywhere; text-wrap:pretty;
+}
+#view-scen .sc-detail { padding-inline:clamp(var(--s4),2vw,var(--s6)); }
+.sc-detail .sc-heading h3 { overflow-wrap:anywhere; }
+#scSteps .sc-steps { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+#scSteps .sc-steps li {
+    gap:var(--s3); padding:var(--s3); margin-left:min(calc(var(--d) * 20px), 20%);
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:var(--r2);
+}
+#scSteps .sc-steps li.in::before { left:-9px; }
+#scSteps .sc-steps .sc-vis { background:var(--panel3); border-radius:var(--r2); }
+#scSteps .sc-steps .sc-vis .ic { color:var(--accent-hi); }
+#scSteps .sc-steps li.wait { color:var(--text2); }
+#scSteps .sc-steps li.wait .sc-vis { height:32px; }
+#scSteps .sc-steps li.wait .ic { color:var(--dim); }
+#scSteps .sc-steps .sc-lbl { flex:1; font-size:var(--fs-3); line-height:var(--lh); }
+#scSteps .sc-steps .sc-lbl::before { min-width:1ch; }
+#scSteps .sc-steps li:has(.sc-saved-copy) { align-items:flex-start; }
+.sc-stage-name { color:var(--accent-hi); font-weight:600; }
+.sc-stage-name::after { content:""; display:block; height:var(--s1); }
+.sc-stage-name + .sc-text-action { color:var(--text2); font-size:var(--fs-2); }
+.sc-saved-copy {
+    display:flex; align-items:flex-start; gap:var(--s2); justify-content:space-between;
+    padding:var(--s3); margin-top:var(--s2); border-radius:var(--r2); background:var(--well);
+}
+.sc-saved-copy > span, .sc-settings .sc-tpl-facts dd { white-space:pre-wrap; overflow-wrap:anywhere; }
+.sc-saved-copy > button { flex:none; padding:var(--s2); color:var(--text2); background:var(--panel2); }
+@media(min-width:901px) {
+    #view-scen:not(.sc-empty) > .split { grid-template-columns:clamp(320px,30vw,420px) minmax(0,1fr); }
+}
+@media(max-width:640px) {
+    #view-scen #scenActions:not(:has(> button:not([hidden]))) { display:none; }
+    #view-scen #scenActions:has(#btnScenRecord:not([hidden])) { width:100%; }
+    #view-scen #btnScenRecord { flex:1; justify-content:center; min-height:38px; }
+    #view-scen.sc-detail-open #scenActions { display:none; }
+    #scSteps .sc-steps li { gap:var(--s2); padding:var(--s2); }
+    #scSteps .sc-steps li:has(.sc-saved-copy) .sc-vis { display:none; }
+    .sc-detail-nav { gap:var(--s1); margin-top:var(--s3); }
+    .sc-detail-nav button { padding-inline:var(--s2); }
+}
+
+#view-scen .sc-detail-head .sc-acts { max-width:100%; min-width:0; flex-wrap:wrap; }
+@media(max-width:480px) {
+    #view-scen .sc-detail-head .sc-acts { width:100%; gap:var(--s2); }
+    #view-scen .sc-detail-head .sc-acts > button { justify-content:center; padding-inline:var(--s2); min-height:40px; }
+    #view-scen .sc-detail-head .sc-acts > button:not(.sc-delete) { flex:1 1 0; min-width:0; }
+    #view-scen .sc-detail-head .sc-acts .sc-delete { flex:0 0 auto; }
+    #view-scen .sc-detail-head .sc-acts > button { font-size:var(--fs-2); padding-inline:var(--s1); }
+    #view-scen .sc-detail-nav .sc-checks-suffix { display:none; }
+    #view-scen .sc-detail .sc-list-back { margin-bottom:var(--s1); }
+}
+@media(max-width:400px) {
+    #view-scen .sc-detail-head .sc-acts > button .ic { display:none; }
+    #view-scen .sc-detail-nav button { padding-inline:var(--s1); gap:var(--s1); }
+}
+.sc-detail-nav button[data-sc-tab="checks"] { gap:0; }
+.sc-detail-nav button .sc-checks-suffix { white-space:pre; color:inherit; font-size:inherit; }
+
+#scCards > .sc {
+    margin:var(--s1) var(--s2); border:1px solid transparent; border-radius:var(--r2);
+    line-height:1.5; padding:var(--s3);
+}
+#scCards > .sc:not(.on):hover { background:var(--hover-surface); border-color:var(--hover-line); }
+#scCards > .sc.on { border-color:var(--accent-line); background:var(--accent-dim); }
+#scCards > .sc .meta { margin-top:var(--s1); }
+#scSteps .sc-steps li { padding:var(--s3); gap:var(--s3); }
+#scSteps .sc-steps .sc-vis { background:var(--panel2); }
+#scSteps .sc-steps .sc-vis .ic { width:var(--icon-lg); height:var(--icon-lg); }
+.sc-detail .sc-acts button.sc-delete:not(:hover) { background:transparent; color:var(--text2); }
+@media(min-width:1000px) {
+    #scSteps .sc-steps li { min-height:60px; padding-inline:var(--s4); }
+    .sc-detail .sc-detail-head { gap:var(--s5); flex-wrap:wrap; }
+}
+
+#scList #scTools { grid-template-columns:minmax(0,1fr) minmax(100px,40%); gap:var(--s2); padding:var(--s3); }
+#scTools input,#scTools select { min-width:0; width:100%; min-height:38px; }
+#scTools .sc-ranges { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:var(--s2); }
+#scTools .sc-ranges:empty { display:none; }
+#scTools .sc-ranges:not(:empty) { min-height:38px; }
+#scTools small { font-size:var(--fs-2); color:var(--text2); }
+#scTools #scPage { width:auto; min-width:92px; }
+#scCards > .sc { scroll-margin-block-start:118px; }
+
+/* Между телефоном и двухколоночным режимом список занимает всю ширину. */
+@media (min-width:640px) and (max-width:900px) {
+    #scList #scTools { grid-template-columns:minmax(0,1fr) minmax(140px,26%) 234px; gap:var(--s3); }
+    #scList #scTools:has(.sc-ranges:empty) { grid-template-columns:minmax(0,1fr) minmax(140px,26%); }
+    #scTools .sc-ranges { grid-column:auto; }
+    #scCards > .sc {
+        display:grid; grid-template-columns:minmax(0,1fr) min(46%,292px);
+        align-items:baseline; gap:var(--s1) var(--s3);
+        scroll-margin-block-start:72px;
+    }
+    #scCards > .sc :is(.nm,.ds,.er) { grid-column:1; min-width:0; }
+    #scCards > .sc .nm { grid-row:1; }
+    #scCards > .sc .nm:has(.rec-mark) ~ .ds { margin-left:calc(var(--icon-md) + var(--s2)); }
+    #scCards > .sc :is(.meta,.health) { grid-column:2; justify-self:end; margin:0; text-align:right; }
+    #scCards > .sc .meta { grid-row:1; }
+    #scCards > .sc .health { grid-row:2; justify-content:flex-end; }
+    #scCards > .sc :is(.ds,.er) { margin-top:0; }
 }

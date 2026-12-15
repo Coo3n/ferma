@@ -45,7 +45,6 @@
     border-bottom: 1px solid var(--accent-line);
     box-shadow: var(--e2);
     font-size: var(--fs-2);
-    animation: st-drop var(--mid) var(--ease-out);
 }
 
 .selbar-n {
@@ -113,10 +112,9 @@
     padding: var(--s3) var(--s4);
     border: 1px solid var(--line);
     border-radius: var(--r3);
-    background: linear-gradient(180deg, var(--panel2), var(--panel));
+    background: var(--panel);
     box-shadow: var(--e1);
     font-size: var(--fs-2);
-    animation: st-drop var(--mid) var(--ease-out);
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -283,7 +281,7 @@ button.jchip:hover { filter: brightness(1.25); }
 .iss .ic { flex: 0 0 auto; margin-top: 2px; }
 
 /* Шаг «прошёл вслепую»: формально без ошибки, но экран не проверен. */
-.rs.run-blind, .gr-node.run-blind { box-shadow: inset 3px 0 0 var(--warn); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 7%, transparent) 0 6px, transparent 6px 12px); }
+.rs.run-blind, .gr-node.run-blind { box-shadow: inset 3px 0 0 var(--warn); background: var(--warn-dim); }
 .jchip.blind { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); outline: 1px dashed var(--warn); outline-offset: -1px; }
 .run-fail-box b.warnb { color: var(--warn); }
 
@@ -339,6 +337,7 @@ button.jchip:hover { filter: brightness(1.25); }
 
 /* Меню «В блок» и «Ещё» на панели выбранных: выпадают поверх списка. */
 .selbar-menu { position: relative; }
+.selbar-menu:not([open]) > .selbar-pop { display:none; }
 .selbar-menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
     min-height: var(--ctl); padding: 4px 10px; border-radius: var(--r1); background: var(--panel2); font-size: var(--fs-2); }
 .selbar-menu > summary.ghost { background: transparent; color: var(--text2); }
@@ -359,9 +358,21 @@ button.jchip:hover { filter: brightness(1.25); }
 .selbar-options .selbar-pause input { width: 64px; min-width: 0; }
 .selbar-options .selbar-pause button { margin-left: auto; }
 @container build (max-width: 600px) {
-    .selbar:has(.selbar-menu[open] .selbar-options) { position: relative; }
-    .selbar-menu:has(.selbar-options)[open] { flex-basis: 100%; }
-    .selbar-options { position: static; width: 100%; max-height: none; margin-top: var(--s2); }
+    .selbar { gap:var(--s1); padding:var(--s2); background:var(--panel); box-shadow:none; }
+    .selbar > .sp { display:none; }
+    .selbar > button.sm, .selbar-menu > summary {
+        min-height:40px; padding-inline:var(--s2); gap:var(--s1); border-radius:var(--r2);
+    }
+    .selbar > button:last-child { margin-left:auto; }
+    .selbar-menu { position:static; }
+    .selbar-menu .selbar-pop {
+        top:100%; left:var(--s2); right:var(--s2); width:auto; min-width:0;
+        max-height:min(30dvh,310px); overflow:auto; box-shadow:var(--e2);
+    }
+    .selbar-pop button.sm { min-height:40px; white-space:normal; text-align:left; }
+    .selbar-options .selbar-pause { flex-wrap:wrap; }
+    #recSteps.has-sel .rs-acts { display:none; }
+    #recSteps.has-sel .rs-head { padding-right:0; }
 }
 /* Панель проверки — одна строка без заголовка. */
 .run-ctl { margin-top: 0; gap: var(--s2) var(--s3); }
@@ -494,3 +505,74 @@ button.jchip:hover { filter: brightness(1.25); }
 .apppick-status { color: var(--text2); line-height: 1.5; overflow-wrap: anywhere; }
 .apppick-status:empty { display: none; }
 .apppick-retry { justify-self: start; }
+
+/* Обе границы в секундах остаются рядом и подписаны в узкой колонке. */
+.rec-sleep-fields {
+    display:grid; grid-template-columns:repeat(2,minmax(0,132px)) auto;
+    align-items:end; gap:var(--s3); justify-content:start;
+}
+.rec-sleep-fields label { display:grid; gap:var(--s1); min-width:0; color:var(--text2); font-size:var(--fs-2); }
+.rec-sleep-fields input[type=number], .rec-sleep-fields button.sm { width:100%; min-width:0; min-height:40px; }
+.rec-sleep-fields + .blk-ed-hint { margin-top:var(--s2); color:var(--text2); font-size:var(--fs-2); }
+@container build (max-width:560px) {
+    .rec-sleep-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s2); }
+    .rec-sleep-fields button.sm { grid-column:1/-1; }
+    .rec-sleep-fields input[type=number], .rec-sleep-fields button.sm { min-height:44px; }
+}
+
+/* Сначала цель и два режима проверки. После сбоя место занимает разбор. */
+#recRun .run-main { align-items:center; }
+#recRun .run-ctl { gap:var(--s2); }
+#recRun .run-ctl > button {
+    min-height:40px;
+    height:auto;
+    padding:var(--s2) var(--s3);
+    white-space:normal;
+    text-align:center;
+}
+#recRun #runNote { flex:1 1 105px; overflow-wrap:anywhere; margin:0; color:var(--text); font-weight:550; }
+#recRun #runFrom { width:100%; }
+#recRun .run-close { align-self:start; }
+#recRun .run-settings { border-top:1px solid var(--line); padding-top:var(--s2); }
+#recRun:has(.run-fail-box.can-edit):not(:has(#runSettings[open])) :is(.run-ctl,#runNote) { display:none; }
+#recRun:has(.run-feedback.blocking) #btnRunGo { display:none; }
+#recRun .run-fail-box { overflow-wrap:anywhere; line-height:1.45; }
+#recRun .run-fail-box .runprog-acts a { display:inline-flex; min-height:36px; align-items:center; }
+#recRun .runprog-row { overflow-wrap:anywhere; }
+#recRun .runprog-row button { white-space:normal; height:auto; min-height:36px; }
+#recRun .run-step { white-space:normal; overflow-wrap:anywhere; }
+#runIssues .run-ok-txt,.run-feedback strong {
+    display:flex;
+    align-items:center;
+    gap:var(--s2);
+    padding-block:var(--s2);
+}
+.run-feedback { margin-block:var(--s2); min-width:0; }
+.run-feedback strong { color:var(--warn); }
+.run-feedback.blocking strong { color:var(--bad); }
+.run-feedback .iss {
+    display:flex;
+    width:100%;
+    justify-content:space-between;
+    align-items:center;
+    gap:var(--s2);
+    min-height:42px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    text-align:left;
+    border:1px solid transparent;
+}
+.run-feedback button.iss:hover { background:var(--panel3); border-color:var(--hover-line); }
+.run-feedback summary { cursor:pointer; padding:var(--s3) var(--s2); color:var(--text2); }
+@container build (max-width:570px) {
+    #recRun .run-ctl { grid-column:1/-1; grid-row:1; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s1); }
+    #recRun #runNote { padding:var(--s2) 44px var(--s2) 0; min-height:40px; }
+    #recRun .run-main:has(#runStatus:not(:empty)) .run-ctl { grid-row:2; }
+    #recRun .run-main:has(#runStatus:not(:empty)) #runNote { padding-right:0; }
+    #recRun .run-ctl > button { padding-inline:var(--s1); }
+    #recRun .run-close { z-index:1; min-height:40px; min-width:40px; }
+    #recRun .run-fail-box { padding:var(--s2); }
+    #recRun .runprog-acts button { width:100%; }
+    #recRun .run-fail-box .runprog-acts a { margin-left:0; padding-inline:var(--s2); }
+    #recRun .run-fail-box .runprog-acts { margin-top:var(--s2); gap:var(--s1); }
+}

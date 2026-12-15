@@ -25,6 +25,11 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+
 (async()=>{
  nodes.accImpText.value='good:password\nbroken\n# ignored';nodes.accImpPlatform.value='vk';
  ctx.accImportPreview();
+ nodes.accImpText.setSelectionRange=function(start,end){this.selected=this.value.slice(start,end)};
+ ctx.accImportLocate(2);
+ assert.equal(nodes.accImpText.selected,'broken','preview uses original line numbers even when errors are sorted first');
+ assert.equal(nodes.accImpText.focused,true);
+ assert(!nodes.accImpPreview.innerHTML.includes('password'),'preview must not repeat a password');
  assert.equal(ctx.A.importDraft.text,nodes.accImpText.value);
  ctx.post=async()=>({count:1,duplicates:0,bad_lines:[2]});
  await ctx.accImportGo(nodes.accImpGo);

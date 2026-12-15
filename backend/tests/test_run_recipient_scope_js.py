@@ -339,3 +339,44 @@ def test_old_suggestion_recheck_cannot_unlock_a_new_dialog_recheck():
  assert.equal(await current,true);
  assert.equal(c.window.RD.suggestChecking,false);
  """)
+
+
+def test_trial_review_uses_only_selected_phones_and_explicit_choice():
+    run_js(r"""
+ node('rdFlowSummary'); node('rdTrialChoice'); node('rdTrialFirst');
+ devices[0].busy_action=true;
+ c.openRunDialog({scenario:'demo',serials:['a','b','c']});
+ nodes.rdTrial.checked=true;
+ c.post=async()=>({devices:{a:{status:'busy'},b:{status:'ready'},c:{status:'disabled'}},counts:{busy:1,ready:1,disabled:1}});
+ await c.rdPreflight();
+ assert.equal(nodes.rdGo.textContent,'runflow.start_trial');
+ assert.equal(nodes.rdTrialFirst.value,'b');
+ assert(nodes.rdFlowSummary.innerHTML.includes('К запуску · 2 из 3'));
+ assert(nodes.rdFlowSummary.innerHTML.includes('Пропуск'));
+ assert(nodes.rdFlowSummary.innerHTML.includes('После пробы · в очередь'));
+ c.window.RD.trialFirst='a';c.rdRenderCheck();
+ assert.equal(nodes.rdTrialFirst.value,'a');
+ assert(nodes.rdTrialHint.textContent.includes('встанет в очередь'));
+ nodes.rdTrial.checked=false;c.rdRenderCheck();
+ assert.equal(nodes.rdGo.textContent,'Запустить на 2');
+ assert.equal(nodes.rdTrialChoice.hidden,true);
+ c.post=async()=>({devices:{a:{status:'disabled'},b:{status:'ready'},c:{status:'disabled'}},counts:{ready:1,disabled:2}});
+ await c.rdPreflight();
+ assert(nodes.rdFlowSummary.innerHTML.includes('Запустится только «Beta»'));
+ c.post=async()=>({devices:{a:{status:'ready'},b:{status:'ready'},hidden:{status:'ready'}}});
+ await c.rdPreflight();
+ assert.equal(nodes.rdGo.disabled,true);
+ assert(nodes.rdCheck.innerHTML.includes('не совпал'));
+ assert.deepEqual(Array.from(c.rdRunnable()),[]);
+ assert.equal(requests.length,0);
+""")
+
+
+def test_free_devices_appear_first_without_reordering_the_submitted_scope():
+    run_js(r"""
+ devices[0].busy_job='existing';
+ c.openRunDialog({scenario:'demo',serials:[]});
+ const picker=nodes.rdWho.innerHTML;
+ assert(picker.indexOf('data-serial="b"')<picker.indexOf('data-serial="a"'));
+ c.rdPickShown(true);await check(['a','b','c']);
+""")

@@ -13,6 +13,9 @@ const ctx={console,S:{view:'start',devicesLoaded:true,scenariosLoaded:true,devic
  api:()=>{throw Error('entry must not send requests')},clearInterval(){},
  deviceConnectOpen:()=>calls.push('connect'),openRunDialog:()=>calls.push('run')};
 ctx.window=ctx;vm.createContext(ctx);
+const core=fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),'core.js'),'utf8');
+vm.runInContext(core.match(/^function startPanel\([^]*?^}/m)[0],ctx);
+
 for(const p of process.argv.slice(1))vm.runInContext(fs.readFileSync(p,'utf8'),ctx);
 vm.runInContext('aiRender=()=>{};this.W=W;',ctx);
 ctx.startRender();assert(nodes.startContent.innerHTML.includes('startTask'));

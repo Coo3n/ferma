@@ -85,51 +85,20 @@
     cursor: pointer;
     text-align: left;
     padding: 0;
-    /* Цвет, тень и подъём — да, размер — нет: сетка не должна дышать при
-       наведении. translateY на 2px не меняет раскладку (transform не
-       вызывает рефлоу) и даёт карточке вес: она приподнимается к курсору
-       вместе с тенью, а не просто меняет цвет рамки. */
-    transition: border-color var(--fast) var(--ease),
-    box-shadow var(--mid) var(--ease),
-    transform var(--mid) var(--ease-out),
-    background var(--fast) var(--ease);
+    container-type: inline-size;
+    transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease);
 }
 
-/* Появление каскадом. Задержку ставит fleet.js при создании плитки —
-   плитки живут долго и обновляются поштучно, поэтому анимация проходит
-   один раз, а не заново на каждый опрос фермы (раз в 2.5 с). */
-@media (prefers-reduced-motion: no-preference) {
-    .tile.fresh {
-        animation: tile-in var(--slow) var(--ease-out) both;
-    }
-}
-
-@keyframes tile-in {
-    from {
-        opacity: 0;
-        transform: translateY(10px) scale(.97);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-/* Без подъёма: сорок плиток, прыгающих под курсором, — шум. Наведение
-   говорит рамкой, а не движением. */
-.tile:hover {
-    border-color: var(--line-hover);
-    background: var(--panel2);
-}
-
-.tile.sel {
-    border-color: var(--accent-line);
-    box-shadow: 0 0 0 1px var(--accent-line), var(--e2);
+/* Единая подсветка корпуса и подписи. Экран остаётся читаемым, а рамка
+   выбора и цвет предупреждений сохраняются при наведении. */
+@media (hover: hover) and (pointer: fine) {
+    .tile:hover { border-color: var(--hover-line); background: var(--hover-surface); }
+    .tiles .tile:hover .shot { background: color-mix(in srgb, var(--text) 5%, var(--well)); }
+    .tile .shot { transition: background-color var(--fast) var(--ease); }
 }
 
 .tile.active {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), var(--e2);
+    border-color: var(--accent-line);
 }
 
 /* Offline is conveyed by its placeholder and status, not by fading readable metadata. */
@@ -147,9 +116,8 @@
     justify-content: center;
     padding: var(--s3) var(--s3) 0;
     overflow: hidden;
-    background:
-            radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
-            var(--well);
+    background: var(--well);
+    border-bottom: 1px solid var(--line-soft);
 }
 
 /* Корпус телефона. Толщина рамки постоянная, размер задаёт сетка: экран
@@ -165,10 +133,8 @@
     display: flex;
     border-radius: 13px 13px 0 0;
     padding: 5px 5px 0;
-    background: linear-gradient(165deg, var(--panel3), var(--well) 55%);
-    box-shadow:
-            inset 0 0 0 1px rgba(255, 255, 255, .07),
-            0 10px 22px rgba(0, 0, 0, .45);
+    background: var(--panel3);
+    box-shadow: inset 0 0 0 1px var(--line-hover);
 }
 
 /* Пропорцию держит стекло, а не корпус: рамка добавляет свои 5px с каждой
@@ -198,17 +164,6 @@
     background: var(--glass);
     z-index: 3;
     pointer-events: none;
-}
-
-/* Блик по стеклу — одна неподвижная диагональ, без анимации: приборной
-   панели не нужен блеск, ей нужен объём. */
-.tile .glass::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    background: linear-gradient(112deg, rgba(255, 255, 255, .07) 0 18%, transparent 42%);
 }
 
 /* Боковые кнопки — тонкие штрихи на рамке, читаются только вблизи. */
@@ -280,13 +235,12 @@
     stroke-width: 1.4;
 }
 
-/* Подсказка «открыть» всплывает по наведению поверх нижней части экрана —
-   карточка кликабельна целиком, но об этом нужно сказать один раз. */
+/* Подсказка «Открыть» для навигации с клавиатуры. */
 .tile .open {
     position: absolute;
     left: 50%;
     bottom: var(--s3);
-    transform: translate(-50%, 6px);
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -299,15 +253,11 @@
     box-shadow: inset 0 0 0 1px var(--accent-line);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease);
+    transition: opacity var(--fast) var(--ease);
     z-index: 4;
 }
 
-.tile:hover .open,
-.tile:focus-visible .open {
-    opacity: 1;
-    transform: translate(-50%, 0)
-}
+.tile:focus-visible .open { opacity: 1; }
 
 .tile.off .open {
     display: none
@@ -353,87 +303,69 @@
 
 /* --------------------------------------------------------- выбор и меню */
 
-/* Чекбокс держим бледным: непрозрачный квадрат поверх экрана выглядел как
-   пятно на превью. Галочка внутри видна всегда, но вполсилы — так понятно,
-   что это выбор, а не мусор в кадре. */
+/* Пустой квадрат — телефон доступен для выбора. Галочка означает выбор. */
+.tile .pick, .tile .acts button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border-radius: var(--r1);
+    background: var(--well);
+    color: var(--text2);
+    border-color: var(--line-hover);
+}
 .tile .pick {
     position: absolute;
     top: var(--s2);
     right: var(--s2);
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    border-radius: var(--r1);
-    background: color-mix(in srgb, var(--glass) 55%, transparent);
-    backdrop-filter: blur(8px);
-    color: color-mix(in srgb, var(--text) 38%, transparent);
-    border-color: rgba(255, 255, 255, .1);
     z-index: 5;
 }
-
-.tile:hover .pick,
-.tile:focus-within .pick {
-    background: color-mix(in srgb, var(--glass) 80%, transparent);
-    border-color: rgba(255, 255, 255, .22);
-    color: color-mix(in srgb, var(--text) 70%, transparent);
+.tile .pick .ic, .tile .acts button .ic {
+    width: var(--icon-md);
+    height: var(--icon-md);
 }
-
-/* Квадратные кнопки поверх превью задают размер сами — общий min-height
-   кнопок вытянул бы их в прямоугольники. */
-.tile .pick, .tile .acts button {
-    min-height: 0
-}
-
-.tile .pick .ic {
-    width: 14px;
-    height: 14px
-}
-
+.tile .pick[aria-pressed="false"] .ic { visibility: hidden; }
 .tile .pick[aria-pressed="true"] {
     background: var(--accent-fill);
     border-color: var(--accent-fill);
     color: var(--accent-ink);
 }
-
-.tile .pick:hover {
-    border-color: var(--accent-line)
-}
-
-/* Меню карточки прячем до наведения, но клавиатурный фокус его показывает —
-   иначе с клавиатуры до него не добраться. */
+.tile .pick:disabled { visibility: hidden; }
 .tile .acts {
     position: absolute;
-    top: 40px;
+    top: calc(28px + var(--s3));
     right: var(--s2);
     display: flex;
     flex-direction: column;
     gap: var(--s1);
-    opacity: 0;
     transition: opacity var(--fast) var(--ease);
     z-index: 5;
 }
-
-.tile:hover .acts,
-.tile:focus-within .acts {
-    opacity: 1;
+.tile .pick:disabled + .acts { top: var(--s2); }
+/* На сенсорном экране нет наведения. Обе команды доступны с первого касания. */
+@media (hover: hover) and (pointer: fine) {
+    .tile:not(:hover, :focus-within) .acts { pointer-events: none; opacity: 0; }
+    .tile .pick:not(:disabled)[aria-pressed="false"]:hover,
+    .tile .acts button:hover {
+        color: var(--text);
+        background: var(--hover-surface);
+        border-color: var(--text2);
+    }
 }
-
-.tile .acts button {
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--glass) 78%, transparent);
-    backdrop-filter: blur(8px);
-    border-color: rgba(255, 255, 255, .16);
-}
-
-.tile .acts button .ic {
-    width: 13px;
-    height: 13px
+@container (max-width: 180px) {
+    .tile .flag {
+        padding: var(--s1);
+        max-width: calc(100% - 48px);
+        font-size: var(--fs-1);
+        line-height: 1.2;
+        border-radius: var(--r1);
+    }
+    .tile .shot + .cap { padding-inline: var(--s2); }
+    .tile .top .nm { font-size: var(--fs-3); }
+    .tile .device-labels .m.tags { flex-grow: .84; }
+    .tile .device-labels .m .tagchip { padding-inline: var(--s1); }
 }
 
 /* ------------------------------------------------------------- подпись */
@@ -441,7 +373,7 @@
 /* Данные идут подряд, без пустых строк для отсутствующих меток.
    Сетка плиток выравнивает внешние края карточек. */
 .tile .cap {
-    padding: var(--s2) var(--s3);
+    padding: var(--s3);
     display: flex;
     flex-direction: column;
     gap: var(--s1);
@@ -483,6 +415,7 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: var(--s1);
+    min-height: 20px;
     min-width: 0;
 }
 .tile .state {
@@ -502,6 +435,7 @@
     text-overflow: ellipsis;
 }
 .tile .health .accflag {
+    margin-left: auto;
     flex: 0 1 auto;
     min-width: 0;
     max-width: 100%;
@@ -562,7 +496,7 @@
 .tile .metrics .ic {
     width: var(--icon-sm);
     height: var(--icon-sm);
-    opacity: .6
+    opacity: .85
 }
 
 .tile .metrics .m.low {
@@ -590,6 +524,8 @@
 /* Теги: первый чип и «+N» (полный список в подсказке).
    На плотности S весь ряд метрик скрыт (bulk.css). */
 .tile .device-labels .m.tags {
+    margin-left: auto;
+    justify-content: flex-end;
     gap: 4px;
     flex: 1 1 0;
     min-width: 0;
@@ -714,7 +650,6 @@
     border-top: 1px solid var(--accent-line);
     flex: 0 0 auto;
     flex-wrap: wrap;
-    animation: rise 200ms var(--ease);
 }
 .runbar > button { min-height: calc(var(--ctl) + var(--s1)); }
 
@@ -810,18 +745,6 @@
     box-shadow: 0 0 0 1px var(--accent), inset 0 3px 0 var(--bad);
 }
 
-/* Переход с полосы фермы — короткая вспышка рамки, чтобы глаз нашёл плитку. */
-@media (prefers-reduced-motion: no-preference) {
-    .tile.flash {
-        animation: tile-flash 900ms var(--ease-out);
-    }
-}
-
-@keyframes tile-flash {
-    0%, 40% { box-shadow: 0 0 0 3px var(--accent); }
-    100% { box-shadow: 0 0 0 0 transparent; }
-}
-
 /* -------------------------------------------------------- полоса фермы */
 
 #fleetStats.kpis {
@@ -885,7 +808,7 @@
 }
 
 .hs-f:hover:not(:disabled):not(.on) {
-    background: var(--panel2);
+    background: var(--hover-surface);
     color: var(--text);
 }
 
@@ -922,9 +845,9 @@
     color: var(--dim);
 }
 
-.hs-f.on {
-    background: var(--panel3);
-    color: var(--text);
+.hs-f.on, .hs-f.on:hover {
+    background: var(--accent-dim);
+    color: var(--accent-hi);
 }
 
 
@@ -943,6 +866,7 @@
 
 /* Ждёт решения человека — янтарь, громче «занято»: это повод подойти. */
 .tile[data-st="held"] { border-color: var(--warn-line); box-shadow: inset 0 3px 0 var(--warn); }
+.tile.sel[data-st="held"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), inset 0 3px 0 var(--warn); }
 .tile .flag.held { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); color: var(--warn); }
 .dot.held { background: var(--warn); }
 
@@ -1000,15 +924,29 @@
 }
 
 /* Display preferences and rare group launch share the native disclosure. */
-#view-fleet .fleet-controls > button { min-height: calc(var(--ctl) + var(--s1)); }
+#view-fleet .fleet-controls > button {
+    min-height: 38px;
+    border-radius: var(--r2);
+    padding-inline: var(--s3);
+}
+#view-fleet .fleet-controls .ic { width: var(--icon-md); height: var(--icon-md); flex: none; }
+#view-fleet #fleetConnectBtn { color: var(--accent-hi); background: var(--accent-dim); }
+#view-fleet #fleetConnectBtn:hover { border-color: var(--accent-line); }
+#view-fleet .fleet-controls .fleet-more > summary:hover { background: var(--hover-surface); }
 #view-fleet .fleet-more > summary { min-height: calc(var(--ctl) + var(--s1)); color: var(--text2); }
 #view-fleet .fleet-more .recmore-pop {
+    left: auto;
+    right: 0;
+    width: min(272px, 100vw - 40px);
+    min-width: 0;
+    max-height: min(54dvh, 360px);
+    overflow-y: auto;
     gap: var(--s2);
     padding: var(--s3);
     box-shadow: none;
 }
 #view-fleet .fleet-more .recmore-pop > label { padding: 0; color: var(--dim); font-size: var(--fs-2); }
-#view-fleet .fleet-more select { width: 100%; }
+#view-fleet .fleet-more select { width: 100%; max-width: 100%; min-height: 40px; }
 #fleetViewCount { color: var(--accent); }
 #fleetShown:empty { display: none; }
 @media (max-width: 600px) {
@@ -1024,7 +962,27 @@ body > header .farm-tools-hint { margin: 0; padding: var(--s1) var(--s3) var(--s
 
 /* Breathing room around list selection. */
 body > header .farm-tools > summary::after { display: none; }
-.fleet-listbar > .sect { display: flex; align-items: center; gap: var(--s4); }
+.fleet-listbar > .sect { display:flex; align-items:center; gap:var(--s2); min-width:0; max-width:100%; }
+#fleetShown { overflow-wrap:anywhere; font-size:var(--fs-2); }
+#fleetShown:empty { display:none; }
+#view-fleet .fleet-select-all { min-height:40px; background:transparent; color:var(--text2); }
+#view-fleet .fleet-select-all:hover { background:var(--panel2); color:var(--text); }
+
+/* The caption already identifies busy phones. Keep the warning and decision
+   flags visible, and keep the compact status dot in the smallest layout. */
+#fleet:not([data-density="s"]) .flag.busy { display:none; }
+#fleet .device-labels .tags:only-child { justify-content:flex-start; margin-left:0; }
+#fleet .tile .device-labels .tagchip { border-radius:var(--r2); }
+#fleetEmpty .welcome-devices .welcome-usb { font-size:var(--fs-2); margin-top:var(--s2); }
+#fleetEmpty .welcome-devices .welcome-methods { margin-top:var(--s4); }
+@media(max-width:620px) {
+    #fleetEmpty .welcome-devices .welcome-methods { grid-template-columns:1fr 1fr 44px; }
+    #fleetEmpty .welcome-methods .ghost { grid-column:auto; }
+    #fleetEmpty .welcome-methods .ghost span { display:none; }
+    #fleetEmpty .welcome-methods button { padding-inline:var(--s1); font-size:var(--fs-2); gap:var(--s1); }
+    #view-fleet .fleet-listbar > .sect { width:100%; justify-content:space-between; }
+    #view-fleet .fleet-select-all { margin-left:auto; }
+}
 
 /* В режиме S оставляем компактные знаки состояния и аккаунта. */
 .tiles[data-density="s"] .tile .health { display: flex; align-items: center; gap: var(--s1); }
@@ -1070,10 +1028,77 @@ body > header .farm-tools > summary::after { display: none; }
     width: 1px;
     height: 1px;
     padding: 0;
-    overflow: hidden;
+    overflow: hidden; text-overflow:ellipsis;
     clip-path: inset(50%);
     white-space: nowrap;
 }
 @media (max-width: 600px) {
-    #view-fleet .fleet-search-control { flex-basis: 100%; max-width: none; }
+    #view-fleet .fleet-search-control { max-width: none; grid-column: 1 / -1; }
+    #view-fleet .fleet-controls { display: grid; grid-template-columns: minmax(0, 41fr) minmax(0, 59fr); }
+    #view-fleet .fleet-controls > .sp { display: none; }
+    #view-fleet .fleet-controls > button {
+        min-height: 42px;
+        padding: var(--s1);
+        gap: var(--s1);
+        white-space: normal;
+        justify-content: center;
+        text-align: center;
+    }
+    #fleetStats { width: 100%; }
+    #fleetStats .hs-legend { display: grid; width: 100%; grid-template-columns: 2fr 3fr; gap: var(--s1); }
+    #fleetStats .hs-f { padding-inline: var(--s2); justify-content: flex-start; white-space: normal; text-align: left; }
+    #fleetStats .hs-f b { margin-left: auto; }
+    #fleetStats .hs-f i { flex: 0 0 8px; }
 }
+
+@media (max-width: 350px) {
+    #view-fleet .fleet-controls > button { font-size: var(--fs-1); }
+}
+
+/* Device facts: quiet surfaces, readable status and metric icons. */
+.device-info-sheet .device-info-visual { background: var(--panel2); border: 1px solid var(--line-soft); }
+.device-info-sheet .device-info-visual.online { color: var(--accent); background: var(--accent-dim); border-color: var(--accent-line); }
+.device-info-sheet .device-info-status-badge.online { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.device-info-sheet .device-info-metrics { border-color: var(--line); gap: var(--s3); }
+.device-info-sheet .device-info-metrics > div + div { border-left: 1px solid var(--line); padding-left: var(--s3); }
+.device-info-sheet .device-info-metrics dt > .ic { color: var(--accent); }
+.device-info-sheet .device-info-activity > div + div { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
+
+/* Состав выделения виден независимо от фильтра парка. */
+#runCount { white-space: normal; text-align: left; }
+#runCount.has-outside { color: var(--warn); background: var(--well); }
+.fleet-picks + .fleet-picks { margin-top: var(--s4); }
+.fleet-picks header, .fleet-picks label {
+    display: flex; align-items: center; gap: var(--s3); min-height: 48px;
+    padding: var(--s2) 0; border-bottom: 1px solid var(--line);
+}
+.fleet-picks header { justify-content: space-between; flex-wrap: wrap; }
+.fleet-picks label { cursor: pointer; }
+.fleet-picks label span { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.fleet-picks small { display: block; color: var(--text2); }
+
+/* Длинные списки остаются доступны за пределами первого экрана. */
+#fleetStats .hs-trouble { max-height:min(20dvh,180px); overflow:auto; overflow-wrap:anywhere; }
+#fleetStats .hs-critical { max-width:100%; min-width:0; flex-wrap:wrap; }
+.fleet-pick-search {
+    position:sticky; top:0; display:grid; gap:var(--s2); z-index:1; background:var(--panel);
+    padding-block:var(--s2); font-size:var(--fs-2); color:var(--text2);
+}
+.fleet-pick-search input { width:100%; min-width:0; font-size:var(--fs-2); }
+.fleet-pick-list { min-width:0; }
+.fleet-picks header { gap:var(--s1); }
+.fleet-picks label > small { max-width:42%; overflow-wrap:anywhere; text-align:right; }
+#modal .sheet:has(.fleet-pick-list) .mbody { padding-top:0; scroll-padding-top:90px; }
+@media(max-width:480px) {
+    .fleet-picks label { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--s1) var(--s2); }
+    .fleet-picks label input { grid-row:1/3; }
+    .fleet-picks label > small { grid-column:2; max-width:100%; text-align:left; }
+    .fleet-picks header { padding-block:var(--s2); }
+}
+
+#modal .sheet:has(.fleet-pick-list.long-list) { height:min(82dvh,720px); }
+#modal .sheet:has(.fleet-pick-list.long-list) .mbody { flex:1; }
+
+/* При входе по #fleet браузер выравнивает сетку по верхнему краю.
+   Оставляем место и для панели поиска над ней. */
+#fleet:target { scroll-margin-block-start:100vh; }

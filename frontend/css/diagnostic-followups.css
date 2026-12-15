@@ -18,3 +18,13 @@
 .df-list-item span {font-size:var(--fs-1);color:var(--dim)}
 .diagnostic-followups button:focus-visible,.df-inline button:focus-visible,.df-card summary:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:560px){.df-actions>button {width:100%}.df-list-item {width:100%}}
+
+.df-filter {
+    position:sticky; top:calc(-1 * var(--s4)); z-index:1; padding-block:var(--s2);
+    background:var(--panel); display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2);
+}
+.df-filter input { min-width:0; flex:1 1 175px; min-height:40px; }
+.df-filter span { color:var(--text2); font-size:var(--fs-2); }
+.df-list-item { min-width:0; overflow-wrap:anywhere; scroll-margin-top:100px; }
+.df-list-item:hover:not(:disabled) { background:var(--hover-surface); border-color:var(--hover-line); }
+#dfRoot[aria-busy=true] .df-list-item { cursor:progress; }

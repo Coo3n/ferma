@@ -89,26 +89,28 @@ function backupOpen() {
     BACKUP_SCENARIOS = 0;
     $('mTitle').textContent = 'Резервная копия';
     $('mBody').innerHTML = `
-      <p class="tool-note">${esc(t('backup.description'))}</p>
+      <div class="tool-backup">
+      <div class="backup-intro"><img src="assets/illustrations/farm-shield.svg" alt="" width="68" height="68">
+      <div><b>Архив ZIP</b>
+      <p class="tool-note">${esc(t('backup.description'))}</p></div></div>
       <details><summary>${esc(t('backup.details'))}</summary>
         <p class="tool-note">${esc(t('backup.contents'))}</p>
         <p class="tool-note">${esc(t('backup.limits'))}</p>
       </details>
       <label title="${esc(t('backup.connection_hint'))}"><input type="checkbox" id="backupKey"> ${esc(t('backup.save_connection'))}</label>
-      <p class="tool-warn">Ключ и пароли аккаунтов — секреты. Не отправляйте архив никому и не храните в общей папке.</p>
+      <p class="tool-warn">В архиве могут быть ключ и пароли. Храните его только у себя.</p>
       <div class="bp-row"><button class="sm primary" onclick="backupDownload()">Скачать копию</button></div>
-      <hr>
-      <p class="tool-note">Восстановить из файла:</p>
+      <details class="backup-restore"><summary>Восстановить из ZIP</summary>
+      <p class="tool-warn">Сценарии выполняют код. Используйте только свои архивы.</p>
       <div class="bp-row"><input type="file" accept=".zip" onchange="backupPick(this.files[0])" aria-label="Архив">
         <label title="${esc(t('backup.connection_hint'))}"><input type="checkbox" id="backupRestoreKey"> ${esc(t('backup.restore_connection'))}</label>
         <label><input type="checkbox" id="backupRestoreSc"> вернуть и сценарии</label>
         <button class="sm danger" id="backupRestoreBtn" disabled onclick="backupRestore(event)"><span>Восстановить</span></button></div>
-      <p class="tool-warn">Сценарии — это программы, они выполняются на этом компьютере: берите архивы только свои.</p>
-      <small class="dim" id="backupInfo"></small>`;
+      </details><small class="dim" id="backupInfo"></small></div>`;
     $('mActs').innerHTML = `${toolsBackButton()}<span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
     modalSheet('wide');
     openModal();
 }
 
 toolsRegister({id: 'backup', icon: 'upload', title: 'Резервная копия',
-               sub: 'аккаунты, расписание, сценарии — одним файлом', open: backupOpen});
+               sub: 'Скачать или восстановить', open: backupOpen});

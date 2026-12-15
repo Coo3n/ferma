@@ -10,21 +10,32 @@
      Цвет берётся из currentColor, размер — из --icon-md. -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     
+        <symbol id="i-bookmark" viewBox="0 0 24 24">
+            <path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5-7 5z"/>
+        </symbol>
+        <symbol id="i-music" viewBox="0 0 24 24">
+            <path d="M9 17V6l12-3v11M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/>
+        </symbol>
+        <symbol id="i-runs" viewBox="0 0 24 24">
+            <path d="M3 6h9M3 12h6M3 18h9"/><path d="m14 7 7 5-7 5z"/>
+        </symbol>
+        <symbol id="i-fleet" viewBox="0 0 24 24">
+            <rect x="3" y="6" width="12" height="16" rx="2.5"/><path d="M9 2h9a3 3 0 0 1 3 3v12M8 18.5h2"/>
+        </symbol>
+        <symbol id="i-sparkle" viewBox="0 0 24 24">
+            <path d="m10 4 2.5 7 6.5 2-6.5 2.4L10 22l-2.5-6.6L1 13l6.5-2zm9-2v6m-3-3h6"/>
+        </symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24">
+            <path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M10 21h4M12 2v1"/>
+        </symbol>
         <symbol id="i-grid" viewBox="0 0 24 24">
-            <rect width="7" height="7" x="3" y="3" rx="1"/>
-            <rect width="7" height="7" x="14" y="3" rx="1"/>
-            <rect width="7" height="7" x="14" y="14" rx="1"/>
-            <rect width="7" height="7" x="3" y="14" rx="1"/>
+            <rect width="7" height="7" x="3" y="3" rx="2"/><rect width="7" height="7" x="14" y="3" rx="2"/><rect width="7" height="7" x="14" y="14" rx="2"/><rect width="7" height="7" x="3" y="14" rx="2"/>
         </symbol>
         <symbol id="i-phone" viewBox="0 0 24 24">
-            <rect width="14" height="20" x="5" y="2" rx="2"/>
-            <path d="M12 18h.01"/>
+            <rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18.5h4"/>
         </symbol>
         <symbol id="i-scroll" viewBox="0 0 24 24">
-            <path d="M15 12h-5"/>
-            <path d="M15 8h-5"/>
-            <path d="M19 17V5a2 2 0 0 0-2-2H4"/>
-            <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>
+            <rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18m-15 0 4-6m3 6 4-6"/><path d="M10 12v6l5-3z" fill="currentColor" stroke="none"/>
         </symbol>
         <symbol id="i-activity" viewBox="0 0 24 24">
             <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
@@ -40,7 +51,7 @@
             <rect width="14" height="14" x="5" y="5" rx="2"/>
         </symbol>
         <symbol id="i-record" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="7"/>
+            <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>
         </symbol>
         <symbol id="i-search" viewBox="0 0 24 24">
             <circle cx="11" cy="11" r="8"/>

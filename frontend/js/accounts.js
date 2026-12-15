@@ -1,7 +1,7 @@
 ﻿/* Аккаунты: список + постоянный редактор. Черновики живут в памяти до
    явного сохранения. Массовый выбор независим от открытого аккаунта. */
 
-const ACC = window.ACC = {items: [], platform: '', query: '', status: '', sel: new Set(),
+const ACC = window.ACC = {items: [], platform: '', query: '', status: '', sel: new Set(), rows: new Map(),
     active: '', prepareBlockedId: '', drafts: new Map(), errors: new Map(), saving: new Set(), binding: new Set(),
     revision: 0, proxyEditRevision: 0, loadSeq: 0, bulkBusy: false, bulkResult: null, newDraft: null, importDraft: null,
     newRequests: new Map(), importRequests: new Map(), expanded: new Set()};
@@ -28,8 +28,12 @@ const ACC_STATUS = {
    «нужен вход» — про сам аккаунт; это то, что ищут на сотнях строк. */
 const ACC_FILTERS = [
     {key: '', label: t('accounts.f_vse'), test: () => true},
+    {key: 'review', label: t('accounts.f_review'), test: accNeedsReview},
+    {key: 'selected', label: t('accounts.selected_filter'), test: a => ACC.sel.has(a.id)},
     {key: 'free', label: t('accounts.f_svobodnye'), test: a => !a.serial},
     {key: 'bound', label: t('accounts.f_na_telefone'), test: a => !!a.serial},
+    {key: 'active', label: t('accounts.st_active'), test: a => a.status === 'active'},
+    {key: 'new', label: t('accounts.st_new'), test: a => a.status === 'new'},
     {key: 'banned', label: t('accounts.f_ban'), test: a => a.status === 'banned'},
     {key: 'login', label: t('accounts.f_nuzhen_vhod'), test: a => a.status === 'login'},
 ];
@@ -62,6 +66,10 @@ function accLoadFeedback(error = '') {
 
 async function loadAccounts() {
     const seq = ++ACC.loadSeq, revision = ACC.revision;
+    const skeleton = !ACC.loaded && $('accList')?.querySelector?.('.acc-skeleton');
+    const loading = skeleton && typeof setTimeout === 'function' ? setTimeout(() => {
+        if (seq === ACC.loadSeq) skeleton.classList.add('loading');
+    }, 180) : null;
     let items;
     try {
         items = await api('/api/accounts');
@@ -72,6 +80,8 @@ async function loadAccounts() {
             renderAccDetail();
         } else accLoadFeedback(e.message);
         return toast(e.message, 'bad');
+    } finally {
+        if (loading != null) clearTimeout(loading);
     }
     if (seq !== ACC.loadSeq || revision !== ACC.revision) return;
     ACC.items = items.map(accPublicItem);
@@ -91,9 +101,9 @@ function accDevice(serial) {
 
 /* Имя телефона для человека. Серийник на экран не выводим: телефона нет
    в ферме — так и пишем, а серийник — только в подсказке. */
-function accDeviceName(serial) {
+function accDeviceName(serial, devices) {
     if (!serial) return '';
-    const d = accDevice(serial);
+    const d = devices ? devices.get(serial) : accDevice(serial);
     if (d) return d.name;
     if (!S.devicesLoaded) return 'Загружаем телефон…';
     if (S.devicesError) return 'Телефон не проверен';
@@ -101,30 +111,52 @@ function accDeviceName(serial) {
 }
 
 /* Платформа и поиск — общая часть: по ней же считаются числа на чипах. */
-function accBaseRows() {
-    const q = ACC.query;
-    return ACC.items.filter(a =>
-        (!ACC.platform || a.platform === ACC.platform)
-        && (!q || [a.login, a.phone, a.note, accDeviceName(a.serial)]
-            .some(v => (v || '').toLowerCase().includes(q))));
+function accDeviceIndex() {
+    return new Map((S.devices || []).map(d => [d.serial,d]));
 }
 
-function accShownRows() {
+function accBaseRows(devices = accDeviceIndex()) {
+    const terms = ACC.query.toLowerCase().split(/\s+/).filter(Boolean);
+    return ACC.items.filter(a => {
+        if (ACC.platform && a.platform !== ACC.platform) return false;
+        if (!terms.length) return true;
+        const d = devices.get(a.serial);
+        const words = [a.login,a.phone,a.note,a.serial,PLATFORM_NAMES[a.platform],a.platform,
+            accDeviceName(a.serial,devices),d?.group,...(d?.tags || [])].join(' ').toLowerCase();
+        return terms.every(word => words.includes(word));
+    });
+}
+
+function accNeedsReview(a) {
+    return !a.serial || a.status !== 'active';
+}
+
+function accShownRows(base = accBaseRows()) {
     const f = ACC_FILTERS.find(x => x.key === ACC.status) || ACC_FILTERS[0];
-    return accBaseRows().filter(f.test);
+    return base.filter(f.test);
 }
 
-function renderAccFilters(base) {
-    const rows = accShownRows();
+function renderAccFilters(base, rows = accShownRows(base)) {
     const n = rows.filter(a => ACC.sel.has(a.id)).length;
-    setHTML($('accFilters'), ACC.items.length ? `<label class="acc-select-all">
+    setHTML($('accFilters'), rows.length ? `<label class="acc-select-all">
         <input type="checkbox" id="accSelAll" onchange="accSelAll(this.checked)"
           aria-label="${t('accounts.vybrat_vse_pokazannye')}" ${rows.length && n === rows.length ? 'checked' : ''}>
-        <span>${t('accounts.select_all')}</span></label>` : '');
-    setHTML($('accStatusFilter'), ACC_FILTERS.map(f => `<option value="${f.key}"${f.key === ACC.status ? ' selected' : ''}>${f.label} (${base.filter(f.test).length})</option>`).join(''));
+        <span>${t('accounts.vybrat_vse_pokazannye')} (${rows.length})</span></label>
+        <span class="acc-result-help"><kbd>Enter</kbd>${t('accounts.open_first')}</span>` : '');
+    setHTML($('accStatusFilter'), ACC_FILTERS.map(f => `<option value="${f.key}"${f.key === ACC.status ? ' selected' : ''}${f.key === 'selected' && !ACC.sel.size ? ' disabled' : ''}>${f.label} (${base.filter(f.test).length})</option>`).join(''));
     $('accStatusFilter').value = ACC.status;
-    $('accFilters').hidden = !ACC.items.length;
-    if ($('accSelAll')) $('accSelAll').indeterminate = n > 0 && n < rows.length;
+    const review = $('accReviewCount');
+    if (review) {
+        const count = base.filter(accNeedsReview).length;
+        review.hidden = !!ACC.status || !count;
+        if (!review.hidden) setText(review,t('accounts.review_count',{n:count}));
+    }
+    $('accFilters').hidden = !rows.length;
+    const all = $('accSelAll');
+    if (all) {
+        all.checked = rows.length > 0 && n === rows.length;
+        all.indeterminate = n > 0 && n < rows.length;
+    }
 }
 
 function renderAccounts() {
@@ -138,25 +170,28 @@ function renderAccounts() {
     }
     sel.value = ACC.platform;
 
-    const base = accBaseRows();
-    const rows = accShownRows();
+    if (ACC.status === 'selected' && !ACC.sel.size) ACC.status = '';
+    const devices = accDeviceIndex();
+    const base = accBaseRows(devices);
+    const rows = accShownRows(base);
     $('accBindingAction').hidden = !ACC.platform || !ACC.items.length;
     $('btnAccExport').hidden = !rows.length;
-    $('accListActions').hidden = !rows.length;
-    renderAccFilters(base);
+    renderAccFilters(base, rows);
     setText($('accSummary'), t('accounts.pokazano', {n: rows.length, all: ACC.items.length}));
 
     const box = $('accList');
     if (!ACC.loaded) return;   // заготовки из разметки — до первого ответа
     if (!ACC.items.length) {
+        ACC.rows.clear();
         setHTML(box, startPanel({
-            image: 'assets/illustrations/farm-accounts.png', eyebrow: 'Аккаунты фермы',
+            image: 'assets/illustrations/farm-accounts.png',
             title: t('accounts.pusto_title'), text: t('accounts.pusto_text'),
-            actions: [{label: 'Добавить аккаунт', onClick: 'accAdd()'}, {label: 'Импортировать список', onClick: 'accImport()'}],
-            options: [{title: 'Перейти к телефонам', text: 'Подключите устройства, на которых будут работать аккаунты.', onClick: "showView('fleet')"}],
+            actions: [{label: t('accounts.empty_add'), icon:'plus', onClick: 'accAdd()'}, {label: t('accounts.import'), icon:'upload', onClick: 'accImport()'}],
         }));
         renderAccSelBar();
         ACC.active = '';
+        ACC.opened = false;
+        accSyncPane();
         renderAccDetail();
         return;
     }
@@ -166,12 +201,15 @@ function renderAccounts() {
         ACC.opened = false;
     }
     accSyncPane();
-    setHTML(box, rows.length ? `<ul class="acc-items">${rows.map(accRowHtml).join('')}</ul>`
-        : `<div class="acc-list-empty"><h2>${t('accounts.nichego_title')}</h2><p>${t('accounts.nichego')}</p><button class="sm" onclick="accResetFilters()">${t('accounts.sbrosit_filtry')}</button></div>`);
-    renderAccSelBar();
+    if (rows.length) accRenderRows(box,rows,devices);
+    else {
+        ACC.rows.clear();
+        setHTML(box, `<div class="acc-list-empty acc-search-empty"><img src="/assets/illustrations/farm-search-empty.png" width="128" height="96" alt=""><h2>${t('accounts.nichego_title')}</h2><p>${t('accounts.nichego')}</p><button class="sm" onclick="accResetFilters()">${t('accounts.sbrosit_filtry')}</button></div>`);
+    }
+    renderAccSelBar(rows, devices);
     renderAccDetail();
     if (focusedId) {
-        const row = [...box.querySelectorAll('.acc-item')].find(el => el.dataset.id === focusedId)
+        const row = ACC.rows.get(focusedId)?.node
             || box.querySelector('.acc-item:has([aria-current="true"])');
         row?.querySelector(focusedCheckbox ? '[data-sel]' : '[data-open]')?.focus({preventScroll: true});
     }
@@ -182,18 +220,75 @@ function accSocialIcon(platform) {
     return `<span class="acc-social acc-social--${known}" aria-hidden="true"><span></span></span>`;
 }
 
-function accRowHtml(a, index) {
-    const phone = a.serial ? accDeviceName(a.serial) : '';
+/* Смена активной строки или выбор не пересоздают список, а новый ответ
+   сервера меняет только затронутые строки. Индекс содержит публичные поля. */
+function accRowFocus(row, active, reachable = active) {
+    const tab = reachable ? 0 : -1;
+    if (row.open.getAttribute('aria-current') !== String(active)) row.open.setAttribute('aria-current',String(active));
+    if (row.open.tabIndex !== tab) row.open.tabIndex = tab;
+    if (row.check.tabIndex !== tab) row.check.tabIndex = tab;
+}
+
+function accRenderRows(box, rows, devices) {
+    let list = box.querySelector('.acc-items');
+    if (!list) {
+        box._html = null;
+        list = document.createElement('ul');
+        list.className = 'acc-items';
+        box.replaceChildren(list);
+        ACC.rows.clear();
+    }
+    const ids = new Set(rows.map(a => a.id));
+    for (const [id,row] of ACC.rows) if (!ids.has(id)) {
+        row.node.remove();
+        ACC.rows.delete(id);
+    }
+    let next = list.firstElementChild;
+    const template = document.createElement('template');
+    rows.forEach((a,index) => {
+        const phone = accDeviceName(a.serial,devices);
+        const key = JSON.stringify([a.login,a.platform,a.status,a.has_proxy,!!a.serial,phone]);
+        let row = ACC.rows.get(a.id);
+        if (!row || row.key !== key) {
+            template.innerHTML = accRowHtml(a,index,phone);
+            const node = template.content.firstElementChild;
+            if (row) {
+                if (next === row.node) next = next.nextElementSibling;
+                row.node.remove();
+            }
+            row = {node,key,open:node.querySelector('[data-open]'),check:node.querySelector('[data-sel]'),mark:node.querySelector('[data-draft]')};
+            ACC.rows.set(a.id,row);
+        } else {
+            const checked = ACC.sel.has(a.id);
+            if (row.check.checked !== checked) row.check.checked = checked;
+            row.node.classList.toggle('sel', checked);
+            accRowFocus(row, a.id === ACC.active);
+            setText(row.mark,accDraftLabel(a.id));
+        }
+        if (row.node !== next) list.insertBefore(row.node,next);
+        next = row.node.nextElementSibling;
+    });
+}
+
+// Похожие длинные имена часто отличаются только номером в конце.
+function accRowLogin(login) {
+    const chars = Array.from(login || '');
+    const title = esc(login);
+    if (chars.length <= 18) return `<strong title="${title}" data-tip-trunc="1">${title}</strong>`;
+    return `<strong class="acc-long-name" title="${title}"><span>${esc(chars.slice(0,-6).join(''))}</span><span>${esc(chars.slice(-6).join(''))}</span></strong>`;
+}
+
+function accRowHtml(a, index, phone = accDeviceName(a.serial)) {
     const reachable = a.id === ACC.active || (!ACC.active && index === 0);
     return `<li data-id="${a.id}" class="acc-item${ACC.sel.has(a.id) ? ' sel' : ''}">
       <label class="acc-check"><input type="checkbox" data-sel="${a.id}" tabindex="${reachable ? 0 : -1}" aria-label="${t('accounts.vybrat')} ${esc(a.login)}"
         ${ACC.sel.has(a.id) ? 'checked' : ''}></label>
       <button class="acc-item-open" data-open="${a.id}" tabindex="${reachable ? 0 : -1}" aria-current="${a.id === ACC.active}" onclick="accOpen('${a.id}', true)">
         ${accSocialIcon(a.platform)}
-        <span class="acc-identity"><strong>${esc(a.login)}</strong><span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ` <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">${t('accounts.proxy_saved')}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
+        <span class="acc-identity">${accRowLogin(a.login)}<span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ` <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">${t('accounts.proxy_saved')}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
 </span>
-        <span class="acc-row-facts"><span class="acc-status acc-status--${a.status}">${esc(ACC_STATUS[a.status] || a.status)}</span>
-        ${a.serial ? `<span class="acc-row-phone" title="${esc(phone)}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(phone)}</span>` : ''}</span>
+        <span class="acc-row-facts"><span class="acc-status acc-status--${esc(a.status)}">${esc(ACC_STATUS[a.status] || a.status)}</span>
+        ${a.serial ? `<span class="acc-row-phone" title="${esc(phone)}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>${esc(phone)}</span></span>` : `<span class="acc-row-phone none">${t('accounts.f_svobodnye')}</span>`}</span>
       </button></li>`;
 }
 
@@ -202,24 +297,20 @@ function accDraftLabel(id) {
 }
 
 function accRefreshDraftMarks() {
-    document.querySelectorAll('#accList [data-draft]').forEach(el => {
-        setText(el, accDraftLabel(el.dataset.draft));
-        el.setAttribute('aria-label', ACC.drafts.has(el.dataset.draft) ? t('accounts.unsaved') : '');
-        el.title = ACC.drafts.has(el.dataset.draft) ? t('accounts.unsaved') : '';
-    });
+    const mark = ACC.rows.get(ACC.active)?.mark;
+    if (mark) setText(mark,accDraftLabel(ACC.active));
 }
 
 function accOpen(id, user) {
+    const previous = ACC.rows.get(ACC.active);
+    const first = $('accList')?.querySelector?.('.acc-item')?.dataset.id;
+    if (previous) accRowFocus(previous,false);
+    else if (ACC.rows.has(first)) accRowFocus(ACC.rows.get(first),false);
     ACC.active = id;
     if (user) ACC.opened = true;
     if (!id) ACC.opened = false;
-    document.querySelectorAll('#accList [data-open]').forEach((btn, i) => {
-        const active = btn.dataset.open === id;
-        btn.setAttribute('aria-current', String(active));
-        btn.tabIndex = active || (!id && i === 0) ? 0 : -1;
-        btn.closest('.acc-item').querySelector('input').tabIndex = btn.tabIndex;
-    });
-    $('accDetail').dataset.account = '';
+    const row = ACC.rows.get(id || first);
+    if (row) accRowFocus(row,!!id,true);
     accSyncPane();
     renderAccDetail();
     if (user && window.matchMedia && matchMedia('(max-width: 640px)').matches) {
@@ -230,7 +321,7 @@ function accOpen(id, user) {
 function accCloseDetail() {
     const id = ACC.active;
     accOpen('');
-    const button = [...document.querySelectorAll('#accList [data-open]')].find(btn => btn.dataset.open === id);
+    const button = ACC.rows.get(id)?.open;
     if (button) button.focus();
 }
 
@@ -246,6 +337,7 @@ function accDraftSet(field, value) {
     ACC.errors.delete(item.id);
     accEditorFeedback();
     if (field === 'proxy') accProxyFeedback();
+    if (field === 'status') accUpdateLink(item);
     accRefreshDraftMarks();
 }
 
@@ -269,6 +361,40 @@ function accEditorFeedback() {
     $('accDetail').setAttribute('aria-busy', String(busy));
 }
 
+// Device telemetry and the user-supplied account status are independent.
+function accPhoneInfo(item, device) {
+    if (!item.serial) return {state:'unbound', label:t('accounts.f_svobodnye'), hint:t('accounts.link_guide')};
+    if (S.devicesError || !device) return {state:'unknown', label:'', hint:!S.devicesError && !S.devicesLoaded
+        ? t('accounts.inventory_pending') : t('accounts.phone_missing')};
+    if (!device.online) return {state:'offline', label:t('accounts.phone_offline'), hint:t('accounts.phone_reconnect')};
+    const busy = !!device.busy_job;
+    const state = busy ? 'busy' : 'online';
+    const label = busy ? t('accounts.phone_busy') : t('accounts.phone_online');
+    const battery = Number.isFinite(device.battery) && device.battery >= 0 && device.battery <= 100
+        ? Math.round(device.battery) : null;
+    const hint = busy ? t('accounts.phone_wait') : item.status === 'login' ? t('accounts.login_help')
+        : item.status === 'banned' ? t('accounts.banned_help')
+        : item.status === 'new' ? t('accounts.first_login') : t('desk.account_session');
+    return {state,label,battery,hint};
+}
+
+function accUpdateLink(item) {
+    const panel = $('accLink');
+    if (!panel?.dataset) return;
+    const info = accPhoneInfo({...item, status:ACC.drafts.get(item.id)?.status ?? item.status},accDevice(item.serial));
+    panel.dataset.link = info.state;
+    const meter = $('accPhoneCharge');
+    if (meter) {
+        meter.hidden = info.battery == null;
+        if (!meter.hidden) {
+            meter.value = info.battery;
+            setText($('accChargeText'), info.battery + '%');
+        } else setText($('accChargeText'), '');
+    }
+    setText($('accOnline'), info.label);
+    setText($('accNext'), info.hint);
+}
+
 function renderAccDetail(force = false) {
     const box = $('accDetail');
     const item = ACC.items.find(a => a.id === ACC.active);
@@ -285,6 +411,7 @@ function renderAccDetail(force = false) {
     if (!force && box.dataset.account === item.id && box.dataset.signature === signature) {
         setText($('accBoundName'), accDeviceName(item.serial) || t('accounts.ne_privyazan'));
         $('accOpenPhone').hidden = !item.serial || !accDevice(item.serial);
+        accUpdateLink(item);
         accEditorFeedback();
         return;
     }
@@ -295,6 +422,7 @@ function renderAccDetail(force = false) {
     const focusAction = focused?.getAttribute?.('onclick');
     const focusSummary = focused?.tagName === 'SUMMARY';
     const caret = focused && typeof focused.selectionStart === 'number' ? focused.selectionStart : null;
+    if (box.dataset.account !== item.id) box.scrollTop = 0;
     box.dataset.account = item.id;
     box.dataset.signature = signature;
     const a = {...accPublicItem(item), ...ACC.drafts.get(item.id)};
@@ -303,26 +431,33 @@ function renderAccDetail(force = false) {
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
         ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint"' : ''}>`;
     box.innerHTML = `<form class="acc-editor" onsubmit="event.preventDefault();accSaveDetail()" novalidate>
-      <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
-      <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
       <fieldset id="accEditFields">
-        <section class="acc-binding"><div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.binding_section')}</h3><small>${t('accounts.binding_saved')}</small></div>
+        <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
+        <label class="acc-state-field">${t('accounts.status')}<select name="status" data-edit="status">${Object.entries(ACC_STATUS).map(([k,v]) => `<option value="${k}"${k === a.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+          <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic acc-dismiss" aria-hidden="true"><use href="#i-x"/></svg><svg class="ic acc-back" aria-hidden="true"><use href="#i-back"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
+        <section class="acc-binding" id="accLink">
+          <div class="acc-link-state">
+            <span class="acc-phone-frame" aria-hidden="true"><span>${accSocialIcon(item.platform)}</span></span>
+            <div class="acc-link-meta"><h3>${t('accounts.binding_section')}</h3>
+            <span id="accOnline"></span>
+            <meter min="0" max="100" low="20" high="100" optimum="100" id="accPhoneCharge" aria-label="${t('accounts.battery')}" hidden></meter>
+            <span id="accChargeText"></span></div>
+          </div>
           <div class="acc-phone-controls">
-          <button type="button" class="acc-binding-button" onclick="accPickPhone('${item.id}')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
-          <span id="accBoundName">${esc(accDeviceName(item.serial) || t('accounts.ne_privyazan'))}</span><span class="acc-binding-change">${t('accounts.change')}</span></button>
-          <button id="accOpenPhone" type="button" class="sm acc-open-phone" ${item.serial && accDevice(item.serial) ? '' : 'hidden'} onclick="openDevice('${esc(item.serial || '')}')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.open_phone')}</button>
-          </div><p class="acc-session-hint">Перед запуском проверьте, какой аккаунт открыт в приложении на телефоне.</p>
+          <button type="button" class="acc-binding-button" onclick="accPickPhone('${item.id}')">
+          <span id="accBoundName">${esc(accDeviceName(item.serial) || t('accounts.ne_privyazan'))}</span><span class="acc-binding-change">${item.serial ? t('accounts.change') : t('accounts.vybrat')}<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></span></button>
+          <button id="accOpenPhone" type="button" class="sm acc-open-phone" ${item.serial && accDevice(item.serial) ? '' : 'hidden'} onclick="openDevice('${esc(item.serial || '')}')"><svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg>${t('accounts.open_phone')}</button>
+          </div><p class="acc-session-hint" id="accNext"></p>
         </section>
-        <section class="acc-data"><div class="acc-section-heading"><h3 class="acc-section-title">${t('accounts.data_section')}</h3></div>
+        <section class="acc-data"><div class="acc-section-heading"><h3 class="acc-section-title"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>${t('accounts.data_section')}</h3></div>
         <div class="acc-form-grid">
           <label>${t('accounts.login')}${input('login')}</label>
           <div class="acc-password-field"><label for="accEdit-password">${t('accounts.parol')}</label><div class="acc-password-input">
             ${input('password', 'password')}<button type="button" class="ghost" aria-label="${t('accounts.pokazat_parol')}" onclick="accShowPw('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
             <small id="accPasswordHint">${item.has_password ? t('accounts.password_keep') : t('accounts.ne_zadan')}</small></div>
         </div>
-        <label class="acc-state-field">${t('accounts.status')}<select name="status" data-edit="status">${Object.entries(ACC_STATUS).map(([k,v]) => `<option value="${k}"${k === a.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <details class="acc-extra" ${extraOpen ? 'open' : ''} ontoggle="if(this.isConnected) accExtraToggle('${item.id}', this.open)">
-          <summary>${t('accounts.extra')}</summary>
+          <summary><span>${t('accounts.extra')}</span><small>${t('desk.account_fields')}</small></summary>
           <div class="acc-form-grid">
           <label>${t('accounts.platforma')}<select name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
           <label>${t('accounts.phone_number')}${input('phone')}</label>
@@ -331,16 +466,17 @@ function renderAccDetail(force = false) {
             <small id="accProxyHint"></small><details class="acc-proxy-help"><summary>Что такое прокси?</summary><p>Промежуточный сервер для подключения к интернету. Если вам не выдали его адрес, оставьте поле пустым.</p><p id="accProxyUsageHint">${t('accounts.proxy_usage_hint')}</p></details><button type="button" class="sm ghost" id="btnAccClearProxy" onclick="accClearProxy()">Удалить прокси</button></div>
           <label class="acc-full">${t('accounts.zametka')}<textarea name="note" data-edit="note" rows="2">${esc(a.note || '')}</textarea></label>
           </div>
+          <button id="accDelete" type="button" class="sm danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
         </details>
         </section>
       </fieldset>
       <footer class="acc-editor-footer"><p id="accEditError" class="acc-edit-error" role="alert" hidden></p>
-        <button id="accDelete" type="button" class="sm danger" onclick="accDelete('${item.id}', this)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>${t('accounts.udalit_akkaunt')}</button>
         <div class="acc-save-actions"><span id="accSaveState" role="status"></span>
         <button id="accReset" type="button" onclick="accResetDetail(this)">${t('accounts.discard')}</button>
         <button class="primary" id="accSave" type="submit" aria-describedby="accSaveState">${t('accounts.save')}</button></div>
       </footer>
     </form>`;
+    accUpdateLink(item);
     $('accEdit-password').placeholder = item.has_password ? '••••••••' : '';
     $('accEdit-proxy').placeholder = item.has_proxy ? 'Сохранённый прокси скрыт' : '';
     accProxyFeedback();
@@ -478,6 +614,16 @@ document.addEventListener('input', ev => {
 });
 
 document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && S.view === 'accounts') {
+        for (const id of ['accGroups', 'accRecipients']) {
+            const disclosure = $(id);
+            if (!disclosure?.open) continue;
+            disclosure.open = false;
+            disclosure.querySelector('summary')?.focus();
+            ev.preventDefault();
+            return;
+        }
+    }
     if (ev.key === 'Escape' && $('accMore')?.open) {
         accMoreClose(true);
         ev.preventDefault();
@@ -495,6 +641,16 @@ document.addEventListener('keydown', ev => {
         accSaveDetail();
     }
     if (S.view !== 'accounts' || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    if (ev.target === $('accSearch') && ev.key === 'Enter' && !ev.isComposing && !ev.repeat) {
+        if (document.querySelector('.modal.on, dialog[open]')) return;
+        const first = $('accList').querySelector('[data-open]');
+        if (!first) return;
+        ev.preventDefault();
+        first.focus({preventScroll:true});
+        first.scrollIntoView({block:'nearest'});
+        accOpen(first.dataset.open, true);
+        return;
+    }
     const row = ev.target.closest('#accList .acc-item');
     const btn = row?.querySelector('[data-open]');
     if (btn && ev.target === btn && ev.key === ' ') {
@@ -504,7 +660,7 @@ document.addEventListener('keydown', ev => {
         accToggleSel(box);
         return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) return;
+    if (!['ArrowDown', 'ArrowUp', 'PageUp', 'PageDown', 'Home', 'End'].includes(ev.key)) return;
     const fromSearch = ev.target === $('accSearch') && ['ArrowDown', 'ArrowUp'].includes(ev.key);
     const fromPage = ev.target === document.body || ev.target === $('view-accounts') || ev.target === $('accList')
         || ev.target.closest('[data-view="accounts"]');
@@ -514,10 +670,11 @@ document.addEventListener('keydown', ev => {
     const buttons = [...document.querySelectorAll('#accList [data-open]')];
     if (!buttons.length) return;
     const current = btn ? buttons.indexOf(btn) : buttons.findIndex(el => el.dataset.open === ACC.active);
+    const delta = ev.key.startsWith('Page') ? Math.max(1,Math.floor($('accList').clientHeight / Math.max(1,buttons[0].offsetHeight))) : 1;
     const index = ev.key === 'Home' || (fromSearch && ev.key === 'ArrowDown') ? 0
         : ev.key === 'End' || (fromSearch && ev.key === 'ArrowUp') ? buttons.length - 1
-        : Math.max(0, Math.min(buttons.length - 1, current + (ev.key === 'ArrowDown' ? 1 : -1)));
-    buttons[index].focus();
+        : Math.max(0, Math.min(buttons.length - 1, current + (ev.key.endsWith('Down') ? delta : -delta)));
+    buttons[index].focus({preventScroll:true});
     buttons[index].scrollIntoView({block: 'nearest'});
     accOpen(buttons[index].dataset.open);
 });
@@ -531,6 +688,10 @@ function accAddMenuToggle(open = $('accAddMenu').hidden) {
 document.addEventListener('click', ev => {
     if (!ev.target.closest('.acc-add-control')) accAddMenuToggle(false);
     if (!ev.target.closest('#accMore')) accMoreClose();
+    for (const id of ['accGroups', 'accRecipients']) {
+        const disclosure = $(id);
+        if (disclosure?.open && !ev.target.closest('#' + id)) disclosure.open = false;
+    }
 });
 
 function accMoreClose(restoreFocus = false) {
@@ -557,6 +718,7 @@ if (window.addEventListener) window.addEventListener('beforeunload', ev => {
 function accSetStatus(key) {
     ACC.status = key;
     renderAccounts();
+    $('accList').scrollTop = 0;
 }
 
 function accResetFilters() {
@@ -565,13 +727,17 @@ function accResetFilters() {
     ACC.platform = '';
     $('accSearch').value = '';
     renderAccounts();
+    $('accList').scrollTop = 0;
     $('accSearch').focus();
 }
 
 function accFilter() {
+    // When the list is a separate mobile pane, typing must reveal the results.
+    if (ACC.opened && document.activeElement === $('accSearch')) ACC.opened = false;
     ACC.platform = $('accPlatform').value;
     ACC.query = $('accSearch').value.trim().toLowerCase();
     renderAccounts();
+    $('accList').scrollTop = 0;
 }
 
 /* ------------------------------------------------------------ выбор */
@@ -592,11 +758,25 @@ function accSelClear() {
 /* Панель выбора — только когда что-то выбрано: на пустом выборе ей нечего
    предложить. Считает и выбранные вне фильтра — удалятся и они, поэтому
    об этом говорим прямо. */
-function accPrepareScenario() {
+function accSelectionGroups() {
+    const groups = new Map();
+    for (const item of ACC.items) {
+        if (!ACC.sel.has(item.id) || !item.platform) continue;
+        if (!groups.has(item.platform)) groups.set(item.platform, []);
+        groups.get(item.platform).push(item);
+    }
+    return groups;
+}
+
+function accPrepareScenario(platform = '') {
     if (!ACC.sel.size) return;
     if (ACC.bulkBusy || ACC.saving.size || ACC.binding.size)
         return toast('Дождитесь сохранения аккаунтов и привязок.', 'bad');
-    const dirtyId = [...ACC.sel].find(id => ACC.drafts.has(id));
+    const groups = accSelectionGroups();
+    if (groups.size > 1 && !platform) return toast('Подготовьте каждую платформу отдельно.', 'bad');
+    const ids = platform ? (groups.get(platform) || []).map(item => item.id) : [...ACC.sel];
+    if (!ids.length) return;
+    const dirtyId = ids.find(id => ACC.drafts.has(id));
     if (dirtyId) {
         if (!ACC.items.some(a => a.id === dirtyId))
             return toast('Аккаунт с несохранёнными изменениями недоступен. Обновите список аккаунтов.', 'bad');
@@ -615,7 +795,7 @@ function accPrepareScenario() {
         return;
     }
     ACC.prepareBlockedId = '';
-    const accountTargets = [...ACC.sel].map(id => {
+    const accountTargets = ids.map(id => {
         const item = ACC.items.find(a => a.id === id);
         return item ? {account_id: item.id, serial: item.serial || '', platform: item.platform || ''}
             : {account_id: id, serial: '', platform: '', missing: true};
@@ -623,22 +803,42 @@ function accPrepareScenario() {
     openRunDialog({accountTargets});
 }
 
-function renderAccSelBar() {
+function renderAccSelBar(rows, devices) {
     const bar = $('accSelBar');
     const n = ACC.sel.size;
     const focused = document.activeElement?.closest?.('#accSelBar button, #accSelBar summary')?.id;
     const moreOpen = !!$('accMore')?.open;
     bar.hidden = !n && !ACC.bulkResult;
     if (bar.hidden) return setHTML(bar, '');
-    const shown = new Set(accShownRows().map(a => a.id));
+    const shown = new Set((rows || accShownRows()).map(a => a.id));
+    devices ||= accDeviceIndex();
     const hidden = [...ACC.sel].filter(id => !shown.has(id)).length;
+    const selected = ACC.items.filter(item => ACC.sel.has(item.id));
+    const bound = selected.filter(item => item.serial).length;
+    const groups = accSelectionGroups();
+    const platforms = [...groups.keys()];
+    const busy = ACC.bulkBusy || ACC.saving.size > 0 || ACC.binding.size > 0;
+    const available = platform => !Array.isArray(S.scenarios) || S.scenarios.some(sc =>
+        sc.needs_accounts?.length === 1 && sc.needs_accounts[0] === platform);
+    const platformLabel = key => PLATFORM_NAMES[key] || key;
+    const unsupported = platforms.length > 0 && !platforms.some(available);
     setHTML(bar, `${n ? `<div class="acc-selection-count"><span class="selbar-n">${t('accounts.vybrano', {n})}</span>
+      <span>${bound === n ? "Все на телефонах" : `Без телефона · ${n - bound}`}</span>
+      ${selected.length ? `<details class="acc-recipients" id="accRecipients"><summary>Кто выбран</summary>
+        <ul>${selected.map(item => `<li>${esc(item.login || item.id)} · ${esc(platformLabel(item.platform))} · ${esc(item.serial ? accDeviceName(item.serial,devices) || item.serial : 'Без телефона')}</li>`).join('')}</ul></details>` : ''}
       ${hidden ? `<span class="dim">${t('accounts.iz_nih_skryto', {n: hidden})}</span>` : ''}</div>
       <button class="sm ghost acc-selection-clear" id="btnAccClear" onclick="accSelClear()">${t('accounts.snyat_vybor')}</button>
       <div class="acc-selection-actions">
-        <button class="sm primary" id="btnAccPrepare" onclick="accPrepareScenario()">Подготовить сценарий</button>
+        ${unsupported ? `<span role="status">${t('accounts.none_compatible')}</span>`
+          : groups.size > 1 ? `<details class="acc-groups" id="accGroups">
+          <summary>${t('accounts.by_platform')}</summary>
+          <div class="acc-group-list"><span role="status">Разные платформы. Подготовьте каждую отдельно.</span>
+          ${platforms.map(platform => available(platform)
+            ? `<button class="sm" data-platform="${esc(platform)}" onclick="accPrepareScenario(this.dataset.platform)" ${busy ? 'disabled' : ''}>Подготовить ${esc(platformLabel(platform))} · ${groups.get(platform).length}</button>`
+            : `<span class="acc-no-scenario">${esc(platformLabel(platform))} · ${groups.get(platform).length} — нет сценария</span>`).join('')}</div></details>`
+          : `<button class="sm primary" id="btnAccPrepare" onclick="accPrepareScenario()">Подготовить сценарий</button>`}
         <details class="acc-more" id="accMore"${moreOpen ? ' open' : ''}>
-          <summary id="btnAccMore" aria-controls="accMoreActions">Ещё</summary>
+          <summary id="btnAccMore" aria-controls="accMoreActions">Действия</summary>
           <div class="acc-more-actions" id="accMoreActions" role="group" aria-label="Другие действия с выбранными аккаунтами">
             <button class="sm ghost" id="btnAccUnbindSel" onclick="accUnbindSel(this)">
               <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${t('accounts.otvyazat_ot_telefonov')}</button>
@@ -648,11 +848,9 @@ function renderAccSelBar() {
         </details>
       </div>` : ''}
       ${ACC.bulkResult ? `<p id="accBulkResult" tabindex="-1" class="acc-bulk-result${ACC.bulkResult.error ? ' acc-bulk-error' : ''}" role="${ACC.bulkResult.error ? 'alert' : 'status'}">${esc(ACC.bulkResult.message)}${ACC.bulkResult.error ? ' ' + t('accounts.bulk_retry') : ''}</p>` : ''}`);
-    const bound = ACC.items.filter(a => ACC.sel.has(a.id) && a.serial).length;
-    const busy = ACC.bulkBusy || ACC.saving.size > 0 || ACC.binding.size > 0;
     disableWithReason($('btnAccUnbindSel'), !bound || busy, busy ? t('accounts.saving') : t('accounts.nikto_ne_privyazan'));
     disableWithReason($('btnAccDelSel'), busy, t('accounts.saving'));
-    disableWithReason($('btnAccPrepare'), busy, t('accounts.saving'));
+    if ($('btnAccPrepare')) disableWithReason($('btnAccPrepare'), busy || unsupported, busy ? t('accounts.saving') : 'Нет совместимого сценария');
     if (focused) {
         const target = $(focused);
         (target && !target.disabled ? target : $('btnAccMore') || $('accBulkResult'))?.focus({preventScroll: true});
@@ -809,16 +1007,17 @@ function accPickPhone(id) {
         .filter(a => a.id !== id && a.platform === item.platform && a.serial).map(a => a.serial));
     $('mTitle').textContent = `Телефон для ${item.login}`;
     $('mBody').innerHTML = `<div class="acc-phone-dialog">
-      <label class="acc-phone-search" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
+      <label class="acc-phone-search" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input placeholder="${esc(t('accounts.find_device'))}" id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
       ${item.serial ? `<div class="acc-phone-context"><span>Сейчас привязан: <b>${esc(accDeviceName(item.serial) || item.serial)}</b></span>
         <button type="button" class="sm ghost" onclick="closeModal();accBind('${id}', '')">Без телефона</button></div>` : ''}
       <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p>
+      ${devices.length || item.serial ? `<small class="acc-save-note">${t('accounts.binding_saved')}</small>` : ''}
       <div class="acc-phone-pick">
       ${devices.map(d => {
         const dup = taken.has(d.serial), current = d.serial === item.serial;
-        const hint = [d.group, dup ? t('accounts.uzhe_est', {p: pname}) : ''].filter(Boolean).join(' · ');
+        const hint = [d.group, d.busy_job ? 'Занят' : '', dup ? t('accounts.uzhe_est', {p: pname}) : ''].filter(Boolean).join(' · ');
         const state = d.online ? 'В сети' : 'Не в сети';
-        return `<button type="button" data-phone-search="${esc([d.name, d.group].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${current}" aria-label="${esc([d.name, state, hint, current ? 'Выбран' : ''].filter(Boolean).join('. '))}" class="${current ? 'on' : ''}${dup ? ' acc-dup' : ''}"
+        return `<button type="button" data-phone-search="${esc([d.name,d.group,d.serial,...(d.tags || [])].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${current}" aria-label="${esc([d.name, state, hint, current ? 'Выбран' : ''].filter(Boolean).join('. '))}" class="${current ? 'on' : ''}${dup ? ' acc-dup' : ''}"
             onclick="accPickGo(this, '${id}', '${esc(d.serial)}', ${dup})">
         <span class="dot ${d.online ? 'on' : ''}" title="${state}" aria-hidden="true"></span>
         <span class="acc-phone-copy"><b>${esc(d.name)}</b><span class="acc-hint">${esc(hint)}</span></span>
@@ -830,9 +1029,10 @@ function accPickPhone(id) {
 }
 
 function accFilterPhones(query) {
-    const q = query.trim().toLowerCase();
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     const buttons = [...document.querySelectorAll('#mBody [data-phone-search]')];
-    buttons.forEach(button => {button.hidden = !button.dataset.phoneSearch.includes(q);});
+    buttons.forEach(button => {button.hidden = !terms.every(w => button.dataset.phoneSearch.includes(w));});
+    if (buttons[0]?.parentElement) buttons[0].parentElement.scrollTop = 0;
     $('accPhoneEmpty').hidden = buttons.some(button => !button.hidden);
 }
 
@@ -885,15 +1085,23 @@ function accToggleSel(box) {
     const id = box.dataset.sel;
     if (box.checked) ACC.sel.add(id); else ACC.sel.delete(id);
     box.closest('.acc-item').classList.toggle('sel', box.checked);
-    const rows = accShownRows();
-    const n = rows.filter(a => ACC.sel.has(a.id)).length;
-    const all = $('accSelAll');
-    all.checked = rows.length > 0 && n === rows.length;
-    all.indeterminate = n > 0 && n < rows.length;
-    /* таблица изменилась мимо setHTML — следующая перерисовка не должна
-       счесть её прежней */
-    $('accList')._html = '';
-    renderAccSelBar();
+    if (ACC.status === 'selected') {
+        const adjacent = box.closest('.acc-item').nextElementSibling || box.closest('.acc-item').previousElementSibling;
+        renderAccounts();
+        const target = adjacent?.isConnected ? adjacent.querySelector('[data-sel]') : $('accStatusFilter');
+        target?.focus({preventScroll:true});
+        return;
+    }
+    const base = accBaseRows(), rows = accShownRows(base);
+    const list = $('accList');
+    const before = box.getBoundingClientRect().top;
+    renderAccFilters(base, rows);
+    renderAccSelBar(rows);
+    // Keep the toggled checkbox in place when the batch toolbar enters the layout.
+    const viewport = list.getBoundingClientRect();
+    const rect = box.getBoundingClientRect();
+    const pinned = Math.min(viewport.bottom - rect.height, Math.max(before, viewport.top));
+    if (Math.abs(rect.top - pinned) > 1) list.scrollTop += rect.top - pinned;
 }
 
 document.addEventListener('change', ev => {
@@ -969,6 +1177,33 @@ function accImportPlan(text, platform) {
 
 const ACC_IMPORT_SHOW = 100;
 
+/* Номер относится к исходному списку, даже если просмотр отсортирован по ошибкам. */
+function accImportLocate(n) {
+    const input = $('accImpText');
+    const lines = input.value.split('\n');
+    if (n < 1 || n > lines.length) return;
+    const start = lines.slice(0, n - 1).reduce((total, line) => total + line.length + 1, 0);
+    input.focus();
+    input.setSelectionRange(start, start + lines[n - 1].length);
+    // setSelectionRange не прокручивает textarea к выделению в Chromium.
+    // Высота префикса учитывает переносы длинных строк на узком экране.
+    if (input.scrollHeight > input.clientHeight) {
+        const measure = input.cloneNode(false);
+        measure.removeAttribute('id');
+        measure.removeAttribute('oninput');
+        measure.tabIndex = -1;
+        measure.style.cssText = 'visibility:hidden;position:absolute;min-height:0;height:0;padding:0;border:0;overflow:hidden';
+        const css = getComputedStyle(input);
+        measure.style.font = css.font;
+        measure.style.lineHeight = css.lineHeight;
+        measure.style.width = (input.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) + 'px';
+        measure.value = input.value.slice(0, start) + 'x';
+        input.after(measure);
+        input.scrollTop = Math.max(0, measure.scrollHeight - input.clientHeight / 2);
+        measure.remove();
+    }
+}
+
 function accImportPreview() {
     ACC.importDraft = {text: $('accImpText').value, platform: $('accImpPlatform').value};
     const rows = accImportPlan($('accImpText').value, $('accImpPlatform').value);
@@ -985,9 +1220,10 @@ function accImportPreview() {
         ${count('bad') ? `<span class="acc-imp--bad">${t('accounts.imp_bez_parolya_n', {n: count('bad')})}</span>` : ''}</div>
       <div class="acc-imp-wrap"><table class="acc-imp">
         <thead><tr><th>${t('accounts.imp_stroka')}</th><th>${t('accounts.login')}</th>
-          <th>${t('accounts.proksi')}</th><th></th></tr></thead>
-        <tbody>${shown.map(r => `<tr><td class="dim">${r.n}</td><td>${esc(r.login)}</td>
-          <td class="acc-imp-proxy" title="${esc(r.proxy)}">${esc(r.proxy) || '—'}</td>
+          <th>${t('accounts.proksi')}</th><th>${t('accounts.table_result')}</th></tr></thead>
+        <tbody>${shown.map(r => `<tr><td class="dim"><button type="button" class="acc-line-number" onclick="accImportLocate(${r.n})"
+              aria-label="${esc(t('accounts.imp_fix_row', {n:r.n}))}">${r.n}</button></td><td>${esc(r.login) || '—'}</td>
+          <td class="acc-imp-proxy">${esc(accProxyHost(r.proxy)) || '—'}</td>
           <td class="acc-imp--${r.kind}">${word[r.kind]}</td></tr>`).join('')}</tbody></table>
         ${rows.length > shown.length ? `<p class="dim">${t('accounts.imp_eshche', {n: rows.length - shown.length})}</p>` : ''}</div>` : '');
     const btn = $('accImpGo');
@@ -1002,24 +1238,35 @@ function accImportPreview() {
     disableWithReason(btn, !ok, rows.length ? t('accounts.imp_net_novyh') : t('accounts.imp_vstavte'));
 }
 
+function accPlatformField(id) {
+    return `<label class="bulk-row acc-platform-field">${t('accounts.platforma')}
+      <span class="acc-platform-choice"><span id="accPlatformMark" aria-hidden="true"></span>
+      <select id="${id}" onchange="accPaintPlatform(this)${id === 'accImpPlatform' ? ';accImportPreview()' : ''}">${accPlatformOptions()}</select></span></label>`;
+}
+function accPaintPlatform(select) {
+    const mark = $('accPlatformMark');
+    if (mark) mark.innerHTML = accSocialIcon(select.value);
+}
+
 function accImport() {
     $('mTitle').textContent = t('accounts.imp_title');
     $('mBody').innerHTML = `
-    <label class="bulk-row">${t('accounts.platforma')}
-      <select id="accImpPlatform" onchange="accImportPreview()">${accPlatformOptions()}</select></label>
-    <label class="bulk-row">${t('accounts.imp_po_stroke')}
+    ${accPlatformField('accImpPlatform')}
+    <label class="bulk-row" for="accImpText">${t('accounts.imp_po_stroke')}</label>
+    <div class="acc-import-format" aria-label="${t('accounts.format')}">
       <div class="fmt-ex">
         <span class="fmt"><b>${t('accounts.fmt_login')}</b><i>:</i><b>${t('accounts.fmt_parol')}</b></span>
         <span>${t('accounts.fmt_ili')}</span>
         <span class="fmt"><b>${t('accounts.fmt_login')}</b><i>:</i><b>${t('accounts.fmt_parol')}</b><i>:</i><b class="opt">${t('accounts.fmt_proksi')}</b></span>
-      </div>
-      <textarea id="accImpText" rows="8" oninput="accImportPreview()"
-        placeholder="79001234567:secret&#10;user@mail.ru:pass:1.2.3.4:8080"></textarea></label>
+      </div></div>
+    <textarea id="accImpText" rows="4" spellcheck="false" autocomplete="off" oninput="accImportPreview()"
+        placeholder="${t('accounts.imp_vstavte')}"></textarea>
     <p id="accImpResult" class="acc-edit-error" role="status" hidden></p>
     <div id="accImpPreview" aria-live="polite"></div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>
       <button class="primary" id="accImpGo" onclick="accImportGo(this)">${t('accounts.dobavit')}</button>`;
     $('accImpPlatform').value = ACC.importDraft?.platform || ACC.platform || 'vk';
+    accPaintPlatform($('accImpPlatform'));
     $('accImpText').value = ACC.importDraft?.text || '';
     openModal();
     accImportPreview();
@@ -1090,19 +1337,23 @@ async function accImportGo(btn) {
 /* Сначала форма, потом запись на сервер: раньше «Добавить» сразу
    создавал аккаунт «новый», и отказ оставлял мусор. */
 function accAdd() {
-    $('mTitle').textContent = t('accounts.novyy');
+    $('mTitle').textContent = ACC.newDraft ? t('accounts.continue_new') : t('accounts.novyy');
     $('mBody').innerHTML = `<form id="accNewForm" novalidate onsubmit="event.preventDefault();accAddGo($('accNewGo'))" oninput="accRememberNew()" onchange="accRememberNew()">
-      <label class="bulk-row">${t('accounts.platforma')} <select id="accNewPlatform">${accPlatformOptions()}</select></label>
-      <label class="bulk-row">${t('accounts.login')} <input id="accNewLogin" name="login" autocomplete="off" spellcheck="false" required aria-describedby="accNewError" oninput="this.removeAttribute('aria-invalid');$('accNewError').hidden=true"></label>
-      <label class="bulk-row">${t('accounts.parol')} <input id="accNewPassword" type="password" autocomplete="new-password"></label>
-      <label class="bulk-row">${t('accounts.proksi')} <input id="accNewProxy" placeholder="${t('accounts.proksi_neob')}" aria-describedby="accNewProxyHint"></label>
-      <p><small id="accNewProxyHint">${t('accounts.proxy_usage_hint')}</small></p>
-      <p id="accNewState" role="status" hidden></p>
-      <p id="accNewError" class="acc-edit-error" role="alert" hidden></p></form>`;
+      ${accPlatformField('accNewPlatform')}
+      <label class="bulk-row">${t('accounts.login')} <input id="accNewLogin" name="login" placeholder="${esc(t('accounts.login_placeholder'))}" autocomplete="off" spellcheck="false" required aria-describedby="accNewError" oninput="this.removeAttribute('aria-invalid');$('accNewError').hidden=true"></label>
+      <p id="accNewError" class="acc-edit-error" role="alert" hidden></p>
+      <label class="bulk-row">${t('accounts.password_optional')} <input id="accNewPassword" type="password" autocomplete="new-password"></label>
+      <details class="acc-new-extra" ${ACC.newDraft?.accNewProxy ? 'open' : ''}>
+        <summary>${t('accounts.proxy_optional')}</summary>
+        <input id="accNewProxy" type="password" aria-label="${t('accounts.proksi')}" autocomplete="off" spellcheck="false" placeholder="${t('accounts.proksi_neob')}" aria-describedby="accNewProxyHint">
+        <p id="accNewProxyHint">${t('accounts.proxy_usage_hint')}</p>
+      </details>
+      <p id="accNewState" role="status" hidden></p></form>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>
       <button class="primary" id="accNewGo" type="submit" form="accNewForm">${t('accounts.dobavit')}</button>`;
     $('accNewPlatform').value = ACC.platform || 'vk';
     if (ACC.newDraft) for (const [key, value] of Object.entries(ACC.newDraft)) $(key).value = value;
+    accPaintPlatform($('accNewPlatform'));
     accNewFeedback();
     openModal();
     $('accNewLogin').focus();
@@ -1224,7 +1475,9 @@ async function accAutobind() {
 let accDevSig = '';
 setInterval(() => {
     if (S.view !== 'accounts' || !ACC.items.length) return;
-    const sig = S.devices.map(d => d.serial + '\u0001' + d.name).join('\u0002');
+    const item = ACC.items.find(a => a.id === ACC.active);
+    if (item) accUpdateLink(item);
+    const sig = JSON.stringify([S.devicesLoaded,S.devicesError,S.devices.map(d => [d.serial,d.name,d.group,d.tags])]);
     if (sig === accDevSig) return;
     if (document.activeElement && document.activeElement.closest
         && document.activeElement.closest('#view-accounts input, #view-accounts select, #view-accounts textarea')) return;

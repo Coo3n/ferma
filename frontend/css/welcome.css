@@ -1,0 +1,172 @@
+/* Первый шаг в пустой ферме. Вся панель прокручивается вместе с подсказками. */
+#view-scen.sc-empty #scList {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: auto;
+}
+#scList > #scAiTrialRecovery { flex: none; }
+.welcome {
+    --pad: clamp(var(--s4), 4vw, 48px);
+    flex: none;
+    width: min(100%, 1120px);
+    margin: auto;
+    padding: var(--pad);
+    text-align: left;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.welcome h2 {
+    margin: 0;
+    font-size: clamp(calc(var(--fs-5) * 1.2), 3vw, calc(var(--fs-5) * 1.8));
+    font-weight: 650;
+    line-height: 1.14;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+}
+.welcome h3 {
+    margin: var(--s6) 0 var(--s3);
+    font-size: var(--fs-4);
+    font-weight: 600;
+    letter-spacing: -.015em;
+}
+.welcome p {
+    margin: var(--s3) 0 0;
+    color: var(--text2);
+    font-size: var(--fs-3);
+    line-height: var(--lh);
+}
+.welcome button {
+    white-space: normal;
+    text-align: inherit;
+    min-width: 0;
+    min-height: 44px;
+}
+.welcome .ic { flex: none; }
+.welcome-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s3);
+}
+.welcome-devices .welcome-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.welcome b, .welcome small { display: block; }
+.welcome b { font-size: var(--fs-3); font-weight: 600; }
+.welcome small {
+    margin-top: var(--s1);
+    color: var(--text2);
+    font-size: var(--fs-2);
+    line-height: 1.45;
+    font-weight: 400;
+}
+.welcome-options button {
+    gap: var(--s3);
+    padding: var(--s4);
+    background: var(--panel);
+    border-color: var(--line);
+    border-radius: var(--r3);
+}
+.welcome-options button > .ic:first-child {
+    color: var(--accent-hi);
+    width: 20px;
+    height: 20px;
+}
+.welcome-options button > .ic:last-child {
+    margin-left: auto;
+    color: var(--dim);
+}
+.welcome-options button:hover {
+    background: var(--panel2);
+    border-color: var(--accent-line);
+}
+.welcome-options button:hover .ic { color: var(--accent-hi); }
+
+/* Center the illustration and its next action as one group, including on short screens. */
+.welcome-connect {
+    --art-size:clamp(185px,32dvh,310px);
+    display:flex;
+    flex-direction:column-reverse;
+    align-items:center;
+    gap:clamp(var(--s3),2dvh,var(--s5));
+    text-align:center;
+}
+.welcome-devices .welcome-connect, .welcome-connect:has(textarea) { --art-size:clamp(138px,22dvh,216px); }
+.welcome-copy { width:min(100%,620px); min-width:0; }
+.welcome-copy p, .welcome-intro p { margin-inline:auto; max-width:54ch; text-wrap:balance; }
+.welcome-copy p { font-size:var(--fs-4); }
+.welcome-copy .start-actions,.welcome-methods,.start-current { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--s2); }
+.welcome-copy .start-actions, .welcome-methods { margin-top:var(--s5); }
+.welcome-copy:has(textarea) .start-task-label { text-align:left; }
+.welcome-methods { margin-bottom:var(--s1); }
+.welcome-methods button { justify-content: center; }
+.welcome-methods button[aria-busy] .ic { animation: welcome-spin 1s linear infinite; }
+@keyframes welcome-spin { to { transform: rotate(360deg); } }
+/* Keep the USB trigger still when help expands inside the centred empty state. */
+#fleetEmpty > .welcome-devices {
+    align-self:flex-start;
+    margin-block-start:clamp(0px, 50dvh - 420px, 18dvh);
+}
+.welcome-help { text-align:left; width:fit-content; margin-inline:auto; color: var(--text2); font-size: var(--fs-2); }
+.welcome-help summary { display:list-item; width:fit-content; margin-inline:auto; padding: var(--s2) 0; cursor: pointer; }
+.welcome-help summary:hover { color: var(--text); }
+.welcome-help ol { padding:var(--s2) var(--s3) var(--s2) 2.4em; margin:var(--s1) 0 0;
+    line-height:1.75; background:var(--panel2); border-radius:var(--r2); }
+.welcome-help li::marker { color: var(--accent); }
+.welcome-signal {
+    position:relative;
+    display:grid;
+    place-items:center;
+    width:min(100%,calc(var(--art-size) * 1.86));
+    pointer-events:none;
+}
+.welcome-signal img { width:var(--art-size); max-width:74%; height:auto; aspect-ratio:1; object-fit:contain; }
+.welcome-signal > span {
+    display:grid; place-items:center;
+    width:clamp(28px,10.5%,54px);
+    aspect-ratio:1;
+    border-radius:30%;
+    position:absolute;
+    color:var(--accent-hi);
+    background:var(--panel2);
+    border:1px solid var(--accent-line);
+    box-shadow:var(--e2);
+}
+.welcome-signal .ic { width:50%; height:50%; }
+.welcome-signal > span:first-child { left:8%; top:21%; transform:rotate(-12deg); }
+.welcome-signal > span:last-child { right:8%; bottom:21%; transform:rotate(12deg); }
+.welcome .welcome-copy > p[role="alert"] { color:var(--bad); }
+.welcome-copy .start-actions .ic { width:18px; height:18px; }
+.welcome-options > button, .welcome-formats button { text-align:left; }
+.welcome-stories .welcome-intro, .welcome h3 { text-align:center; }
+.welcome-formats { margin-top:var(--s5); }
+.welcome .welcome-options button { min-height:84px; }
+@media (max-width:960px) {
+    .welcome { --pad:var(--s5); }
+    .welcome-options button { padding:var(--s3); gap:var(--s2); }
+}
+@media (max-width:780px) {
+    .welcome-options,.welcome-devices .welcome-options { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+    .welcome-options button { gap:var(--s3); }
+    .welcome .welcome-options button { min-height:68px; }
+    .welcome { --pad:var(--s4); }
+    .welcome h3 { margin-top:var(--s5); }
+    .welcome-copy p { font-size:var(--fs-3); }
+}
+@media (max-width:620px) {
+    .welcome-connect { --art-size:clamp(145px,26dvh,210px); }
+    .welcome-signal > span:first-child { left:3%; }
+    .welcome-signal > span:last-child { right:3%; }
+    .welcome-devices .welcome-connect,.welcome-connect:has(textarea) { --art-size:clamp(110px,17dvh,152px); }
+    .welcome-copy .start-actions { margin:var(--s4) auto 0; width:min(100%,360px); }
+    .welcome-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s1) var(--s2); margin:var(--s4) 0 0; }
+    .welcome-methods button { padding:var(--s2); }
+    .welcome-methods .ghost { grid-column:1/-1; }
+    .welcome h3 { margin-top:var(--s4); }
+}
+@media (max-height:650px) {
+    .welcome { padding-block:var(--s4); }
+    .welcome-connect { --art-size:clamp(112px,23dvh,155px); gap:var(--s2); }
+    .welcome-devices .welcome-connect,.welcome-connect:has(textarea) { --art-size:clamp(86px,16dvh,106px); }
+    .welcome h2 { font-size:calc(var(--fs-5)*1.25); }
+    .welcome-copy .start-actions,.welcome-methods { margin-top:var(--s3); }
+    .welcome-copy p { margin-top:var(--s2); font-size:var(--fs-3); }
+}

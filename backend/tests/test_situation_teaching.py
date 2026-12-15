@@ -229,3 +229,16 @@ def test_public_decisions_cannot_bypass_active_teaching_or_running_gesture(tmp_p
     assert actual.decide(job.id,'retry',expected_held_at=12.5) is False
     gate.set();worker.join(2)
     assert actual.decide(job.id,'retry',expected_held_at=12.5) is True
+
+
+def test_active_lookup_exposes_only_exact_live_episode_without_claiming_lease(tmp_path):
+    service, job, calls, _ = fixture(tmp_path)
+    session = service.begin({'job_id':'job1','held_at':12.5,'command_id':'owner'})
+    before = job._situation_lease
+    assert service.active('job1',12.5) == {key:session[key] for key in ('id','serial','job_id','held_at','state')}
+    assert service.active('job1',13) is None
+    assert service.active('other-job',12.5) is None
+    assert job._situation_lease == before
+    assert calls == []
+    job.held_at = 13
+    assert service.active('job1',12.5) is None

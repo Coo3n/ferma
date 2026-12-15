@@ -28,7 +28,7 @@ function fn(source, name) {
     for (const width of [1676, 1160, 390]) {
       const page = await browser.newPage({viewport: {width, height: 900}});
       await page.setContent('<div class="tiles" id="fleet"></div>');
-      for (const css of ['design/tokens.css', 'css/base.css', 'css/fleet.css', 'css/bulk.css'])
+      for (const css of ['design/tokens.css', 'css/base.css', 'css/fleet.css', 'css/bulk.css', 'css/desk-fleet.css'])
         await page.addStyleTag({path: root + '/frontend/' + css});
       const setup = `var S={selected:new Set(),hidden:new Set(),active:null,jobs:[{serial:'E',status:'held'}]}, MARQUEE={justDone:false};
         var PLATFORM_NAMES={tiktok:'TikTok'}, BATTERY_LOW=20, BATTERY_MID=45, OFFLINE_GRACE_POLLS=2;

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#161817">
     <title>Android Farm</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161817'/%3E%3Cpath d='M9 10h14m-14 6h10m-10 6h6' stroke='%2386ecb5' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
     <!-- Шрифт качается сразу, а не когда CSS доберётся до первого текста:
          иначе страница появлялась системным шрифтом и через миг
          перескакивала на Golos — строки меняли ширину. -->
@@ -81,6 +82,33 @@
         setTimeout(function () { document.documentElement.classList.remove('boot'); }, 2000);
         setTimeout(function () { document.documentElement.classList.remove('nofx'); }, 1200);
     </script>
+    <link rel="stylesheet" href="css/scenario-stages.css">
+    <link rel="stylesheet" href="css/welcome.css">
+    <link rel="stylesheet" href="css/story-assist.css">
+    <link rel="stylesheet" href="css/studio.css">
+    <link rel="stylesheet" href="css/capture-tools.css">
+    <link rel="stylesheet" href="css/phone-panel.css">
+    <link rel="stylesheet" href="css/check-alerts.css">
+    <link rel="stylesheet" href="css/responsive-audit.css">
+    <link rel="stylesheet" href="css/cut-preview.css">
+    <link rel="stylesheet" href="css/prepare-session.css">
+    <link rel="stylesheet" href="css/storyboard.css">
+    <link rel="stylesheet" href="css/scenario-history.css">
+    <link rel="stylesheet" href="css/step-metrics.css">
+    <link rel="stylesheet" href="css/content-calendar.css">
+    <link rel="stylesheet" href="css/empty-compact.css">
+    <link rel="stylesheet" href="css/disclosures.css">
+    <link rel="stylesheet" href="css/clarity.css">
+    <link rel="stylesheet" href="css/problems.css">
+    <link rel="stylesheet" href="css/draft-preview.css">
+    <link rel="stylesheet" href="css/easy-save.css">
+    <link rel="stylesheet" href="css/easy-editor.css">
+    <link rel="stylesheet" href="css/desk-fleet.css">
+    <link rel="stylesheet" href="css/desk-stories.css">
+    <link rel="stylesheet" href="css/desk-runs.css">
+    <link rel="stylesheet" href="css/desk-shell.css">
+    <link rel="stylesheet" href="css/desk-search.css">
+    <link rel="stylesheet" href="css/story-share.css">
 </head>
 <body>
 <!-- Спрайт иконок (icons.svg) вклеивается сюда до первой отрисовки:
@@ -103,13 +131,9 @@
     <h1><a class="home-link" href="#fleet" aria-label="Главная">
         <span class="mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
-                <path d="M7 9.5h10v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 16.5z" fill="currentColor"/>
-                <path d="M8.6 9.5a3.4 3.4 0 0 1 6.8 0" stroke="currentColor" stroke-width="1.6"
-                      stroke-linecap="round"/>
-                <path d="m8.2 5.2 1 1.6M15.8 5.2l-1 1.6" stroke="currentColor" stroke-width="1.6"
-                      stroke-linecap="round"/>
-                <rect x="3.5" y="10" width="2.4" height="6" rx="1.2" fill="currentColor"/>
-                <rect x="18.1" y="10" width="2.4" height="6" rx="1.2" fill="currentColor"/>
+                <path d="M2 14a10 10 0 0 1 20 0zM2 16h20v1a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z" fill="currentColor"/>
+                <path d="m5 2 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M8 10h.1m7.8 0h.1" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round"/>
             </svg>
         </span>
         <span class="wm">Android&nbsp;Farm</span>
@@ -117,7 +141,7 @@
 
     <nav class="nav" aria-label="Разделы" data-t-aria-label="nav.razdely">
         <button class="navbtn" data-view="fleet" onclick="showView('fleet')">
-            <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
+            <svg class="ic" aria-hidden="true"><use href="#i-fleet"/></svg>
             <span data-t="nav.phones">Телефоны</span>
         </button>
         <button class="navbtn" data-view="start" onclick="showView('scen')">
@@ -125,11 +149,10 @@
             <span data-t="nav.task">Сценарии</span>
         </button>
         <button class="navbtn" id="navRunsButton" data-view="jobs" onclick="showView('jobs')" aria-label="Запуски">
-            <svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>
+            <svg class="ic" aria-hidden="true"><use href="#i-runs"/></svg>
             <span data-t="nav.results">Запуски</span>
             <span class="nav-counts" aria-hidden="true">
                 <span class="badge" id="navJobs" hidden title="Активные запуски" data-t-title="nav.skolko_zapuskov_idet_seychas"></span>
-                <span class="badge b-failed" id="navDeviations" hidden title="Непрочитанные проблемы" data-t-title="nav.novyh_problem_esche_nikto"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="navDeviationsCount"></span></span>
             </span>
         </button>
     </nav>
@@ -159,32 +182,34 @@
 
     <span class="stat" id="stStatus"></span>
     <span class="stat" id="stJobs"></span>
+    <button id="navDeviations" type="button" class="sm alert-count" hidden data-t-title="nav.novyh_problem_esche_nikto"
+        aria-haspopup="dialog" onclick="inboxOpen()"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span id="navDeviationsCount"></span></button>
     <details class="recmore farm-tools">
-        <summary class="btn sm icon" aria-label="Инструменты фермы" title="Инструменты фермы"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg></summary>
+        <summary class="btn sm desk-tools-trigger" aria-label="Инструменты фермы" title="Инструменты фермы"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span data-t="desk.tools">Инструменты</span></summary>
         <div class="recmore-pop">
+            <button class="sm" onclick="this.closest('details').open=false;deskSearchOpen()"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span data-t="desk.search">Быстрый переход</span><kbd aria-hidden="true" id="deskHotkey">Ctrl K</kbd></button>
             <button class="sm" onclick="this.closest('details').open=false;toolsOpen()" title="Здоровье телефонов, уведомления, резервная копия, API" data-t-title="tools.podskazka">
                 <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Настройки и диагностика
             </button>
-            <button class="sm" onclick="this.closest('details').open=false;showView('apps')">APK-файлы для установки</button>
-            <button class="sm" onclick="this.closest('details').open=false;dfOpen()">Сохранённые проверки</button>
+            <button class="sm" onclick="this.closest('details').open=false;showView('apps')"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>APK-файлы для установки</button>
+            <button class="sm" onclick="this.closest('details').open=false;inboxOpen()"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg>Оповещения</button>
+            <button class="sm" onclick="this.closest('details').open=false;dfOpen()"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Сохранённые проверки</button>
+            <button class="sm" onclick="this.closest('details').open=false;coachHelp()" data-t-title="onb.kak_vse_ustroeno">
+                <svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span data-t="onb.kak_vse_ustroeno">Как пользоваться фермой</span><kbd aria-hidden="true">F1</kbd>
+            </button>
+            <hr>
             <button class="sm" onclick="restartAdb(event)" aria-describedby="farmReconnectHint" title="Если телефон пропал или завис" data-t-title="nav.esli_telefon_propal_ili">
                 <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span data-t="nav.perepodklyuchit_telefony">Переподключить телефоны</span>
             </button>
             <p class="farm-tools-hint" id="farmReconnectHint">При сбое связи. Текущие запуски могут прерваться.</p>
         </div>
     </details>
-    <button class="sm icon" onclick="coachHelp()" aria-label="Как пользоваться фермой"
-            title="Как пользоваться фермой" data-t-title="onb.kak_vse_ustroeno" data-t-aria-label="onb.kak_vse_ustroeno">
-        <svg class="ic" aria-hidden="true">
-            <use href="#i-info"/>
-        </svg>
-    </button>
 </header>
 
 <main id="main">
     <nav class="area-nav" data-area="start" aria-label="Работа с задачами" data-t-aria-label="nav.task_sections" hidden>
         <a href="#scen" data-section="scen"><span data-t="apk.tab_stsenarii">Сценарии</span><b class="tab-n" data-count="scen"></b></a>
-        <a href="#gallery" data-section="gallery" data-t="gallery.tab">Готовые</a>
+        <a href="#gallery" data-section="gallery" data-t="gallery.tab">Шаблоны</a>
         <a href="#schedule" data-section="schedule" data-t="apk.tab_raspisanie">Расписание</a>
     </nav>
     <nav class="area-nav" data-area="jobs" aria-label="Результаты работы" data-t-aria-label="nav.result_sections" hidden>
@@ -192,7 +217,7 @@
         <a href="#deviations" data-section="deviations"><span data-t="nav.problemy">Проблемы</span><b class="tab-n" data-dvn-count></b></a>
     </nav>
     <nav class="area-nav" data-area="fleet" aria-label="Телефоны и аккаунты" data-t-aria-label="nav.phone_sections" hidden>
-        <a href="#fleet" data-section="fleet" data-t="nav.phone_list">Список телефонов</a>
+        <a href="#fleet" data-section="fleet" data-t="nav.phone_list">Телефоны</a>
         <a href="#accounts" data-section="accounts" data-t="nav.akkaunty">Аккаунты</a>
     </nav>
     <section class="view" id="view-start" aria-label="Начало работы"><div id="startContent"></div></section>
@@ -206,7 +231,7 @@
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-search"/>
                 </svg>
-                <input type="text" id="devSearch" placeholder="Имя, номер или тег"
+                <input type="text" id="devSearch" autocomplete="off" spellcheck="false" placeholder="Имя, номер или тег"
                        aria-label="Поиск по телефонам"
                        oninput="filterDevices(this.value)"
                        onkeydown="if(event.key==='Escape'){this.value='';filterDevices('')}" data-t-placeholder="fleet.imya_ili_nomer_telefona" data-t-aria-label="fleet.poisk_po_telefonam">
@@ -215,7 +240,7 @@
             <details class="recmore fleet-more">
                 <summary class="btn sm" aria-label="Фильтры и вид" title="Фильтры и вид"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span class="fleet-filter-label" data-t="fleet.view">Фильтры и вид</span><span id="fleetViewCount" class="tnum" hidden></span></summary>
                 <div class="recmore-pop">
-            <button class="sm" onclick="this.closest('details').open=false;fleetDiagnosticsOpen()" title="Проверить все подключённые телефоны"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z M9 12l2 2 4-4"/></svg>Диагностика всех</button>
+
                 <label for="groupFilter">Группа телефонов</label>
                 <select id="groupFilter" class="sm" aria-label="Группа" hidden
                         onchange="setGroupFilter(this.value)" data-t-aria-label="fleet.gruppa"></select>
@@ -236,6 +261,7 @@
             <span class="sp"></span>
 
 
+            <button class="sm" id="fleetDiagnosticsBtn" onclick="fleetDiagnosticsOpen()"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span data-t="fleet.diagnostics">Диагностика</span></button>
             <button class="sm" id="fleetConnectBtn" onclick="deviceConnectOpen()"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="connect.title">Подключить телефон</span></button>
         </div>
 
@@ -274,14 +300,9 @@
 
         <!-- Панель запуска: появляется, только когда что-то выбрано. -->
         <div class="runbar" id="runbar" hidden>
-            <span class="count" id="runCount"></span>
+            <button type="button" class="count ghost" id="runCount" aria-haspopup="dialog" onclick="fleetSelectionOpen()"></button>
             <span class="sp"></span>
-            <button id="runSync" onclick="startSync()" title="Повторять действия на всех выбранных телефонах" data-t="fleet.sinhronno" data-t-title="fleet.klik_na_odnom_telefone">
-                <svg class="ic" aria-hidden="true">
-                    <use href="#i-crosshair"/>
-                </svg>
-                Синхронно
-            </button>
+            <button id="runPrepare" onclick="prepareSelected()" data-t="prep.quick"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Подготовить</button>
             <button onclick="bulkMenu()" title="Приложения, файлы, текст и настройки телефонов" data-t="fleet.deystviya" data-t-title="fleet.ustanovka_fayly_tekst_perezagruzka">
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-layers"/>
@@ -318,14 +339,7 @@
             <div class="col build">
                 <div class="recbar">
                   <div class="recbar-top">
-                    <div class="recbar-heading">
-                        <h2 id="recTitle">Новый сценарий</h2>
-                    </div>
-                    <div class="recbar-row">
-                      <div class="recbar-device">
-                        <!-- Назад к пульту без ухода с телефона: pultBack ставит
-                             запись на паузу и сохраняет текущие шаги/правку. -->
-                        <button class="sm ghost" id="btnPultBack" onclick="pultBack()"
+                    <div class="recbar-heading"><button class="sm" id="btnPultBack" onclick="pultBack()"
                                 title="Пульт телефона" aria-label="Пульт телефона"
                                 data-t-title="pult.pult_telefona" data-t-aria-label="pult.pult_telefona">
                             <svg class="ic" aria-hidden="true">
@@ -333,6 +347,70 @@
                             </svg>
                             <span data-t="pult.pult_telefona">Пульт телефона</span>
                         </button>
+
+                    <strong id="recModeTitle" hidden></strong>
+                    <details class="recmore" id="recMore">
+                            <summary class="btn sm rec-title-menu" title="Действия и настройки сценария" data-t-title="rec.scenario_menu"><h2 id="recTitle">Новый сценарий</h2></summary>
+                            <div class="recmore-pop" onclick="if(event.target.closest('button'))$('recMore').open=false">
+
+                                <button class="sm" id="btnShowOnce" hidden onclick="showOnceOpen()"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Проверить на другом телефоне</button>
+
+
+
+                                <details class="rec-options"><summary class="btn sm"><svg class="ic" aria-hidden="true"><use href="#i-branch"/></svg>Условия и ветки</summary>
+                                <div class="recmore-pop">
+                                <button class="sm" onclick="forkOpen()"><svg class="ic" aria-hidden="true"><use href="#i-branch"/></svg>Если элемент найден или нет</button>
+                                <button class="sm ghost" id="btnRecBranch" onclick="recBranchHere()"
+                                        title="Выполнить блок, если найден нужный экран" data-t-title="device.esli_na_ekrane_to">
+                                    <svg class="ic" aria-hidden="true">
+                                        <use href="#i-branch"/>
+                                    </svg>
+                                    <span data-t="device.razvilka">Действия для разных экранов</span>
+                                </button>
+                                </div></details>
+                                <button class="sm ghost" id="btnRecDiff" onclick="recDiff()" hidden
+                                        title="Отличия от сохранённой версии" data-t-title="device.otlichiya_ot_sohranennoy_versii">
+                                    <svg class="ic" aria-hidden="true">
+                                        <use href="#i-diff"/>
+                                    </svg>
+                                    <span data-t="device.izmeneniya">Изменения</span>
+                                </button>
+                                <button class="sm ghost" id="btnRecCode" onclick="recPreview()"
+                                        title="Показать код сценария" data-t-title="device.pokazat_kod_stsenariya">
+                                    <svg class="ic" aria-hidden="true">
+                                        <use href="#i-code"/>
+                                    </svg>
+                                    <span data-t="device.kod_stsenariya">Код сценария</span>
+                                </button>
+                                <button class="sm ghost" id="btnMirror" onclick="mirrorToggle()"
+                                        aria-pressed="true" title="Свернуть экран" data-t-title="device.svernut_ekran">
+                                    <svg class="ic" aria-hidden="true"><use href="#i-panel"/></svg>
+                                    <span data-t="device.skryt_ekran">Скрыть экран</span>
+                                </button>
+                                <details class="recmore rec-options" id="recOptions"><summary class="btn sm" title="Настройки записи" aria-label="Настройки записи" data-t-title="device.record_options" data-t-aria-label="device.record_options"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span data-t="device.record_options">Настройки записи</span></summary><div class="recmore-pop">
+                                <label class="kb"
+                                       title="Паузы между действиями станут шагами «Пауза»" data-t-title="device.pauzy_mezhdu_deystviyami_stanut">
+                                    <input type="checkbox" id="recPauses" onchange="REC.pauses=this.checked">
+                                    <span>Записывать паузы между действиями</span>
+                                </label>
+                                <label class="kb"
+                                       title="Добавлять проверку перед первым действием на новом экране" data-t-title="device.avto_proverki_podskazka">
+                                    <input type="checkbox" id="recAutoAnchor" onchange="recAutoAnchorSet(this.checked)">
+                                    <span data-t="device.avto_proverki">Проверять экран автоматически</span>
+                                </label>
+                            </div></details>
+                            <button class="sm ghost" id="btnStageTemplate" hidden onclick="stageTemplates()"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span data-t="editor.from_template">Добавить из шаблона</span></button>
+                            <button class="sm" id="btnRecModeOff" onclick="this.closest('details').open=false;recModeOff()"
+                              title="Выйти из обучения, не сохраняя автозакрытие"
+                              aria-label="Выйти из обучения, не сохраняя автозакрытие" hidden data-t-title="device.vyyti_iz_obucheniya_ne">
+                              <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Выйти без сохранения
+                            </button>
+                        </div></details></div>
+                    <div class="recbar-row">
+                      <div class="recbar-device">
+                        <!-- Назад к пульту без ухода с телефона: pultBack ставит
+                             запись на паузу и сохраняет текущие шаги/правку. -->
+
                         <!-- Сменить телефон, не уходя со страницы: запись и правку
                              сценария удобно смотреть на другом экране. -->
                         <button class="sm rec-phone-picker" id="btnSwitchPhone" onclick="switchPhone()"
@@ -343,7 +421,6 @@
                                 <use href="#i-down"/>
                             </svg>
                         </button>
-
                       </div>
                       <div class="recbar-run">
 
@@ -368,99 +445,23 @@
                              значит мигнуть «не записывается» на загрузке. -->
                         <span class="stat sm" id="recState" hidden data-t="device.obnovlyayu_ekran">Обновляем экран…</span>
 
-                        <button class="sm" id="btnRecRun" hidden onclick="recRunQuick()"
+                        <button class="sm" id="btnRecRun" hidden onclick="recRunOpen()"
                                 title="Пробный запуск без сохранения сценария" data-t="rec.trial_run" data-t-title="rec.trial_run_title">
                             <svg class="ic" aria-hidden="true">
                                 <use href="#i-play"/>
                             </svg>
                             Пробный запуск
                         </button>
+
                       </div>
-                        <details class="recmore" id="recMore">
-                            <summary class="btn sm ghost">Ещё</summary>
-                            <div class="recmore-pop" onclick="if(event.target.closest('button'))$('recMore').open=false">
-                                <p class="recmore-heading">Правка шагов</p>
-                                <button class="sm" id="btnShowOnce" hidden onclick="showOnceOpen()">Проверить на другом телефоне</button>
-                        <button class="sm ghost" id="btnRecUndo" onclick="recUndo()"
-                                title="Отменить (Ctrl/⌘+Z)" disabled data-t-title="device.otmenit_ctrl_z">
-                            <svg class="ic" aria-hidden="true">
-                                <use href="#i-undo"/>
-                            </svg>
-                            <span>Отменить шаг</span>
-                        </button>
-                        <button class="sm ghost" id="btnRecRedo" onclick="recRedo()"
-                                title="Вернуть (Ctrl/⌘+Y или Ctrl/⌘+Shift+Z)" disabled data-t-title="device.vernut_ctrl_y_ili">
-                            <svg class="ic" aria-hidden="true">
-                                <use href="#i-redo"/>
-                            </svg>
-                            <span>Вернуть шаг</span>
-                        </button>
-                                <p class="recmore-heading">Сценарий</p>
-                                <button class="sm ghost" id="btnRecBranch" onclick="recBranchHere()"
-                                        title="Выполнить блок, если найден нужный экран" data-t-title="device.esli_na_ekrane_to">
-                                    <svg class="ic" aria-hidden="true">
-                                        <use href="#i-branch"/>
-                                    </svg>
-                                    <span data-t="device.razvilka">Действия для разных экранов</span>
-                                </button>
-                                <button class="sm ghost" id="btnRecDiff" onclick="recDiff()" hidden
-                                        title="Отличия от сохранённой версии" data-t-title="device.otlichiya_ot_sohranennoy_versii">
-                                    <svg class="ic" aria-hidden="true">
-                                        <use href="#i-diff"/>
-                                    </svg>
-                                    <span data-t="device.izmeneniya">Изменения</span>
-                                </button>
-                                <button class="sm ghost" id="btnRecCode" onclick="recPreview()"
-                                        title="Показать код сценария" data-t-title="device.pokazat_kod_stsenariya">
-                                    <svg class="ic" aria-hidden="true">
-                                        <use href="#i-code"/>
-                                    </svg>
-                                    <span data-t="device.kod_stsenariya">Код сценария</span>
-                                </button>
-                                <p class="recmore-heading">Телефон</p>
-                                <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
-                                <button class="sm ghost" onclick="devToolsOpen()"
-                                title="Приложения, ссылки, подключение и консоль" data-t="device.upravlenie" data-t-title="device.prilozheniya_ssylki_pochinka_konsol">
-                            <svg class="ic" aria-hidden="true">
-                                <use href="#i-sliders"/>
-                            </svg>
-                            Приложения и ссылки
-                        </button>
-                                <button class="sm ghost" id="btnMirror" onclick="mirrorToggle()"
-                                        aria-pressed="true" title="Свернуть экран" data-t-title="device.svernut_ekran">
-                                    <svg class="ic" aria-hidden="true"><use href="#i-panel"/></svg>
-                                    <span data-t="device.skryt_ekran">Скрыть экран</span>
-                                </button>
-                                <hr><p class="recmore-heading">Во время записи</p>
-                                <label class="kb"
-                                       title="Паузы между действиями станут шагами «Пауза»" data-t-title="device.pauzy_mezhdu_deystviyami_stanut">
-                                    <input type="checkbox" id="recPauses" onchange="REC.pauses=this.checked">
-                                    <span>Записывать паузы между действиями</span>
-                                </label>
-                                <label class="kb"
-                                       title="Добавлять проверку перед первым действием на новом экране" data-t-title="device.avto_proverki_podskazka">
-                                    <input type="checkbox" id="recAutoAnchor" onchange="recAutoAnchorSet(this.checked)">
-                                    <span data-t="device.avto_proverki">Проверять экран автоматически</span>
-                                </label>
-                            </div>
-                        </details>
+
                     </div>
                     <div class="recbar-actions">
                       <div class="rec-save-control">
                         <button class="primary sm" id="btnRecSave" hidden onclick="recSaveForm()">
                           <svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>
-                          <span data-t="device.sohranit_stsenariy">Сохранить сценарий</span>
+                          <span data-t="device.sohranit_stsenariy">Сохранить сценарий</span><span class="save-short">Сохранить</span>
                         </button>
-                        <details class="recmore rec-save-more">
-                          <summary class="btn sm" aria-label="Другие действия со сценарием" title="Другие действия со сценарием"><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
-                          <div class="recmore-pop">
-                            <button class="sm" id="btnRecModeOff" onclick="this.closest('details').open=false;recModeOff()"
-                              title="Выйти из обучения, не сохраняя автозакрытие"
-                              aria-label="Выйти из обучения, не сохраняя автозакрытие" hidden data-t-title="device.vyyti_iz_obucheniya_ne">
-                              <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Выйти без сохранения
-                            </button>
-                          </div>
-                        </details>
                       </div>
                     </div>
                   </div>
@@ -468,8 +469,10 @@
                          decisionBar, что на «Задачах» (jobs.js) — «открыть
                          устройство» иначе приводило сюда без единого слова о
                          том, что тут держат и почему. Пусто, когда не ждут. -->
+                    <div id="storyBar" class="stage-bar" hidden></div>
                     <div id="deviceHeldBar"></div>
                     <div class="warn" id="recBanner" hidden></div>
+                    <div class="stage-validation" id="recValidation" role="status" hidden></div>
                     <div class="runbar" id="recRun" hidden></div>
                     <div class="situation-teaching" id="situationTeaching" hidden aria-live="polite"></div>
                 </div>
@@ -509,12 +512,34 @@
                         <div class="sch-spine"></div>
                     </div>
                 </div>
+
+                <div id="stepFinder" role="search" hidden>
+                    <label class="step-find-field">
+                        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input id="stepQuery" type="search" placeholder="Найти шаг или этап" aria-label="Поиск по названию шага, этапу или номеру" autocomplete="off" oninput="stepSearch()" onkeydown="stepSearchKey(event)">
+                    </label>
+                    <span id="stepMatches" role="status"></span>
+                    <div id="stepArrows" hidden>
+                        <button class="sm ghost" aria-label="Предыдущий результат" onclick="stepSearch(-1)"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
+                        <button class="sm ghost" aria-label="Следующий результат" onclick="stepSearch(1)"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+                    </div>
+                </div>
                 <div class="scroll" id="recSteps"></div>
-                    <button class="sm rec-add-step" onclick="recLibOpen()" title="Добавить шаг вручную" data-t-title="device.dobavit_shag_vruchnuyu"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="device.dobavit_shag">Добавить шаг</span></button>
-                    <details class="sch-foot rec-side" id="recSide" ontoggle="if(this.open)recSchemeSideLoad()">
-                        <summary><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span><b data-t="situations.known">Знакомые ситуации</b><small data-t="situations.panel_hint">Окна, поиск элементов и незнакомые экраны</small></span></summary>
-                        <div class="sch-side-wrap"></div>
-                    </details>
+<div class="rec-build-footer"><button class="sm ghost rec-situations-open" id="btnRecSituations" onclick="recSideOpen()"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span data-t="situations.known">Знакомые ситуации</span></button><div class="rec-undo-actions" hidden><button class="sm ghost" id="btnRecRedo" onclick="recRedo()"
+                                title="Вернуть (Ctrl/⌘+Y или Ctrl/⌘+Shift+Z)" disabled data-t-title="device.vernut_ctrl_y_ili">
+                            <svg class="ic" aria-hidden="true">
+                                <use href="#i-redo"/>
+                            </svg>
+                            <span>Вернуть шаг</span>
+                        </button><button class="sm ghost" id="btnRecUndo" onclick="recUndo()"
+                                title="Отменить (Ctrl/⌘+Z)" disabled data-t-title="device.otmenit_ctrl_z">
+                            <svg class="ic" aria-hidden="true">
+                                <use href="#i-undo"/>
+                            </svg>
+                            <span>Отменить шаг</span>
+                        </button></div><button class="sm rec-add-step" id="btnRecAdd" onclick="recLibOpen()" title="Добавить шаг вручную" data-t-title="device.dobavit_shag_vruchnuyu"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="device.dobavit_shag">Добавить шаг</span></button></div>
+
+
             </div>
 
             <!-- Границу двигают мышью: сколько места отдать графу, а сколько
@@ -530,7 +555,17 @@
                      Раньше эти кнопки стояли в панели устройства во всю
                      ширину и продолжали висеть там, когда зеркало свёрнуто —
                      управление невидимым. -->
-                <div class="mirror-head">
+                <div class="mirror-head"><details class="recmore rec-phone-tools"><summary class="btn sm" title="Инструменты телефона" aria-label="Инструменты телефона" data-t-title="device.phone_tools" data-t-aria-label="device.phone_tools"><svg class="ic" aria-hidden="true"><use href="#i-wrench"/></svg></summary><div class="recmore-pop" onclick="if(event.target.closest('button'))this.parentElement.open=false">
+                                <button class="sm ghost" onclick="deviceDiagnosticsOpen()" title="Проверки текущего устройства"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить устройство</button>
+                                <button class="sm ghost" onclick="devToolsOpen()"
+                                title="Приложения, ссылки, подключение и консоль" data-t="device.upravlenie" data-t-title="device.prilozheniya_ssylki_pochinka_konsol">
+                            <svg class="ic" aria-hidden="true">
+                                <use href="#i-sliders"/>
+                            </svg>
+                            Приложения и ссылки
+                        </button>
+
+                                </div></details>
                     <!-- Один переключатель вместо пары «только просмотр» + «управлять»:
                          это одно состояние, и два элемента читались как два режима. -->
                     <button class="sm live-switch" id="btnLiveControl" data-live-toggle
@@ -590,19 +625,7 @@
                         <button class="sm scr-slow" onclick="startStream()" data-t="screen.retry">Подключить заново</button>
                     </div>
                     <div class="emptybig" id="scrEmpty">
-                        <svg class="art" viewBox="0 0 150 120" fill="none" aria-hidden="true">
-                            <rect x="49" y="12" width="52" height="86" rx="9"
-                                  stroke="currentColor" stroke-width="2" opacity=".9"/>
-                            <rect x="55" y="19" width="40" height="66" rx="4"
-                                  fill="currentColor" opacity=".08"/>
-                            <path d="M67 16h16" stroke="currentColor" stroke-width="2"
-                                  stroke-linecap="round" opacity=".7"/>
-                            <circle cx="75" cy="91" r="2.4" fill="currentColor" opacity=".7"/>
-                            <path d="M26 44h14M33 37v14" stroke="currentColor" stroke-width="2"
-                                  stroke-linecap="round" opacity=".4"/>
-                            <circle cx="120" cy="70" r="3" stroke="currentColor"
-                                    stroke-width="2" opacity=".3"/>
-                        </svg>
+                        <img class="empty-image" src="assets/illustrations/farm-phone-search-empty.png" alt="" width="144" height="144">
                         <h3 id="scrEmptyTitle" data-t="device.telefon_ne_vybran">Телефон не выбран</h3>
                         <p id="scrEmptyText" data-t="device.otkroyte_telefon_na_ferme">Откройте телефон на ферме.</p>
                         <button class="sm" id="scrEmptyFleet" onclick="showView('fleet')" data-t="device.vybrat_na_ferme">
@@ -619,11 +642,11 @@
                     <button class="dk" data-live onclick="sendKey('back')" title="Назад" aria-label="Назад" data-t-title="pult.nazad" data-t-aria-label="pult.nazad"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span class="dk-l" data-t="pult.nazad">Назад</span></button>
                     <button class="dk" data-live onclick="sendKey('home')" title="Домой" aria-label="Домой" data-t-title="pult.domoy" data-t-aria-label="pult.domoy"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span class="dk-l" data-t="pult.domoy">Домой</span></button>
                     <button class="dk" data-live onclick="sendKey('recents')" title="Недавние" aria-label="Недавние" data-t-title="pult.nedavnie" data-t-aria-label="pult.nedavnie"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="dk-l" data-t="pult.nedavnie">Недавние</span></button>
-                    <button class="dk" data-live onclick="pultShot()" title="Скриншот" aria-label="Скриншот" data-t-title="pult.skrinshot" data-t-aria-label="pult.skrinshot"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="dk-l" data-t="pult.skrinshot">Скриншот</span></button>
                     <button class="dk" id="btnPultRec" data-live onclick="pultRecord()" title="Видео экрана" aria-label="Видео экрана" data-t-title="pult.video_ekrana" data-t-aria-label="pult.video_ekrana"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span></span><span class="dk-l" data-t="pult.video_ekrana">Видео экрана</span></button>
                     <details class="recmore pult-more">
                         <summary data-t="device.esche">Ещё</summary>
                         <div class="recmore-pop">
+                    <button class="dk" data-live onclick="pultShot()" title="Скриншот" aria-label="Скриншот" data-t-title="pult.skrinshot" data-t-aria-label="pult.skrinshot"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="dk-l" data-t="pult.skrinshot">Скриншот</span></button>
                     <button class="dk" data-live onclick="sendKey('volume_down')" title="Тише" aria-label="Тише" data-t-title="pult.tishe" data-t-aria-label="pult.tishe"><svg class="ic" aria-hidden="true"><use href="#i-volume-low"/></svg><span data-t="pult.tishe">Тише</span></button>
                     <button class="dk" data-live onclick="sendKey('volume_up')" title="Громче" aria-label="Громче" data-t-title="pult.gromche" data-t-aria-label="pult.gromche"><svg class="ic" aria-hidden="true"><use href="#i-volume-high"/></svg><span data-t="pult.gromche">Громче</span></button>
                     <button class="dk" data-live onclick="pultRotate()" title="Повернуть" aria-label="Повернуть" data-t-title="pult.povernut" data-t-aria-label="pult.povernut"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg><span data-t="pult.povernut">Повернуть</span></button>
@@ -718,7 +741,13 @@
                     </button>
                     <button class="sm pult-diagnostics" onclick="deviceDiagnosticsOpen()" title="Проверить связь, Android и состояние телефона"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Проверить телефон</button>
                     <div class="pult-id">
-                        <strong id="pultName" data-t="pult.telefon">Телефон</strong>
+                        <div class="pult-title">
+                            <strong id="pultName" data-t="pult.telefon">Телефон</strong>
+                            <span id="pultCharge" class="pult-charge" hidden>
+                                <svg class="ic" aria-hidden="true"><use href="#i-battery"/></svg>
+                                <span></span>
+                            </span>
+                        </div>
                         <span class="pult-meta" id="pultMeta"></span>
                         <div class="pult-tags" id="pultTags"></div>
                     </div>
@@ -726,26 +755,31 @@
                 <div class="pult-slot" data-slot="held"></div>
                 <div class="pult-body">
                     <section class="pult-sect" id="pultCmdSect">
-                        <h4><span data-t="cmd.komandy">Команды</span>
+                        <h4><svg class="ic" aria-hidden="true"><use href="#i-command"/></svg><span data-t="cmd.komandy">Команды</span>
                             <button class="sm ghost" onclick="recBegin(true)" title="Короткое действие до 8 шагов: закрыть всё, очистить кэш, открыть чат" data-t="cmd.novaya" data-t-title="cmd.hint"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Новая</button></h4>
                         <div class="pult-chips" id="pultCmds"><span class="sk sk-chip" style="--w:92px"></span><span class="sk sk-chip" style="--w:76px"></span></div>
                     </section>
                     <section class="pult-sect">
-                        <h4><span data-t="pult.prilozheniya">Приложения</span>
-                            <span class="pult-seg" role="tablist" id="pultAppsSeg">
+                        <h4><svg class="ic" aria-hidden="true"><use href="#i-app"/></svg><span data-t="pult.prilozheniya">Приложения</span>
+                            <button class="sm ghost pult-refresh" onclick="pultRefreshApps()" title="Обновить список" aria-label="Обновить список" data-t-title="pult.refresh" data-t-aria-label="pult.refresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                        </h4>
+                        <div class="pult-seg" role="tablist" id="pultAppsSeg" aria-label="Приложения" data-t-aria-label="pult.prilozheniya" onkeydown="pultAppsTabKey(event)">
                                 <button role="tab" aria-selected="true" data-k="own" onclick="pultAppsTab('own')"
                                         title="Поставленные вами: VK, Telegram, Chrome…" data-t-title="pult.svoi_title"><span data-t="pult.svoi">Свои</span><b class="tab-n" data-n="own"></b></button>
                                 <button role="tab" aria-selected="false" data-k="sys" onclick="pultAppsTab('sys')"
                                         title="Встроенные в телефон: Настройки, Камера, Галерея…" data-t-title="pult.sistemnye_title"><span data-t="pult.sistemnye">Системные</span><b class="tab-n" data-n="sys"></b></button>
                                 <button role="tab" aria-selected="false" data-k="open" onclick="pultAppsTab('open')"
                                         title="Что сейчас открыто в «Недавних» — можно закрыть" data-t-title="pult.otkrytye_title" data-t="pult.otkrytye_tab">Открытые</button>
-                            </span></h4>
+                        </div>
                         <div class="pult-apps" id="pultApps"><div class="pult-app-skel"><span class="sk sk-chip" style="--w:64px"></span><span class="sk sk-chip" style="--w:96px"></span><span class="sk sk-chip" style="--w:80px"></span><span class="sk sk-chip" style="--w:72px"></span><span class="sk sk-chip" style="--w:104px"></span><span class="sk sk-chip" style="--w:60px"></span><span class="sk sk-chip" style="--w:88px"></span></div></div>
                         <div class="pult-chips" id="pultRecents" hidden></div>
-                        <button class="sm pult-tools" onclick="devToolsOpen()" title="Выбрать приложение или открыть ссылку на телефоне" data-t-title="pult.ssylka_pochinka_svyazi_konsol"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg><span data-t="pult.upravlenie">Приложение или ссылка</span></button>
+                        <div class="pult-disconnected" data-t="pult.offline_apps">Чтобы посмотреть приложения, подключите телефон.</div>
+                        <div class="pult-shortcuts">
+                            <button class="sm pult-tools" onclick="devToolsOpen()" title="Запуск и остановка приложений, ссылки и диагностика"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>Приложения и ссылки</button>
+                        </div>
                     </section>
                     <section class="pult-sect">
-                        <h4 data-t="pult.tekst">Текст
+                        <h4 data-t="pult.tekst"><svg class="ic" aria-hidden="true"><use href="#i-text-input"/></svg>Текст
                             <button class="sm ghost pult-paste" data-live onclick="pultPaste()"
                                     title="Вставить текст из буфера компьютера в телефон" data-t="pult.iz_bufera" data-t-title="pult.vstavit_v_telefon_to">
                                 <svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg>Вставить из буфера</button>
@@ -754,12 +788,12 @@
                         <div class="pult-slot" data-slot="kb"></div>
                     </section>
                     <section class="pult-sect">
-                        <h4 data-t="pult.fayly">Файлы</h4>
-                        <label class="pult-drop" id="pultDrop" tabindex="0"
-                               onkeydown="if(event.key==='Enter')$('pultFile').click()">
+                        <h4 data-t="pult.fayly"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Файлы</h4>
+                        <label class="pult-drop" id="pultDrop" tabindex="0" role="button"
+                               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();$('pultFile').click()}">
                             <input type="file" id="pultFile" hidden onchange="pultFiles(this.files);this.value=''">
                             <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>
-                            <span data-t="pult.syuda_ili_na_ekran"><b data-t="pult.peretaschite_apk_ili_fayl">Перетащите APK или файл</b> — сюда или на экран</span>
+                            <span><b data-t="pult.peretaschite_apk_ili_fayl">Выбрать файл или APK</b><span data-t="pult.syuda_ili_na_ekran">Или перетащите на экран телефона</span></span>
                         </label>
                         <button class="sm pult-files" onclick="filesOpen()" title="Выгрузить фото, видео и другие файлы с телефона" data-t-title="files.podskazka">
                             <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span data-t="files.otkryt">Файлы на телефоне</span></button>
@@ -785,9 +819,11 @@
         <div class="section-head compact-heading scen-heading">
             <h2 data-t="section.scen">Сценарии</h2>
             <div class="section-actions" id="scenActions">
+                <input type="file" id="storyJson" hidden accept=".json,application/json" onchange="storyReadFile(this.files[0]); this.value=''">
+                <button class="sm ghost" id="storyImportEmpty" onclick="storyFilePick()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span data-t="share.from_file">Из файла</span></button>
 
-                <button class="sm primary" id="btnScenRecord" onclick="scenarioCreateOpen()" data-t="scen.create">
-                    <svg class="ic" aria-hidden="true"><use href="#i-record"/></svg>
+                <button class="sm" id="btnScenRecord" onclick="scenarioCreateOpen()" data-t="scen.create">
+                    <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>
                     Создать сценарий
                 </button>
             </div>
@@ -795,6 +831,7 @@
         <div class="split">
             <div class="scroll" id="scList"></div>
             <div class="scroll pad-box sc-detail">
+                <p id="scOutsideFilter" role="status" data-t="scen.outside_filter"></p>
                 <div class="box" id="scParams"></div>
                 <div class="box" id="scSteps" hidden></div>
                 <div class="box" id="scSituations" hidden></div>
@@ -826,7 +863,7 @@
         <div class="section-head compact-heading gal-heading"><h2 data-t="section.gallery">Готовые сценарии</h2>
             <div class="gal-filter-group" role="group" aria-label="Поиск сценариев"><div class="find section-search gal-find">
                 <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-                <input type="text" id="galSearch" placeholder="Название, платформа или шаг"
+                <input type="text" id="galSearch" autocomplete="off" spellcheck="false" placeholder="Поиск по шаблонам"
                        aria-label="Поиск по готовым сценариям" oninput="gallerySearch(this.value)"
                        title="Стрелки — выбрать, Enter — открыть, A — добавить" data-t-title="gallery.klavishi"
                        data-t-placeholder="gallery.poisk_ph" data-t-aria-label="gallery.poisk_aria">
@@ -880,15 +917,21 @@
         <div class="split">
             <div class="scroll" id="jobList"></div>
             <div class="logwrap">
+                <button id="jobToList" type="button" class="sm ghost" hidden onclick="jobBackToList()">
+                    <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>
+                    <span data-t="jobs.return_list">К списку запусков</span>
+                </button>
                 <!-- Живой экран задачи: пока прогон идёт (queued/running/held),
                      видно, что сейчас на устройстве, без похода на «Ферма» или
                      «открыть устройство». Кадр обновляется сам по себе — тот же
                      механизм, что у плиток на «Ферме», см. fleet.js:thumbArm. -->
                 <div id="jobSummary" hidden></div>
-                <div id="jobLive"></div>
+                <div class="job-context">
+                    <div id="jobLive"></div>
                 <!-- Полоса решения над журналом: остановленная задача держит
                      устройство, и пока она ждёт, это главное на экране. -->
-                <div id="jobHeld"></div>
+                    <div id="jobHeld"></div>
+                </div>
                 <div id="jobRepair"></div>
                 <div id="jobSteps"></div>
                 <!-- Заглушка отдельным узлом, а не текстом внутри <pre>:
@@ -906,7 +949,7 @@
          «что стало с задачей», отклонения — «где ферма пошла не по сценарию»
          и что с этим сделать. Одна строка на причину, а не на устройство.
          Слово «тревоги» занято здоровьем устройств — см. фильтр на ферме. -->
-    <section class="view" id="view-deviations" aria-label="Проблемы запусков" data-t-aria-label="problems.problemy_zapuskov">
+    <section class="view dvn-empty" id="view-deviations" aria-label="Проблемы запусков" data-t-aria-label="problems.problemy_zapuskov">
         <div class="section-head compact-heading deviations-heading">
             <div class="deviations-title">
                 <h2 data-t="section.deviations">Проблемы</h2>
@@ -916,27 +959,25 @@
                 <div class="hs-legend" id="dvnKinds" role="group" aria-label="Тип проблемы" data-t-aria-label="problems.tip_problemy"></div>
                 <span class="stat" id="dvnCount"></span>
             </div>
-            <div class="section-actions" id="deviationsActions">            <button class="sm vlm-chip" id="vlmChip" onclick="vlmOpen()" data-t-title="vlm.chip_podskazka"
-                    title="Настройки помощника">
-                <span data-t="problems.ai_help">Помощник</span><span class="vlm-dot" aria-hidden="true"></span><span id="vlmChipText"></span>
-            </button>            <details class="runs-more" data-runs-menu>
-                <summary class="btn sm"><span data-t="problems.list_actions">Действия со списком</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
-                <div class="runs-more-body">
-
-            <button class="sm" onclick="deviationsSeenAll()" data-t="problems.otmetit_vse_prochitannym">
-                <svg class="ic" aria-hidden="true">
-                    <use href="#i-check"/>
-                </svg>
-                Отметить всё прочитанным
-            </button>
-            <button class="sm danger" onclick="deviationsClear()" data-t="problems.ochistit_spisok">
-                <svg class="ic" aria-hidden="true">
-                    <use href="#i-trash"/>
-                </svg>
-                Очистить список
-            </button>
-                </div>
-            </details></div></div>
+            <div class="section-actions" id="deviationsActions">
+                <details class="runs-more" data-runs-menu>
+                    <summary class="btn sm ghost"><span data-t="problems.list_actions">Действия</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+                    <div class="runs-more-body" id="issueTools">
+                        <button class="sm vlm-chip" id="vlmChip" onclick="vlmOpen()" data-t-title="vlm.chip_podskazka" title="Настройки помощника">
+                            <svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg><span data-t="problems.ai_settings">Настройки ИИ</span><small id="vlmChipText"></small>
+                        </button>
+                        <div id="issueHistoryActions" hidden>
+                            <button class="sm" onclick="deviationsSeenAll()" data-t="problems.otmetit_vse_prochitannym">
+                                <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Отметить всё прочитанным
+                            </button>
+                            <button class="sm danger" onclick="deviationsClear()" data-t="problems.ochistit_spisok">
+                                <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Очистить список
+                            </button>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </div>
         <div class="scroll" id="dvnList"></div>
     </section>
 
@@ -951,6 +992,7 @@
                 Добавить расписание
             </button></div>
         </div>
+        <div id="schTools" hidden></div>
         <div class="scroll" id="schList"></div>
     </section>
 
@@ -960,7 +1002,7 @@
                 <svg class="ic" aria-hidden="true">
                     <use href="#i-search"/>
                 </svg>
-                <input type="search" id="accSearch" name="account-search" autocomplete="off" spellcheck="false" placeholder="Найти аккаунт"
+                <input type="search" id="accSearch" name="account-search" autocomplete="off" spellcheck="false" placeholder="Логин, телефон или заметка"
                        aria-label="Поиск по аккаунтам" oninput="accFilter()" data-t-placeholder="accounts.login_proksi_telefon" data-t-aria-label="accounts.poisk_po_akkauntam">
             </div><div class="section-actions" id="accountsActions"><div class="acc-add-control">
             <button class="sm primary" id="btnAccAdd" onclick="accAddMenuToggle()" aria-expanded="false" aria-controls="accAddMenu" data-t="accounts.dobavit">
@@ -980,12 +1022,12 @@
             <div class="acc-master">
                 <div class="acc-filter-fields" role="group" aria-label="Фильтры аккаунтов">
                     <label><span data-t="accounts.platforma">Платформа</span><select id="accPlatform" onchange="accFilter()"></select></label>
-                    <label><span data-t="accounts.show">Показать</span><select id="accStatusFilter" onchange="accSetStatus(this.value)"></select></label>
+                    <label><span data-t="accounts.show">Показать</span><select id="accStatusFilter" onchange="accSetStatus(this.value)"></select><small id="accReviewCount" hidden></small></label>
                 </div>
                 <div class="acc-binding-action" id="accBindingAction" hidden><button class="sm" id="btnAccAutobind" onclick="accAutobind()" data-t="accounts.razdat_telefonam" data-t-title="accounts.kazhdomu_telefonu_bez_akkaunta"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Назначить телефонам</button></div>
                 <div class="acc-filters" id="accFilters" hidden></div>
                 <div class="scroll grow" id="accList" role="region" tabindex="0" aria-label="Список аккаунтов" data-t-aria-label="accounts.table_label"><div class="acc-skeleton" role="status" aria-busy="true"><span class="acc-sr" data-t="accounts.loading">Загрузка аккаунтов…</span><i></i><i></i><i></i><i></i><i></i></div></div>
-                <div class="acc-list-footer"><span id="accSummary" role="status"></span><details class="acc-more acc-list-actions" id="accListActions"><summary aria-label="Действия со списком аккаунтов" title="Действия со списком"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></summary><div class="acc-more-actions"><button class="sm" id="btnAccExport" onclick="this.closest('details').open=false; accCsv()" data-t="accounts.skachat_csv" data-t-title="accounts.csv_title"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Скачать CSV</button></div></details></div>
+                <div class="acc-list-footer"><span id="accSummary" role="status"></span><button class="sm ghost" id="btnAccExport" onclick="accCsv()" data-t="accounts.skachat_csv" data-t-title="accounts.csv_title"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Скачать CSV</button></div>
             </div>
             <section id="accDetail" class="acc-detail" aria-label="Данные аккаунта" data-t-aria-label="accounts.details"></section>
         </div>
@@ -999,7 +1041,7 @@
         if (!document.getElementById('view-' + name)) name = 'fleet';
         document.getElementById('view-' + name).classList.add('on');
         window.syncAreaNav = function (view) {
-            var area = ['fleet', 'device', 'accounts'].includes(view) ? 'fleet'
+            var area = view === 'apps' ? 'tools' : view === 'device' && window.REC?.builder ? 'start' : ['fleet', 'device', 'accounts'].includes(view) ? 'fleet'
                 : ['jobs', 'deviations'].includes(view) ? 'jobs' : 'start';
             document.querySelectorAll('.navbtn').forEach(function (button) {
                 var active = button.dataset.view === area;
@@ -1010,17 +1052,23 @@
             document.querySelectorAll('.area-nav').forEach(function (nav) {
                 nav.hidden = nav.dataset.area !== area || view === 'start' || view === 'device';
                 var heading = document.querySelector('#view-' + view + ' > .section-head');
-                var inline = !nav.hidden && ['fleet', 'jobs', 'deviations', 'scen', 'gallery', 'schedule'].includes(view) && heading;
+                var inline = !nav.hidden && ['fleet', 'accounts', 'jobs', 'deviations', 'scen', 'gallery', 'schedule'].includes(view) && heading;
                 nav.classList.toggle('area-nav-inline', !!inline);
-                if (inline) heading.prepend(nav);
-                else document.getElementById('main').prepend(nav);
+                var parent = inline ? heading : document.getElementById('main');
+                if (nav.parentElement !== parent) parent.prepend(nav);
             });
             document.querySelectorAll('[data-section]').forEach(function (link) {
-                if (link.dataset.section === view) link.setAttribute('aria-current', 'page');
-                else link.removeAttribute('aria-current');
+                if (link.dataset.section === view) {
+                    link.setAttribute('aria-current', 'page');
+                    link.removeAttribute('href');
+                } else {
+                    link.removeAttribute('aria-current');
+                    link.setAttribute('href', '#' + link.dataset.section);
+                }
             });
         };
         syncAreaNav(name);
+        if (typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)) document.getElementById('deskHotkey').textContent = '⌘ K';
     })();
 </script>
 </main>
@@ -1029,6 +1077,7 @@
      onclick="if(event.target===this)closeModal()">
     <div class="sheet">
         <div class="mhead">
+            <span id="dialogMark" aria-hidden="true"><svg class="ic"><use href="#i-layers"/></svg></span>
             <h2 id="mTitle"></h2>
             <button class="sm" onclick="closeModal()" aria-label="Закрыть" data-t-aria-label="modal.zakryt">
                 <svg class="ic" aria-hidden="true">
@@ -1072,6 +1121,9 @@
 <script src="js/fleet-diagnostics.js"></script>
 <script src="js/draft.js"></script>
 <script src="js/recorder.js"></script>
+<script src="js/step-search.js"></script>
+<script src="js/video-analysis.js"></script>
+<script src="js/capture-tools.js"></script>
 <script src="js/resume-ui.js"></script>
 <script src="js/vpick.js"></script>
 <script src="js/findhow.js"></script>
@@ -1100,6 +1152,7 @@
 <script src="js/pult.js"></script>
 <script src="js/files.js"></script>
 <script src="js/notify.js"></script>
+<script src="js/check-alerts.js"></script>
 <script src="js/inbox.js"></script>
 <script src="js/gallery.js"></script>
 <script src="js/tools.js"></script>
@@ -1112,9 +1165,22 @@
 <script src="js/scenario-comparison.js"></script>
 <script src="js/ai-providers.js"></script>
 <script src="js/start.js"></script>
+<script src="js/scenario-stages.js"></script>
+<script src="js/cut-preview.js"></script>
+<script src="js/prepare-session.js"></script>
+<script src="js/storyboard.js"></script>
+<script src="js/scenario-history.js"></script>
+<script src="js/step-metrics.js"></script>
+<script src="js/content-calendar.js"></script>
+<script src="js/fork-builder.js"></script>
+<script src="js/story-drafts.js"></script>
+<script src="js/story-assist.js"></script>
 <script src="js/app.js"></script>
 <script src="js/onboarding.js"></script>
 <script src="js/coach.js"></script>
 <script src="js/tooltip.js"></script>
+<script src="js/disclosures.js"></script>
+<script src="js/desk-search.js"></script>
+<script src="js/story-share.js"></script>
 </body>
 </html>

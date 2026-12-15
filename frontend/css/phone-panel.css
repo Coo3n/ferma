@@ -1,0 +1,50 @@
+/* Disclosure groups in the phone remote. Keep shared editor controls intact. */
+#pult .pult-fold {
+    display:block;
+    padding-block:var(--s1);
+    scroll-margin-block:var(--s2);
+}
+#pult .pult-fold h4 { display:flex; align-items:center; gap:var(--s1); margin:0; }
+#pult .pult-expand {
+    flex:1; min-width:0; min-height:44px; padding:var(--s2);
+    background:transparent; color:var(--text); justify-content:flex-start;
+    font-weight:550; font-size:var(--fs-3); gap:var(--s2);
+    border:0; border-radius:var(--r2);
+}
+#pult .pult-expand .ic { color:var(--accent-hi); width:var(--icon-lg); height:var(--icon-lg); }
+#pult .pult-expand::after {
+    content:''; width:7px; height:7px; margin-inline:auto var(--s1);
+    border:solid currentColor; border-width:0 1.5px 1.5px 0;
+    color:var(--text2); transform:rotate(45deg);
+}
+#pult .pult-expand[aria-expanded=true]::after { transform:rotate(225deg); }
+#pult .pult-expand:is(:hover,:focus-visible) { background:var(--hover-surface); }
+#pult .pult-fold:has(.pult-expand[aria-expanded=false]) > :not(h4),
+#pult .pult-expand[aria-expanded=false] ~ button { display:none; }
+#pult .pult-fold:has(.pult-expand[aria-expanded=true]) { padding-bottom:var(--s3); }
+#pult .pult-fold .pult-files { width:100%; margin-top:var(--s2); }
+@media (max-width:900px) {
+    #pult .pult-fold { scroll-margin-block-end:68px; }
+    #pult .pult-fold h4 > button:not(.pult-expand) { white-space:normal; max-width:55%; }
+}
+
+/* Live input stays visible while enabled, even if the text box was closed. */
+#mirror #padKeys { grid-template-columns:repeat(12,minmax(0,1fr)); }
+#mirror #padKeys > .key:nth-child(-n+3) { grid-column:span 4; }
+#mirror #padKeys > .key:nth-child(4) { grid-column:11 / -1; grid-row:2; }
+#mirror #padKeys > .key:nth-child(6) { grid-column:1 / 6; }
+#mirror #padKeys > #btnTextToggle { grid-column:6 / 11; }
+#mirror #padKeys > .kb { grid-column:1 / -1; }
+#mirror #padKeys:has(#btnTextToggle[aria-expanded=false]) > .kb:not(:has(:checked)) { display:none; }
+#mirror #padKeys > .key { min-height:38px; }
+#mirror #padKeys > .key:is(:hover,:focus-visible):not(:disabled) { background:var(--hover-surface); }
+#mirror #btnTextToggle[aria-expanded=true] { color:var(--accent-hi); background:var(--accent-dim); }
+@container mirror (max-width:410px) {
+    #mirror #padKeys > .key:nth-child(6) > .ic,
+    #mirror #btnTextToggle > .ic { display:none; }
+    #mirror #padKeys > .key:nth-child(6),
+    #mirror #padKeys > #btnTextToggle { padding-inline:var(--s1); font-size:var(--fs-2); white-space:normal; }
+}
+@media (pointer:coarse) {
+    #mirror #padKeys > .key { min-height:44px; }
+}

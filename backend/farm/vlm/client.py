@@ -138,7 +138,7 @@ def _openai_variant(body: dict) -> dict:
 
 
 def chat(messages: list, cfg: "settings.Settings | None" = None, images: list | None = None,
-         max_tokens: int = 1500) -> str:
+         max_tokens: int = 1500, *, response_format: dict | None = None) -> str:
     """Общий вызов chat/completions. messages — [{role, content: str}];
     images (bytes) прикрепляются к последнему сообщению пользователя."""
     cfg = cfg or settings.get()
@@ -153,6 +153,8 @@ def chat(messages: list, cfg: "settings.Settings | None" = None, images: list | 
                 m["content"] = parts + [{"type": "text", "text": str(m.get("content", ""))}]
                 break
     body = {"model": cfg.model, "temperature": 0, "max_tokens": int(max_tokens), "messages": msgs}
+    if response_format is not None:
+        body["response_format"] = response_format
     req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), _headers(cfg), method="POST")
     with usage_ledger.Call(cfg.model) as call:
         call.attempt()

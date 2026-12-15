@@ -115,6 +115,35 @@ function blockOf(step) {
     return blockIsHead(step) ? [step, ...blockInside(step)] : [step];
 }
 
+// Pair identity is local to adjacent siblings. A pasted copy can reuse the
+// identifier without ever linking back to the original.
+function blockPairHead(step) {
+    if (!step?.args?.pair_id) return null;
+    if (!step.args.otherwise) return step;
+    const pos = REC.steps.indexOf(step);
+    for (let i = pos - 1; i >= 0; i--) {
+        const node = REC.steps[i];
+        if ((node.parent ?? null) !== (step.parent ?? null)) continue;
+        return node.kind === step.kind && !node.args.otherwise && node.args.pair_id === step.args.pair_id
+            && i + blockOf(node).length === pos ? node : null;
+    }
+    return null;
+}
+
+function blockPairOther(step) {
+    const head = blockPairHead(step);
+    if (!head || step !== head) return head;
+    const other = REC.steps[REC.steps.indexOf(head) + blockOf(head).length];
+    return other?.kind === head.kind && other.args.otherwise && other.args.pair_id === head.args.pair_id
+        && (other.parent ?? null) === (head.parent ?? null) ? other : null;
+}
+
+function blockPairGroup(step) {
+    const head = blockPairHead(step), other = head && blockPairOther(head);
+    return other ? [...blockOf(head), ...blockOf(other)] : blockOf(step);
+}
+
+
 /* Порядок в списке — источник правды. Идём сверху, держим стек открытых
    блоков: шаг принадлежит блоку из стека — закрываем вложенные до него;
    нет — смотрим на следующий шаг: он внутри открытого блока — значит, этот
@@ -159,6 +188,10 @@ function recBlocksFix() {
 /* Перед сохранением и запуском: пустой блок сервер не примет («хотя бы один
    шаг»), а человеку нужно знать, какой именно. Раскрываем его и говорим. */
 function blockEmptyCheck() {
+    if (REC.steps.some(step => step.args?.pair_id && !blockPairOther(step))) {
+        toast('Ветки «Если» и «Иначе» должны быть рядом. Отмените последнее изменение.', 'bad');
+        return false;
+    }
     const head = REC.steps.find(s => blockIsHead(s) && !blockInside(s).length);
     if (!head) return true;
     REC.open = head.id;
@@ -220,8 +253,10 @@ function recBlocksFromSpan(steps = REC.steps, parent = null) {
 
 /* Аргументы заголовка для сервера: span + настройки своего вида. */
 function blockPayloadArgs(step) {
-    const a = step.args;
+    const a = step.args.otherwise ? blockPairHead(step)?.args || step.args : step.args;
     const out = {span: blockInside(step).length};
+    if (step.args.pair_id) out.pair_id = step.args.pair_id;
+    if (step.args.otherwise) out.otherwise = true;
     if (step.kind === 'loop') {
         if (a.minutes != null) out.minutes = Number(a.minutes);
         else out.times = Number(a.times) || 1;
@@ -245,6 +280,7 @@ function blockPayloadArgs(step) {
             out[f] = f === 'percent' || f === 'gb' ? Number(a[f]) : String(a[f] ?? '');
         }
     }
+    if (out.otherwise) out.negate = !a.negate;
     return out;
 }
 
@@ -270,6 +306,7 @@ function blockTarget(step) {
 }
 
 function blockLabel(step) {
+    if (step.args.otherwise) return 'Иначе';
     if (step.kind === 'if_phone') return phoneCheckText(step.args);
     if (step.kind === 'loop') return t('rec.povtoryat', {mera: blockLoopMeasure(step.args)});
     if (step.kind === 'chance') return t('rec.s_shansom', {p: recNum(step.args.percent)});
@@ -282,6 +319,7 @@ function blockLabel(step) {
 
 /* Предпросмотр строки — зеркалит codegen (_loop / _chance / _until). */
 function blockCode(step) {
+    if (step.args.otherwise) return 'else:';
     const a = blockPayloadArgs(step);
     if (step.kind === 'chance') return `if ctx.chance(${recNum(a.percent)}):`;
     if (step.kind === 'if_phone') {
@@ -327,6 +365,7 @@ function blockRowClass(step) {
    шаг, который хочется крутить или делать иногда. */
 function recBlockEditor(step) {
     if (!blockIsHead(step)) return '';   // «в блок» — в меню «⋯» строки (REC_ROW_MENU)
+    if (step.args.otherwise) return '<p class="blk-ed-hint">Эти шаги выполнятся, только если первое условие не выполнено. Повторной проверки экрана нет.</p>';
     const body = step.kind === 'loop' ? blockLoopEditor(step)
         : step.kind === 'chance' ? blockChanceEditor(step)
         : step.kind === 'if_seen' ? blockIfSeenEditor(step)
@@ -334,7 +373,7 @@ function recBlockEditor(step) {
     return `<div class="blk-ed">${body}
       <div class="blk-ed-row">
         <span class="sp"></span>
-        <button class="sm ghost" onclick="recBlockUnwrap(${step.id})">${esc(t('rec.ubrat_ramku'))}</button>
+        ${step.args.pair_id ? '<span>Выполнится только одна ветка.</span>' : `<button class="sm ghost" onclick="recBlockUnwrap(${step.id})">${esc(t('rec.ubrat_ramku'))}</button>`}
       </div>
     </div>`;
 }
@@ -489,8 +528,8 @@ function blockUntilEditor(step) {
       </div>`;
 }
 
-/* «Если на экране»: есть / нет, сколько ждать. Пара блоков «есть» + «нет»
-   с одной целью — это «иначе»; кнопка ставит вторую половину сразу. */
+/* «Если на экране»: есть / нет, сколько ждать. Кнопка «Иначе» добавляет
+   связанную ветку. Обычные соседние проверки независимы. */
 function blockIfSeenEditor(step) {
     const a = step.args;
     const chip = (neg, text) => `<button class="chip ${!!a.negate === neg ? 'on' : ''}" aria-pressed="${!!a.negate === neg}"
@@ -506,10 +545,9 @@ function blockIfSeenEditor(step) {
                aria-label="${esc(t('rec.zhdat'))}" onchange="recBlockSet(${step.id}, 'timeout', this.value)">
         <span>${esc(t('rec.sek'))}</span>
         <span class="sp"></span>
-        <button class="sm ghost" onclick="recIfSeenElse(${step.id})"
-                title="${esc(t('rec.inache_podskazka'))}">${esc(t('rec.dobavit_inache'))}</button>
+        ${blockElseButton(step)}
       </div>
-      <p class="blk-ed-hint">${esc(t('rec.esli_podskazka'))}</p>`;
+      ${a.pair_id ? '' : `<p class="blk-ed-hint">${esc(t('rec.esli_podskazka'))}</p>`}`;
 }
 
 function blockIfPhoneEditor(step) {
@@ -541,8 +579,7 @@ function blockIfPhoneEditor(step) {
         + (fields.includes('platform') ? row(t('rec.tel_akkaunt'), `<select aria-label="${esc(t('rec.tel_akkaunt'))}"
             onchange="recBlockSet(${step.id}, 'platform', this.value)">${platforms}</select>`) : '')
         + `<div class="blk-ed-row"><span class="sp"></span>
-            <button class="sm ghost" onclick="recIfSeenElse(${step.id})"
-                    title="${esc(t('rec.inache_podskazka'))}">${esc(t('rec.dobavit_inache'))}</button></div>`;
+            ${blockElseButton(step)}</div>`;
 }
 
 /* Сменили проверку — поля прежней убираем, новой ставим значения по умолчанию. */
@@ -551,7 +588,9 @@ function recPhoneCheck(id, check) {
     if (!step || !PHONE_CHECK_FIELDS[check]) return;
     const keep = {package: step.args.package || '', version: step.args.version || '',
         percent: step.args.percent ?? 20, gb: step.args.gb ?? 1, platform: step.args.platform || 'vk'};
-    step.args = {check, negate: !!step.args.negate};
+    const {pair_id, negate} = step.args;
+    step.args = {check, negate: !!negate};
+    if (pair_id) step.args.pair_id = pair_id;
     for (const f of PHONE_CHECK_FIELDS[check]) step.args[f] = keep[f];
     recRender();
     recSave();
@@ -562,25 +601,57 @@ function blockFirstClick(head) {
     return blockInside(head).find(s => s.kind === 'click' && s.selector) || null;
 }
 
-/* «Иначе»: такой же блок с обратным условием сразу за этим. */
-function recIfSeenElse(id) {
-    const head = recFind(id);
-    if (!head || (head.kind !== 'if_seen' && head.kind !== 'if_phone')) return;
-    const at = REC.steps.indexOf(head) + blockOf(head).length;
-    const other = head.kind === 'if_seen'
-        ? {id: REC.nextId++, kind: 'if_seen', parent: head.parent ?? null,
-            args: {negate: !head.args.negate, timeout: head.args.timeout ?? 3},
-            any: [...(head.any || [])], param: null, note: '', warn: ''}
-        : {id: REC.nextId++, kind: 'if_phone', parent: head.parent ?? null,
-            args: Object.assign({}, head.args, {negate: !head.args.negate}),
-            param: null, note: '', warn: ''};
-    const pause = {id: REC.nextId++, kind: 'sleep', args: {seconds: 1}, parent: other.id,
-        param: null, note: '', warn: ''};
-    REC.steps.splice(at, 0, other, pause);
+// Two older independent checks are never converted on load.
+function blockLegacyOpposite(head) {
+    const next = REC.steps[REC.steps.indexOf(head) + blockOf(head).length];
+    if (!next || next.kind !== head.kind || next.args.pair_id || head.args.pair_id
+        || (next.parent ?? null) !== (head.parent ?? null) || !!next.args.negate === !!head.args.negate) return null;
+    if (head.kind === 'if_seen') {
+        return head.any?.length && JSON.stringify(head.any) === JSON.stringify(next.any) ? next : null;
+    }
+    const keys = ['check', ...(PHONE_CHECK_FIELDS[head.args.check] || [])];
+    return keys.every(k => next.args[k] === head.args[k]) ? next : null;
+}
+
+function blockElseButton(step) {
+    if (step.args.pair_id) return '';
+    const merge = blockLegacyOpposite(step);
+    return `<button class="sm ghost" onclick="recIfSeenElse(${step.id})">+ Иначе</button>` +
+        (merge ? `<button class="sm" onclick="recMergeOpposite(${step.id})">Объединить два условия…</button>` : '');
+}
+
+function recMergeOpposite(id) {
+    const head = recFind(id), next = head && blockLegacyOpposite(head);
+    if (!next) return;
+    const index = REC.steps.indexOf(next) + 1;
+    confirmModal('Проверять условие один раз?',
+        `<p>Сейчас шаг ${index} заново проверяет условие «${esc(blockLabel(next))}».</p>
+         <p>После объединения сработает только одна ветка. Условие «${esc(blockLabel(head))}» проверится один раз. Шаги второй ветки сохранятся.</p>`,
+        'Объединить', () => {
+            if (recFind(id) !== head || blockLegacyOpposite(head) !== next) return;
+            blockLinkElse(head, next);
+        });
+}
+
+function blockLinkElse(head, other) {
+    head.args.pair_id = recStepUid();
+    other.args.pair_id = head.args.pair_id;
+    other.args.otherwise = true;
     REC.open = other.id;
     recRender();
     recSave();
-    toast(t('rec.inache_dobavleno'));
+    toast('Условие проверится один раз. Выполнится только одна ветка.');
+}
+
+function recIfSeenElse(id) {
+    const head = recFind(id);
+    if (!head || head.args.pair_id || !['if_seen', 'if_phone'].includes(head.kind)) return;
+    const other = {id: REC.nextId++, kind: head.kind, parent: head.parent ?? null,
+        args: {...head.args, negate: !head.args.negate}, param: null, note: '', warn: ''};
+    if (head.kind === 'if_seen') other.any = [...(head.any || [])];
+    if (head.stage) other.stage = {...head.stage};
+    REC.steps.splice(REC.steps.indexOf(head) + blockOf(head).length, 0, other);
+    blockLinkElse(head, other);
 }
 
 /* Шаг-клик сразу за блоком «пока не найдёшь» — обычно это и есть цель:
@@ -733,9 +804,10 @@ function recBlockWrap(kind, ids) {
     const idx = ids.map(id => REC.steps.findIndex(s => s.id === id)).filter(i => i >= 0);
     if (!idx.length || !BLOCK_KINDS[kind]) return;
     let from = Math.min(...idx), to = Math.max(...idx);
+    if (REC.steps[from].args?.otherwise) from = REC.steps.indexOf(blockPairHead(REC.steps[from]) || REC.steps[from]);
     for (let i = from; i <= to; i++) {
         const s = REC.steps[i];
-        if (blockIsHead(s)) to = Math.max(to, i + blockInside(s).length);
+        if (blockIsHead(s) && !s.args.otherwise) to = Math.max(to, i + blockPairGroup(s).length - 1);
     }
     const range = REC.steps.slice(from, to + 1);
     const byId = blockById();
@@ -776,7 +848,7 @@ function recSelBlock(kind) {
 /* «Убрать рамку»: шаги остаются на месте, уровнем выше. */
 function recBlockUnwrap(id) {
     const head = recFind(id);
-    if (!head) return;
+    if (!head || head.args.pair_id) return;
     if (!recCanDelete([head])) return;
     REC.steps.forEach(s => { if (s.parent === id) s.parent = head.parent ?? null; });
     REC.steps = REC.steps.filter(s => s.id !== id);
@@ -789,11 +861,11 @@ function recBlockUnwrap(id) {
    внутри него. Между шагами одного блока — в нём. На нижней границе рамки
    решает направление: пришёл снизу (стрелкой вверх, бросили на строку
    блока) — вошёл в самый глубокий блок над ним, ушёл вниз — вышел. */
-function blockPlace(step, enter) {
+function blockPlace(step, enter, size = blockOf(step).length) {
     const byId = blockById();
     const i = REC.steps.indexOf(step);
     const prev = REC.steps[i - 1];
-    const next = REC.steps[i + blockOf(step).length];
+    const next = REC.steps[i + size];
     if (prev && blockIsHead(prev)) {
         step.parent = prev.id;
         return;
@@ -809,7 +881,7 @@ function blockPlace(step, enter) {
 const blockOrigDup = window.recDup;
 window.recDup = function (id) {
     const selected = recFind(id), head = blockRepeatHead(selected) || selected;
-    if (!blockIsHead(head)) return blockOrigDup.apply(this, arguments);
+    if (!blockIsHead(head) || head.args?.pair_id) return blockOrigDup.apply(this, arguments);
     const block = blockOf(head);
     const ids = new Map();
     const copies = block.map(s => {

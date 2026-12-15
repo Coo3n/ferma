@@ -2,9 +2,12 @@
 
 function scenarioCreateOpen() {
     $('mTitle').textContent = t('scen.create');
-    $('mBody').innerHTML = `<div class="scenario-create">
-      <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-lightbulb"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
+    const shortcuts = typeof storyCards === 'function' ? storyCards() : '';
+    $('mBody').innerHTML = `${shortcuts ? '<div class="story-section">Для соцсетей</div><div class="story-shortcuts">' + shortcuts + '</div>' : ''}<div class="scenario-create">
+      <button onclick="scenarioCreateChoose('gallery')"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg><span><b>${esc(t('welcome.templates'))}</b><small>${esc(t('welcome.gallery_hint'))}</small></span></button>
+      <button onclick="scenarioCreateChoose('ai')"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg><span><b>${esc(t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span></button>
       <button onclick="scenarioCreateChoose('record')"><svg class="ic" aria-hidden="true"><use href="#i-record"/></svg><span><b>${esc(t('scen.create_record'))}</b><small>${esc(t('scen.create_record_hint'))}</small></span></button>
+      <button onclick="storyFilePick()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span><b>${esc(t('share.from_file'))}</b><small>${esc(t('share.from_hint'))}</small></span></button>
     </div>`;
     $('mActs').innerHTML = typeof showOnceLocal === 'function' && showOnceLocal()?.id
         ? '<button onclick="showOnceOpen(true)">Продолжить проверку записи</button>' : '';
@@ -16,7 +19,7 @@ function scenarioCreateChoose(method) {
     closeModal();
     if (method === 'record') recNew(false);
     else if (method === 'ai') aiOpen();
-    else showView('gallery');
+    else { showView('gallery'); if (typeof galleryReset === 'function') galleryReset(); }
 }
 
 /* Сценарии: список, форма параметров, запуск. */
@@ -24,7 +27,7 @@ function scenarioCreateChoose(method) {
 /* Опрос раз в 15 с раньше пересобирал список и правую панель и заново
    грузил рецепт — панель моргала, фокус слетал. Теперь перерисовываем,
    только если что-то правда изменилось. */
-let scSig = '';
+let scSig = '', scLoadSeq = 0, scRecipeSeq = 0;
 const scRecipeCache = new Map();
 const SC_DETAIL = {key: null, tab: 'content', mobileOpen: false};
 
@@ -44,11 +47,13 @@ function scRenderTrialRecovery() {
 }
 
 async function loadScenarios(reload) {
+    const request = ++scLoadSeq;
     scRenderTrialRecovery();
     let list;
     try {
         list = await api('/api/scenarios' + (reload ? '?reload=true' : ''));
     } catch (e) {
+        if (request !== scLoadSeq) return;
         S.scenariosError = true;
         if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
         if (S.view === 'start' && window.startRender) startRender();
@@ -60,6 +65,7 @@ async function loadScenarios(reload) {
         scRenderTrialRecovery();
         return;
     }
+    if (request !== scLoadSeq) return;
     S.scenariosError = false;
     if (S.view === 'start' && window.startRender && S.scenariosLoaded) startRender();
     const sig = JSON.stringify(list);
@@ -68,50 +74,109 @@ async function loadScenarios(reload) {
         return;
     }
     scSig = sig;
+    // Keep an active card on screen when a rename or insertion shifts page boundaries.
+    // If the user is browsing elsewhere, keep their current page instead.
+    const active = $('scCards')?.querySelector?.('.sc.on');
+    const activeRect = active?.getBoundingClientRect?.();
+    const listRect = activeRect && $('scList').getBoundingClientRect();
+    const inView = activeRect && activeRect.bottom > listRect.top + ($('scTools')?.offsetHeight || 0)
+        && activeRect.top < listRect.bottom;
+    // A changed run counter alone must not replace the visible steps with a loader.
+    scRecipeSeq++;
+    const current = list.find(s=>s.key === S.scenario);
+    const previous = S.scenarios?.find(s=>s.key === S.scenario);
+    const reusable = !reload && current && previous && current.editable
+        && current.revision && current.revision === previous.revision && scRecipeCache.get(S.scenario);
     scRecipeCache.clear();
+    if (reusable) scRecipeCache.set(S.scenario,reusable);
     S.scenarios = list;
     S.scenariosLoaded = true;
+    if (S.view === 'schedule' && typeof renderSchedules === 'function') renderSchedules();
     if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
     if (S.view === 'start' && window.startRender) startRender();
 
-    scRenderList();
+    if (!current) S.scenario = null;
+    scRenderList(Boolean(active), true);
+    if (inView && !active.isConnected) scRevealCard($('scCards')?.querySelector?.('.sc.on'));
 
     document.querySelectorAll('[data-count="scen"]').forEach(el => setText(el, S.scenarios.length ? String(S.scenarios.length) : ''));
 
-    if (S.scenario && !S.scenarios.some(s => s.key === S.scenario)) S.scenario = null;
-    if (!S.scenario && S.scenarios.length) pickScenario(scOrdered(S.scenarios)[0].key, false);
-    else renderParams();
+    renderParams();
     renderRunbar();
 }
 
 /* Поиск и фильтры: сценариев набегает много, а искать глазами по списку
    тяжело. Панель собирается один раз, чтобы набор текста не терял фокус;
    перерисовываются только карточки. */
-const SC_FILTER = {q: '', kind: 'all'};
+const SC_FILTER = {q: '', kind: 'all', page:0};
+const SC_PAGE_SIZE = 50;
 const SC_TOOLS_FROM = 6;
 const scKinds = () => [['all', t('scen.f_all')], ['bad', t('scen.f_bad')], ['mine', t('scen.f_mine')]];
 
 function scVisible(list) {
-    const q = SC_FILTER.q.trim().toLowerCase();
+    const words = SC_FILTER.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return list.filter(s => {
         if (SC_FILTER.kind === 'bad' && !(s.failed || s.error)) return false;
         if (SC_FILTER.kind === 'mine' && s.template) return false;
-        return !q || (s.name + ' ' + (s.description || '')).toLowerCase().includes(q);
+        const haystack = [s.name, s.key, s.description, s.error].join(' ').toLowerCase();
+        return words.every(w=>haystack.includes(w));
     });
 }
 
-function scRenderList() {
+/* Формат публикации виден и открывается сразу. Черновики остаются на своём месте. */
+function scWelcome() {
+    const resume = typeof startHasDraft === 'function' && startHasDraft();
+    const available = S.devices?.some(d => d.online && !d.busy_job && d.enabled !== false && !S.hidden?.has(d.serial));
+    return `<section class="welcome welcome-stories" aria-labelledby="welcomeStories">
+      <div class="welcome-intro">
+        <h2 id="welcomeStories">${esc(t('welcome.create'))}</h2>
+        <p>${esc(t('welcome.social'))}</p>
+        <div class="welcome-formats">${storyCards()}</div>
+      </div>
+      <h3>${esc(t('welcome.more'))}</h3>
+      <div class="welcome-options">
+        <button type="button" onclick="aiOpen()">${recIcon('sparkle')}
+          <span><b>${esc(resume ? t('welcome.resume_ai') : t('scen.create_ai'))}</b><small>${esc(t('scen.create_ai_hint'))}</small></span>${recIcon('right')}</button>
+        <button type="button" onclick="scenarioCreateChoose('record')">${recIcon('record')}
+          <span><b>${esc(t('scen.create_record'))}</b><small>${esc(available ? t('scen.create_record_hint') : t('welcome.record_hint'))}</small></span>${recIcon('right')}</button>
+      </div>
+    </section>`;
+}
+
+
+function scRevealCard(card) {
+    if (!card?.getBoundingClientRect) return;
+    const list = $('scList');
+    if (!list.clientHeight) return;
+    const rect = card.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    const top = bounds.top + ($('scTools')?.offsetHeight || 0);
+    if (rect.top < top || rect.height > bounds.bottom - top) list.scrollTop += rect.top - top;
+    else if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom;
+}
+
+function scFilterChanged() {
+    SC_FILTER.page = 0;
+    $('scList').scrollTop = 0;
+    const cleared = !SC_FILTER.q.trim() && SC_FILTER.kind === 'all';
+    scRenderList(cleared);
+    if (cleared) scRevealCard($('scCards')?.querySelector?.('.sc.on'));
+}
+
+function scRenderList(followSelection = false, chooseFirst = false) {
     const box = $('scList');
     if (!S.scenariosLoaded) return;   // заготовки из разметки стоят до первого ответа
     $('view-scen')?.classList.toggle('sc-empty', S.scenarios.length === 0);
     if (!S.scenarios.length) {
-        setHTML(box, startPanel({
+        Object.assign(SC_FILTER, {q:'', kind:'all', page:0});
+        setHTML(box, typeof storyOpen === 'function' ? scWelcome() : startPanel({
             image: 'assets/illustrations/farm-ready.png', eyebrow: 'Первый сценарий',
             title: t('scen.empty_title'),
             text: t('scen.empty_hint'),
-            actions: [{label: 'Посмотреть готовые сценарии →', onClick: "showView('gallery')"}],
+            actions: [{label: 'Из шаблона →', onClick: "showView('gallery')"}],
             options: [
-                {title: 'Описать задачу ИИ', text: 'Помощник составит черновик шагов для вашей задачи.', onClick: 'aiOpen()'},
+                ...(typeof stageStartOptions === 'function' ? stageStartOptions() : []),
+                {title: typeof startHasDraft === 'function' && startHasDraft() ? 'Продолжить черновик ИИ' : 'Описать задачу ИИ', text: 'Помощник составит черновик шагов для вашей задачи.', onClick: 'aiOpen()'},
                 {title: 'Записать на телефоне', text: 'Покажите действия один раз и сохраните их как сценарий.', onClick: "scenarioCreateChoose('record')"},
             ],
         }));
@@ -125,45 +190,79 @@ function scRenderList() {
     if (!tools) {
         SC_FILTER.q = '';
         SC_FILTER.kind = 'all';
+        SC_FILTER.page = 0;
         if ($('scTools')) box.innerHTML = '<div id="scCards"></div>';
     }
     if (tools && !$('scTools')) {
         box.innerHTML = `<div id="scTools">
-            <input type="search" id="scQ" placeholder="${esc(t('scen.poisk'))}" aria-label="${esc(t('scen.poisk'))}">
-            <div class="seg" role="group">${scKinds().map(([k, label]) =>
-                `<button class="sm" data-k="${k}" onclick="scSetKind('${k}')">${esc(label)}</button>`).join('')}</div>
+            <input type="search" id="scQ" autocomplete="off" spellcheck="false" placeholder="${esc(t('scen.poisk'))}" aria-label="${esc(t('scen.poisk'))}">
+            <select id="scKind" aria-label="${esc(t('scale.filter'))}" onchange="scSetKind(this.value)">${scKinds().map(([k,label])=>
+                `<option value="${k}">${esc(label)}</option>`).join('')}</select>
+            <div class="sc-ranges" id="scRanges"></div>
             </div><div id="scCards"></div>`;
+        $('scQ').addEventListener('keydown', ev => {
+            if (ev.isComposing || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+            if (ev.key !== 'ArrowDown' && ev.key !== 'Enter') return;
+            const first = $('scCards')?.querySelector('.sc');
+            if (!first) return;
+            ev.preventDefault();
+            first.focus({preventScroll:true});
+            scRevealCard(first);
+            if (ev.key === 'Enter') first.click();
+        });
         $('scQ').addEventListener('input', ev => {
             SC_FILTER.q = ev.target.value;
-            scRenderList();
+            scFilterChanged();
         });
     }
     if (!$('scCards')) box.innerHTML = '<div id="scCards"></div>';
-    box.querySelectorAll('#scTools .seg button').forEach(b => {
-        b.classList.toggle('on', b.dataset.k === SC_FILTER.kind);
-        b.setAttribute('aria-pressed', String(b.dataset.k === SC_FILTER.kind));
-    });
-    const shown = scVisible(S.scenarios);
+    if ($('scKind')) $('scKind').value = SC_FILTER.kind;
+    const matches = scOrdered(scVisible(S.scenarios));
+    if (followSelection) {
+        const selected = matches.findIndex(s=>s.key===S.scenario);
+        if (selected >= 0) SC_FILTER.page = Math.floor(selected / SC_PAGE_SIZE);
+    }
+    SC_FILTER.page = Math.min(SC_FILTER.page,Math.max(0,Math.ceil(matches.length/SC_PAGE_SIZE)-1));
+    const offset = SC_FILTER.page * SC_PAGE_SIZE;
+    const shown = matches.slice(offset,offset+SC_PAGE_SIZE);
+    if (chooseFirst && !S.scenario && shown.length) S.scenario = shown[0].key;
+    if ($('scRanges')) setHTML($('scRanges'),scRangeHtml(matches.length,offset));
     setHTML($('scCards'), shown.length ? scListHtml(shown)
         : `<div class="search-empty">
-           <img src="assets/illustrations/farm-ready.png" alt="" width="96" height="96" loading="lazy" decoding="async">
+           <img src="assets/illustrations/farm-phone-search-empty.png" alt="" width="96" height="96" loading="lazy" decoding="async">
            <h3>${esc(t('scen.nichego'))}</h3><p>${esc(t('scen.no_matches_hint'))}</p>
            <button class="sm" onclick="scResetFilters()">${esc(t('jobs.reset_filters'))}</button></div>`);
     scRenderTrialRecovery();
 }
 
-function scResetFilters() {
+function scRangeHtml(count,offset) {
+    const total = S.scenarios.length;
+    const result = t('scale.count',{n:count,total});
+    if (count <= SC_PAGE_SIZE) return count < total ? `<small role="status">${esc(result)}</small>` : '';
+    const options = [];
+    for (let i=0;i<count;i+=SC_PAGE_SIZE) {
+        options.push(`<option value="${i/SC_PAGE_SIZE}"${i===offset?' selected':''}>${i+1}–${Math.min(count,i+SC_PAGE_SIZE)}</option>`);
+    }
+    return `<small role="status">${esc(result)}</small><select id="scPage" aria-label="${esc(t('scale.range'))}" onchange="scPageChange(this.value)">${options.join('')}</select>`;
+}
+function scPageChange(value) {
+    SC_FILTER.page = Number(value);
+    $('scList').scrollTop = 0;
+    scRenderList();
+    $('scPage')?.focus({preventScroll:true});
+}
+function scResetFilters(focusInput = true) {
     SC_FILTER.q = '';
     SC_FILTER.kind = 'all';
     const input = $('scQ');
     if (input) input.value = '';
-    scRenderList();
-    if (input) input.focus();
+    scFilterChanged();
+    if (focusInput) input?.focus({preventScroll:true});
 }
 
 function scSetKind(kind) {
     SC_FILTER.kind = kind;
-    scRenderList();
+    scFilterChanged();
 }
 
 /* Готовые шаблоны (TEMPLATE = True в файле: прогрев и т.п.) — отдельной
@@ -205,7 +304,7 @@ function scenarioHealth(scenario) {
     const bits = [];
     if (done) {
         const tone = scenario.failed ? (scenario.passed ? 'warn' : 'bad') : '';
-        bits.push(`<span class="hp${tone ? ' ' + tone : ''}">Без сбоя: ${scenario.passed} из ${done} запусков</span>`);
+        bits.push(`<span class="hp${tone ? ' ' + tone : ''}">Без сбоя: ${scenario.passed} из ${done} запусков · все версии</span>`);
     }
     if (scenario.uncovered) {
         bits.push(`<span class="hp bad">⚠ ${scenario.uncovered} ${
@@ -224,6 +323,8 @@ function declOfNum(n, forms) {
 
 function scenarioCard(scenario) {
     const lastErrorLine = String(scenario.error || '').split('\n').filter(Boolean).pop();
+    const description = scenario.description ? scDescription(scenario.description) : '';
+    const dated = scenario.recorded && /^записан [\d.]+$/.test(description);
     const mark = scenario.recorded
         ? '<svg class="ic rec-mark"><title>Записано конструктором</title><use href="#i-record"/></svg>'
         : '';
@@ -231,9 +332,9 @@ function scenarioCard(scenario) {
          aria-pressed="${S.scenario === scenario.key}"
                onclick="pickScenario('${scenario.key}')">
     <div class="nm">${mark}<span>${esc(scenario.name)}</span></div>
-    ${scenarioStructure(scenario)}
+    <div class="sc-facts">${scenarioStructure(scenario)}${dated ? `<span>${esc(description)}</span>` : ''}</div>
     ${scenarioHealth(scenario)}
-    ${scenario.description ? `<div class="ds">${esc(scDescription(scenario.description))}</div>` : ''}
+    ${description && !dated ? `<div class="ds">${esc(description)}</div>` : ''}
     ${scenario.error ? `<div class="er">${esc(lastErrorLine)}</div>` : ''}
   </div>`;
 }
@@ -241,7 +342,7 @@ function scenarioCard(scenario) {
 function deleteScenario(key, onDeleted) {
     const name = ((S.scenarios || []).find(s => s.key === key) || {}).name || key;
     confirmModal('Удалить сценарий?',
-        `<p>«${esc(name)}» удалится без возврата.</p>`,
+        `<p>«${esc(name)}» и все его версии удалятся без возврата.</p>`,
         'Удалить сценарий', async () => {
             try {
                 await api('/api/scenarios/' + encodeURIComponent(key), {method: 'DELETE'});
@@ -259,15 +360,25 @@ function pickScenario(key, openDetail = true) {
     S.scenario = key;
     if (openDetail) SC_DETAIL.mobileOpen = true;
     renderParams(openDetail);
+    let index = scOrdered(scVisible(S.scenarios)).findIndex(s => s.key === key);
+    if (index < 0 && S.scenarios.some(s=>s.key === key)) {
+        scResetFilters(false);
+        index = scOrdered(S.scenarios).findIndex(s=>s.key===key);
+    }
+    if (index >= 0 && SC_FILTER.page !== Math.floor(index / SC_PAGE_SIZE)) {
+        SC_FILTER.page = Math.floor(index / SC_PAGE_SIZE);
+        scRenderList();
+    }
     const cards = document.querySelectorAll('#scList .sc');
     cards.forEach(el => {
         el.classList.remove('on');
         el.setAttribute('aria-pressed', 'false');
     });
-    const index = scOrdered(scVisible(S.scenarios)).findIndex(s => s.key === key);
+    index %= SC_PAGE_SIZE;
     if (cards[index]) {
         cards[index].classList.add('on');
         cards[index].setAttribute('aria-pressed', 'true');
+        scRevealCard(cards[index]);
     }
 }
 
@@ -277,6 +388,7 @@ function scShowList() {
     const target = document.querySelector('#scList .sc.on') || $('scQ')
         || document.querySelector('#scList .sc');
     target?.focus({preventScroll: true});
+    if (target?.classList.contains('sc')) scRevealCard(target);
 }
 
 function paramField(name, spec, value) {
@@ -297,9 +409,10 @@ function paramField(name, spec, value) {
             + (spec.max != null ? ` max="${esc(spec.max)}"` : '');
         return `<input type="number" id="p_${name}" value="${esc(value)}" step="any"${lim}>`;
     }
-    if (spec.type === 'textarea') {
+    if (spec.type === 'textarea' || /[\r\n]/.test(String(value ?? '')) || /^(caption|post_text)(?:_\d+)?$/.test(name)) {
         return `<textarea id="p_${name}" rows="4"
-                 placeholder="${esc(spec.placeholder || '')}">${esc(value)}</textarea>`;
+                 placeholder="${esc(spec.placeholder || '')}">
+${esc(value)}</textarea>`;
     }
     return `<input type="text" id="p_${name}" value="${esc(value)}"
                  placeholder="${esc(spec.placeholder || '')}">`;
@@ -327,7 +440,7 @@ function paramsRead(sc, prefix) {
     for (const [name, spec] of paramSpecs(sc)) {
         const el = $(prefix + name);
         if (!el) continue;
-        let val = el.value === 'true' ? true : el.value === 'false' ? false : el.value;
+        let val = el.tagName === 'TEXTAREA' ? el.value : el.value === 'true' ? true : el.value === 'false' ? false : el.value;
         if (spec.type === 'number' && val !== '') {
             val = Number(val);
             if (spec.min != null) val = Math.max(spec.min, val);
@@ -353,8 +466,8 @@ function scMeta(sc) {
         bits.push(`<span>нужен аккаунт: <b>${sc.needs_accounts.map(p => PLATFORM_NAMES[p] || p).join(', ')}</b></span>`);
     }
     if (sc.passed || sc.failed) {
-        bits.push(`<span>Без сбоя: ${sc.passed} из ${sc.passed + sc.failed} запусков`
-            + (sc.failed ? ` · <b class="bad">${sc.failed} сбой</b>` : '') + '</span>');
+        bits.push(`<span>Без сбоя: ${sc.passed} из ${sc.passed + sc.failed} запусков · все версии`
+            + (sc.failed ? ` · <b class="bad">${sc.failed} ${declOfNum(sc.failed, ['сбой', 'сбоя', 'сбоев'])}</b>` : '') + '</span>');
     } else {
         bits.push('<span>ещё не запускался</span>');
     }
@@ -368,7 +481,13 @@ function scRunBarHtml(key, editable, recorded = false) {
       <button class="primary" onclick="openRunDialog({scenario: '${esc(key)}'})">
          <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Запустить</button>
       ${editable ? `<button onclick="editScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Изменить</button>` : ''}
-      ${recorded ? `<button class="sm ghost danger sc-delete" onclick="deleteScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить</button>` : ''}
+      ${recorded ? `<details class="recmore sc-extra">
+        <summary class="btn sm">Ещё</summary>
+        <div class="recmore-pop" onclick="if(event.target.closest('button'))this.closest('details').open=false">
+          ${editable ? `<button type="button" class="sm ghost" onclick="storyExport(this)" data-key="${esc(key)}"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>${esc(t('share.export'))}</button>` : ''}
+          ${typeof scHistoryOpen === 'function' ? '<button class="sm ghost" onclick="scHistoryOpen()"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Версии сценария</button>' : ''}
+          <button class="sm ghost danger sc-delete" aria-label="${esc(t('scen.delete_label'))}" title="${esc(t('scen.delete_label'))}" onclick="deleteScenario('${esc(key)}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Удалить</button>
+        </div></details>` : ''}
     </div>`;
 }
 
@@ -378,12 +497,14 @@ function renderParams(focusDetail = false) {
     if (!scenario) SC_DETAIL.mobileOpen = false;
     $('view-scen')?.classList.toggle('sc-detail-open', SC_DETAIL.mobileOpen);
     if (!scenario) {
+        SC_DETAIL.key = null;
         setHTML(box, '');
-        for (const id of ['scSteps', 'scPopups']) {
+        for (const id of ['scSteps', 'scPopups', 'scSituations']) {
             const details = $(id);
             if (details) {
                 details.hidden = true;
-                details.innerHTML = '';
+                if (id === 'scSteps') details._stepsReady = false;
+                setHTML(details, '');
             }
         }
         if (typeof POP !== 'undefined') POP.scenKey = null;
@@ -395,12 +516,13 @@ function renderParams(focusDetail = false) {
     const compatibility = typeof compatibilityMatrixHtml === 'function' ? compatibilityMatrixHtml(scenario.key) : '';
     if (SC_DETAIL.key !== scenario.key) { SC_DETAIL.key = scenario.key; SC_DETAIL.tab = 'content'; }
     const settings = scTemplateInfo(scenario);
+    if (SC_DETAIL.tab === 'params' && !settings) SC_DETAIL.tab = 'content';
     setHTML(box, `<button type="button" class="sm ghost sc-list-back" onclick="scShowList()"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>К списку сценариев</button>
       <div class="sc-detail-head"><div><div class="sc-heading"><h3>${esc(scenario.name)}</h3></div>${scMeta(scenario)}</div>${scRunBarHtml(scenario.key, scenario.editable, scenario.recorded)}</div>
       <div class="sc-detail-nav" role="group" aria-label="Сведения о сценарии">
         <button type="button" data-sc-tab="content" aria-pressed="${SC_DETAIL.tab === 'content'}" onclick="scSetDetailTab('content')">Содержание${scenario.steps != null ? `<span>${scenario.steps}</span>` : ''}</button>
         ${settings ? `<button type="button" data-sc-tab="params" aria-pressed="${SC_DETAIL.tab === 'params'}" onclick="scSetDetailTab('params')">Параметры<span>${paramSpecs(scenario).length}</span></button>` : ''}
-        ${compatibility ? `<button type="button" data-sc-tab="checks" aria-pressed="${SC_DETAIL.tab === 'checks'}" onclick="scSetDetailTab('checks')">Проверки на телефонах</button>` : ''}
+        ${compatibility ? `<button type="button" data-sc-tab="checks" aria-pressed="${SC_DETAIL.tab === 'checks'}" onclick="scSetDetailTab('checks')" aria-label="Проверки на телефонах">Проверки<span class="sc-checks-suffix"> на телефонах</span></button>` : ''}
       </div>
       <div id="scContent" class="sc-content"${SC_DETAIL.tab === 'content' ? '' : ' hidden'}>${what}</div>
       ${settings ? `<section id="scSettings" class="sc-settings"${SC_DETAIL.tab === 'params' ? '' : ' hidden'}>${settings}</section>` : ''}${compatibility}`);
@@ -483,12 +605,54 @@ function scTemplateInfo(sc) {
 /* Что сценарий делает — по шагам, теми же словами, что в конструкторе.
    Без этого список сценариев — набор имён, и понять «vk_auth» от «auth»
    можно было только открыв каждый в конструкторе. */
+function scStepText(step, previous, params) {
+    const stage = step.stage;
+    const heading = stage?.title && (!stage.id || stage.id !== previous?.stage?.id)
+        ? `<strong class="sc-stage-name">${esc(stage.title)}</strong>` : '';
+    const label = recLabel(step);
+    const value = step.args?.value;
+    if (step.kind !== 'type' || step.args.account || typeof value !== 'string' || !value || !label.includes(value)) {
+        return heading + esc(label);
+    }
+    const text = params?.[step.param]?.default ?? value;
+    const title = step.args.clear ? t('scen.clear_type') : t('scen.type_text');
+    const action = heading && !step.args.clear ? '' : `<span class="sc-text-action">${esc(title)}</span>`;
+    return `${heading}${action}
+        <span class="sc-saved-copy"><span>${esc(text)}</span>
+          <button type="button" class="sm ghost" onclick="scCopyText(this)" aria-label="${esc(t('scen.copy_text'))}" title="${esc(t('scen.copy_text'))}">
+            <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>
+          </button>
+        </span>`;
+}
+
+async function scCopyText(button) {
+    const text = button.previousElementSibling.textContent;
+    try {
+        await navigator.clipboard.writeText(text);
+        toast(t('scen.copied_text'), 'ok');
+    } catch {
+        if (button.isConnected) window.getSelection()?.selectAllChildren(button.previousElementSibling);
+        toast(t('scen.copy_by_hand'), 'bad');
+    }
+}
+
 async function renderScenarioSteps(scenario) {
     const box = $('scSteps');
     if (!box) return;
+    const request = ++scRecipeSeq;
+    // A loader is useful only before the first result for the current scenario.
+    // Keep its rendered DOM during refresh even when the API has no revision.
+    if (box._scenarioKey !== scenario.key || !scenario.editable) {
+        box._scenarioKey = scenario.key;
+        for (const id of ['scSituations', 'scPopups']) {
+            const panel = $(id);
+            if (panel) { panel.hidden = true; panel.innerHTML = ''; panel._html = null; }
+        }
+        box._stepsReady = false;
+    }
     if (!scenario.editable) {
         box.hidden = true;
-        if ($('scPopups')) $('scPopups').hidden = true;
+        setHTML(box, '');
         if (typeof POP !== 'undefined') POP.scenKey = null;
         return;
     }
@@ -497,13 +661,15 @@ async function renderScenarioSteps(scenario) {
     try {
         if (!recipe) {
             box.hidden = false;
-            setHTML(box, `<p role="status">${esc(t('scen.steps_loading'))}</p>`);
+            if (!box._stepsReady) setHTML(box, `<p role="status">${esc(t('scen.steps_loading'))}</p>`);
             recipe = await api('/api/recorder/recipe/' + encodeURIComponent(scenario.key));
+            if (request !== scRecipeSeq) return;
             scRecipeCache.set(scenario.key, recipe);
         }
     } catch (e) {
-        if (S.scenario === scenario.key) {
+        if (request === scRecipeSeq && S.scenario === scenario.key) {
             box.hidden = false;
+            box._stepsReady = false;
             setHTML(box, `<div role="alert"><p>${esc(t('common.load_error'))}: ${esc(e.message)}</p>
                 <button class="sm" onclick="scRetrySteps()">${esc(t('common.retry'))}</button></div>`);
         }
@@ -512,15 +678,19 @@ async function renderScenarioSteps(scenario) {
     if (S.scenario !== scenario.key) return;   // пока грузили, выбрали другой
     const steps = (recipe.steps || []).map(st => Object.assign({args: {}}, st));
     const depth = scStepDepths(steps);
+    box._stepsReady = true;
     box.hidden = false;
-    setHTML(box, `<div class="sc-steps-head"><h3>Шаги · ${steps.length}</h3></div>
+    const history=!scenario.recorded && typeof scHistoryOpen === 'function';
+    const showCount=history || scenario.steps == null || scenario.steps !== steps.length;
+    setHTML(box, `${showCount?`<div class="sc-steps-head"><h3>Шаги · ${steps.length}</h3>
+      ${history ? '<button class="sm ghost" onclick="scHistoryOpen()">Версии</button>' : ''}</div>`:''}
       <ol class="sc-steps">${steps.map((st, i) => {
           const head = !!BLOCK_KINDS[st.kind];
           const cls = (head ? `blk k-${st.kind}` : st.kind === 'sleep' ? 'wait' : '')
               + (depth[i] ? ' in' : '');
           return `<li class="${cls}" style="--d:${depth[i]}">
             <span class="sc-vis">${scStepVisual(st, recipe.assets || {})}</span>
-            <span class="sc-lbl">${esc(recLabel(st))}</span></li>`;
+            <span class="sc-lbl">${scStepText(st, steps[i-1], recipe.params)}</span></li>`;
       }).join('')}</ol>`);
 }
 

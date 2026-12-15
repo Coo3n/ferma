@@ -14,17 +14,9 @@ summary.btn.sm { padding: 4px 10px; gap: 6px; border-radius: var(--r1); font-siz
 summary.btn.sm .ic { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
 summary.btn.ghost { background: transparent; color: var(--text2); }
 summary.btn:hover, details[open] > summary.btn { background: var(--panel3); color: var(--text); }
-summary.btn:active { transform: scale(.97); filter: brightness(.92); }
 summary.btn .chev { transition: transform var(--fast) var(--ease); }
 details[open] > summary.btn .chev { transform: rotate(180deg); }
-summary.btn::before, a.btn::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    border-radius: inherit; opacity: 0;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 25%, transparent) 0%, transparent 65%);
-}
 a.btn { position: relative; overflow: hidden; }
-summary.btn.ripple::before, a.btn.ripple::before { animation: ripple 400ms var(--spring) forwards; }
-
 .runs-more-body {
     display: flex; flex-direction: column; align-items: stretch;
     gap: var(--s1); padding: var(--s2); max-width: min(340px, calc(100vw - 32px));
@@ -60,13 +52,7 @@ details[data-runs-menu] > .runs-more-body {
     z-index: 50;
 }
 
-/* Подложка наплывает, а не возникает: размытие и затемнение нарастают за
-   те же 200мс, что летит лист. Мгновенный blur по всему экрану читается
-   как подмена картинки, плавный — как «фон ушёл назад». */
-.modal.on {
-    display: flex;
-    animation: scrim-in var(--mid) var(--ease-out);
-}
+.modal.on { display:flex; }
 
 @keyframes scrim-in {
     from {
@@ -90,10 +76,7 @@ details[data-runs-menu] > .runs-more-body {
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 70px rgba(0, 0, 0, .6);
-    /* Не slide: тот уводил лист вбок на 18px, хотя модалка стоит по
-       центру и приходить сбоку ей неоткуда. Масштаб с лёгким перелётом —
-       честное «выросло из центра экрана». */
-    animation: sheet-in var(--mid) var(--spring);
+
 }
 
 @keyframes sheet-in {
@@ -232,11 +215,6 @@ body:has(#view-device.on .work.pult-on) #toast {
     padding: 10px 14px;
     border-radius: var(--r2);
     box-shadow: 0 10px 30px color-mix(in srgb, #000 55%, transparent);
-    /* Тост приходит снизу, из своего угла, а не сбоку: он там и живёт,
-       и направление движения должно совпадать с тем, откуда он взялся.
-       Перелёт — чтобы заметили: тост часто единственный ответ на
-       действие, и если он просто проявится, его пропустят. */
-    animation: toast-in var(--slow) var(--spring);
     font-size: var(--fs-2);
     line-height: var(--lh);
     /* Уход короче прихода и вниз, туда же, откуда пришёл. */
@@ -318,4 +296,28 @@ button.secondary { border-color: var(--line-hover); background: var(--panel2); }
     /* A 120px label leaves too little room for an editable value. */
     .mbody .row:has(> label:not(.kb)) { flex-wrap: wrap; }
     .mbody .row > label:not(.kb) { flex-basis: 100%; }
+}
+
+/* Keep chrome fixed while the body scrolls. Leave room for keyboard focus. */
+.sheet { background:var(--panel); border-color:var(--line-hover); }
+.sheet > .mhead { padding:var(--s3) var(--s4); border-color:var(--line); }
+.sheet > .mhead h2 { line-height:1.35; letter-spacing:-.01em; }
+.sheet > .mhead > button[onclick="closeModal()"] {
+    flex:none; width:34px; min-height:34px; padding:0; justify-content:center;
+    border-radius:var(--r2); color:var(--text2); background:var(--panel2);
+}
+.sheet > .mhead > button[onclick="closeModal()"]:hover { background:var(--panel3); color:var(--text); }
+.sheet > .mhead > button .ic { width:var(--icon-lg); height:var(--icon-lg); }
+.sheet > .mbody { overscroll-behavior:contain; scroll-padding-block:var(--s4); }
+.sheet > .mbody > :is(p,h3):first-child { margin-top:0; }
+.sheet > .mbody > :is(p,h3):last-child { margin-bottom:0; }
+.sheet > .macts { gap:var(--s2); padding:var(--s3) var(--s4); border-top-color:var(--line); }
+.sheet > .macts > button { justify-content:center; min-height:36px; }
+@media(max-width:540px), (max-height:570px) {
+    #modal .sheet { max-height:calc(100dvh - 24px); }
+    .sheet > .mhead, .sheet > .macts { padding:var(--s2) var(--s3); }
+    .sheet > .macts { max-height:33dvh; overflow-y:auto; }
+    .sheet > .macts > button { min-height:40px; }
+    .sheet > .macts > button.primary:only-child { flex:1; }
+    .sheet > .mhead > button[onclick="closeModal()"] { width:40px; min-height:40px; }
 }

@@ -49,6 +49,21 @@ function esc(value) {
    opacity для второго плана. Одна рука — значит заглушки разных разделов
    выглядят роднёй, а не набором случайных иллюстраций. */
 const EMPTY_ART = {
+    package: `<g stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2">
+        <path d="M75 10 119 33 75 55 31 33Z" fill="currentColor" fill-opacity=".18"/>
+        <path d="M31 33v49l44 24V55Z" fill="currentColor" fill-opacity=".09"/>
+        <path d="M119 33v49l-44 24" opacity=".8"/>
+        <path d="m52 22 44 22v18l8-5V40L60 18" fill="currentColor" fill-opacity=".5"/>
+        <path d="m42 71 20 11m-20-4 12 7" opacity=".7"/>
+        <path d="M18 45h-8m12-11-6-5m114 32h10m-5-5v10" opacity=".55"/>
+    </g>`,
+    waiting: `<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="41" y="12" width="56" height="96" rx="10" fill="currentColor" fill-opacity=".08"/>
+        <path d="M61 20h15M64 100h10M52 39h33M52 50h20M52 61h27" opacity=".6"/>
+        <circle cx="101" cy="76" r="24" fill="var(--panel)"/>
+        <path d="M95 68v16m12-16v16" stroke-width="5"/>
+        <path d="M20 53h10M25 48v10m86-26h14m-7-7v14" opacity=".55"/>
+    </g>`,
     /* Лист сценария со стрелкой ветвления: сюжет, которого ещё нет. */
     scenario: `<path d="M44 16h44l18 18v70a6 6 0 0 1-6 6H44a6 6 0 0 1-6-6V22a6 6 0 0 1 6-6z"
         stroke="currentColor" stroke-width="2" opacity=".9"/>
@@ -129,7 +144,10 @@ function emptyArtSvg(name) {
 
    Внешний .emptywrap центрирует блок и служит контейнером для @container
    в base.css — узкая колонка ужимает заглушку сама, без флага в вызове. */
-function emptyBig({art, image, title, text, steps, action}) {
+function emptyBig({art, image, title, text, steps, action, intro = false}) {
+    // Full sections share the same first-use layout as the phone list.
+    // Inline errors and filter results stay compact in their own column.
+    if (intro) return startPanel({image, title, text, actions: action ? [action] : []});
     const шаги = (steps || []).length
         ? `<ol>${steps.map((s, i) => `<li><b>${i + 1}</b>${s}</li>`).join('')}</ol>`
         : '';
@@ -138,8 +156,10 @@ function emptyBig({art, image, title, text, steps, action}) {
         ${action.icon ? `<svg class="ic"><use href="#i-${action.icon}"/></svg>` : ''}
         ${action.label}</button>`
         : '';
-    return `<div class="emptywrap"><div class="emptybig">
-    ${image ? `<img class="empty-image" src="${esc(image)}" alt="" width="240" height="240" loading="lazy" decoding="async">` : art ? emptyArtSvg(art) : ''}
+    const retry = !image && action?.icon === 'refresh';
+    return `<div class="emptywrap"><div class="emptybig"${retry ? ' role="alert"' : ''}>
+    ${retry ? '<span class="empty-warning"><svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg></span>'
+        : image ? `<img class="empty-image" src="${esc(image)}" alt="" width="240" height="240" loading="lazy" decoding="async">` : art ? emptyArtSvg(art) : ''}
     <h3>${title}</h3>
     ${text ? `<p>${text}</p>` : ''}
     ${шаги}
@@ -148,16 +168,28 @@ function emptyBig({art, image, title, text, steps, action}) {
 }
 
 /* First-use panels share one visual hierarchy; actions lead to existing flows. */
-function startPanel({image, title, text, eyebrow, steps = [], actions = [], options = []}) {
-    const button = (a, i) => `<button class="${i === 0 ? 'primary' : ''}" onclick="${esc(a.onClick)}">${esc(a.label)}</button>`;
-    return `<div class="start-wrap"><section class="start-panel">
-      <div class="start-hero"><div class="start-copy">
-        ${eyebrow ? `<span class="start-eyebrow">${esc(eyebrow)}</span>` : ''}<h3>${esc(title)}</h3>
-        ${text ? `<p>${esc(text)}</p>` : ''}
-        ${steps.length ? `<ol>${steps.map((x, i) => `<li><span>${i + 1}</span>${esc(x)}</li>`).join('')}</ol>` : ''}
+function startPanel({image, title, text, eyebrow, actions = [], options = [], field = '', below = '', role = '', titleId = ''}) {
+    const button = (a, i) => `<button type="button" class="${i === 0 ? 'primary' : 'secondary'}" onclick="${esc(a.onClick)}">${a.icon
+        ? `<svg class="ic" aria-hidden="true"><use href="#i-${esc(a.icon)}"/></svg>` : ''}${esc(a.label)}</button>`;
+    const symbols = {
+        'farm-ready.png': ['play','list-checks'], 'farm-connect.png': ['wifi','usb'],
+        'schedule-clock.png': ['history','timer'], 'farm-accounts.png': ['tag','layers'],
+        'farm-shield.svg': ['bell','check'], 'farm-package.svg': ['upload','app'],
+        'popup-guide.png': ['pause','alert-circle'],
+    }[(image || '').split('/').pop()];
+    const mark = index => symbols ? `<span><svg class="ic"><use href="#i-${symbols[index]}"/></svg></span>` : '';
+    return `<div class="welcome start-wrap"><section class="start-panel"${titleId ? ` aria-labelledby="${esc(titleId)}"` : ''}>
+      <div class="welcome-connect"><div class="welcome-copy">
+        ${eyebrow ? `<span class="start-eyebrow">${esc(eyebrow)}</span>` : ''}
+        <h2${titleId ? ` id="${esc(titleId)}"` : ''}>${esc(title)}</h2>
+        ${text ? `<p${role ? ` role="${esc(role)}"` : ''}>${esc(text)}</p>` : ''}
+        ${field}
         ${actions.length ? `<div class="start-actions">${actions.map(button).join('')}</div>` : ''}
-      </div><img src="${esc(image)}" alt="" width="280" height="280" decoding="async"></div>
+      </div><div class="welcome-signal" aria-hidden="true">
+        ${mark(0)}<img src="${esc(image)}" alt="" width="280" height="280" decoding="async">${mark(1)}
+      </div></div>
       ${options.length ? `<div class="start-options">${options.map(o => `<button onclick="${esc(o.onClick)}"><span class="start-option-title">${esc(o.title)}<span aria-hidden="true">→</span></span><span>${esc(o.text)}</span></button>`).join('')}</div>` : ''}
+      ${below}
     </section></div>`;
 }
 
@@ -404,7 +436,7 @@ function modalDismissDuplicates() {
     $('mActs')?.querySelectorAll('button').forEach(button => {
         const dismiss = /^closeModal\(\);?$/.test((button.getAttribute('onclick') || '').trim())
             || (typeof closeModal === 'function' && button.onclick === closeModal);
-        if (/^(Закрыть|Отмена|Close|Cancel)$/.test(button.textContent.trim()) && dismiss) button.hidden = true;
+        if (/^(Закрыть|Close)$/.test(button.textContent.trim()) && dismiss) button.hidden = true;
     });
 }
 let modalActionsObserver;
@@ -422,6 +454,7 @@ function openModal() {
         const closedMenu = opener?.closest('details:not([open])');
         modalReturn = closedMenu?.querySelector('summary') || opener;
     }
+    if (typeof paintDialogMark === 'function') paintDialogMark(modal);
     modal.classList.add('on');
     const actions = $('mActs');
     modalDismissDuplicates();
@@ -433,7 +466,9 @@ function openModal() {
        фокус-рамка на нём при открытии выглядит как выделенная кнопка. */
     const items = modalFocusables();
     const first = items.find(el => $('mBody').contains(el)) || items[0];
-    if (first) first.focus();
+    // Replacing a long sheet must not inherit the previous tool's scroll offset.
+    $('mBody').scrollTop = 0;
+    if (first) first.focus({preventScroll:true});
 }
 
 window.$ = $;
@@ -459,30 +494,4 @@ function disableWithReason(button, disabled, reason) {
     }
 }
 
-/* Material Design риплы на все кнопки. Срабатывает при клике, быстро
-   расширяется с fade-out. Реализована через ::before и класс ripple,
-   чтобы не было дополнительных DOM-узлов. */
-function initRipples() {
-    document.addEventListener('click', (e) => {
-        const btn = e.target.closest('button, summary.btn, a.btn');
-        if (!btn || btn.disabled) return;
-
-        // Убрать класс если был на предыдущем клике
-        btn.classList.remove('ripple');
-        // Trigger reflow для перезапуска анимации
-        void btn.offsetWidth;
-        // Добавить класс для запуска анимации
-        btn.classList.add('ripple');
-        // Убрать класс когда анимация закончится
-        setTimeout(() => btn.classList.remove('ripple'), 400);
-    }, true);
-}
-
 window.disableWithReason = disableWithReason;
-
-// Инициализировать риплы когда DOM готов
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initRipples);
-} else {
-    initRipples();
-}

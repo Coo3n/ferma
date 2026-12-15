@@ -23,12 +23,23 @@
 #view-jobs .queue-phone-estimate .ic { width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px; }
 #view-jobs .queue-run-evidence { list-style: none; margin: var(--s2) 0 0; padding: 0; }
 #view-jobs .queue-run-evidence > li + li { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); }
-#view-jobs .queue-run-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s1) var(--s2); }
-#view-jobs .queue-run-heading > span { min-width: 0; }
+#view-jobs .queue-run-heading {
+    display:flex; align-items:center; gap:var(--s2); width:100%; min-height:var(--ctl);
+    padding:var(--s1) var(--s2); border-radius:var(--r1); cursor:pointer; list-style:none;
+}
+#view-jobs .queue-run-heading::-webkit-details-marker { display:none; }
+#view-jobs .queue-run-heading > span { min-width:0; flex:1; color:var(--text); font-size:var(--fs-2); }
+#view-jobs .queue-run-heading > small { max-width:42%; }
+#view-jobs .queue-run-heading .queue-disclosure-chevron { flex:none; }
+#view-jobs .queue-run-evidence details[open] .queue-disclosure-chevron { transform:rotate(90deg); }
+@media(hover:hover) {
+    #view-jobs .queue-run-heading:hover { background:var(--panel3); }
+}
 #view-jobs .queue-run-evidence small { display: block; color: var(--text2); line-height: 1.5; }
 #view-jobs .queue-run-evidence details { color: var(--text2); font-size: var(--fs-1); margin-top: var(--s1); }
-#view-jobs .queue-run-evidence summary { width: fit-content; cursor: pointer; }
-#view-jobs .queue-run-evidence details[open] small { padding: var(--s1) 0; }
+#view-jobs .queue-run-evidence { margin-inline:calc(-1 * var(--s2)); }
+#view-jobs .queue-run-evidence details > small { padding:var(--s1) var(--s2); font-size:inherit; }
+#view-jobs #queueForecastRefresh[aria-disabled=true] { cursor:progress; }
 #view-jobs ul.queue-forecast-note { max-width: 72ch; color: var(--text2); font-size: var(--fs-1); padding: var(--s2) 0 var(--s2) var(--s4); }
 #view-jobs :is(.queue-free, .queue-forecast-method) { margin-top: var(--s2); border-top: 1px solid var(--line); }
 #view-jobs :is(.queue-free, .queue-forecast-method) > summary { padding: var(--s2) 0; cursor: pointer; color: var(--text2); }
@@ -45,4 +56,32 @@
     #view-jobs .queue-forecast-tools { align-items: flex-start; flex-wrap: wrap; }
     #view-jobs #jobFilters .queue-forecast { margin-left: 0; }
     #jobFilters .queue-forecast-content { left: 0; right: auto; }
+}
+
+#jobFilters .queue-forecast[data-state="error"] .queue-forecast-content { width: min(390px, calc(100vw - 32px)); }
+#view-jobs .queue-forecast[data-state="error"] .queue-forecast-tools { padding: 0 var(--s3) var(--s3); }
+#view-jobs .queue-forecast[data-state="error"] #queueForecastStatus { color: var(--warn); }
+#view-jobs .queue-forecast[data-state="error"] #queueForecastBody { display: none; }
+
+#view-jobs :is(.queue-free, .queue-forecast-method) > summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl); list-style: none; font-size: var(--fs-2); }
+#view-jobs :is(.queue-free, .queue-forecast-method) > summary::-webkit-details-marker { display: none; }
+#view-jobs .queue-free > summary > .ic:first-child { color: var(--ok); }
+#view-jobs .queue-free > summary > strong { color: var(--text); font-variant-numeric: tabular-nums; }
+#view-jobs .queue-disclosure-chevron { margin-left: auto; color: var(--dim); }
+#view-jobs summary:has(.queue-disclosure-chevron)::after { display:none; }
+#view-jobs :is(.queue-free, .queue-forecast-method)[open] > summary .queue-disclosure-chevron { transform: rotate(90deg); }
+#view-jobs .queue-free-phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s1) var(--s3); padding: 0 0 var(--s2); }
+#view-jobs .queue-free-phones > li { padding: var(--s2); background: transparent; color: var(--text2); font-size: var(--fs-2); }
+#view-jobs .queue-free-phones .ic { flex: none; color: var(--dim); }
+#view-jobs .queue-forecast-method .queue-forecast-note { margin: 0; padding-top: 0; }
+
+/* Anchor the mobile overlay to the full toolbar, not to the summary button. */
+@media(max-width:760px) {
+    #view-jobs #jobFilters .queue-forecast { position:static; margin-left:auto; }
+    #view-jobs #jobFilters #queueForecast .queue-forecast-content {
+        left:var(--s3); right:var(--s3); top:calc(100% - var(--s1)); width:auto;
+        display:flex; flex-direction:column;
+        max-height:clamp(128px,calc(100dvh - 380px),52dvh); overscroll-behavior:contain;
+    }
+    #jobFilters #queueForecastBody { max-height:none; min-height:0; }
 }

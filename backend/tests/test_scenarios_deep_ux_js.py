@@ -173,7 +173,8 @@ def test_task_subnav_keeps_primary_routes_and_marks_current_section():
     runtime = r"""
 const vm=require('vm'),assert=require('assert'),fs=require('fs');
 const active=new Map(), links=['scen','gallery','schedule'].map(section=>({dataset:{section},
-  setAttribute:(key,value)=>active.set(section,value),removeAttribute:key=>active.delete(section)}));
+  setAttribute:(key,value)=>{if(key==='aria-current') active.set(section,value);else if(key==='href')assert.equal(value,'#'+section)},
+  removeAttribute:key=>{if(key==='aria-current')active.delete(section)}}));
 const nav={dataset:{area:'start'},classList:{toggle(){}},hidden:false};
 const make=()=>({classList:{add(){},toggle(){}},prepend(){}});
 const ctx={location:{hash:'#scen'},document:{

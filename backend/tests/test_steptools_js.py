@@ -29,12 +29,19 @@ const ctx = {esc, S: {view: 'device'}, REC, document: doc, window: {}, console,
     recSubmit: async () => {}, recModeOff: () => {}, recTeachSubmit: async () => {}};
 ctx.window = ctx;
 vm.createContext(ctx);
+const recorder = fs.readFileSync(process.argv[3], 'utf8');
+for (const name of ['recStepUid','recCanDelete']) {
+    const start = recorder.indexOf('function ' + name + '(');
+    vm.runInContext(recorder.slice(start,recorder.indexOf('\n}',start)+2),ctx);
+}
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8')
     + ';this.h={stLcs,stDiffSteps,stGestureSvg,stHist,stHistNote,stHistReset,recUndo,recRedo,'
     + 'recDup,recSelToggle,recSelOptional,recSelPause,recSelDelete,recSelBar,recBadges,'
     + 'recFlexEditor,recSetFail,jobStepsHtml,jobProgressHtml,stSig}', ctx);
 const h = ctx.h;
+assert.equal(ctx.jobLabelWords('Нажать «Фото 1» — «Фото 1»'), 'Нажать «Фото 1»');
+assert.equal(ctx.jobLabelWords('Нажать «Фото 1» — «Утро»'), 'Нажать «Фото 1» — «Утро»');
 const J = x => JSON.parse(JSON.stringify(x));
 const step = (id, kind, args = {}, extra = {}) => ({id, kind, args, param: null, note: '', ...extra});
 
@@ -91,10 +98,13 @@ assert.deepStrictEqual(J(REC.steps.map(s => !!s.optional)), [true, false, true],
 h.recSelOptional();
 assert.deepStrictEqual(J(REC.steps.map(s => !!s.optional)), [false, false, false], 'второй вызов снимает');
 els.selPause = {value: '2'};
+REC.steps[0].stage = {id:'photos',title:'Карусель'};
 REC.sel = new Set([1]);
 h.recSelPause();
 assert.deepStrictEqual(J(REC.steps.map(s => s.kind)), ['key', 'sleep', 'sleep', 'tap']);
 assert.strictEqual(REC.steps[1].args.seconds, 2);
+assert.deepStrictEqual(J(REC.steps[1].stage),J(REC.steps[0].stage),'pause must not split a named stage');
+assert.notStrictEqual(REC.steps[1].stage,REC.steps[0].stage);
 REC.sel = new Set([1, 2]); h.recSelDelete();
 assert.deepStrictEqual(J(REC.steps.map(s => s.kind)), ['sleep', 'tap']);
 assert.strictEqual(h.recSelBar(), '');
@@ -131,7 +141,7 @@ console.log('ok');
 
 def test_steptools_helpers():
     node = require_node()
-    result = subprocess.run([node, "-e", SCRIPT, str(ROOT / "steptools.js"), str(ROOT / "stepfail.js")],
+    result = subprocess.run([node, "-e", SCRIPT, str(ROOT / "steptools.js"), str(ROOT / "stepfail.js"), str(ROOT / "recorder.js")],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout.strip() == "ok"

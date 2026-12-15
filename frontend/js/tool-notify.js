@@ -22,7 +22,7 @@ let notifWatchBlocked = false;
 
 async function notifOpen() {
     notifWatchBlocked = true;
-    $('mTitle').textContent = 'Уведомления';
+    $('mTitle').textContent = 'Уведомления телефона';
     $('mBody').innerHTML = `<p class="tool-note" role="status">${esc(t('agent.zagruzka'))}</p>`;
     $('mActs').innerHTML = `${toolsBackButton()}<span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
     modalSheet('wide');
@@ -52,25 +52,31 @@ async function notifOpen() {
     const extras = [...selected].filter(pkg => !apps.some(a => a.package === pkg));
     notifWatchBlocked = false;
     $('mBody').innerHTML = `
-      <p class="tool-note">Видны только уведомления в шторке; сообщения внутри приложений недоступны.
-        Проверьте на одном телефоне: формат уведомлений зависит от версии Android.</p>
+      <div class="phone-notices">
+      ${serials.length ? `<p class="tool-note">Видны только сообщения из шторки Android.</p>`
+        : `<div class="health-empty"><img class="dialog-art" src="assets/illustrations/farm-phone-search-empty.png" alt="" width="120" height="120">
+          <b>${esc(t('health.empty'))}</b>
+          <p>Подключите телефон для проверки уведомлений.</p>
+          <button class="primary" onclick="closeModal();showView('fleet')">${esc(t('health.to_fleet'))}</button></div>
+          <details><summary>Приложения для проверки</summary>`}
+      ${apps.length ? `
       <fieldset id="notifApps"><legend>${esc(t('notify.choose_apps'))}</legend>
-        ${apps.map(a => `<label style="display:block" title="${esc(a.package)}"><input type="checkbox" value="${esc(a.package)}" data-label="${esc(a.label)}" ${selected.has(a.package) ? 'checked' : ''}> ${esc(a.label)}</label>`).join('')
-            || `<p class="tool-note">${esc(appsError || t('notify.no_apps'))}</p>`}
-      </fieldset>
+        <div class="notif-app-list">${apps.map(a => `<label style="display:block" title="${esc(a.package)}"><input type="checkbox" value="${esc(a.package)}" data-label="${esc(a.label)}" ${selected.has(a.package) ? 'checked' : ''}> ${esc(a.label)}</label>`).join('')}</div>
+      </fieldset>` : serials.length ? `<p class="tool-note">${esc(appsError || t('notify.no_apps'))}</p>` : ''}
       <p class="tool-note">${esc(t('notify.all_if_empty'))}</p>
-      <details${extras.length || appsError ? ' open' : ''}><summary>${esc(t('notify.manual_packages'))}</summary>
+      <details${!serials.length || extras.length || appsError ? ' open' : ''}><summary>${esc(t('notify.manual_packages'))}</summary>
         <label>${esc(t('notify.package_lines'))}<textarea id="notifPkgs" rows="3"
           placeholder="com.whatsapp">${esc(extras.join('\n'))}</textarea></label></details>
       <div class="bp-row">
-        <label><input type="checkbox" id="notifText"> показать текст (коды и банки скрываются)</label>
-        <button id="notifScanBtn" class="sm primary" onclick="notifScan()">Проверить</button></div>
-      <div id="notifOut"></div>`;
+        <label${serials.length ? '' : ' hidden'}><input type="checkbox" id="notifText"> Показать текст без кодов и банковских данных</label>
+        <button id="notifScanBtn" class="sm primary" onclick="notifScan(${!serials.length})">${serials.length ? 'Сохранить и проверить' : 'Сохранить выбор'}</button></div>
+      <div id="notifOut" role="status"></div>
+      ${serials.length ? '' : '</details>'}</div>`;
     modalSheet('wide');
     openModal();
 }
 
-async function notifScan() {
+async function notifScan(saveOnly = false) {
     const btn = $('notifScanBtn');
     if (!btn || btn.disabled || notifWatchBlocked) return;
     const choices = [...document.querySelectorAll('#notifApps input:checked')];
@@ -80,12 +86,16 @@ async function notifScan() {
     const out = $('notifOut');
     const ownsDialog = () => $('notifOut') === out && $('modal').classList.contains('on');
     btn.disabled = true;
-    out.textContent = 'Проверяю телефоны…';
+    out.textContent = saveOnly ? 'Сохраняю…' : 'Проверяю телефоны…';
     try {
         const saved = await api('/api/notifications/watch', {
             method: 'PUT', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({packages: pkgs})});
         if (!ownsDialog()) return;
+        if (saveOnly) {
+            out.textContent = 'Выбор сохранён.';
+            return;
+        }
         const res = await api(`/api/notifications?packages=${encodeURIComponent(saved.packages.join(','))}&text=${withText ? 1 : 0}`);
         if (!ownsDialog()) return;
         const results = Object.values(res);
@@ -114,5 +124,5 @@ async function notifScan() {
     }
 }
 
-toolsRegister({id: 'notify', icon: 'info', title: 'Уведомления',
-               sub: 'где пришло сообщение или код', open: notifOpen});
+toolsRegister({id: 'notify', icon: 'info', title: 'Уведомления телефона',
+               sub: 'Сообщения из шторки', open: notifOpen});

@@ -264,10 +264,10 @@ function agentIcon(name) {
     return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 }
 
-async function agentOpen() {
+async function agentOpen({fromTools = false, setup = null} = {}) {
     const run = ++AGENT.run;
     AGENT.st = agentInit(false, store.get('farm.agent.limit', AGENT_DEFAULT_LIMIT));
-    AGENT.mode = 'live';
+    AGENT.mode = setup?.mode === 'draft' ? 'draft' : 'live';
     AGENT.plan = null;
     AGENT.planBusy = false;
     AGENT.saving = false;
@@ -287,17 +287,25 @@ async function agentOpen() {
     } catch (e) {
         if (!ownsDialog()) return;
         $('mBody').innerHTML = emptyBig({art: 'calm', title: esc(t('agent.ne_zagruzilos')), text: esc(e.message),
-            action: {label: esc(t('agent.povtorit')), onClick: 'agentOpen()'}});
+            action: {label: esc(t('agent.povtorit')), icon:'refresh', onClick: 'agentOpen()'}});
         return;
     }
     if (!ownsDialog()) return;
     AGENT.vlm = vlm;
-    if (!(vlm.enabled && vlm.configured)) {
-        $('mBody').innerHTML = emptyBig({art: 'calm', title: esc(t('agent.vykl_title')), text: esc(t('agent.vykl_text')),
-            action: {label: esc(t('agent.otkryt_nastroyki')), onClick: 'vlmOpen()'}});
+    if (!(vlm.enabled && (vlm.configured ?? !!vlm.url))) {
+        if (fromTools) return aiSettings(() => agentOpen());
+        $('mBody').innerHTML = emptyBig({image:'assets/illustrations/popup-guide.png', title: esc(t('agent.vykl_title')), text: esc(t('agent.vykl_text')),
+            action: {label: esc(t('agent.otkryt_nastroyki')), onClick: 'aiSettings(() => agentOpen())'}});
         return;
     }
-    agentBuild();
+    agentBuild(setup);
+}
+
+function agentSettings() {
+    if (!agentAlive() || AGENT.st.phase !== 'idle' || AGENT.plan || AGENT.planBusy || AGENT.saving) return;
+    const setup = {mode: AGENT.mode, serial: $('agPhone').value, task: $('agTask').value};
+    AGENT.run++;
+    return aiSettings(() => agentOpen({setup}));
 }
 
 function agentActs() {
@@ -305,11 +313,12 @@ function agentActs() {
         <span class="sp"></span><button id="agClose" onclick="closeModal()">${esc(t('tools.zakryt'))}</button>`;
 }
 
-function agentBuild() {
+function agentBuild(setup = null) {
     const phones = agentPhones();
     const saved = store.get('farm.agent.serial', '');
-    const pick = [saved, S.active].find(s => s && phones.some(d => d.serial === s)) || (phones[0] || {}).serial || '';
-    const task = store.get('farm.agent.task', '');
+    const pick = [setup?.serial, saved, S.active].find(s => s && phones.some(d => d.serial === s))
+        || phones.find(d => !d.busy_job)?.serial || phones[0]?.serial || '';
+    const task = setup?.task ?? store.get('farm.agent.task', '');
     const lim = AGENT.st.limit;
     $('mBody').innerHTML = `
       <div class="ag" id="agRoot" data-phase="idle">
@@ -335,11 +344,11 @@ function agentBuild() {
               <button class="primary ag-start" id="agPlanSave" onclick="agentPlanSave()" hidden>${agentIcon('save')}Сохранить черновик</button>
             </div>
           </div>
-          <div class="ag-chips" id="agChips">${agentExamples().map(text =>
-            `<button type="button" class="sm ag-chip" onclick="agentChip(this)">${esc(text)}</button>`).join('')}</div>
           <div class="ag-sub">
+            <button type="button" class="sm ghost" id="agSettings" onclick="agentSettings()">${agentIcon('sliders')}Настройки ИИ</button>
             <small>${esc(t('agent.privatnost'))}</small>
           </div>
+          <div class="ag-chips" id="agChips"></div>
         </section>
         <section class="ag-summary" id="agSummary" hidden>
           <span class="ag-sum-phone">${agentIcon('phone')}<b id="agSumPhone"></b></span>
@@ -741,12 +750,18 @@ function agentPaint(prev) {
     $('agModeDraft').checked = draft;
     $('agModeLive').disabled = $('agModeDraft').disabled = !idle || busy;
     setText($('agModeHint'), draft
-        ? 'Составит шаги по текущему экрану. Нажатий на телефоне не будет.'
+        ? 'План по экрану без нажатий.'
         : s.auto ? `Выполнит шаги без подтверждения, не больше ${s.limit}.`
-        : 'Предложит по одному действию и дождётся вашего подтверждения.');
+        : 'Подтверждайте каждый шаг.');
     $('agPhone').disabled = busy || !agentPhones().length;
     $('agTask').disabled = busy;
+    if ($('agSettings')) $('agSettings').hidden = !idle || busy || !!AGENT.plan;
     $('agChips').hidden = !idle || busy || !!AGENT.plan || !!$('agTask').value.trim();
+    if (!$('agChips').hidden) {
+        const examples = agentExamples();
+        setHTML($('agChips'), (draft ? examples.slice(2) : examples.slice(0, 2)).map(text =>
+            `<button type="button" class="sm ag-chip" onclick="agentChip(this)">${esc(text)}</button>`).join(''));
+    }
     $('agStart').hidden = draft;
     $('agStart').disabled = busy;
     $('agPlanBtn').hidden = !draft || planReady;
@@ -772,8 +787,8 @@ function agentPaint(prev) {
     const html = idle ? '' : agentTimelineHtml(s);
     setHTML(tl, html);
     const empty = idle && (!draft || !AGENT.plan && !AGENT.planBusy);
-    setHTML($('agPlanOut'), empty ? emptyBig({art: 'steps', title: esc(t('agent.pusto')),
-        text: draft ? 'Опишите задачу — агент составит черновик шагов по экрану телефона.' : esc(t('agent.pusto_d'))})
+    setHTML($('agPlanOut'), empty ? emptyBig({image: 'assets/illustrations/farm-ready.png', title: esc(t('agent.pusto')),
+        text: draft ? 'Составьте план и проверьте его перед запуском.' : esc(t('agent.pusto_d'))})
         : (idle && draft ? agentPlanHtml() : ''));
     const box = $('agScroll');
     if (!prev || prev.history.length !== s.history.length || prev.phase !== s.phase) {
@@ -907,4 +922,4 @@ async function agentSaveRecipe(recipe) {
 }
 
 toolsRegister({id: 'agent', icon: 'target', title: t('agent.zagolovok'),
-               sub: t('agent.tile_sub'), open: agentOpen});
+               sub: t('agent.tile_sub'), open: () => agentOpen({fromTools:true})});

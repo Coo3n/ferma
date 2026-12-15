@@ -10,7 +10,7 @@ def test_failed_result_recovery_and_terminal_report():
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
 const nodes={};
 const ctx={document:{},S:{job:'aaaaaa',deviations:[{id:'dev-a',job_id:'aaaaaa',kind:'fail',shot:'99_failure.jpg',step_index:1}]},
- $:id=>nodes[id]??={innerHTML:'',style:{}},t:k=>k,esc:v=>String(v??'').replace(/</g,'&lt;'),
+ $:id=>nodes[id]??={innerHTML:'',style:{}},t:(k,p)=>k==='jobs.replay_step'?`Шаг ${p.n}: ${p.label}`:k,esc:v=>String(v??'').replace(/</g,'&lt;'),
  setHTML:(n,h)=>n.innerHTML=h,setText:(n,h)=>n.textContent=h,
  deviationRepairButton:()=>'<button class="sm accent" onclick="repair()">Repair</button>'};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
@@ -41,10 +41,11 @@ for(const kind of ['operation_uncertain','operation_unavailable']){
 }
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(!html.includes('<img'),'missing evidence must never create imagery');
-assert.equal(html.split('Кадр сбоя недоступен').length,2,'missing frame has one honest empty state');
+assert(!html.includes('job-failure-frame'),'missing frame does not create an empty panel');
+assert(html.includes('job-failure-card without-evidence'),'failure retains its actionable card');
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue',shot:'missing.jpg'}]});
 assert(!html.includes('src="/api/jobs/aaaaaa/artifacts/missing.jpg"'),'unlisted artifact must not create a broken image in the failure card');
-assert(html.includes('Кадр сбоя недоступен'));
+assert(!html.includes('job-failure-frame'),'unlisted artifact cannot create an empty frame');
 html=ctx.jobVisualStepsHtml({...job,artifacts:[],timeline:[{i:1,status:'failed',label:'Continue'}]});
 assert(html.includes('editScenario')&&!html.includes('repair()'),'no tree offers the existing editor path');
 assert(!html.includes('Снимок не сохранён'),'missing screens do not create repeated empty blocks');
@@ -91,7 +92,8 @@ ctx.jobStatusWord=s=>s;ctx.api=async()=>job;ctx.syncJobLive=()=>{};ctx.paintJobS
   assert(!nodes.jobArts.innerHTML.includes('/report.html'),'footer cannot duplicate report or its download');
   assert(!ctx.reportLinks({...job,status}).includes('download=1'),'one report entry point');
   assert.equal(nodes.jobRepair.innerHTML,'','old external recovery slot stays empty');
-  assert(nodes.jobSummary.innerHTML.includes('Результат не проверен'),'legacy green status cannot imply expected screen proof');
+  assert.equal(nodes.jobSummary.innerHTML.includes('jobs.proof_steps_only'),terminal,'only terminal runs explain missing proof');
+  assert(!nodes.jobSummary.innerHTML.includes('Ожидаемый текст найден'),'legacy status cannot imply screen proof');
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
 '''

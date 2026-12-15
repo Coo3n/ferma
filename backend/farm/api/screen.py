@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -372,7 +373,7 @@ def record_stop(serial: str):
         time.sleep(0.5)   # телефону нужно мгновение, чтобы дописать mp4
         device = registry.get(serial)
         RECORDINGS.mkdir(parents=True, exist_ok=True)
-        имя = f"{_safe(device.name if device else serial)}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+        имя = f"{_safe(device.name if device else serial)}_{time.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(6)}.mp4"
         adb.raw(["pull", RECORD_ON_PHONE, str(RECORDINGS / имя)], serial=serial, timeout=120)
         adb.shell(serial, f"rm -f {RECORD_ON_PHONE}", timeout=SHELL_TIMEOUT)
     except Exception as e:  # noqa: BLE001

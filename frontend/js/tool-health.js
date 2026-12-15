@@ -41,7 +41,9 @@ function healthOpen() {
         <tbody>${rows.map(r => `<tr><td><button class="sm" data-serial="${esc(r.serial)}" onclick="closeModal();openDevice(this.dataset.serial)">${esc(r.name)}</button>${r.bad.map(k => `<span class="health-warning">${esc(advice[k])}</span>`).join('')}</td>
           ${columns.map(([key, , suffix]) => cell(r, key, r[key], suffix)).join('')}</tr>`).join('')}</tbody>
       </table></div>`
-        : `<p class="tool-note">${t('health.empty')}</p>`;
+        : `<div class="health-empty"><img class="dialog-art" src="assets/illustrations/farm-connect.png" alt="" width="120" height="120">
+          <b>${esc(t('health.empty'))}</b><p>${esc(t('health.first_hint'))}</p>
+          <button class="primary" onclick="closeModal();showView('fleet')">${esc(t('health.to_fleet'))}</button></div>`;
     $('mActs').innerHTML = `${toolsBackButton()}<span class="sp"></span><button onclick="closeModal()">${t('health.close')}</button>`;
     modalSheet('wide');
     openModal();

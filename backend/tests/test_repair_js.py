@@ -561,3 +561,77 @@ def test_decide_без_цели_при_пустом_патче_и_text_толь�
             assert normalize_target(patch) == patch              # как на сервере
         # пустой патч на сервер как цель не уходит; вида {"text": []} не бывает
         assert patch != {"text": []}
+
+
+def test_episode_only_retry_skips_recipe_save_and_cannot_double_submit():
+    result = dom("""
+    const p = repairOpen({mode:'hold',jobId:'j1',heldAt:12.5,scenarioKey:'k',stepIndex:0,dumpUrl:'/dump'});
+    H.settle('api:' + RK, RECIPE()); H.settle('api:/dump', DUMP()); await p;
+    const before = RP.built;
+    repairSelect(0);
+    const pending = repairSubmit();
+    await repairSubmit();
+    H.http(DECIDE,200,{ok:true}); await pending;
+    console.log(JSON.stringify({before,calls:H.calls,closed:H.closes}));
+    """)
+    assert result['before'] is None
+    assert result['closed'] == 1
+    assert len(result['calls']) == 1
+    path, body = result['calls'][0]
+    assert path == '/api/jobs/j1/decide'
+    assert body['decision'] == 'retry' and body['held_at'] == 12.5
+    assert body['target']['sel'] == [{'text': 'Ок'}]
+
+
+def test_retry_for_expired_episode_does_not_report_success():
+    result = dom("""
+    const p = repairOpen({mode:'hold',jobId:'j1',heldAt:5,scenarioKey:'k',stepIndex:0,dumpUrl:'/dump'});
+    H.settle('api:' + RK, RECIPE()); H.settle('api:/dump', DUMP()); await p;
+    repairSelect(0);
+    const pending = repairSubmit();
+    H.http(DECIDE,409,{detail:'остановка уже завершена'}); await pending;
+    console.log(JSON.stringify([$('rpStatus').textContent,H.calls.length,H.toasts,RP.busy]));
+    """)
+    assert result == ['остановка уже завершена', 1, [], False]
+
+
+def test_repair_keeps_stage_retries_and_shared_crop_and_clears_an_invalid_pick():
+    result = dom("""
+    const r=RECIPE(),old=r.steps[0];
+    Object.assign(old,{stage:{id:'s',title:'Кадры'},retries:2,optional:true,crop:'a.png',uid:'same'});
+    r.assets={'a.png':'image'};r.steps.push({...old,uid:'next'});
+    await picked('fail',r);
+    const built=repairBuildStep(RP.built,old,'');
+    const next=repairApply(r,0,built,'');
+    repairPick(null,[.9,.9]);
+    console.log(JSON.stringify({next,canSave:!$('rpSave').disabled,selected:RP.built}));
+    """)
+    step = result['next']['steps'][0]
+    assert step['stage'] == {'id':'s','title':'Кадры'}
+    assert step['uid'] == 'same' and step['retries'] == 2 and step['optional']
+    assert result['next']['assets'] == {'a.png':'image'}
+    assert not result['canSave'] and result['selected'] is None
+
+
+def test_repair_persistent_change_is_an_explicit_choice():
+    result = dom("""
+    const p=repairOpen({mode:'hold',jobId:'j1',heldAt:5,scenarioKey:'k',stepIndex:0,dumpUrl:'/dump'});
+    H.settle('api:' + RK, RECIPE());H.settle('api:/dump', DUMP());await p;
+    repairSelect(0); $('rpPersist').onchange({target:{checked:true}});
+    const sending=repairSubmit();
+    H.settle('api:'+RK, RECIPE());await tick();await tick();
+    H.http(SAVE,200,{});await tick();H.http(DECIDE,200,{ok:true});await sending;
+    console.log(JSON.stringify(H.calls.map(([url])=>url)));
+    """)
+    assert result == ['/api/recorder/save','/api/jobs/j1/decide']
+
+
+def test_new_selection_does_not_inherit_the_previous_persistent_choice():
+    result = dom("""
+    const p=repairOpen({mode:'hold',jobId:'j1',heldAt:5,scenarioKey:'k',stepIndex:0,dumpUrl:'/dump'});
+    H.settle('api:' + RK, RECIPE()); H.settle('api:/dump', DUMP()); await p;
+    repairSelect(0); $('rpPersist').onchange({target:{checked:true}});
+    const was=RP.once; repairClear(); repairSelect(0);
+    console.log(JSON.stringify([was, RP.once, H.calls.length]));
+    """)
+    assert result == [False, True, 0]

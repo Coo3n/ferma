@@ -1,21 +1,28 @@
-/* Панель шагов конструктора.
-
-   Вид строк и блоков — прежний, плоский (recorder.css, steptools.css): тонкие
-   разделители, номер, мелкий значок, у блока цветная линия слева. Карточки с
-   заливкой, кружки у номеров и цветные плашки у значков пробовали и убрали:
-   на длинном сценарии они превращали список в «приборную панель» и спорили с
-   палитрой фермы (спокойное нормально, громкое — только исключения).
-
-   Здесь осталось только то, чего в прежнем виде не было: сворачивание блока и
-   счётчик шагов в нём. Оба тихие. */
-
-/* Значок раньше стоял в строке без обёртки — обёртка не должна менять вид. */
-.rs-chip { display: contents; }
-
-/* Вторая строка с деталями: на каждой строке шума больше, чем пользы
-   («по тексту», «по подписи» — это для того, кто строит, а не читает). */
-.rs-sub { display: none; }
-.rs-text { flex: 1; min-width: 0; }
+/* Значки категорий помогают отличить ожидание от действия даже в длинном списке. */
+.rs-chip {
+    display:inline-grid; place-items:center; flex:0 0 32px; height:32px;
+    background:var(--panel2); color:var(--text2); border-radius:var(--r2);
+}
+.rs-chip > .ic { width:18px; height:18px; color:inherit; }
+.rs-chip.rs-cat-act { background:var(--accent-dim); color:var(--accent); }
+.rs-chip.rs-cat-wait { background:var(--busy-dim); color:var(--busy); }
+.rs-chip.rs-cat-sys { background:var(--panel3); color:var(--text); }
+.rs-block .rs-chip { background:var(--blk-dim); color:var(--blk-c, var(--text)); }
+.rs-sub { display:none; }
+.rs.open .rs-sub { display:block; font-size:var(--fs-1); color:var(--text2); overflow-wrap:anywhere; }
+#recSteps button.rs-text {
+    flex:1; display:block; min-width:0; min-height:40px; padding:var(--s1) 0;
+    height:auto; border:0; color:var(--text); background:transparent;
+    text-align:left; font-weight:400; white-space:normal;
+}
+#recSteps .rs-text::before { content:none; }
+.rs-text > .rs-label { display:block; line-height:1.5; }
+#recSteps .rs-head { min-height:44px; gap:var(--s2); padding-right:84px; }
+#recSteps .rs-acts { gap:var(--s1); padding:0; }
+#recSteps .rs-acts button.sm { width:40px; min-height:40px; height:40px; }
+#recSteps .rs-acts button.sm > .ic { width:18px; height:18px; }
+#recSteps .rs-acts:has(.rs-menu) { z-index:31; }
+#recSteps .rs.open .rs-body:not(:empty) { padding-block:var(--s2) var(--s3); }
 
 /* Счётчик шагов в блоке — приглушённый текст, не плашка. */
 .rs-count {
@@ -27,10 +34,10 @@
 
 /* Свернуть блок: маленькая стрелка, видна всегда, но не кнопка-плашка. */
 .rs-fold {
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
-    min-height: 0;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
     padding: 0;
     display: grid;
     place-items: center;
@@ -41,13 +48,94 @@
     cursor: pointer;
 }
 .rs-fold::before { content: none; }
-.rs-fold:hover { background: var(--panel3); color: var(--text); }
+@media (hover:hover) { .rs-fold:hover { background:var(--hover-surface); color:var(--text); } }
 .rs-fold .ic { transition: transform var(--fast) var(--ease); }
 .rs-fold.closed .ic { transform: rotate(-90deg); }
 
 /* Свёрнутый блок: дети скрыты, данные на месте. */
 #recSteps .rs.rs-folded { display: none; }
 
+@container build (max-width: 420px) {
+    #recSteps .rs-head { gap: var(--s1); padding-right: 84px; }
+    #recSteps .rs-count { display: none; }
+}
+@media (pointer: coarse) {
+    #recSteps .rs-head { padding-right: 100px; min-height: 48px; }
+    #recSteps .rs-acts button.sm, #recSteps .rs-fold { min-width: 44px; min-height: 44px; height: 44px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .rs-fold .ic { transition: none; }
+}
+
+/* На узкой панели действия видны и без наведения мыши. */
+@container build (max-width:560px) {
+    #recSteps:not(.has-sel) .rs-acts { opacity:1; }
+    #recSteps .rs-head .rs-sel { opacity:1; }
+    #recSteps .rs-head .rs-grip { display:none; }
+    #recSteps .rs { padding-block:var(--s1); }
+    #recSteps .rs-n { flex-basis:20px; }
+    #recSteps .rs-chip { margin-inline-end:var(--s1); }
+    #recSteps .rs-text > .rs-label {
+        white-space:normal; overflow-wrap:anywhere; line-height:1.35;
+        display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+    }
+}
+@media (hover:none) {
+    #recSteps:not(.has-sel) .rs-acts, #recSteps .rs-head .rs-sel { opacity:1; }
+}
+@container build (max-width:380px) {
+    #recSteps .rs-chip { flex-basis:28px; height:28px; }
+    #recSteps .rs-head .rs-n { min-width:14px; flex-basis:16px; }
+}
+
+/* On a narrow list the step test is offered when the operator opens the step. */
+@container build (max-width:560px) {
+    #recSteps:not(.has-sel) .rs:not(.open) .rs-head { padding-right:48px; }
+    #recSteps .rs:not(.open) .rs-acts > button:first-child { display:none; }
+    #recSteps .rs-acts button.sm { width:44px; height:44px; }
+}
+#recSteps .rs-menu { max-width:calc(100cqw - 32px); overflow-y:auto; overscroll-behavior:contain; }
+#recSteps .rs-menu-i { min-height:40px; }
+
+/* Добавление шага. Рамка охватывает поле поиска с иконкой. */
+#modal .addpick-sheet .addpick-search:focus-within {
+    border-color:var(--accent);
+    box-shadow:0 0 0 1px var(--accent);
+}
+#modal .addpick-sheet #addSearch:focus-visible { outline:none; box-shadow:none; }
+#modal .addpick-sheet .addpick-search { gap:var(--s1); }
+#modal .addpick-sheet .addpick-card { align-items:center; }
+#modal .addpick-sheet .addpick-card:hover:not(:disabled) {
+    background:var(--hover-surface);
+    border-color:var(--hover-line);
+}
+#modal .addpick-sheet .addpick-grid { gap:var(--s2); }
+#modal .addpick-sheet .addpick-sub:first-of-type { border:0; padding-top:0; }
+#modal .addpick-sheet .addpick-nav { overflow-y:auto; }
+#modal .addpick-sheet .addpick-nav button { height:auto; padding-block:var(--s2); }
+#modal .addpick-sheet .addpick-categories > summary { min-height:40px; }
+#modal .addpick-sheet .addpick-g > h4 { display:none; }
+@media (min-width:901px) {
+    #modal .addpick-sheet :is(#addMain,#addFound) { height:min(330px,calc(90dvh - 160px)); }
+}
+@media (max-width:540px) {
+    #modal .addpick-sheet :is(#addMain,#addFound) { height:min(500px,calc(92dvh - 148px)); }
+}
+#modal .add-text-sheet #addTextValue { display:block; width:100%; min-width:0; resize:vertical; margin-top:var(--s2); line-height:1.55; }
+#modal .add-text-sheet #addTextHint { margin:var(--s2) 0 0; color:var(--text2); line-height:1.5; font-size:var(--fs-2); }
+#modal .add-text-sheet #mActs { justify-content:space-between; }
+@media (max-width:540px) {
+    #modal .addpick-sheet #addMain .addpick-card,
+    #modal .addpick-sheet #addFound .addpick-card {
+        padding:var(--s2);
+        gap:var(--s2);
+        min-height:56px;
+    }
+    #modal .addpick-sheet .addpick-grid { gap:var(--s1); }
+    #modal .addpick-sheet .addpick-tx > span { font-size:var(--fs-1); }
+    #modal .addpick-sheet #addSearch { padding-inline:var(--s1); }
+    #modal .addpick-sheet #addSearch::placeholder { font-size:var(--fs-2); }
+    #modal .addpick-sheet #addMain .addpick-pane { scrollbar-width:thin; }
+    #modal .add-text-sheet #mActs button { padding-inline:var(--s2); }
 }

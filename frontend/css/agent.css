@@ -152,16 +152,27 @@
     gap: var(--s2);
 }
 
-.ag-chip {
-    background: transparent;
+#agPlanOut:has(.emptywrap) { min-height:100%; display:grid; }
+#agPlanOut .emptywrap { padding:var(--s2); }
+#agPlanOut .emptybig { gap:var(--s2); }
+#modal #agPlanOut .empty-image { width:clamp(72px,12dvh,126px); }
+
+.ag-chips .ag-chip {
+    background: var(--panel2);
+    border: 1px solid var(--line);
     color: var(--text2);
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-width: 0;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 1.4;
 }
 
 .ag-chip:hover:not(:disabled) {
-    background: var(--panel2);
+    background: var(--accent-dim);
+    border-color: var(--accent-line);
     color: var(--text);
 }
 

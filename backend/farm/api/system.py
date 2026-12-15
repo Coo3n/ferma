@@ -45,6 +45,7 @@ def status():
     timezone = f"{local.tzname()} · UTC{offset[:3]}:{offset[3:]}"
     devices = registry.all()
     targets = net.all()
+    counts, episodes = runner.status_snapshot()
     return {
         "adb": registry.adb_version,
         "adb_path": adb.ADB,
@@ -52,7 +53,8 @@ def status():
         "devices_online": sum(1 for d in devices if d.online),
         "network_total": len(targets),
         "network_online": sum(1 for t in targets if t.state == "connected"),
-        "jobs": runner.stats(),
+        "jobs": counts,
+        "held_episodes": episodes,
         # Непрочитанные отклонения от сценариев едут вместе с остальным
         # состоянием: значок в навигации не стоит отдельного опроса каждые
         # три секунды.

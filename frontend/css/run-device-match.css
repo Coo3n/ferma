@@ -1,5 +1,8 @@
 /* An optional mode within the recipient chooser, not another launch panel. */
-.rd-match { width: 100%; min-width: 0; border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+.rd-match { width:100%; min-width:0; }
+.rd-match-conditions label { align-content:end; }
+.rd-match-controls > button { min-height:40px; }
+.rd-match-conditions > label input, .rd-match-controls input { min-height:40px; }
 .rd-match > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-2); }
 .rd-match p { margin: var(--s2) 0; color: var(--text2); font-size: var(--fs-2); line-height: var(--lh); overflow-wrap: anywhere; }
 .rd-match-controls { display: flex; align-items: flex-end; gap: var(--s2); flex-wrap: wrap; margin-block: var(--s3); }
@@ -18,6 +21,6 @@
 .rd-match-list small { color: var(--dim); }
 .rd-match-results details { margin-block: var(--s2); }
 .rd-match button { white-space: normal; max-width: 100%; }
-@media (max-width: 480px) {
+@media (max-width: 560px) {
     .rd-match-conditions { grid-template-columns: minmax(0, 1fr); }
 }

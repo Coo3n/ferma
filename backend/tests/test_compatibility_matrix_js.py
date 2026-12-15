@@ -88,7 +88,7 @@ vm.runInContext("CM.package=''",c);
  c.compatibilityRun(0);assert.equal(opened.length,2,'actions cannot reuse stale selection');
  owner={dataset:{scenario:'a'},open:true,querySelector:()=>body};
  request=c.loadCompatibilityMatrix('a');pending[2].reject(new Error('storage failed'));await request;
- assert.ok(body.innerHTML.includes('storage failed'));assert.ok(body.innerHTML.includes('Повторить'));
+ assert.ok(!body.innerHTML.includes('storage failed'),'raw transport error stays out of the interface');assert.ok(body.innerHTML.includes('Не удалось загрузить результаты'));assert.ok(body.innerHTML.includes('Повторить'));assert.ok(body.innerHTML.includes('role="alert"'));
  assert.ok(!body.innerHTML.includes('Нет устройств'));
  request=c.loadCompatibilityMatrix('a');
  pending[3].resolve({scenario_key:'a',summary:{total:1,tested:0,untested:1},rows:[untested]});await request;

@@ -1,0 +1,53 @@
+/* Список остаётся управляемым после прокрутки к последним телефонам. */
+@media (min-width:1024px) and (min-height:640px) {
+    #fleetScroll { scroll-padding-block-start:72px; }
+    #fleetScroll .fleet-listbar {
+        position:sticky; top:0; z-index:8; background:var(--bg);
+        padding-bottom:var(--s2);
+    }
+    #fleet { padding-top:var(--s1); }
+    #fleet .tile .device-labels .tagchip[role="button"] { line-height:24px; }
+    #fleet .tile .device-labels .device-group { min-height:24px; }
+    #fleet .tile:not(.sel):hover { border-color:var(--hover-line); }
+    #fleet .tile:not(.sel):hover :is(.shot,.cap) { background:var(--hover-surface); }
+}
+#fleet .tile .shot .noshot span { text-align:center; max-width:100%; overflow-wrap:anywhere; }
+@media (hover:hover) and (pointer:fine) {
+    /* После первого выбора все флажки остаются видимыми. */
+    #fleet:not(:has(.sel)) .tile:not(:hover,:focus-within) .pick { opacity:0; }
+    #fleet .tile:not(.ghost) .js-edit { display:none; }
+    /* В обзоре скрыты метрики — сведения по-прежнему доступны мышью. */
+    #fleet[data-density="s"] .tile:is(:hover,:focus-within) .acts {
+        display:flex; top:var(--s1); right:var(--s1);
+    }
+    #fleet[data-density="s"] .tile .pick { width:28px; height:28px; }
+    #fleet[data-density="s"] .tile .pick:not(:disabled) + .acts { top:36px; }
+}
+@media (max-width:620px) {
+    #fleetEmpty .welcome-devices .welcome-methods { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+/* Меню открывается внутрь листа — от левого края нижней панели. */
+#modal .device-info-more > .recmore-pop { left:0; right:auto; bottom:calc(100% + var(--s2)); }
+#modal .device-info-more > summary { min-height:36px; }
+#pult .pult-shortcuts { grid-template-columns:minmax(0,1fr); }
+#pult .pult-shortcuts .pult-tools { color:var(--text2); }
+#pult .pult-tag-editor { width:100%; min-width:0; }
+#pult .pult-tag-editor summary {
+    display:flex; align-items:center; gap:var(--s2); min-height:32px;
+    padding-inline:var(--s2); border-radius:var(--r2); cursor:pointer;
+    font-size:var(--fs-2); color:var(--text2);
+}
+#pult .pult-tag-editor summary:is(:hover,:focus-visible) { background:var(--hover-surface); }
+#pult .pult-tag-editor summary > span { flex-shrink:0; }
+#pult .pult-tag-editor summary > small { font-size:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dim); }
+#pult .pult-tag-editor .chev { margin-left:auto; }
+#pult .pult-tag-editor[open] .chev { transform:rotate(180deg); }
+#pult .pult-tag-editor > div { display:flex; flex-wrap:wrap; gap:var(--s2); padding:var(--s2); }
+#pult .pult-tags:has(details) { overflow:visible; max-height:none; }
+#pult .pult-tag-editor[open] > div { max-height:96px; overflow:auto; }
+#pult .pult-command-search, #pult .pult-app-q {
+    position:sticky; top:0; z-index:1; width:100%; flex:none; background:var(--well);
+}
+#pult #pultCmds:has(input), #pult #pultApps:has(.pult-app-q:not([hidden])) { max-height:clamp(170px,28vh,300px); }
+#pult #pultCmds, #pult #pultApps { scroll-padding-top:48px; }

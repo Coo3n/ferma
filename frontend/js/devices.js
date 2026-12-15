@@ -21,6 +21,7 @@ async function pollDevices(report = false) {
             S.devicesLoaded = true;
             $('view-fleet').classList.remove('loading');
             renderFleet();
+            if (S.view === 'device' && window.pultOn?.()) pultRender();
         }
         if (S.view === 'start') { S.devicesError = true; if (window.startRender) startRender(); }
         if (report === true) toast(e.message, 'bad');
@@ -50,6 +51,12 @@ async function pollDevices(report = false) {
     if (S.view === 'start' && window.startRender) startRender();
     syncDeviceNav();
     autoSelectFirst();
+    // On a direct link the first list arrives after the view. Show it now,
+    // including the offline state, instead of waiting for the pult timer.
+    if (S.view === 'device' && window.pultOn?.()) {
+        pultRender();
+        if (window.syncInteractive) syncInteractive();
+    }
     // Активное устройство ушло из сети или вернулось — перезапустить экран,
     // иначе заглушка «не в сети» висела бы до ручного перевыбора.
     if (S.active && window.activeOffline && activeOffline() !== !!S.streamOffline) {
@@ -219,21 +226,45 @@ function syncDeviceNav() {
 function pickPhone(title, then, force) {
     if (S.active && !force) {
         const cur = S.devices.find(d => d.serial === S.active);
-        if (cur && cur.online) return then(S.active);
+        if (cur?.online && !cur.busy_job && cur.enabled !== false && !S.hidden.has(cur.serial)) return then(S.active);
     }
     const free = S.devices.filter(d => d.online && d.enabled !== false && !S.hidden.has(d.serial));
-    if (!free.length) return toast('нет телефонов в сети', 'bad');
+    free.sort((a, b) => Number(!!a.busy_job) - Number(!!b.busy_job));
+    if (!free.length) {
+        $('mTitle').textContent = 'Нет доступных телефонов';
+        $('mBody').innerHTML = '<p>Подключите телефон или подготовьте материал и подпись без устройства.</p>';
+        $('mActs').innerHTML = '<button onclick="closeModal();stageTemplates()">Из шаблона</button><button class="primary" onclick="closeModal();deviceConnectOpen()">Подключить телефон</button>';
+        return openModal();
+    }
     const idle = free.filter(d => !d.busy_job);
     if (idle.length === 1 && !force) return then(idle[0].serial);
     $('mTitle').textContent = title;
-    $('mBody').innerHTML = `<div class="phone-pick">${free.map(d => `
-      <button class="${d.serial === S.active ? 'on' : ''}" onclick="closeModal();pickPhoneGo('${esc(d.serial)}')" ${d.busy_job ? 'title="Идёт сценарий — запись помешает"' : ''}>
-        <span class="dot ${d.busy_job ? 'busy' : 'on'}"></span>
-        <b>${esc(d.name)}</b><span>${esc([d.group, d.busy_job ? 'занят' : ''].filter(Boolean).join(' · '))}</span>
-      </button>`).join('')}</div>`;
+    $('mBody').innerHTML = `<div class="phone-picker-toolbar"><label class="phone-picker-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="phonePickerSearch" aria-label="${esc(t('device.picker_search'))}" placeholder="${esc(t('device.picker_search'))}" oninput="pickPhoneFilter(this.value)"></label><span id="phonePickerCount" role="status" aria-live="polite"></span></div><div class="phone-picker-results"><div class="phone-pick phone-pick-cards">${free.map(d => `
+      <button type="button" data-phone-search="${esc([d.name, d.serial, d.group, ...(d.tags || [])].filter(Boolean).join(' ').toLocaleLowerCase())}" class="${d.serial === S.active ? 'on' : ''}" aria-pressed="${d.serial === S.active}"
+        ${d.busy_job ? 'disabled' : ''} onclick="closeModal();pickPhoneGo(${esc(JSON.stringify(d.serial))})" ${d.busy_job ? `title="${esc(t('device.picker_busy_hint'))}"` : ''}>
+        <span class="phone-pick-art" aria-hidden="true"><svg class="ic"><use href="#i-phone"/></svg></span>
+        <b>${esc(d.name)}</b>
+        <span class="phone-pick-state"><i class="dot ${d.busy_job ? 'busy' : 'on'}" aria-hidden="true"></i>${esc((d.busy_job ? t('device.picker_busy') : t('device.picker_ready')))}</span>
+        ${d.group ? `<small class="phone-pick-group">${esc(d.group)}</small>` : ''}
+        ${d.serial === S.active ? `<svg class="ic phone-pick-current" role="img" aria-label="${esc(t('device.picker_current'))}"><use href="#i-check"/></svg>` : ''}
+      </button>`).join('')}</div><div class="phone-picker-empty" id="phonePickerEmpty" hidden><img src="/assets/illustrations/farm-phone-search-empty.png" width="180" height="180" alt=""><strong>${esc(t('device.picker_none'))}</strong></div></div>`;
     $('mActs').innerHTML = '<button onclick="closeModal()">Отмена</button>';
     PICK_PHONE.then = then;
+    modalSheet('phone-picker-sheet');
+    pickPhoneFilter('');
     openModal();
+}
+
+function pickPhoneFilter(query) {
+    const value = String(query || '').trim().toLocaleLowerCase();
+    const buttons = [...document.querySelectorAll('.phone-pick-cards > button[data-phone-search]')];
+    let shown = 0;
+    buttons.forEach(button => {
+        button.hidden = !button.dataset.phoneSearch.includes(value);
+        if (!button.hidden) shown++;
+    });
+    setText($('phonePickerCount'), t('device.picker_count', {n: shown, total: buttons.length}));
+    if ($('phonePickerEmpty')) $('phonePickerEmpty').hidden = shown > 0;
 }
 
 const PICK_PHONE = {then: null};
@@ -241,7 +272,8 @@ const PICK_PHONE = {then: null};
 function pickPhoneGo(serial) {
     const then = PICK_PHONE.then;
     PICK_PHONE.then = null;
-    if (then) then(serial);
+    if (then && S.devices.some(d => d.serial === serial && d.online && !d.busy_job && d.enabled !== false && !S.hidden.has(serial))) then(serial);
+    else if (then) toast('Этот телефон уже недоступен. Выберите другой.', 'bad');
 }
 
 /* «Сменить телефон» на странице телефона: конструктор со всеми шагами
@@ -265,6 +297,16 @@ function switchPhone() {
 
 function setActive(serial) {
     if (S.active === serial) return;
+    if (window.REC && REC.runOpen && typeof recRunClose === 'function') recRunClose();
+    if (typeof storyDrafts !== 'undefined') {
+        for (const draft of storyDrafts.values()) if (draft.serial === S.active) {
+            draft.confirmed = false;
+            draft.checked = false;
+        }
+        if (STAGES.linked) STAGES.linked.checked = false;
+        storyRelease();
+    }
+    if (window.REC && REC.on) recPause();
     if (window.liveControlOff) liveControlOff();   // «управляю» не переезжает с устройством
     if (window.stopSync && window.BULK && BULK.sync) stopSync();   // и синхронный режим тоже
     S.active = serial;
@@ -302,36 +344,9 @@ function deviceLabel(serial) {
     return device ? device.name : serial;
 }
 
-async function prepareSelected() {
-    const targets = [...S.selected];
-    if (!targets.length) {
-        toast('сначала выберите телефоны', 'bad');
-        return;
-    }
-
-    const configured = [], skipped = [], failed = [];
-    for (const serial of targets) {
-        try {
-            const result = await post(`/api/devices/${serial}/prepare`);
-            (result.already ? skipped : configured).push(serial);
-        } catch (e) {
-            failed.push(serial);
-            toast(deviceLabel(serial) + ': ' + e.message, 'bad');
-        }
-    }
-
-    if (skipped.length) {
-        const names = skipped.map(deviceLabel).join(', ');
-        toast(skipped.length === targets.length
-            ? `уже подготовлены, менять нечего: ${names}`
-            : `уже были подготовлены: ${names}`, 'warn');
-    }
-    if (configured.length) {
-        toast(`подготовлено телефонов: ${configured.length}`, 'ok');
-    }
-    if (!configured.length && !skipped.length && failed.length) {
-        toast('не удалось подготовить ни один телефон — проверьте сеть', 'bad');
-    }
+function prepareSelected() {
+    if (!S.selected.size) return toast('Сначала выберите телефоны.', 'bad');
+    prepareSession([...S.selected], {handoff:true});
 }
 
 async function recoverDevice() {

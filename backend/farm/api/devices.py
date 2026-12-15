@@ -6,12 +6,15 @@ import os
 import shutil
 import subprocess
 import time
+from typing import Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
 from .. import adb, config, control, streaming
 from .. import ui as uitree
+from ..control import preparation, recording_check
+from ..devices.registry import DeviceUnavailable
 from ..devices import net, power, registry
 
 router = APIRouter(prefix="/api/devices")
@@ -80,13 +83,69 @@ def recover(serial: str):
     return {"ok": True, "message": registry.recover(serial)}
 
 
+def _preparation(serial, profile, action, token=None):
+    try:
+        with registry.idle_action(serial):
+            device = _require_device(serial)
+            connection = device._connection_token
+
+            def ensure_connected():
+                if registry.get(serial) is not device or not device.online or device._connection_token != connection:
+                    raise DeviceUnavailable("Телефон переподключён. Проверьте его ещё раз.")
+                if device.start_block_reason:
+                    raise DeviceUnavailable(device.start_block_reason)
+
+            ensure_connected()
+            if action == 'recording-check':
+                try:
+                    result = recording_check.read(serial)
+                except (adb.AdbError, ValueError, OSError):
+                    raise HTTPException(503, 'Нет ответа от телефона. Проверьте подключение и повторите.') from None
+                ensure_connected()
+                return result
+            if action == 'preview':
+                result = preparation.preview(serial, profile, connection)
+                ensure_connected()
+                return result
+            if action == 'restore':
+                result = preparation.restore(serial, profile, connection, token, ensure_connected)
+                ensure_connected()
+                return result
+            if action == 'legacy':
+                token = preparation.preview(serial, profile, connection)['token']
+            result = preparation.apply(serial, profile, connection, token, ensure_connected)
+            ensure_connected()
+            return result
+    except (DeviceUnavailable, preparation.Conflict) as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/{serial}/recording-check")
+def check_recording(serial: str):
+    return _preparation(serial, None, 'recording-check')
+
+
+@router.get("/{serial}/preparation")
+def preview_preparation(serial: str, profile: Literal["shoot", "run", "record"]):
+    return _preparation(serial, profile, 'preview')
+
+
+@router.post("/{serial}/preparation")
+def change_preparation(serial: str, profile: Literal["shoot", "run", "record"] = Body(...),
+                       action: Literal["apply", "restore"] = Body(...),
+                       token: str = Body(..., min_length=1, max_length=128)):
+    return _preparation(serial, profile, action, token)
+
+
 @router.post("/{serial}/prepare")
 def prepare(serial: str):
-    """Применить настройки фермы. Уже настроенное устройство не трогаем."""
-    pending = control.pending_settings(serial)
-    if not pending:
-        return {"ok": True, "already": True, "applied": []}
-    return {"ok": True, "already": False, "applied": control.prepare_for_farm(serial)}
+    """Older clients treat all 200 responses as success."""
+    result = _preparation(serial, 'run', 'legacy')
+    if any(row['status'] not in ('same', 'applied') for row in result['rows']):
+        raise HTTPException(409, "Не все настройки подтверждены. Проверьте телефон ещё раз.")
+    scopes = {name: scope for scope, name, _ in control.FARM_SETTINGS}
+    applied = [f"{scopes[r['key']]}.{r['key']}={r['after']}" for r in result['rows'] if r['status'] == 'applied']
+    return {"ok": True, "already": not applied, "applied": applied}
 
 
 @router.post("/{serial}/tcpip")

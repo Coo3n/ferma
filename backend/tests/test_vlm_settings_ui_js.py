@@ -72,6 +72,25 @@ const input=(id,value)=>{nodes[id].value=value;nodes[id].events.input?.()};
   const failed=ctx.vlmOpen();requests.at(-1).reject(Error('read offline'));await failed;
   assert(nodes.aiSet.innerHTML.includes('read offline'));assert(nodes.aiSet.innerHTML.includes('data-sact="reload"'));
   const retry=ctx.aiSetLoad();requests.at(-1).resolve(data);await retry;assert(nodes.aiSet.innerHTML.includes('data-pact="edit"'));
+ }else if(scenario==='first-setup'){
+  await open({...data,url:'',model:'',key:'',configured:false});
+  assert(nodes.aiSet.innerHTML.includes('ap-paths'));
+  assert(!nodes.aiSet.innerHTML.includes('data-pact="save"'));
+  read("W.local={ollama:{installed:false,running:false}}");
+  ctx.apPick('local');
+  assert(nodes.aiSet.innerHTML.includes('Проверить снова'));
+  assert(!nodes.aiSet.innerHTML.includes('data-pact="save"'));
+  ctx.apPick('openai');
+  assert(nodes.aiSet.innerHTML.includes('ap-wait'));
+  assert(!nodes.aiSet.innerHTML.includes('data-pact="test"'));
+  assert(!nodes.aiSet.innerHTML.includes('data-pact="connect"'));
+  assert.equal(requests.length,1,'provider choice must not save or call the model');
+  await open();
+  assert(!ctx.apActions(data).includes('data-pact="save"'));
+  input('apDay','41');
+  assert(ctx.apActions(data).includes('data-pact="save"'));
+  input('apDay','80');
+  assert(!ctx.apActions(data).includes('data-pact="save"'));
  }else if(scenario==='settings'){
   await open();ctx.apPick('custom');
   assert.equal(nodes.apKey.value,'','saved mask must never be an input value');
@@ -261,7 +280,7 @@ const input=(id,value)=>{nodes[id].value=value;nodes[id].events.input?.()};
 """
 
 
-@pytest.mark.parametrize("scenario", ["entry", "settings", "models", "models-save-failure", "key-clear", "save-probe", "test", "local", "ownership", "load-ownership"])
+@pytest.mark.parametrize("scenario", ["entry", "first-setup", "settings", "models", "models-save-failure", "key-clear", "save-probe", "test", "local", "ownership", "load-ownership"])
 def test_unified_ai_settings(scenario):
     result = subprocess.run([require_node(), "-e", HARNESS, scenario, str(JS)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

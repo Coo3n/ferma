@@ -161,6 +161,9 @@ def _call(step: dict):
     if kind == "branch":
         return _branch(step)
     if kind in BLOCK_HEADERS:
+        if kind in ("if_seen", "if_phone") and args.get("otherwise"):
+            # Give the branch header a traceable line. Python has no AST node for else.
+            return ["else:", INDENT + "pass"]
         return BLOCK_HEADERS[kind](step)
 
     if kind == "break":

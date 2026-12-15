@@ -114,3 +114,34 @@ assert.equal(sent.start_step,ORDINARY?1:0);assert.equal(sent.stop_step,2,'must e
 assert.equal(sent.draft_recipe.steps[0].args.span,1);assert.equal(sent.draft_recipe.steps[0].args.times,7);
 if(!ORDINARY)assert.ok($('runNote').textContent.includes('Повторить команду 7 раз'));
 '''.replace('ORDINARY', str(ordinary).lower()).replace('MANUAL', str(manual).lower()))
+
+
+def test_trial_feedback_prioritizes_errors_and_opens_the_step_not_the_phone():
+    run_mode_js(['recorder.js', 'blocks.js', 'steptools.js'], r'''
+recIcon=()=>'';REC.steps=[{id:1,kind:'sleep',args:{seconds:1}},{id:2,kind:'sleep',args:{seconds:1}}];
+REC.issues=new Map([[0,[{level:'warning',text:'Notice'}]],[1,[{level:'error',text:'Problem'}]]]);
+const feedback=node('runIssues');stRenderIssues();
+assert(feedback.innerHTML.indexOf('Problem') < feedback.innerHTML.indexOf('Notice'));
+assert(feedback.innerHTML.includes('stIssueOpen(1)'));
+let opened=-1;recRunShow=i=>opened=i;
+stIssueOpen(1);assert.equal(opened,1);
+REC.issuesCurrent=()=>false;
+stIssueOpen(0);assert.equal(opened,1,'never open a stale index');
+assert.equal(feedback.innerHTML,'');
+''')
+
+
+def test_failed_single_step_never_retries_the_rest_of_the_scenario():
+    run_mode_js(['recorder.js', 'blocks.js', 'steptools.js'], r'''
+REC.steps=[{id:1,kind:'sleep',args:{seconds:1}},{id:2,kind:'sleep',args:{seconds:1}}];
+const job={id:'job',status:'failed',step_index:0,timeline:[{i:0,status:'failed'},{i:1,status:'ok'}]};
+REC.run={job,from:0,only:true,active:false};
+let html=stRunResult(job);
+assert(html.includes('recRunShow(0)'));assert(html.includes('recRunStep(0)'));
+assert(!html.includes('recRunFrom('));
+assert.equal(stRunChips(REC.run),'');
+REC.run.only=false;assert(stRunResult(job).includes('recRunFrom(0)'));
+job.error_info={kind:'operation_uncertain',title:'Unknown'};
+assert(!stRunResult(job).includes('recRunFrom('));
+REC.run.stale=true;assert(!stRunResult(job).includes('recRunShow('));
+''')

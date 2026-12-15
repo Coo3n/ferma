@@ -104,13 +104,11 @@ def test_повтор_тапа_только_для_безопасного_сел
 
 
 def test_optional_depth_не_наследуется():
-    c = object.__new__(cx.DeviceContext)
-    c._optional_depth = 0
-    c._cancel_check = lambda: False
+    c = cx.DeviceContext("test-optional-depth")
     seen = []
-    c.check_cancel = lambda: None
     c.attempt(lambda: c.attempt(lambda: seen.append(c._optional_depth)), optional=True)
     assert seen == [0]
+    assert c._optional_depth == 0 and not c._retry_stack
 
 
 def test_выученный_селектор_не_обходит_denylist(monkeypatch):

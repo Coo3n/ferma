@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="shell" d="M229 55Q247 44 265 55C309 81 349 96 395 103Q424 108 424 138C425 279 385 374 273 446Q247 463 221 446C109 374 69 279 70 138Q70 108 99 103C145 96 185 81 229 55Z"/>
+    <path id="tick" d="m161 242 56 56 111-120"/>
+    <linearGradient id="edge" x1="0" y1="0" x2=".28" y2=".96">
+      <stop stop-color="#dfc5a1"/><stop offset=".18" stop-color="#88877e"/>
+      <stop offset=".46" stop-color="#4c504d"/><stop offset=".85" stop-color="#282d29"/><stop offset="1" stop-color="#171c19"/>
+    </linearGradient>
+    <linearGradient id="front" x1=".1" y1="0" x2=".72" y2=".94">
+      <stop stop-color="#62635d"/><stop offset=".29" stop-color="#464a46"/>
+      <stop offset=".67" stop-color="#363b38"/><stop offset="1" stop-color="#222724"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".24" y1="0" x2=".49" y2="1">
+      <stop stop-color="#fff3d8"/><stop offset=".17" stop-color="#e1dfd1" stop-opacity=".53"/>
+      <stop offset=".53" stop-color="#878e89" stop-opacity=".1"/><stop offset="1" stop-color="#101612"/>
+    </linearGradient>
+    <radialGradient id="light" gradientUnits="userSpaceOnUse" cx="91" cy="108" r="151">
+      <stop stop-color="#ffe2b7"/><stop offset=".42" stop-color="#ffdca2" stop-opacity=".42"/><stop offset="1" stop-color="#ffdda6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="reflection" gradientUnits="userSpaceOnUse" cx="260" cy="231" r="133">
+      <stop stop-color="#44d583" stop-opacity=".17"/><stop offset="1" stop-color="#31bf71" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2=".48" y2="1">
+      <stop stop-color="#bfffd0"/><stop offset=".36" stop-color="#81eca2"/><stop offset=".85" stop-color="#5ece84"/><stop offset="1" stop-color="#53be76"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="0" y1=".1" x2=".35" y2=".98">
+      <stop stop-color="#90f6ab"/><stop offset=".58" stop-color="#39b568"/><stop offset="1" stop-color="#12833f"/>
+    </linearGradient>
+    <filter id="soft" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="shadow" x="-55%" y="-55%" width="210%" height="210%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="fine" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="1.3"/></filter>
+    <clipPath id="face"><use href="#shell"/></clipPath>
+  </defs>
+  <g transform="rotate(8 250 255)">
+    <!-- A thick, rounded graphite rim catches warm light on the left. -->
+    <path fill="url(#edge)" d="M228 56Q254 42 285 55C329 80 372 96 418 103Q447 108 447 138C449 274 410 378 295 450Q259 472 223 447L87 230 96 112Z"/>
+    <path d="M287 58C329 80 374 97 417 104Q447 108 446 145L444 184" stroke="url(#rim)" stroke-opacity=".36" stroke-width="4" filter="url(#fine)"/>
+    <use href="#shell" fill="url(#front)"/>
+    <g clip-path="url(#face)">
+      <use href="#shell" stroke="url(#rim)" stroke-width="17" filter="url(#soft)" opacity=".55"/>
+      <use href="#shell" stroke="url(#light)" stroke-width="32" filter="url(#shadow)"/>
+      <use href="#shell" stroke="url(#light)" stroke-width="9" filter="url(#fine)"/>
+      <use href="#shell" stroke="url(#rim)" stroke-width="3"/>
+      <use href="#shell" fill="url(#reflection)"/>
+      <g transform="translate(247 253) scale(.813 .822) translate(-247 -253)">
+        <use href="#shell" transform="translate(1 4)" stroke="#d1d9cc" stroke-opacity=".16" stroke-width="6" filter="url(#fine)"/>
+        <use href="#shell" fill="#141b17" fill-opacity=".09" stroke="#111a16" stroke-opacity=".58" stroke-width="6" filter="url(#fine)"/>
+        <use href="#shell" transform="translate(0 5)" stroke="url(#rim)" stroke-opacity=".48" stroke-width="3" filter="url(#fine)"/>
+      </g>
+    </g>
+    <!-- Rounded enamel inlay, with a contact shadow and a softer cast shadow. -->
+    <g stroke-linecap="round" stroke-linejoin="round" stroke-width="53">
+      <use href="#tick" transform="translate(7 20)" stroke="#040d08" opacity=".8" filter="url(#shadow)"/>
+      <use href="#tick" transform="translate(5 11)" stroke="#040b08" opacity=".85" filter="url(#soft)"/>
+      <use href="#tick" transform="translate(5 7)" stroke="url(#jade)"/>
+      <use href="#tick" transform="translate(2 3)" stroke="url(#jade)" filter="url(#fine)"/>
+      <use href="#tick" stroke="url(#mint)"/>
+      <use href="#tick" stroke="#ddffdf" opacity=".58" stroke-width="49" transform="translate(-1 -2)" filter="url(#fine)"/>
+      <use href="#tick" stroke="url(#mint)" stroke-width="46" transform="translate(1 1)" filter="url(#soft)"/>
+    </g>
+  </g>
+</svg>

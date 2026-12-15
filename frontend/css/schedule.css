@@ -356,12 +356,6 @@
     font-weight: 600;
 }
 
-.sch-explainer { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
-.sch-explainer > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-2); padding-block: var(--s1); }
-.sch-explainer > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sch-explainer ul { display: grid; gap: var(--s2); list-style: none; margin: var(--s3) 0 0; padding: 0; }
-.sch-explainer li { display: flex; align-items: baseline; gap: var(--s2); color: var(--text2); font-size: var(--fs-2); }
-.sch-explainer li .ic { flex: none; align-self: flex-start; margin-top: 2px; color: var(--dim); }
 
 /* 40 телефонов в списке смены: строки не сжимаются до 5px внутри сетки с
    max-height — у каждой минимум высота строки. */
@@ -391,7 +385,7 @@
 .sch-form-timing .sch-hint { margin: 0 0 var(--s2); }
 .sch-form .sch-phones { grid-template-columns: minmax(0, 1fr); max-height: 220px; }
 .sch-form .sch-params:not(:empty) { margin: var(--s3) 0 0; background: transparent; padding: var(--s3) 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
-.sch-form > .sch-scope, .sch-form > .sch-explainer, .sch-form > .sch-error { margin: 0; }
+.sch-form > .sch-scope, .sch-form > .sch-error { margin: 0; }
 .sch-form .sch-kind { display: flex; width: 100%; }
 .sch-form .sch-kind button { flex: 1; justify-content: center; }
 .sch-form .sch-days { flex-wrap: wrap; }
@@ -404,4 +398,135 @@
     .sch-inline > label:last-child { grid-column: 1 / -1; }
     .sch-form .sch-kind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .sch-form .sch-kind button { min-width: 0; white-space: normal; }
+}
+
+.sch-card-open { padding: var(--s2); margin: 0; width: 100%; border-radius: var(--r2); }
+.sch-card-open:hover:not(:disabled) { background: var(--panel2); }
+.sch-card-open:hover .sch-title b { color: var(--text); }
+.sch-card { background: transparent; }
+.sch-meta { color: var(--dim); }
+.sch-plan-heading { padding-top: var(--s2); }
+.sch-plan-times > li { padding-block: var(--s1); }
+.sch-plan-zone { max-width: 20ch; text-align: right; }
+
+.sch-form .sch-kind { gap: var(--s1); padding: var(--s1); border: 1px solid var(--line); border-radius: var(--r2); background: var(--well); }
+.sch-form .sch-kind button { min-height: 36px; border: 1px solid transparent; border-radius: var(--r1); background: transparent; color: var(--text2); }
+.sch-form .sch-kind button:hover { background: var(--panel2); color: var(--text); }
+.sch-form .sch-kind button.on { background: var(--accent-dim); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
+.sch-form .sch-kind button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.sch-acts { align-items:center; gap:var(--s2); flex-wrap:wrap; }
+.sch-plan-heading select { width:auto; min-height:36px; }
+
+#view-schedule > .schedule-heading { display:flex; flex-wrap:wrap; }
+#view-schedule #btnSchNew { max-width:none; white-space:nowrap; justify-content:center; }
+#scheduleActions:not(:has(> button:not([hidden]))) { display:none; }
+.sch-card { background:var(--panel); }
+.sch-card .sch-card-open-label { color:var(--accent-hi); }
+.sch-card .sch-card-open { padding-block:var(--s1); }
+.sch-form .sch-params:empty { display:none; }
+.sch-presets { display:flex; flex-wrap:wrap; gap:var(--s1); margin-bottom:var(--s2); }
+.sch-presets button { justify-content:center; font-size:var(--fs-2); padding-inline:var(--s2); }
+.sch-presets button[aria-pressed="true"] { color:var(--text); background:var(--panel3); }
+.sch-form .sch-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); width:100%; }
+.sch-form .sch-days button { min-width:0; justify-content:center; padding-inline:0; min-height:36px; }
+.sch-form > .sch-scope { padding:var(--s3); background:var(--panel2); border-radius:var(--r2); font-size:var(--fs-2); line-height:var(--lh); color:var(--text2); }
+.sch-form .sch-form-section + .sch-form-section { border-color:var(--line); }
+@media(min-width:820px) {
+    #modal:has(#schForm) .sheet { width:824px; }
+    #modal:has(#schForm) .mbody { padding:var(--s4); }
+    .sch-form { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4) var(--s5); align-items:start; }
+    .sch-form-target { grid-column:2; grid-row:1 / 3; }
+    .sch-form .sch-form-section.sch-form-target { border:0; padding-top:0; }
+    .sch-form .sch-phones { max-height:310px; }
+    .sch-form > :is(.sch-scope,.sch-error) { grid-column:1/-1; }
+    .sch-form .sch-kind button { padding-inline:var(--s1); }
+    .sch-form .sch-inline { gap:var(--s2); }
+}
+@media (max-width:640px) {
+    #view-schedule > .schedule-heading { gap:var(--s2); }
+    #scheduleActions { width:100%; }
+    #scheduleActions #btnSchNew { width:100%; min-height:38px; }
+    .sch-card .sch-head { column-gap:var(--s2); }
+    .sch-card .sch-card-open { grid-template-columns:minmax(0,1fr) auto; align-items:start; padding:0; }
+    .sch-card .sch-meta { gap:var(--s1) var(--s2); }
+    .sch-card .sch-acts { justify-content:space-between; border-top:1px solid var(--line); padding-top:var(--s2); }
+    .sch-form .sch-phones { max-height:160px; }
+}
+
+.sch-form .sch-inline label { display:grid; gap:var(--s1); align-content:start; }
+.sch-form .sch-inline input { margin:0; width:100%; min-height:36px; }
+.sch-form .sch-form-scenario .bulk-row:has(+ .sch-params:empty) { margin-bottom:0; }
+
+.sch-card .sch-card-open { padding-inline:0; }
+@media(min-width:641px) {
+    .sch-card :is(.sch-next,.sch-timing) { margin-left:calc(40px + var(--s3)); }
+}
+
+.sch-card-open .sch-title { grid-template-columns:minmax(0,1fr); white-space:normal; }
+@media(max-width:390px) {
+    .sch-card .sch-meta > [aria-hidden] { display:none; }
+    .sch-card .sch-meta { flex-direction:column; }
+}
+
+.sch-layout { margin-inline:auto; }
+.sch-overview h3 { font-size:var(--fs-4); }
+.sch-card .sch-card-open:hover:not(:disabled) { background:transparent; }
+/* Stretch the disclosure across the card. Actions and the open plan stay independent. */
+.sch-card { position:relative; isolation:isolate; }
+.sch-card .sch-card-open { position:static; overflow:visible; }
+.sch-card-open::after { content:""; position:absolute; inset:0; border-radius:var(--r3); z-index:1; }
+.sch-card > :is(.sch-acts, .sch-plan) { position:relative; z-index:2; }
+.sch-card:has(.sch-card-open:is(:hover,:focus-visible)) { background:var(--hover-surface); }
+.sch-card:not([data-state="attention"]):has(.sch-card-open:is(:hover,:focus-visible)) { border-color:var(--hover-line); }
+.sch-card:has(.sch-card-open:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
+.sch-card .sch-head .sch-card-open:focus-visible { outline:none; }
+.sch-card-open:hover .sch-card-open-label { color:var(--text); }
+.sch-card .sch-card-open-label { border-radius:var(--r2); padding:var(--s2); color:var(--text2); }
+.sch-card .sch-timing { align-items:center; }
+.sch-card .sch-timing .sch-window { color:var(--text); font-size:var(--fs-3); }
+.sch-cards { align-items:start; }
+@media(min-width:1060px) {
+    .sch-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .sch-card { grid-template-columns:minmax(0,1fr); gap:var(--s3); padding:var(--s5); }
+    .sch-card .sch-acts {
+        grid-column:1; grid-row:auto; justify-content:space-between;
+        border-top:1px solid var(--line); padding-top:var(--s3);
+    }
+    .sch-card .sch-head { row-gap:var(--s2); }
+    .sch-card .sch-plan-zone { margin-left:0; }
+}
+
+/* Поиск и страницы остаются на месте при прокрутке карточек. */
+#schTools { flex:none; border-bottom:1px solid var(--line); padding:var(--s3) var(--s5); }
+.sch-tools { display:flex; align-items:center; gap:var(--s2); max-width:1440px; margin-inline:auto; }
+.sch-search { min-width:0; flex:1; position:relative; }
+.sch-search .ic { position:absolute; top:50%; transform:translateY(-50%); left:var(--s3); color:var(--dim); pointer-events:none; }
+.sch-search input { width:100%; min-width:0; padding-left:calc(var(--s3) * 2 + var(--icon-lg)); }
+.sch-tools select { width:auto; min-width:0; }
+.sch-pagination { display:flex; align-items:center; gap:var(--s1); }
+/* Page arrows disappear as soon as the query fits a single page. Keep
+   the input and status filter fixed, including during keyboard navigation. */
+@media(min-width:741px) {
+    .sch-tools { display:grid; grid-template-columns:minmax(0,1fr) clamp(170px,19%,220px) 202px; }
+    .sch-tools .sch-pagination { justify-content:flex-end; }
+}
+.sch-pagination button { padding:0; width:36px; min-height:36px; justify-content:center; }
+.sch-pagination button[aria-disabled="true"] { opacity:.45; cursor:default; pointer-events:none; }
+#schCount, #schPhoneCount { font-size:var(--fs-2); color:var(--text2); font-variant-numeric:tabular-nums; }
+#schCount { margin-inline:var(--s2); text-align:center; }
+#schOverview:empty { display:none; }
+.sch-no-results { text-align:center; margin-top:var(--s5); color:var(--text2); }
+.sch-phone-tools:not([hidden]) { display:grid; gap:var(--s1); min-width:0; }
+.sch-phone-tools input { width:100%; min-width:0; }
+.sch-phones .sch-phone-choice[hidden] { display:none; }
+.sch-form-target > .bulk-row { grid-template-columns:minmax(0,1fr); }
+.sch-phones .sch-phone-choice { min-height:fit-content; }
+.sch-form .sch-phones { grid-auto-rows:max-content; }
+@media(max-width:740px) {
+    #schTools { padding:var(--s2) var(--s4); }
+    .sch-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s2) var(--s1); }
+    .sch-tools .sch-search { grid-column:1/-1; }
+    .sch-tools select { width:100%; padding-inline-start:var(--s2); }
+    #schCount { margin-inline:var(--s1); }
 }

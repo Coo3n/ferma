@@ -42,8 +42,8 @@
 
 /* Context navigation shares the heading row instead of adding another toolbar. */
 .area-nav.area-nav-inline { padding: 0; border: 0; gap: var(--s1); }
-.area-nav-inline a { border-bottom: 2px solid transparent; border-radius: 0; min-height: var(--ctl); }
-.area-nav-inline a[aria-current="page"] { border-bottom-color: var(--accent); background: transparent; }
+.area-nav-inline a { border-bottom: 2px solid transparent; border-radius: var(--r2); min-height: var(--ctl); }
+.area-nav-inline a[aria-current="page"] { border-bottom-color: transparent; background: var(--panel2); }
 #view-fleet > .section-head:has(.area-nav-inline) > h2,
 #view-jobs > .section-head:has(.area-nav-inline) > .jobs-heading { display: none; }
 #stJobs:empty { display: none; }
@@ -94,4 +94,49 @@ body > header .farm-tools > summary .ic { width: 18px; height: 18px; }
     .rec-save-control > #btnRecSave, .rec-save-control .rec-save-more > summary { min-height: 44px; height: 44px; }
     .rec-save-control .rec-save-more { flex-basis: 44px; }
     .rec-save-control .rec-save-more > summary { min-width: 44px; width: 44px; }
+}
+
+/* Phone/account tabs keep one position and one shape on either route. */
+#view-accounts > .section-head:has(.area-nav-inline) > h2 { display:none; }
+.area-nav a { position:relative; overflow:hidden; flex-shrink:0; }
+
+/* Keep the account/device context and section switcher on predictable rows. */
+body > header .home-link .mark { width: 30px; height: 30px; }
+body > header .mark svg { width: 21px; height: 21px; }
+body > header .navbtn.on .ic:not(.badge .ic) { color: var(--accent-hi); }
+body > header .farm-tools .recmore-pop {
+    width: min(295px, calc(100vw - 24px)); padding: var(--s2);
+    max-height: calc(100dvh - 72px); overflow: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3);
+}
+body > header .farm-tools .recmore-pop > button {
+    display:flex; gap:var(--s3); align-items:center; justify-content:flex-start;
+    width:100%; min-height:42px; padding:var(--s2) var(--s3); text-align:left;
+    background:transparent; color:var(--text); white-space: normal; border:0;
+}
+body > header .farm-tools .recmore-pop > button:hover { background:var(--panel3); }
+body > header .farm-tools .recmore-pop > button .ic { flex:none; width:17px; height:17px; color:var(--accent-hi); }
+body > header .farm-tools .recmore-pop > button:last-of-type { margin-top:var(--s2); border-top:1px solid var(--line); border-radius:0; }
+body > header .farm-tools .recmore-pop > button:last-of-type .ic { color:var(--warn); }
+body > header .farm-tools-hint { padding:0 var(--s3) var(--s2) calc(var(--s3) * 2 + 17px); }
+@media (max-width:640px) {
+    body > header:not(:has(#navDevice:not([hidden]))) h1 .wm { display:inline; }
+    body > header .farm-tools .recmore-pop { right: -44px; }
+    .area-nav.area-nav-inline { flex-wrap:nowrap; max-width:100%; }
+    .area-nav.area-nav-inline a { min-height:36px; white-space:nowrap; }
+    body > header .navbtn .nav-counts .badge .ic { display:none; }
+    body > header .navbtn .nav-counts { right:var(--s1); }
+}
+@media (max-width:380px) {
+    .area-nav.area-nav-inline { gap:0; }
+    .area-nav.area-nav-inline a { padding-inline:var(--s1); }
+    body > header #navDevice .ctx-lbl { display:none; }
+}
+@media (min-width:641px) and (max-width:900px) {
+    body > header:not(:has(#navDevice:not([hidden]))) { flex-wrap:nowrap; gap:var(--s2); }
+    body > header:not(:has(#navDevice:not([hidden]))) .nav { width:auto; order:0; }
+    body > header:not(:has(#navDevice:not([hidden]))) .navbtn { flex:auto; padding-inline:var(--s2); }
+}
+@media (min-width:641px) and (max-width:740px) {
+    body > header:not(:has(#navDevice:not([hidden]))) h1 .wm { display:none; }
 }

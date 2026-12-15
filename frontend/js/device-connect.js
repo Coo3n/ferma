@@ -196,8 +196,14 @@ function dcDeviceHtml(device) {
           : `<button type="button" class="sm primary" onclick="dcOpenDevice(${esc(JSON.stringify(device.serial))})">${esc(t('connect.open'))}</button>`) : ''}</li>`;
 }
 
+function dcErrorHtml(message) {
+    return `<div class="dc-error" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>
+      <div><b>${esc(t('connect.error_title'))}</b><details><summary>${esc(t('connect.error_details'))}</summary><p>${esc(message)}</p></details></div>
+      <button type="button" class="sm" id="dcScanButton" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.scan_again'))}</button></div>`;
+}
+
 function dcResultHtml() {
-    let html = DC.error ? `<p class="dc-error" role="alert">${esc(DC.error)}</p>` : '';
+    let html = DC.error ? dcErrorHtml(DC.error) : '';
     const preparing = DC.mode === 'network' && DC.networkPath === 'first';
     const target = DC.mode === 'network' && !preparing && DC.target;
     if (target && !dcReady(target.address)) {
@@ -209,7 +215,7 @@ function dcResultHtml() {
     if (DC.busy) return html + `<p class="dc-note" role="status">${esc(t('connect.checking'))}</p>`;
     const scan = DC.scan;
     if (!scan) return html;
-    if (!scan.scan_ok) return html + `<p class="dc-error" role="alert">${esc(scan.message || t('connect.scan_failed'))}</p>`;
+    if (!scan.scan_ok) return html + dcErrorHtml(scan.message || t('connect.scan_failed'));
     const devices = DC.mode === 'network' && !preparing ? scan.devices.filter(d => d.serial === (target?.address || dcAddress())) : scan.devices;
     if (devices.length) html += `${preparing ? `<p class="dc-note">${esc(t('connect.all_devices'))}</p>` : ''}<ul class="dc-devices">${devices.map(dcDeviceHtml).join('')}</ul>`;
     else if (preparing) html += `<div class="dc-empty" role="status"><b>${esc(t('connect.scan_empty'))}</b><p>${esc(t('connect.wifi_empty_hint'))}</p></div>`;
@@ -220,12 +226,11 @@ function dcResultHtml() {
 
 function dcWifiPreparationHtml() {
     return `<div class="dc-wifi-guide">
-      <ol class="dc-wifi-steps">
+      <p class="dc-note">${esc(t('connect.wifi_boundary'))}</p>
+      <details class="dc-wifi-help" open><summary>${esc(t('connect.wifi_help'))}</summary><ol class="dc-wifi-steps">
         <li><b>${esc(t('connect.wifi_settings_title'))}</b><span>${esc(t('connect.wifi_settings'))}</span></li>
         <li><b>${esc(t('connect.wifi_pair_title'))}</b><span>${esc(t('connect.wifi_pair'))} <a href="https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi" target="_blank" rel="noopener noreferrer">${esc(t('connect.wifi_docs'))}</a></span></li>
-        <li><b>${esc(t('connect.wifi_return_title'))}</b><span>${esc(t('connect.wifi_return'))}</span></li>
-      </ol>
-      <p class="dc-note">${esc(t('connect.wifi_boundary'))}</p>
+      </ol></details>
       <div class="dc-actions"><button type="button" class="primary" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.wifi_scan'))}</button></div>
     </div>`;
 }
@@ -237,13 +242,14 @@ function dcRender() {
     const focusId = focused?.id, selection = focused && typeof focused.selectionStart === 'number'
         ? [focused.selectionStart, focused.selectionEnd] : null;
     const network = DC.mode === 'network';
+    const wifiHelpOpen = panel.querySelector?.('.dc-wifi-help')?.open;
     panel.innerHTML = `<div class="dc-modes" role="group" aria-label="${esc(t('connect.method'))}">
-        <button type="button" id="dcModeUsb" aria-pressed="${!network}" onclick="deviceConnectMode('usb')">${esc(t('connect.usb'))}</button>
-        <button type="button" id="dcModeNetwork" aria-pressed="${network}" onclick="deviceConnectMode('network')">${esc(t('connect.network'))}</button>
+        <button type="button" id="dcModeUsb" aria-pressed="${!network}" onclick="deviceConnectMode('usb')"><svg class="ic" aria-hidden="true"><use href="#i-usb"/></svg>${esc(t('connect.usb'))}</button>
+        <button type="button" id="dcModeNetwork" aria-pressed="${network}" onclick="deviceConnectMode('network')"><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg>${esc(t('connect.network'))}</button>
       </div>
       ${network ? `<div class="dc-network-intro"><img src="assets/illustrations/farm-ready.png" alt="" width="96" height="96"><div><b>${esc(t('connect.wifi_title'))}</b><p class="dc-note">${esc(t('connect.wifi_network'))}</p></div></div>
-      <div class="dc-network-path"><label for="dcSetupPath">${esc(t('connect.network_setup'))}</label>
-        <select id="dcSetupPath" onchange="dcNetworkPath(this.value)">
+      <div class="dc-network-path">
+        <select id="dcSetupPath" aria-label="${esc(t('connect.network_setup'))}" onchange="dcNetworkPath(this.value)">
           <option value="first" ${DC.networkPath === 'first' ? 'selected' : ''}>${esc(t('connect.network_first'))}</option>
           <option value="configured" ${DC.networkPath === 'configured' ? 'selected' : ''}>${esc(t('connect.network_configured'))}</option>
         </select></div>` : ''}
@@ -254,17 +260,20 @@ function dcRender() {
         <label for="dcLabel">${esc(t('connect.label'))}</label>
         <input id="dcLabel" value="${esc(DC.label)}" maxlength="80" autocomplete="off" oninput="dcInput('label',this.value)" ${DC.busy ? 'disabled' : ''}>
         <div class="dc-actions"><button type="submit" class="primary" ${DC.busy ? 'disabled' : ''}>${esc(dcIsRetry() ? t('connect.retry') : t('connect.submit'))}</button>
-          ${DC.address.trim() ? `<button type="button" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.check_state'))}</button>` : ''}</div>
+          ${DC.address.trim() && !DC.error && DC.scan?.scan_ok !== false ? `<button type="button" onclick="dcScan()" ${DC.busy ? 'disabled' : ''}>${esc(t('connect.check_state'))}</button>` : ''}</div>
       </form>`) : `<p class="dc-usb-intro">${esc(t('connect.usb_intro'))}</p>
         <div class="dc-usb-guide"><img class="dc-usb-illustration" src="assets/illustrations/farm-connect.png" alt="" width="220" height="220">
         <ol class="dc-instructions" role="list">
           <li><span class="dc-step-number" aria-hidden="true">1</span><div><b>${esc(t('connect.usb_cable_title'))}</b><p>${esc(t('connect.usb_cable'))}</p></div></li>
           <li><span class="dc-step-number" aria-hidden="true">2</span><div><b>${esc(t('connect.usb_debug_title'))}</b><p>${esc(t('connect.usb_debug'))}</p></div></li>
           <li><span class="dc-step-number" aria-hidden="true">3</span><div><b>${esc(t('connect.usb_allow_title'))}</b><p>${esc(t('connect.usb_allow'))}</p></div></li>
-        </ol></div>
-        <div class="dc-usb-check"><p class="dc-note">${esc(t('connect.all_devices'))}</p>
-          ${DC.busy ? '' : `<div class="dc-actions"><button type="button" id="dcScanButton" onclick="dcScan()">${esc(t('connect.scan_again'))}</button></div>`}</div>`}
-      <div class="dc-results" aria-busy="${DC.busy}">${dcResultHtml()}</div>`;
+        </ol></div>`}
+      <div class="dc-results" aria-busy="${DC.busy}">${dcResultHtml()}</div>
+      ${network || DC.busy || DC.error || !DC.scan?.scan_ok ? '' : `<div class="dc-usb-check">
+        ${DC.scan.devices.length ? `<p class="dc-note">${esc(t('connect.all_devices'))}</p>` : ''}
+        <div class="dc-actions"><button type="button" id="dcScanButton" onclick="dcScan()"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>${esc(t('connect.scan_again'))}</button></div></div>`}`;
+    const wifiHelp = panel.querySelector?.('.dc-wifi-help');
+    if (wifiHelp && wifiHelpOpen === false) wifiHelp.open = false;
     if (focusId) {
         const el = $(focusId);
         if (el && !el.disabled) { el.focus({preventScroll: true}); if (selection) el.setSelectionRange(...selection); }

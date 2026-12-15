@@ -1,0 +1,187 @@
+/* Results in a list column. Keep the reset action close to the query. */
+#view-accounts #accList > .acc-search-empty,
+#scCards > .search-empty,
+#schList > .sch-no-results {
+    display:grid;
+    justify-items:center;
+    align-content:start;
+    gap:var(--s2);
+    min-width:0;
+    margin:0;
+    padding:var(--s5) var(--s3);
+    text-align:center;
+    overflow-wrap:anywhere;
+}
+#view-accounts #accList > .acc-search-empty > img,
+#scCards > .search-empty > img,
+#schList > .sch-no-results::before,
+.phone-picker-sheet #phonePickerEmpty > img,
+.acc-phone-dialog:has(.acc-phone-pick button:nth-child(8)) #accPhoneEmpty:not([hidden])::before {
+    width:min(132px,16dvh);
+    height:min(132px,16dvh);
+    margin:0;
+    object-fit:contain;
+}
+#schList > .sch-no-results::before {
+    content:"";
+    background:url("../assets/illustrations/farm-phone-search-empty.png") center / contain no-repeat;
+}
+#view-accounts #accList > .acc-search-empty > h2,
+#scCards > .search-empty > h3,
+#schList > .sch-no-results > p,
+.phone-picker-sheet #phonePickerEmpty > strong {
+    margin:0;
+    font-size:var(--fs-4);
+    font-weight:600;
+    line-height:1.35;
+    color:var(--text);
+    text-wrap:balance;
+}
+#view-accounts #accList > .acc-search-empty > p,
+#scCards > .search-empty > p {
+    margin:0;
+    max-width:40ch;
+    color:var(--text2);
+    font-size:var(--fs-2);
+    line-height:var(--lh);
+    text-wrap:balance;
+}
+#view-accounts #accList > .acc-search-empty > button,
+#scCards > .search-empty > button,
+#schList > .sch-no-results > button {
+    max-width:100%;
+    margin-top:var(--s2);
+    min-height:40px;
+    white-space:normal;
+    justify-content:center;
+}
+
+/* Occupy the list's space instead of adding a message above an empty scroll area. */
+.phone-picker-results:has(#phonePickerEmpty:not([hidden])) > .phone-pick-cards { margin-inline:0; }
+#apkNoResults:not([hidden]) + .apk-list,
+.acc-phone-dialog #accPhoneEmpty:not([hidden]) + .acc-phone-pick { display:none; }
+.acc-phone-dialog:has(.acc-phone-pick button:nth-child(8)) #accPhoneEmpty:not([hidden]) {
+    display:grid;
+    min-height:min(42dvh,350px);
+    justify-items:center;
+    align-content:center;
+    color:var(--text);
+    font-size:var(--fs-3);
+    font-weight:500;
+    gap:var(--s2);
+}
+.acc-phone-dialog:has(.acc-phone-pick button:nth-child(8)) #accPhoneEmpty:not([hidden])::before {
+    content:"";
+    background:url("../assets/illustrations/farm-phone-search-empty.png") center / contain no-repeat;
+}
+
+/* Single-line feedback in constrained pickers and search results. */
+.acc-phone-dialog #accPhoneEmpty,
+#fleetPicksEmpty,
+#apkNoResults,
+#inboxRows > .inbox > .dim[role="status"],
+.rd-pick-list > .dim:only-child,
+.bulk-search-empty,
+.fd-not-found,
+.fr-no-results,
+.cm-empty,
+.pult-app-list > .pult-hint[role="status"],
+.addpick-sheet #addFound .addpick-empty {
+    margin:0;
+    padding:var(--s4) var(--s2);
+    color:var(--text2);
+    font-size:var(--fs-2);
+    line-height:var(--lh);
+    text-align:center;
+    text-wrap:balance;
+    overflow-wrap:anywhere;
+}
+.pult-app-list > .pult-hint[role="status"] { flex:1 1 100%; }
+.addpick-sheet #addFound .addpick-empty { margin-inline:auto; background:transparent; }
+.addpick-sheet #addFound .addpick-empty .ic { color:var(--text2); width:24px; height:24px; }
+
+@media (max-height:540px) {
+    #view-accounts #accList > .acc-search-empty > img,
+    #scCards > .search-empty > img,
+    #schList > .sch-no-results::before,
+    .acc-phone-dialog:has(.acc-phone-pick button:nth-child(8)) #accPhoneEmpty::before { display:none; }
+}
+
+/* Keep the open scenario visible while filtering, but identify stale selection. */
+#scOutsideFilter { display:none; }
+#view-scen:has(#scCards):not(:has(#scCards .sc.on)) .sc-detail:has(.sc-detail-head) #scOutsideFilter {
+    display:block; margin:0 0 var(--s3); padding:var(--s2) var(--s3); color:var(--warn);
+    background:var(--warn-dim); border-radius:var(--r2); font-size:var(--fs-2); line-height:var(--lh);
+}
+#view-accounts .acc-workspace:has(.acc-search-empty,.acc-list-error) .acc-detail:has(.acc-detail-empty) { display:none; }
+#view-accounts .acc-master:has(.acc-search-empty,.acc-list-error) { grid-column:1/-1; border:none; }
+#view-accounts .acc-master:has(.acc-search-empty) .acc-filter-fields { max-width:calc(clamp(380px,38vw,600px) - 2 * var(--s3)); }
+@media (max-width:1200px) and (min-width:761px) {
+    #view-accounts .acc-master:has(.acc-search-empty) .acc-filter-fields { max-width:calc(360px - 2 * var(--s3)); }
+}
+#view-accounts #accList:has(> .acc-search-empty) { justify-content:center; align-items:safe center; }
+#view-accounts #accList > .acc-search-empty { margin-inline:auto; }
+#schList:has(> .sch-no-results) { display:grid; place-items:safe center; flex:1; }
+
+/* Tight panels use the same illustrations as their parent section. */
+#modal :is(.health-empty,.fd-empty,.tp-history-empty) {
+    display:flex; flex-direction:column; text-align:center; align-items:center;
+    padding:var(--s4); gap:var(--s2); background:transparent;
+}
+#modal .dialog-art, #modal .emptybig .empty-image, #scrEmpty .empty-image {
+    width:clamp(84px,16dvh,138px); height:auto; aspect-ratio:1; object-fit:contain; flex:none;
+}
+#modal :is(.health-empty,.fd-empty,.tp-history-empty) :is(b,h3,h4) {
+    font-size:var(--fs-4); font-weight:600; line-height:1.35; margin:0;
+}
+#modal :is(.health-empty,.fd-empty,.tp-history-empty) p {
+    font-size:var(--fs-2); color:var(--text2); margin:0; max-width:48ch; text-wrap:balance; line-height:var(--lh);
+}
+#modal :is(.health-empty,.fd-empty) button { margin-top:var(--s2); min-height:44px; }
+#modal :is(.dc-empty,.ai-block-empty,.situation-empty,.fr-empty,.tp-package-list-empty,.dd-empty,.failure-clusters-empty) {
+    border-radius:var(--r2); background:var(--well); padding:var(--s3) var(--s4);
+    margin-inline:auto; overflow-wrap:anywhere; line-height:var(--lh); font-size:var(--fs-2); text-align:center;
+}
+#modal :is(.dd-empty,.failure-clusters-empty) { justify-content:center; }
+#modal .dd-empty:has(ul) { text-align:left; }
+#modal .failure-clusters-empty:has([href="#i-alert"]) .ic { color:var(--warn); }
+
+/* Repeated feedback in editors, dialogs and lists uses one set of tones. */
+:is(.ai-msg,.ag-banner,.dc-error,.dd-error,.so-notice,.rec-save-notice,.apk-status,.acc-load-error,.job-comparison-notice):not(:empty),
+#recBanner:not([hidden]) {
+    font-size:var(--fs-2); line-height:var(--lh); border-radius:var(--r2);
+    overflow-wrap:anywhere; padding:var(--s3) var(--s4);
+}
+#modal :is(.dc-error,.dd-error,.tp-error[role="alert"]):not(:empty),
+#view-accounts .acc-load-error[role="alert"], #apkList .apk-status[role="alert"],
+.job-comparison-notice[role="alert"],.ai-msg[data-kind="bad"] {
+    background:var(--bad-dim); color:var(--bad);
+    border-radius:var(--r2); border:1px solid var(--bad-line);
+}
+#modal .tp-error[role="alert"]:not(:empty) { padding:var(--s3) var(--s4); }
+#modal :is(.so-notice,.rec-save-notice),.ai-msg[data-kind="warn"], #recBanner:not(.note,[hidden]) {
+    background:var(--warn-dim); border:1px solid var(--warn-line); color:var(--warn);
+}
+
+.empty-warning, .acc-list-error::before {
+    display:grid; place-items:center; width:52px; height:52px; border-radius:50%;
+    color:var(--warn); background:var(--warn-dim); flex:none;
+}
+.empty-warning .ic { width:26px; height:26px; }
+#view-accounts .acc-list-error::before { content:"!"; font-size:var(--fs-5); margin:0 auto var(--s2); }
+#modal .inbox-empty { display:grid; justify-items:center; gap:var(--s3); padding:var(--s4); text-align:center; }
+#modal .inbox-empty strong { font-size:var(--fs-4); line-height:1.35; font-weight:600; text-wrap:balance; }
+#modal :is(.cm-empty,.ph-empty,.bulk-search-empty,.rd-empty,.tp-result-empty,.fd-not-found,.fr-no-results,.addpick-empty) {
+    padding:var(--s3); text-align:center; text-wrap:balance; color:var(--text2); line-height:var(--lh);
+    font-size:var(--fs-2); overflow-wrap:anywhere; justify-items:center; margin-inline:auto;
+}
+#modal .dc-usb-check:has(.dc-actions:only-child) { justify-content:center; }
+#modal .device-connect-sheet .dc-empty { width:100%; }
+@media (max-height:640px) {
+    #modal .device-connect-sheet .device-connect { gap:var(--s2); }
+    #modal .device-connect-sheet .dc-instructions { gap:var(--s2); }
+    #modal .device-connect-sheet .dc-usb-intro { display:none; }
+    #modal .device-connect-sheet .dc-usb-check:has(.dc-actions:only-child) {
+        position:sticky; bottom:0; background:var(--panel); padding-block:var(--s1);
+    }
+}

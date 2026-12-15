@@ -5,9 +5,9 @@
 .dd-device-header strong { font-size:var(--fs-3); font-weight:500; }
 .dd-device-header p { color:var(--text2); margin:6px 0 0; font-size:var(--fs-2); }
 .dd-device-header button { min-height:40px; padding-inline:18px; flex:none; }
-.dd-view-tabs { display:flex; gap:4px; background:var(--panel); padding:4px; border-radius:var(--r2); margin-bottom:24px; }
+.dd-view-tabs { display:flex; gap:var(--s1); background:var(--well); padding:var(--s1); border-radius:var(--r2); margin-bottom:24px; }
 .dd-view-tabs button { border:0; border-radius:var(--r1); padding:8px 12px; color:var(--text2); background:none; box-shadow:none; font-size:var(--fs-2); min-height:36px; }
-.dd-view-tabs button.is-active { color:var(--text); background:var(--panel2); }
+.dd-view-tabs button[aria-selected="false"]:hover, .dd-group>summary:hover { background:var(--hover-surface); color:var(--text); }
 .dd-overview { padding:0 0 20px; }
 .dd-overview h3 { margin:0 0 10px; font-size:var(--fs-4); line-height:1.35; }
 .dd-context,.dd-method { color:var(--text2); font-size:var(--fs-2); line-height:1.6; margin:0; }
@@ -57,10 +57,10 @@
 .dd-footnote { margin:14px 0 0; color:var(--dim); font-size:var(--fs-1); line-height:1.6; }
 .dd-progress { padding:12px 16px; background:var(--panel); color:var(--busy); font-size:var(--fs-2); }
 .dd-storage-error,.dd-error { color:var(--warn); font-size:var(--fs-2); line-height:1.6; }
-.dd-error { padding:16px;  background:var(--panel); margin-bottom:20px; }
-.dd-empty { padding:20px 0 28px; max-width:55ch; }
-.dd-empty h3 { font-size:var(--fs-4); }
-.dd-empty p,.dd-empty li { color:var(--text2); line-height:1.7; font-size:var(--fs-3); }
+.dd-error { padding:var(--s2) var(--s3); background:var(--panel); margin:0 0 var(--s3); }
+.dd-empty { display:flex; align-items:center; gap:var(--s3); padding:var(--s3) 0; max-width:65ch; }
+.dd-empty h3 { margin:0; font-size:var(--fs-3); }
+.dd-empty p { margin:var(--s1) 0 0; color:var(--text2); line-height:1.5; font-size:var(--fs-2); }
 .dd-empty ul { padding-left:20px; margin-top:20px; }
 .dd-history-event { padding:16px 0; border-bottom:1px solid var(--line); }
 .dd-history-event>summary { display:flex; justify-content:space-between; gap:12px; cursor:pointer; flex-wrap:wrap; font-size:var(--fs-3); }
@@ -86,7 +86,7 @@
 .device-diagnostics-sheet button { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .dd-device-identity { display:flex; align-items:center; gap:14px; min-width:0; }
 .dd-device-identity strong { overflow-wrap:anywhere; }
-.dd-device-symbol { display:grid; place-items:center; width:28px; height:36px; color:var(--text2); flex:none; }
+.dd-device-symbol { display:grid; place-items:center; width:40px; height:44px; border-radius:var(--r2); background:var(--accent-dim); color:var(--text2); flex:none; }
 .dd-device-symbol .dd-icon { width:25px; height:25px; }
 .dd-timestamp { color:var(--text2); font-size:var(--fs-2); margin:0 0 12px; font-variant-numeric:tabular-nums; }
 .dd-overview h3 { font-size:var(--fs-4); margin-bottom:8px; }
@@ -101,7 +101,6 @@
 .dd-filter-bar select { min-height:40px; max-width:210px; font-size:var(--fs-2); }
 .dd-filter-result { font-size:var(--fs-2); color:var(--text2); margin-bottom:16px; }
 .dd-group>summary { min-height:60px; gap:14px; padding:12px 4px; }
-.dd-group>summary:hover { background:var(--panel); }
 .dd-group-icon { color:var(--text2); display:flex; align-items:center; width:28px; justify-content:center; }
 .dd-group-title small { display:block; font-size:var(--fs-1); color:var(--text2); font-weight:400; margin-top:5px; }
 .dd-chevron .dd-icon { width:16px; height:16px; }
@@ -112,18 +111,22 @@
 .dd-check-detail { padding-left:27px; }
 .dd-setup-icon { color:var(--accent); display:flex; align-items:center; }
 .dd-setup-copy { flex:1; }
-.dd-lab-heading { display:flex; align-items:flex-start; gap:16px; margin-bottom:16px; }
-.dd-lab-heading>.dd-icon { width:28px; height:28px; color:var(--accent); margin-top:3px; }
-.dd-lab h3 { margin:0 0 10px; font-size:var(--fs-4); line-height:1.4; }
-.dd-lab-heading p { color:var(--text2); margin:0; font-size:var(--fs-3); line-height:1.6; }
-.dd-lab-steps { padding-left:20px; margin:16px 0; }
-.dd-lab-steps li { padding:14px 0 14px 8px; border-bottom:1px solid var(--line); font-size:var(--fs-3); }
-.dd-lab-steps li::marker { color:var(--text2); font-variant-numeric:tabular-nums; }
-.dd-lab-steps p { color:var(--text2); font-size:var(--fs-2); line-height:1.6; max-width:65ch; margin:8px 0 14px; }
+.dd-lab-heading { display:flex; align-items:center; gap:var(--s3); margin-bottom:var(--s2); }
+.dd-lab-heading>.dd-icon { width:24px; height:24px; color:var(--accent); }
+.dd-lab h3 { margin:0 0 var(--s1); font-size:var(--fs-3); line-height:1.4; }
+.dd-lab-heading p { color:var(--text2); margin:0; font-size:var(--fs-2); line-height:1.5; }
+.dd-lab-steps { list-style:none; padding:0; margin:var(--s2) 0; }
+.dd-lab-steps li { display:grid; grid-template-columns:20px minmax(0,1fr) auto; align-items:center; gap:var(--s3); padding:var(--s2) 0; border-bottom:1px solid var(--line-soft); }
+.dd-lab-steps li>.dd-icon { color:var(--accent); }
+.dd-lab-steps p { color:var(--text2); font-size:var(--fs-2); line-height:1.5; margin:0; }
+.dd-lab-steps button { min-width:106px; background:var(--panel); border:1px solid var(--line); }
+.dd-lab-details { margin-top:var(--s3); font-size:var(--fs-2); color:var(--text2); line-height:1.5; }
+.dd-lab-details summary { cursor:pointer; }
+.dd-lab-details p { margin:var(--s2) 0 0; }
 .dd-lab-result h4 { font-size:var(--fs-3); }
 .dd-lab-result>.dd-context { margin-bottom:16px; }
-.dd-error { border-left:0; border:1px solid var(--line); border-radius:var(--r2); }
-.dd-empty>.dd-icon { width:32px; height:32px; color:var(--text2); }
+.dd-error { border:1px solid var(--line); border-radius:var(--r2); padding:var(--s3); }
+.dd-empty>.dd-icon { width:28px; height:28px; color:var(--accent); }
 .dd-history-event>summary>span { display:flex; gap:10px; align-items:center; }
 .dd-footnote { color:var(--text2); }
 .device-diagnostics-sheet [hidden] { display:none !important; }
@@ -165,7 +168,7 @@
 /* Keep every section visible and labels readable in narrow dialogs. */
 @media (max-width:600px) {
  .dd-view-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; overflow:visible; }
- .dd-view-tabs button { width:100%; min-width:0; justify-content:flex-start; min-height:40px; }
+ .dd-view-tabs button { width:100%; min-width:0; justify-content:flex-start; min-height:44px; padding-inline:var(--s2); white-space:normal; }
  .dd-check summary { display:grid; grid-template-columns:16px minmax(0,1fr) 16px; column-gap:10px; row-gap:6px; }
  .dd-check-name { grid-column:2; grid-row:1; overflow-wrap:break-word; }
  .dd-check-result { grid-column:2; grid-row:2; text-align:left; }
@@ -178,7 +181,7 @@
 
 /* A service decision is an observation next to the phone's earlier measurements. */
 .dd-outcomes { padding:0 0 22px; border-bottom:1px solid var(--line); }
-.dd-outcomes-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.dd-outcomes-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--s2); }
 .dd-outcomes-head h3,.dd-history>h3 { margin:0; font-size:var(--fs-3); line-height:1.4; }
 .dd-outcomes-head p,.dd-outcomes-head>span { margin:4px 0 0; color:var(--text2); font-size:var(--fs-2); }
 .dd-outcome-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.6fr) auto; align-items:end; gap:10px; margin:18px 0 0; }
@@ -199,9 +202,46 @@
 .dd-history { margin-top:22px; }
 .dd-history>h3 { margin-bottom:8px; }
 @media (max-width:600px) {
- .dd-outcomes-head { display:block; }
  .dd-outcome-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .dd-outcome-form .dd-outcome-job { grid-column:1 / -1; }
  .dd-outcome-form button { grid-column:1 / -1; justify-self:start; }
  .dd-outcome-row { grid-template-columns:minmax(0,1fr); }
+}
+
+.dd-error-line { display:flex; align-items:center; gap:var(--s2); }
+.dd-error-line b { flex:1; min-width:0; font-weight:500; }
+.dd-error-line button { flex:none; }
+.dd-error-details { margin-left:28px; color:var(--text2); }
+.dd-error-details summary { cursor:pointer; width:fit-content; }
+.dd-error-details p { margin:var(--s2) 0 0; overflow-wrap:anywhere; }
+.dd-outcome-caveat summary { display:flex; align-items:center; gap:var(--s1); width:fit-content; cursor:pointer; }
+.dd-outcome-caveat summary .dd-icon { width:16px; height:16px; }
+.dd-outcome-caveat p { margin:var(--s2) 0 0; }
+.dd-lab-details summary:focus-visible,.dd-error-details summary:focus-visible,.dd-outcome-caveat summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:420px) { .dd-lab-steps li { gap:var(--s2); } .dd-lab-steps button { min-width:0; } }
+.device-diagnostics-sheet .dd-view-tabs > button[aria-selected="true"] { color:var(--accent-hi); background:var(--accent-dim); }
+.device-tools-sheet #devTools .dev-tools-tabs { grid-template-columns:minmax(0,1.2fr) minmax(0,.82fr) minmax(0,1.2fr); }
+.device-tools-sheet .dev-tools-context > .ic, .dd-device-symbol { color:var(--accent-hi); }
+.device-tools-sheet #devTools .dev-tools-tabs button { white-space:normal; overflow-wrap:anywhere; min-height:40px; }
+.device-tools-sheet .dev-tool-manual { padding:var(--s1) var(--s3); background:var(--panel); border-radius:var(--r2); }
+.device-tools-sheet .dev-tool-manual[open] { padding-bottom:var(--s3); }
+.device-tools-sheet .dev-tool-primary > button { flex:1 1 auto; justify-content:center; }
+@media (max-width:480px) {
+    .dd-error-line { display:grid; grid-template-columns:auto minmax(0,1fr); }
+    .dd-error-line button { grid-column:1 / -1; width:100%; min-height:40px; }
+    .dd-error-details { margin:var(--s2) 0 0; }
+    .device-tools-sheet #devTools { gap:var(--s3); }
+    .device-tools-sheet #devTools .dev-tools-tabs button { min-height:44px; padding-inline:0; }
+    .device-tools-sheet .dev-tools-context span { margin-left:auto; flex-basis:auto; }
+}
+@media (max-width:350px) {
+    .device-tools-sheet #devTools .dev-tools-tabs button { font-size:var(--fs-1); }
+}
+
+.dd-report-footer { flex-wrap:wrap; }
+.dd-report-footer > button { flex:none; max-width:100%; min-height:40px; white-space:normal; }
+.dd-history-body { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:480px) {
+    .dd-report-footer { align-items:flex-start; flex-direction:column; gap:var(--s2); }
+    .dd-report-footer > button { width:100%; justify-content:center; background:var(--panel2); }
 }

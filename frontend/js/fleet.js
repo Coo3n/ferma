@@ -56,7 +56,7 @@ function setDensity(value) {
 
 function applyDensity() {
     const box = $('fleet');
-    if (box) box.dataset.density = FLEET.density;
+    if (box && box.dataset.density !== FLEET.density) box.dataset.density = FLEET.density;
     const select = $('fleetDensity');
     if (select) select.value = FLEET.density;
 }
@@ -194,10 +194,11 @@ function tileAccountFlag(node, accounts) {
     const banned = accounts.filter(a => a.status === 'banned');
     const login = accounts.filter(a => a.status === 'login');
     const bad = banned.length ? banned : login;
-    node.hidden = !bad.length;
+    if (node.hidden !== !bad.length) node.hidden = !bad.length;
     if (!bad.length) return;
     const names = [...new Set(bad.map(a => PLATFORM_NAMES[a.platform] || a.platform))].join(', ');
     const text = banned.length ? `бан ${names}` : `вход ${names}`;
+    if (node.textContent === text) return;
     node.className = 'accflag ' + (banned.length ? 'bad' : 'warn');
     setText(node, text);
     node.title = banned.length ? `Аккаунт в бане: ${names}` : `Аккаунт просит войти заново: ${names}`;
@@ -295,27 +296,31 @@ function tileName(node, name) {
    уже нарисовано, и не приходится вести отдельный реестр. */
 function tileUpdate(el, device, ghost) {
     const status = statusClass(device);
-    const selected = S.selected.has(device.serial);
+    const selected = (MARQUEE.preview || S.selected).has(device.serial);
 
     el.classList.toggle('sel', selected);
     el.classList.toggle('active', S.active === device.serial);
     el.classList.toggle('off', !device.online);
     el.classList.toggle('ghost', !!ghost);
 
+    // Повторная установка тех же атрибутов активирует наблюдателей подсказок.
+    const attr = (node,key,value) => {
+        if (node.getAttribute(key) !== value) node.setAttribute(key,value);
+    };
     const pick = el.querySelector('.pick');
-    pick.setAttribute('aria-pressed', String(selected));
-    pick.setAttribute('aria-label',
-        (selected ? 'Снять выбор: ' : 'Выбрать: ') + device.name);
-    pick.disabled = !device.online;
+    attr(pick, 'aria-pressed', String(selected));
+    attr(pick, 'aria-label', (selected ? 'Снять выбор: ' : 'Выбрать: ') + device.name);
+    const unavailable = !device.online || !!ghost;
+    if (pick.disabled !== unavailable) pick.disabled = unavailable;
 
     const edit = el.querySelector('.js-edit');
-    edit.title = ghost ? 'Вернуть в список' : 'Переименовать';
-    edit.setAttribute('aria-label', edit.title + ': ' + device.name);
+    const editTitle = ghost ? 'Вернуть в список' : 'Переименовать';
+    if (edit.dataset.tip !== editTitle) attr(edit, 'title', editTitle);
+    attr(edit, 'aria-label', editTitle + ': ' + device.name);
     setHref(edit.querySelector('use'), ghost ? '#i-undo' : '#i-pencil');
-    el.querySelector('.js-info').setAttribute('aria-label', 'Подробнее: ' + device.name);
 
-    el.querySelector('.dot').className = 'dot ' + status;
-    el.dataset.st = status;   // рамка и полоса состояния: норма тихая, исключения громкие
+    attr(el.querySelector('.dot'), 'class', 'dot ' + status);
+    attr(el, 'data-st', status);
     setText(el.querySelector('.state-text'), tileStatusWord(device));
     tileName(el.querySelector('.nm'), device.name);
     el.removeAttribute('title');
@@ -323,7 +328,7 @@ function tileUpdate(el, device, ghost) {
     tileAccountFlag(el.querySelector('.accflag'), device.accounts || []);
 
     const os = el.querySelector('.os');
-    os.hidden = !device.android;
+    if (os.hidden !== !device.android) os.hidden = !device.android;
     if (device.android) setText(os, 'A' + device.android);
 
     tileLabels(el.querySelector('.device-labels'), device);
@@ -331,27 +336,24 @@ function tileUpdate(el, device, ghost) {
 
     // Флаг поверх превью: занятость и ошибку видно, даже если экран чёрный.
     const flag = el.querySelector('.flag');
-    if (deviceHeld(device)) {
-        flag.hidden = false;
-        flag.className = 'flag held';
-        setText(flag, 'ждёт решения');
-    } else if (device.busy_job) {
-        flag.hidden = false;
-        flag.className = 'flag busy';
-        setText(flag, 'занято');
-    } else if (device.warnings.length && device.online) {
-        flag.hidden = false;
-        flag.className = 'flag err';
-        setText(flag, 'тревога');
-    } else {
-        flag.hidden = true;
+    const flagState = deviceHeld(device) ? 'held' : device.busy_job ? 'busy'
+        : device.warnings.length && device.online ? 'err' : '';
+    if (flag.hidden !== !flagState) flag.hidden = !flagState;
+    if (flagState) {
+        attr(flag, 'class', 'flag ' + flagState);
+        setText(flag, flagState === 'held' ? 'ждёт решения' : flagState === 'busy' ? 'занято' : 'тревога');
     }
 
     const alert = el.querySelector('.alert');
     const text = device.warnings.join('; ');
-    alert.hidden = !text;
-    if (text) setText(alert.querySelector('span'), text);
-    alert.title = text;
+    if (alert.hidden !== !text) alert.hidden = !text;
+    if (text) setText(alert.querySelector('span'), device.state === 'unauthorized'
+        ? t('fleet.access_needed') : text.length > 56 ? t('fleet.warning_details') : text);
+    attr(el.querySelector('.js-info'), 'aria-label', 'Подробнее: ' + device.name + (text ? '. ' + text : ''));
+    if (!text) {
+        alert.removeAttribute('title');
+        delete alert.dataset.tip;
+    } else if (alert.dataset.tip !== text) attr(alert, 'title', text);
 
     // Превью заводим только у устройств в сети — у остальных кадра нет.
     const shot = el.querySelector('.shot');
@@ -388,12 +390,12 @@ function tileUpdate(el, device, ghost) {
             img.remove();
         }
         const unauth = device.state === 'unauthorized';
-        setText(shot.querySelector('.noshot span'), unauth ? 'не авторизовано' : 'офлайн');
+        setText(shot.querySelector('.noshot span'), unauth ? 'нет доступа' : 'офлайн');
         // Погасший экран и запертый — разные беды: у первой ждут, у второй
         // идут подтверждать ключ на телефоне.
         setHref(shot.querySelector('.noshot use'), unauth ? '#i-unlock' : '#i-moon');
     }
-    el.setAttribute('aria-label',
+    attr(el, 'aria-label',
         `${device.name}, ${statusWord(device)}. Открыть рабочее место`);
 }
 
@@ -444,7 +446,8 @@ function tileStatusWord(device) {
    рядом с именем: её ищут отдельно. */
 function tileLabels(box, device) {
     const bits = [];
-    if (device.group) bits.push(`<span class="m device-group" title="Группа: ${esc(device.group)}"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="device-group-name">${esc(device.group)}</span></span>`);
+    const nameStem = (device.name || '').replace(/\s*[·№#-]\s*\d+$/, '').trim();
+    if (device.group && device.group !== nameStem) bits.push(`<span class="m device-group" title="Группа: ${esc(device.group)}"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span class="device-group-name">${esc(device.group)}</span></span>`);
     const tags = device.tags || [];
     if (tags.length) {
         bits.push(`<span class="m tags" title="Теги: ${esc(tags.join(', '))}">${
@@ -532,8 +535,10 @@ function passesFilter(device) {
 }
 
 function setFleetFilter(name) {
+    const focused = document.activeElement?.closest?.('#fleetStats .hs-f');
     FLEET.filter = name;
     renderFleet();
+    if (focused && !focused.isConnected) $('fleetStats')?.querySelector('.hs-f.on')?.focus({preventScroll:true});
 }
 
 function renderFleet() {
@@ -541,6 +546,14 @@ function renderFleet() {
     const box = $('fleet');
     if (!box) return;
     if (!S.devicesLoaded) return;   // ждём первый ответ фермы — см. pollDevices
+    // Выбор оператора важнее автоматического размера. На большом парке
+    // один раз выбираем средние плитки, без скачков после опроса и фильтров.
+    if (!FLEET.densityInitialized && S.devices.length) {
+        FLEET.densityInitialized = true;
+        if (!store.get(DENSITY_KEY, '') && S.devices.length >= 24 && window.innerWidth >= 1024) {
+            FLEET.density = 'm';
+        }
+    }
     if (window.fleetFirstTaskRender) fleetFirstTaskRender();
     $('view-fleet')?.classList.toggle('fleet-empty', S.devices.length === 0);
     // В блоке первого запуска уже есть основная кнопка подключения.
@@ -552,14 +565,18 @@ function renderFleet() {
        со стрелками терял место каждые 2.5 с. */
     const hadFocus = box.contains(document.activeElement) ? document.activeElement : null;
 
+    const scope = JSON.stringify([S.query,FLEET.filter,FLEET.group,FLEET.tag]);
+    const resetScroll = box._scope !== scope;
+    box._scope = scope;
     const found = S.devices.filter(d => matchesQuery(d) && passesFilter(d));
     const visible = found.filter(d => !S.hidden.has(d.serial));
     const hidden = found.filter(d => S.hidden.has(d.serial));
     const shown = visible.concat(S.showHidden ? hidden : []);
 
     // Убрать плитки исчезнувших устройств — вместе с их таймерами превью.
+    const serials = new Set(shown.map(d => d.serial));
     for (const [serial, el] of FLEET.tiles) {
-        if (shown.some(d => d.serial === serial)) continue;
+        if (serials.has(serial)) continue;
         const img = el.querySelector('img');
         if (img) thumbStop(img);
         el.remove();
@@ -571,17 +588,6 @@ function renderFleet() {
         if (!el) {
             el = tileCreate(device.serial);
             FLEET.tiles.set(device.serial, el);
-            /* Каскад появления. Задержка только для первых восьми: дальше
-               человек уже понял, что ферма наполняется, и ждать девятую
-               плитку полсекунды — это не эффект, а тормоз. Класс снимаем
-               по окончании, иначе повторный показ раздела проиграл бы
-               анимацию заново на тех же узлах. */
-            el.classList.add('fresh');
-            el.style.animationDelay = Math.min(index, 8) * 40 + 'ms';
-            el.addEventListener('animationend', () => {
-                el.classList.remove('fresh');
-                el.style.animationDelay = '';
-            }, {once: true});
         }
         tileUpdate(el, device, S.hidden.has(device.serial));
         // Порядок держим сами: adb возвращает устройства отсортированными,
@@ -596,8 +602,13 @@ function renderFleet() {
     }
 
     renderFleetStats();
-    const filtered = S.query || FLEET.filter !== 'all' || FLEET.group || FLEET.tag;
-    setText($('fleetShown'), filtered ? `Найдено: ${shown.length}` : '');
+    // The active status already shows its count. Show only the extra scope
+    // applied by search, group and tag filters.
+    const filtered = S.query || FLEET.group || FLEET.tag;
+    const scopeLabel = [FLEET.group, FLEET.tag && '#' + FLEET.tag].filter(Boolean).join(' · ');
+    setText($('fleetShown'), filtered ? `${scopeLabel || 'Найдено'} · ${shown.length}` : '');
+    const selectAllButton = $('selAllLabel')?.closest('button');
+    if (selectAllButton) selectAllButton.hidden = !S.selected.size && !visible.some(d => d.online);
     const viewCount = $('fleetViewCount');
     if (viewCount) {
         const count = Number(!!FLEET.group) + Number(!!FLEET.tag);
@@ -606,6 +617,7 @@ function renderFleet() {
     }
     renderFleetEmpty(box, shown.length);
     renderHiddenBar(hidden.length);
+    if (resetScroll && $('fleetScroll')) $('fleetScroll').scrollTop = 0;
     renderRunbar();
     renderGroupFilter();
     renderTagFilter();
@@ -692,7 +704,7 @@ function renderFleetStats() {
     const cards = fleetStats();
     const trouble = S.devices.filter(d => !S.hidden.has(d.serial) && attentionReason(d));
     const key = cards.map(c => `${c.num}|${c.sub}`).join(';') + '#' + FLEET.filter + '#'
-        + trouble.map(d => d.serial + attentionReason(d) + !!d.power?.acked).join(',');
+        + JSON.stringify(trouble.filter(d => d.power?.state === 'critical' && !d.power.acked).map(d => [d.serial, d.name, powerReason(d)]));
     if (box.dataset.key === key) return;
     box.dataset.key = key;
 
@@ -701,18 +713,15 @@ function renderFleetStats() {
               aria-pressed="${FLEET.filter === c.key}" onclick="setFleetFilter('${c.key}')"
               title="${esc(c.sub)}"><i aria-hidden="true"></i>${esc(c.label)} <b>${c.num}</b></button>`).join('')}
     </div>
-    ${trouble.some(d => d.power && d.power.state === 'critical' && !d.power.acked) ? `<div class="hs-trouble" aria-label="Критическое состояние питания">${trouble.filter(d => d.power && d.power.state === 'critical' && !d.power.acked).map(d => `<div class="hs-critical"><span><b>${esc(d.name)}</b> — ${esc(attentionReason(d))}</span><button class="sm" title="${esc(t('power.vizhu_title'))}" onclick="powerAck('${esc(d.serial)}')">${esc(t('power.vizhu'))}</button></div>`).join('')}</div>` : ''}`;
+    ${trouble.some(d => d.power && d.power.state === 'critical' && !d.power.acked) ? `<div class="hs-trouble" aria-label="Критическое состояние питания">${trouble.filter(d => d.power && d.power.state === 'critical' && !d.power.acked).map(d => `<div class="hs-critical"><span><b>${esc(d.name)}</b> — ${esc(powerReason(d))}</span><button class="sm" title="${esc(t('power.vizhu_title'))}" onclick="powerAck('${esc(d.serial)}')">${esc(t('power.vizhu'))}</button></div>`).join('')}</div>` : ''}`;
 }
 
-/* Клик по имени в списке внимания — к плитке: прокрутить и коротко подсветить. */
+/* Переход к плитке сохраняет фокус без вспышки. */
 function fleetJump(serial) {
     if (FLEET.filter !== 'all') setFleetFilter('all');
     const el = FLEET.tiles.get(serial);
     if (!el) return;
-    el.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-    el.classList.remove('flash');
-    void el.offsetWidth;
-    el.classList.add('flash');
+    el.scrollIntoView({block: 'center', behavior: 'instant'});
     el.focus({preventScroll: true});
 }
 
@@ -768,37 +777,39 @@ function emptyArt() {
   </svg>`;
 }
 
-/* Первый телефон: иллюстрация и три шага вместо пустой панели фильтров. */
+/* Первый телефон. Оба способа сразу открывают нужный раздел помощника. */
 function emptyNoDevices() {
-    return startPanel({image: 'assets/illustrations/farm-connect.png', eyebrow: 'Первый запуск',
-        title: t('fleet.empty_title'), text: 'Подключите телефон, а затем проверьте на нём первый сценарий.',
-        steps: [t('fleet.connect_usb'), t('fleet.enable_debugging'), t('fleet.allow_debugging')],
-        actions: [{label: t('connect.title'), onClick: 'deviceConnectOpen()'},
-            {label: t('fleet.refresh_devices'), onClick: 'refreshFleetDevices(event)'}],
-        options: [
-            {title: 'Подготовить сценарий', text: 'Выберите готовый шаблон — телефон понадобится при запуске.', onClick: "showView('gallery')"},
-            {title: 'Добавить аккаунты', text: 'Сохраните аккаунты заранее и назначьте их телефонам позже.', onClick: "showView('accounts')"},
-        ],
-    });
+    return `<section class="welcome welcome-devices" aria-labelledby="welcomePhone">
+      <div class="welcome-connect">
+        <div class="welcome-copy">
+          <h2 id="welcomePhone">${esc(t('fleet.empty_title'))}</h2>
+          <div class="welcome-methods" role="group" aria-label="${esc(t('connect.method'))}">
+            <button type="button" class="primary" title="${esc(t('fleet.connect_usb'))}" onclick="deviceConnectOpen()">${recIcon('usb')}${esc(t('welcome.cable'))}</button>
+            <button type="button" onclick="deviceConnectOpen('network')">${recIcon('wifi')}${esc(t('welcome.wifi'))}</button>
+          </div>
+          <p class="welcome-usb" role="note" aria-label="${esc(t('welcome.usb_help'))}">${esc(t('fleet.enable_debugging'))}. ${esc(t('fleet.allow_debugging'))}.</p>
+        </div>
+        <div class="welcome-signal" aria-hidden="true">
+          <span>${recIcon('wifi')}</span>
+          <img src="assets/illustrations/farm-connect.png" alt="" width="280" height="280">
+          <span>${recIcon('usb')}</span>
+        </div>
+      </div>
+      <h3>${esc(t('welcome.other'))}</h3>
+      <div class="welcome-options">
+        <button type="button" onclick="showView('scen')">${recIcon('scroll')}
+          <span><b>${esc(t('welcome.prepare'))}</b><small>${esc(t('welcome.prepare_hint'))}</small></span>${recIcon('right')}</button>
+        <button type="button" onclick="showView('accounts')">${recIcon('layers')}
+          <span><b>${esc(t('welcome.accounts'))}</b><small>${esc(t('welcome.accounts_hint'))}</small></span>${recIcon('right')}</button>
+      </div>
+    </section>`;
 }
 
-async function refreshFleetDevices(event) {
-    const button = event.currentTarget;
-    if (button.disabled) return;
-    button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
-    try {
-        await pollDevices(true);
-    } finally {
-        button.disabled = false;
-        button.removeAttribute('aria-busy');
-    }
-}
 
 function emptyFiltered() {
     const hiddenOnly = !S.query && FLEET.filter === 'all' && !FLEET.group && !FLEET.tag;
     return `<div class="emptywrap"><div class="emptybig">
-  <img class="empty-image" src="assets/illustrations/farm-connect.png" alt="" width="160" height="160">
+  <img class="empty-image" src="assets/illustrations/farm-phone-search-empty.png" alt="" width="160" height="160">
   <h3>${hiddenOnly ? t('fleet.hidden_all') : t('fleet.no_matches')}</h3>
   <p>${hiddenOnly
         ? t('fleet.hidden_hint')
@@ -807,9 +818,9 @@ function emptyFiltered() {
     <svg class="ic"><use href="#i-x"/></svg>${t('jobs.reset_filters')}</button>`}</div></div>`;
 }
 
-function resetFleetFilters() {
+function resetFleetFilters(filter='all') {
     S.query = '';
-    FLEET.filter = 'all';
+    FLEET.filter = filter;
     FLEET.group = '';
     FLEET.tag = '';
     for (const id of ['devSearch', 'groupFilter', 'tagFilter']) {
@@ -839,17 +850,87 @@ function renderHiddenBar(count) {
 
 /* --------------------------------------------------------- панель запуска */
 
+function fleetPickStatus(d) {
+    if (!d?.online) return d?.state === 'unauthorized' ? t('fleet.access_needed') : 'Нет связи';
+    if (d.enabled === false) return t('picks.disabled');
+    return attentionReason(d) || (d.busy_job ? 'Занят' : 'Свободен');
+}
+
+function fleetSelectionOpen() {
+    const groups = [{name:'Вне фильтра',ids:[]},{name:'В списке',ids:[]}];
+    const devices = new Map(S.devices.map(d => [d.serial,d]));
+    for (const id of S.selected) groups[FLEET.tiles.has(id) ? 1 : 0].ids.push(id);
+    $('mTitle').textContent = 'Выбранные телефоны · ' + S.selected.size;
+    $('mBody').innerHTML = `<div class="fleet-pick-list${S.selected.size > 5 ? ' long-list' : ''}">
+        <label class="fleet-pick-search">${esc(t('picks.search'))}<input type="search" id="fleetPicksSearch" autocomplete="off" placeholder="${esc(t('picks.hint'))}"></label>
+        <p id="fleetPicksEmpty" role="status" hidden>${esc(t('fleet.no_matches'))}</p>`
+        + groups.filter(g => g.ids.length).map(g =>
+        `<section class="fleet-picks"><header><b>${g.name} · <span>${g.ids.length}</span></b>
+        <button type="button" class="sm ghost" data-clear>${esc(t('picks.clear'))}</button></header>
+        ${g.ids.map(id => {
+            const d = devices.get(id);
+            return `<label><input type="checkbox" checked value="${esc(id)}">
+                <span>${esc(d?.name || id)}<small>${esc([d?.group, id].filter(Boolean).join(' · '))}</small></span>
+                <small>${esc(fleetPickStatus(d))}</small></label>`;
+        }).join('')}</section>`).join('') + '</div>';
+    $('mActs').innerHTML = '<button onclick="closeModal()">Отмена</button><button id="fleetPicksApply" class="primary">Применить</button>';
+    const picks = [...$('mBody').querySelectorAll('.fleet-picks input')];
+    const sections = [...$('mBody').querySelectorAll('.fleet-picks')].map(section => ({
+        section, button:section.querySelector('[data-clear]'), count:section.querySelector('header span'),
+        rows:[...section.querySelectorAll('label')].map(label => {
+            const input = label.querySelector('input'), d = devices.get(input.value);
+            return {label,input,words:[label.textContent,...(d?.tags || [])].join(' ').toLowerCase()};
+        })
+    }));
+    const update = () => {
+        setText($('fleetPicksApply'), 'Оставить выбранными · ' + picks.filter(p => p.checked).length);
+        for (const {button,rows} of sections) {
+            button.disabled = !rows.some(r => !r.label.hidden && r.input.checked);
+        }
+    };
+    picks.forEach(p => p.onchange = update);
+    for (const {button,rows} of sections) button.onclick = () => {
+        for (const {label,input} of rows) if (!label.hidden) input.checked = false;
+        update();
+    };
+    $('fleetPicksSearch').oninput = event => {
+        const terms = event.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+        for (const {section,count,rows} of sections) {
+            let hits = 0;
+            for (const {label,words} of rows) {
+                label.hidden = !terms.every(w => words.includes(w));
+                if (!label.hidden) hits++;
+            }
+            setText(count,String(hits));
+            section.hidden = !hits;
+        }
+        $('fleetPicksEmpty').hidden = sections.some(s => !s.section.hidden);
+        $('mBody').scrollTop = 0;
+        update();
+    };
+    $('fleetPicksApply').onclick = () => {
+        for (const p of picks) if (!p.checked) toggleSel(p.value, false);
+        closeModal(); renderFleet();
+    };
+    update();
+    openModal();
+}
+
 function renderRunbar() {
     const bar = $('runbar');
     if (!bar) return;
     const count = S.selected.size;
-    setText($('selAllLabel'), count ? 'Снять выбор'
-        : FLEET.group ? `Выбрать группу «${FLEET.group}»`
-            : FLEET.tag ? `Выбрать с тегом «${FLEET.tag}»` : 'Выбрать все');
+    setText($('selAllLabel'), count ? 'Снять со всех' : 'Выбрать все');
     bar.hidden = !count;
+    if (typeof bulkSelectionUpdate === 'function') bulkSelectionUpdate();
     if (!count) return;
-    setText($('runCount'), `Выбрано: ${count}`);
-    disableWithReason($('runSync'), bulkTargets().length < 2, 'Нужно 2+ свободных телефона в сети');
+    const outside = [...S.selected].filter(serial => !FLEET.tiles.has(serial)).length;
+    const button = $('runCount');
+    setText(button, `Выбрано: ${count}${outside ? ' · вне фильтра: ' + outside : ''} ›`);
+    button.classList.toggle('has-outside', !!outside);
+    button.title = 'Показать выбранные телефоны и изменить выбор';
+    const prep = $('runPrepare');
+    if (prep) prep.title = outside ? 'Подготовить все выбранные, включая телефоны вне фильтра' : 'Проверить настройки перед съёмкой или прогоном';
 }
 
 
@@ -859,7 +940,7 @@ function renderRunbar() {
    С Shift/Cmd/Ctrl рамка добавляет к уже выбранному, без — заменяет.
    Cmd/Ctrl+клик — переключить одну плитку, Shift+клик — диапазон. */
 
-const MARQUEE = {start: null, box: null, base: null, justDone: false};
+const MARQUEE = {start: null, box: null, base: null, preview: null, justDone: false};
 const MARQUEE_THRESHOLD = 6;
 
 function shownTiles() {
@@ -898,6 +979,16 @@ function marqueeRect(a, b) {
     };
 }
 
+function marqueeSelection(rect, tiles, baseline) {
+    const selected = new Set(baseline);
+    tiles.forEach(el => {
+        const bounds = el.getBoundingClientRect();
+        if (selectable(el.dataset.serial) && bounds.left < rect.right && bounds.right > rect.left
+            && bounds.top < rect.bottom && bounds.bottom > rect.top) selected.add(el.dataset.serial);
+    });
+    return selected;
+}
+
 (function initMarquee() {
     const area = $('fleetScroll');
     if (!area) return;
@@ -910,6 +1001,8 @@ function marqueeRect(a, b) {
         MARQUEE.start = {x: ev.clientX, y: ev.clientY};
         MARQUEE.additive = ev.shiftKey || ev.metaKey || ev.ctrlKey;
         MARQUEE.target = ev.target;
+        MARQUEE.base = MARQUEE.additive ? new Set(S.selected) : new Set();
+        MARQUEE.preview = null;
     });
 
     /* Рамку до края — список едет сам, иначе 40 телефонов не обвести.
@@ -942,7 +1035,6 @@ function marqueeRect(a, b) {
             MARQUEE.box = document.createElement('div');
             MARQUEE.box.className = 'marquee';
             document.body.appendChild(MARQUEE.box);
-            MARQUEE.base = MARQUEE.additive ? new Set(S.selected) : new Set();
             document.body.classList.add('marqueeing');
         }
         const r = marqueeRect(MARQUEE.start, now);
@@ -950,18 +1042,25 @@ function marqueeRect(a, b) {
             left: r.left + 'px', top: r.top + 'px',
             width: r.right - r.left + 'px', height: r.bottom - r.top + 'px',
         });
-        /* Подсветку считаем на лету, но S.selected трогаем только в конце:
-           иначе на каждое движение мыши перерисовывалась бы вся ферма. */
-        shownTiles().forEach(el => {
-            const t = el.getBoundingClientRect();
-            const hit = t.left < r.right && t.right > r.left && t.top < r.bottom && t.bottom > r.top;
-            el.classList.toggle('sel', hit || MARQUEE.base.has(el.dataset.serial));
-            el.dataset.hit = hit ? '1' : '';
-        });
+        // Recompute from the gesture baseline, never from previously touched tiles.
+        MARQUEE.preview = marqueeSelection(r, shownTiles(), MARQUEE.base);
+        shownTiles().forEach(el => el.classList.toggle('sel', MARQUEE.preview.has(el.dataset.serial)));
     }
 
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointercancel', () => {
         if (!MARQUEE.start) return;
+        MARQUEE.start = null;
+        MARQUEE.box?.remove();
+        MARQUEE.box = null;
+        MARQUEE.preview = null;
+        document.body.classList.remove('marqueeing');
+        S.devSig = '';
+        renderFleet();
+    });
+
+    window.addEventListener('pointerup', ev => {
+        if (!MARQUEE.start) return;
+        if (MARQUEE.box) marqueeMove({x: ev.clientX, y: ev.clientY});
         MARQUEE.start = null;
         if (!MARQUEE.box) {
             /* Щелчок по пустому месту (не по плитке) без Shift/Cmd снимает
@@ -972,11 +1071,8 @@ function marqueeRect(a, b) {
         MARQUEE.box.remove();
         MARQUEE.box = null;
         document.body.classList.remove('marqueeing');
-        S.selected = MARQUEE.base;
-        shownTiles().forEach(el => {
-            if (el.dataset.hit && selectable(el.dataset.serial)) S.selected.add(el.dataset.serial);
-            delete el.dataset.hit;
-        });
+        S.selected = MARQUEE.preview || new Set(MARQUEE.base);
+        MARQUEE.preview = null;
         S.devSig = '';
         renderFleet();
         MARQUEE.justDone = true;
@@ -1092,7 +1188,7 @@ function openDevice(serial) {
     showView('device');
 }
 
-/* Файл, брошенный на плитку: APK ставится, остальное — в «Загрузки». Брошен
+/* Перед передачей файлов показываем состав и явно подтверждаем установку APK. Брошен
    на выбранную плитку — уходит на все выбранные; на невыбранную — только ей. */
 (function fleetDrop() {
     const area = $('fleetScroll');

@@ -11,7 +11,7 @@ def test_builder_deep_ux():
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const root=process.argv[1];
-const ctx={console,window:{},document:{querySelector:()=>null},esc:x=>String(x),t:x=>x,toast:()=>{}};
+const ctx={console,setImmediate,assert,window:{},document:{querySelector:()=>null},esc:x=>String(x),t:x=>x,toast:()=>{}};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(root+'/frontend/js/ai-wizard.js','utf8'),ctx);
 async function run(code){return vm.runInContext('(async()=>{'+code+'})()',ctx);}
@@ -33,7 +33,10 @@ async function run(code){return vm.runInContext('(async()=>{'+code+'})()',ctx);}
  api=async()=>({});await aiOpenBuilder();if(opened!==1||W.dirty)throw Error('builder did not save changes');
  W.task='task';W.busy.draft=false;
  let draftRelease;aiCall=()=>new Promise(resolve=>draftRelease=resolve);
- const draft=aiDraft(false);W.editSeq++;draftRelease({status:'steps',steps:[{kind:'sleep'}]});await draft;
+ const draft=aiDraft(false);
+ // Wait for the draft persistence step before simulating an edit during the request.
+ await new Promise(setImmediate);assert.equal(typeof draftRelease,'function');
+ W.editSeq++;draftRelease({status:'steps',steps:[{kind:'sleep'}]});await draft;
  if(W.busy.draft)throw Error('stale draft left button disabled');
  W.saveMsg='failed to save';W.run=null;W.runs=[];
  if(!aiStage3()[0].includes('failed to save'))throw Error('stage 4 hides save errors');

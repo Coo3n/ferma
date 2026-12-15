@@ -1,0 +1,121 @@
+/* One action per history row. Controls for a particular report live with it. */
+#view-jobs .job-detail-actions {
+    display:flex;
+    align-items:center;
+    gap:var(--s2);
+}
+#view-jobs .job-detail-actions .job-remove {
+    min-width:var(--ctl);
+    color:var(--text2);
+}
+#view-jobs .job-detail-actions .job-remove:is(:hover,:focus-visible) {
+    background:var(--bad-dim);
+    color:var(--bad);
+}
+#view-jobs .rgroup.open .rg-rows { margin-top:var(--s2); }
+#view-jobs .rgroup.open .rg-acts { margin-top:var(--s3); padding-bottom:0; }
+#view-jobs .rgroup .rg-report[hidden] { display:none; }
+#view-jobs #jobList .job .jdur { font-variant-numeric:tabular-nums; white-space:nowrap; }
+#view-jobs #jobList .job .nm { align-self:center; }
+#view-jobs .job-overview .job-distribution > i { min-width:3px; }
+#view-jobs .job-overview .job-report-link > span:last-child > span { display:none; }
+#view-jobs .job-overview .job-report-link:is(:hover,:focus-visible) {
+    background:var(--hover-surface);
+    border-color:var(--hover-line);
+}
+#view-jobs .job-overview .job-report-link:is(:hover,:focus-visible) > span:last-child { color:var(--accent-hi); }
+
+@media (min-width:901px) {
+    #view-jobs #jobFilters { padding:var(--s3) var(--s5); gap:var(--s3); }
+    #view-jobs .job-overview { max-width:940px; padding:var(--s5); }
+    #view-jobs .job-overview h4 { margin-top:var(--s5); }
+    #view-jobs .job-overview .job-report-link {
+        padding:var(--s3) var(--s4);
+        min-height:68px;
+    }
+    #view-jobs #jobList .rg-heading .rg-head { padding-right:var(--s4); }
+    #view-jobs #jobList .rg-title { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:var(--s2); }
+    #view-jobs #jobList .rg-scope { margin-top:0; }
+    #view-jobs #jobList .rg-toggle { gap:var(--s2); }
+    #view-deviations > .deviations-heading:has(.area-nav-inline) #deviationFilters {
+        order:0;
+        flex:0 1 660px;
+        justify-content:flex-end;
+        flex-wrap:nowrap;
+        border:0;
+        padding:0;
+    }
+    #view-deviations #deviationFilters #dvnSearch { min-width:150px; }
+    #view-deviations #dvnList .dvn-main:has(.issue-open) {
+        display:grid;
+        grid-template-columns:minmax(124px,18%) minmax(0,1fr) auto;
+        gap:var(--s1) var(--s4);
+        align-items:center;
+    }
+    #view-deviations #dvnList .dvn-main:has(.issue-open) > .dvn-kind {
+        grid-area:1/1/3/2;
+        white-space:normal;
+    }
+    #view-deviations #dvnList .dvn-main:has(.issue-open) > .dvn-title { grid-area:1/2/2/3; margin:0; }
+    #view-deviations #dvnList .dvn-main:has(.issue-open) > .dvn-meta { grid-area:2/2/3/3; }
+    #view-deviations #dvnList .dvn-main:has(.issue-open) > .dvn-acts { grid-area:1/3/3/4; margin:0; }
+    #view-deviations #dvnList .dvn:has(.issue-open) { padding:var(--s3) var(--s4); }
+    #view-deviations #dvnList .dvn:not(.has-shot):has(.issue-open) { position:relative; }
+    #view-deviations #dvnList .dvn:not(.has-shot) .dvn-main:has(.issue-open) { position:static; }
+}
+#view-deviations #dvnList .dvn:has(.issue-open:is(:hover,:focus-visible)) {
+    background:var(--hover-surface);
+    border-color:var(--hover-line);
+}
+.inbox-sheet .inbox-preferences > summary {
+    display:flex;
+    align-items:center;
+    gap:var(--s2);
+    width:100%;
+    box-sizing:border-box;
+    padding:var(--s3);
+    border-radius:var(--r2);
+}
+.inbox-sheet .inbox-preferences > summary:is(:hover,:focus-visible) { background:var(--hover-surface); color:var(--text); }
+.inbox-sheet .inbox-preferences > summary::after { margin-left:auto; }
+.inbox-sheet .inbox-preferences[open] > summary { margin-bottom:var(--s2); }
+.inbox-sheet .inbox-stop:is(:hover,:focus-visible) { background:var(--hover-surface); }
+
+/* Each saved incident is one disclosure. Its advice stays beside its actions. */
+#view-deviations #dvnList .dvn.issue-history { padding:0; display:block; }
+#dvnList .issue-history > details > summary {
+    display:grid;
+    grid-template-columns:minmax(124px,18%) minmax(0,1fr) auto;
+    align-items:center;
+    gap:var(--s2) var(--s4);
+    padding:var(--s4);
+    border-radius:var(--r2);
+    overflow-wrap:anywhere;
+    cursor:pointer;
+}
+#dvnList .issue-history > details > summary::after { margin-left:auto; }
+#dvnList .issue-history > details > summary:is(:hover,:focus-visible) { background:var(--hover-surface); }
+#dvnList .issue-history-copy { display:grid; gap:var(--s1); min-width:0; }
+#dvnList .issue-history-copy strong { font-size:var(--fs-4); font-weight:600; }
+#dvnList .issue-history-copy .dvn-meta { font-weight:400; }
+#dvnList .issue-history-info {
+    margin:0 var(--s4);
+    padding:var(--s4) 0;
+    border-top:1px solid var(--line);
+    overflow-wrap:anywhere;
+}
+#dvnList .issue-history-info p { margin:0 0 var(--s3); line-height:var(--lh); color:var(--text2); }
+#dvnList .issue-history-info .dvn-acts .danger { margin-left:auto; }
+#dvnList .issue-history-info .dvn-acts button:first-child { color:var(--accent-hi); background:var(--accent-dim); }
+@media (max-width:799px) {
+    #dvnList .issue-history > details > summary { grid-template-columns:minmax(0,1fr) auto; gap:var(--s2); }
+    #dvnList .issue-history > details > summary::after { grid-area:1/2/3/3; }
+    #dvnList .issue-history-copy { grid-column:1; }
+    #dvnList .issue-history-info .dvn-acts .danger { margin-left:0; }
+}
+#view-jobs.no-job-matches > .split {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr);
+}
+#view-jobs.no-job-matches > .split > .logwrap { display:none; }
+#view-jobs.no-job-matches > .split > #jobList { border:0; }

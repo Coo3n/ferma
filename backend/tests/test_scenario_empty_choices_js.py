@@ -1,4 +1,4 @@
-"""The first scenario offers two direct paths without an extra choice dialog."""
+"""The first scenario offers direct choices with and without social templates."""
 from pathlib import Path
 import subprocess
 
@@ -27,11 +27,33 @@ assert.ok(!html.includes('scenarioCreateOpen()'),'empty state must not reopen me
 assert.ok(html.indexOf('Описать задачу ИИ') >= 0 && html.indexOf('Записать на телефоне') >= 0);
 const css=fs.readFileSync(process.argv[3],'utf8');
 assert.ok(css.includes('#view-scen.sc-empty #btnScenRecord'),'header creation control must be hidden only in empty state');
+const draft = {kind:'album',files:[],profile:'@studio',text:'private text'};
+c.localStorage = {getItem:k => k==='farm.story.v1.album' ? JSON.stringify(draft) : null};
+c.recIcon = () => '';
+vm.runInContext(fs.readFileSync(process.argv[4],'utf8'), c);
+c.scRenderList();
+const welcome = nodes.scList.innerHTML;
+assert.equal((welcome.match(/<button\b/g)||[]).length,5);
+assert(!welcome.includes("scenarioCreateChoose('gallery')"),'the adjacent gallery tab is enough');
+assert(!welcome.includes(draft.text),'private draft leaked to the first screen');
+assert.equal((welcome.match(/welcome\.resume\b/g)||[]).length,1,'only one resumable story');
+const opened = [];
+c.storyEdit = item => opened.push(item);
+for(const kind of ['video','album','post']) {
+    const handler = "storyOpen('" + kind + "')";
+    assert(welcome.includes('onclick="'+handler+'"'));
+    vm.runInContext(handler,c);
+}
+assert.deepEqual(opened.map(x=>x.kind),['video','album','post']);
+assert.equal(opened[1].text,draft.text);
+for(const handler of ["scenarioCreateChoose('record')","aiOpen()"])
+    assert(welcome.includes('onclick="'+handler+'"'));
 console.log('DONE');
 '''
     result = subprocess.run(
         [require_node(), '-e', script, str(root / 'frontend/js/scenarios.js'),
-         str(root / 'frontend/js/core.js'), str(root / 'frontend/css/empty-states.css')],
+         str(root / 'frontend/js/core.js'), str(root / 'frontend/css/empty-states.css'),
+         str(root / 'frontend/js/story-drafts.js')],
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr

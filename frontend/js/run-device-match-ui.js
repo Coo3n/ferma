@@ -3,7 +3,7 @@
 let RD_MATCH = null;
 function rdMatchReset(owner) {
     const scope = rdMatchScope({...RD, devices: S.devices, hidden: S.hidden});
-    RD_MATCH = {owner, seq: 0, open: false, conditionsOpen: false, count: String(Math.max(1, Math.min(3, scope.serials.length))),
+    RD_MATCH = {owner, seq: 0, open: false, count: String(Math.max(1, Math.min(3, scope.serials.length))),
         requirementsDraft: {min_api: '', package: '', version_code: ''}, busy: false, error: '', warning: '',
         proposal: null, context: null, facts: null, accepted: null};
 }
@@ -38,8 +38,12 @@ function rdMatchInput(field, value) {
     else return;
     rdMatchChanged('proposal');
 }
-function rdMatchToggle(open) { if (rdMatchOwn()) RD_MATCH.open = open === true; }
-function rdMatchConditionsToggle(open) { if (rdMatchOwn()) RD_MATCH.conditionsOpen = open === true; }
+function rdMatchToggle(open) {
+    if (!rdMatchOwn()) return;
+    RD_MATCH.open = open === true;
+    const panel = $('rdMatchDisclosure');
+    if (open && panel?.contains?.(document.activeElement)) panel.scrollIntoView({block:'nearest'});
+}
 function rdMatchRowsHtml(rows, compact = false) {
     return `<ul class="rd-match-list" tabindex="0" aria-label="Телефоны и основания выбора">${rows.map(row => `<li><strong>${esc(row.name)}</strong><small>${esc(row.serial)}</small><p>${row.reasons.filter(reason => !compact || row.evidence !== 'not_configured' || !reason.startsWith('Условия API')).map(esc).join(' ')}</p></li>`).join('')}</ul>`;
 }
@@ -63,14 +67,14 @@ function rdMatchResultsHtml() {
 function rdMatchHtml() {
     if (!rdMatchOwn()) return '';
     const state = RD_MATCH, scope = rdMatchScope({...RD, devices: S.devices, hidden: S.hidden}), disabled = RD.submitting ? ' disabled' : '';
-    return `<details id="rdMatchDisclosure" class="rd-match"${state.open ? ' open' : ''} ontoggle="rdMatchToggle(this.open)"><summary>Подобрать по количеству и условиям</summary>
+    return `<details id="rdMatchDisclosure" class="rd-match rd-flow-options"${scope.serials.length ? '' : ' hidden'}${state.open ? ' open' : ''} ontoggle="rdMatchToggle(this.open)"><summary>Условия приложения</summary>
       <p class="rd-match-scope">${esc(scope.label)} · ${scope.serials.length}</p>
+      <div class="rd-match-conditions"><label for="rdMatchApi">Android API от<input id="rdMatchApi" type="text" inputmode="numeric" maxlength="3" value="${esc(state.requirementsDraft.min_api)}" oninput="rdMatchInput('min_api',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label>
+        <label for="rdMatchPackage">ID приложения<input id="rdMatchPackage" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="com.example.app" value="${esc(state.requirementsDraft.package)}" oninput="rdMatchInput('package',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label>
+        <label for="rdMatchVersion">Номер сборки<input id="rdMatchVersion" type="text" inputmode="numeric" maxlength="24" value="${esc(state.requirementsDraft.version_code)}" oninput="rdMatchInput('version_code',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label></div>
+      <p id="rdMatchConditionsHint">Поля необязательны. Для проверки приложения заполните ID и номер сборки (versionCode).</p>
       <div class="rd-match-controls"><label for="rdMatchCount">Телефонов<input id="rdMatchCount" type="number" min="1" max="200" step="1" value="${esc(state.count)}" oninput="rdMatchInput('count',this.value)" aria-describedby="rdMatchResults"${disabled}></label>
-        <button id="rdMatchPropose" type="button" class="sm" onclick="rdMatchPropose()" aria-busy="${state.busy}"${state.busy || RD.submitting ? ' disabled' : ''}>${state.busy ? 'Проверяю…' : 'Подобрать'}</button></div>
-      <details class="rd-match-optional"${state.conditionsOpen ? ' open' : ''} ontoggle="rdMatchConditionsToggle(this.open)"><summary>Условия приложения <small>необязательно</small></summary><div class="rd-match-conditions"><label for="rdMatchApi">Минимальный API <small>необязательно</small><input id="rdMatchApi" type="text" inputmode="numeric" maxlength="3" value="${esc(state.requirementsDraft.min_api)}" oninput="rdMatchInput('min_api',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label>
-        <label for="rdMatchPackage">Package приложения<input id="rdMatchPackage" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="com.example.app" value="${esc(state.requirementsDraft.package)}" oninput="rdMatchInput('package',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label>
-        <label for="rdMatchVersion">Точный versionCode<input id="rdMatchVersion" type="text" inputmode="numeric" maxlength="24" value="${esc(state.requirementsDraft.version_code)}" oninput="rdMatchInput('version_code',this.value)" aria-describedby="rdMatchConditionsHint rdMatchResults"${disabled}></label></div>
-      <p id="rdMatchConditionsHint">Условия этого подбора. Для проверки версии заполните package и versionCode. Без условий проверим доступность и привязки аккаунтов.</p></details>
+        <button id="rdMatchPropose" type="button" class="sm" onclick="rdMatchPropose()" aria-busy="${state.busy}"${state.busy || RD.submitting || !scope.serials.length ? ' disabled' : ''}>${state.busy ? 'Проверяю…' : 'Подобрать'}</button></div>
       <div id="rdMatchResults" class="rd-match-results" aria-live="polite">${rdMatchResultsHtml()}</div></details>`;
 }
 function rdMatchPaint() {
@@ -78,7 +82,7 @@ function rdMatchPaint() {
     const result = $('rdMatchResults');
     if (result) result.innerHTML = rdMatchResultsHtml();
     const button = $('rdMatchPropose');
-    if (button) { button.disabled = RD_MATCH.busy || RD.submitting; button.textContent = RD_MATCH.busy ? 'Проверяю…' : 'Подобрать'; button.setAttribute('aria-busy', String(RD_MATCH.busy)); }
+    if (button) { button.disabled = RD_MATCH.busy || RD.submitting || !rdMatchScope({...RD, devices: S.devices, hidden: S.hidden}).serials.length; button.textContent = RD_MATCH.busy ? 'Проверяю…' : 'Подобрать'; button.setAttribute('aria-busy', String(RD_MATCH.busy)); }
 }
 async function rdMatchPropose() {
     const state = RD_MATCH;

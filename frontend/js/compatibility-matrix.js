@@ -202,7 +202,7 @@ async function loadCompatibilityMatrix(key) {
     } catch (error) {
         if (!current()) return;
         CM.data = null;
-        body.innerHTML = `<p role="alert">Не удалось загрузить матрицу. ${esc(error.message)}</p><button type="button" class="sm" onclick="compatibilityRefresh()">Повторить</button>`;
+        body.innerHTML = `<div class="cm-load-error" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg><span>${esc(t('compatibility.load_error'))}</span><button type="button" class="sm" onclick="compatibilityRefresh()">${esc(t('common.retry'))}</button></div>`;
     }
 }
 

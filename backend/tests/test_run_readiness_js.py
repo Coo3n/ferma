@@ -35,6 +35,7 @@ function tick(){const [id,fn]=timers.entries().next().value||[];if(fn){timers.de
 function open(serials=['a','b']){timers.clear();c.openRunDialog({scenario:'demo',serials,onAccepted:()=>{accepted++;return true}});nodes.rdTrialRow.hidden=false;nodes.rdTrial.checked=true;}
 async function ready(serials=['a','b'],result){open(serials);const account=tick();assert.equal(requests.at(-1).url,'/api/run/preflight');resolve(preflight(serials));await account;const scan=tick();assert.equal(requests.at(-1).url,'/api/devices/readiness','readiness must start automatically after account check');resolve(result||{devices:Object.fromEntries(serials.map(s=>[s,measured()]))});await scan;}
 (async()=>{
+ open();c.rdReadinessRender();assert.ok(!nodes.rdReadiness.innerHTML.includes('rd-readiness-loading'),'idle readiness must not claim a scan is running');
  await ready(['a','b'],{devices:{a:measured(),b:measured('partial')}});
  assert.equal(requests.filter(r=>r.url==='/api/run').length,0,'observation auto-submitted a run');
  assert.ok(nodes.rdReadiness.innerHTML.includes('Часть данных'));

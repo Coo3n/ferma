@@ -27,6 +27,7 @@ function showView(name, replaceHistory = false) {
     }
     if (name !== 'device' && window.REC && REC.on) recPause();
 
+    if (S.view !== name) window.hideFarmTip?.();
     S.view = name;
     document.querySelectorAll('.view').forEach(view =>
         view.classList.toggle('on', view.id === 'view-' + name));
@@ -69,6 +70,7 @@ function showView(name, replaceHistory = false) {
 /* Адрес страницы — часть состояния: ссылку на конкретное устройство можно
    отправить коллеге или оставить в закладке. */
 function applyHash() {
+    if ($('modal')?.classList.contains('on')) closeModal();
     const raw = location.hash.replace(/^#/, '');
     const [name, serial] = raw.split('/');
     if (serial && name === 'device') {
@@ -94,7 +96,7 @@ document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if ($('modal').classList.contains('on')) return;
     if (ev.key === 'Escape') {
-        const menu = ev.target.closest('#recMore[open]');
+        const menu = ev.target.closest('.recbar .recmore[open], #mirror .recmore[open], .sc-extra[open]') || ev.target.closest('#recMore[open]');
         if (menu) {
             ev.preventDefault();
             menu.open = false;
@@ -115,17 +117,53 @@ document.addEventListener('keydown', ev => {
     }
     if (ev.key === '/') {
         ev.preventDefault();
-        showView('fleet');
-        $('devSearch').focus();
+        const view = $('view-' + S.view);
+        const search = (S.view === 'device' && $('stepQuery')?.getClientRects().length)
+            ? $('stepQuery') : view?.querySelector?.('#devSearch, #galSearch, input[type="search"]');
+        if (search?.getClientRects().length && !search.disabled) {
+            search.focus();
+            search.select();
+        } else {
+            showView('fleet');
+            $('devSearch').focus();
+        }
     }
     if (ev.key === 'Escape' && S.view === 'device') showView('fleet');
 });
 
 /* ------------------------------------------------------------ состояние */
 
+function syncAlertBadge() {
+    if (S.alertActive == null) return;
+    const {alertActive:active, alertHeld:held, alertUnseen:deviated} = S;
+    // An unread incident can also refer to the same job. Keep its count separate.
+    const attention = held + (window.inboxItems ? inboxItems().failed.length : 0);
+    const rejected = typeof checkAlertCount==='function' ? checkAlertCount() : 0;
+    const jobWaiting = attention || deviated;
+    const waiting = jobWaiting + rejected;
+    setHTML($('stJobs'), '');
+    const badge = $('navJobs');
+    badge.hidden = !!waiting || !active;
+    setText(badge, active);
+    const dvnBadge = $('navDeviations');
+    dvnBadge.hidden = !waiting;
+    const alertLabel = (attention ? 'Ждут решения: ' + held + '. Недавние сбои: ' + (attention - held)
+        : 'Непрочитанные проблемы: ' + deviated) + (rejected ? '. ' + t('checks.badge',{n:rejected}) : '');
+    dvnBadge.setAttribute?.('aria-label', alertLabel);
+    dvnBadge.title = alertLabel;
+    setText($('navDeviationsCount'), waiting);
+    $('navRunsButton').setAttribute('aria-label', jobWaiting
+        ? 'Запуски. Требуют внимания: ' + jobWaiting
+        : active ? 'Запуски. Активных запусков: ' + active : 'Запуски');
+    document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
+}
+
+let statusRequest = 0;
 async function pollStatus() {
+    const request = ++statusRequest;
     try {
         const status = await api('/api/status');
+        if (request !== statusRequest) return;
         S.scheduleTimezone = status.schedule_timezone || '';
         if ($('schTimezone')) setText($('schTimezone'), window.schTimezoneLabel ? schTimezoneLabel() : '');
         /* Шапка молчит, пока всё штатно: «сколько в сети» уже на карточках
@@ -141,27 +179,20 @@ async function pollStatus() {
         S.startStatus = {running: jobs.running || 0, queued: jobs.queued || 0, held: jobs.held || 0};
         if (S.view === 'start' && window.startRender) startRender();
         const held = jobs.held || 0;
-        if (window.notifyHeld) notifyHeld(held);
+        if (window.notifyHeld) notifyHeld(held, status.held_episodes);
         /* Отменяемая задача ещё держит устройство, пока шаг не дошёл до
            проверки отмены, — значок в полёте её обязан учитывать. */
         const active = (jobs.queued || 0) + (jobs.running || 0) + held
             + (jobs.cancelling || 0);
         // A single nav badge prioritizes attention; activity remains available in Results.
         const deviated = status.deviations_unseen || 0;
-        const waiting = window.inboxCount ? Math.max(held, inboxCount(), deviated) : Math.max(held, deviated);
-        setHTML($('stJobs'), '');
-        const badge = $('navJobs');
-        badge.hidden = !!waiting || !active;
-        setText(badge, active);
-        const dvnBadge = $('navDeviations');
-        dvnBadge.hidden = !waiting;
-        dvnBadge.title = 'Требуют внимания: ' + waiting;
-        setText($('navDeviationsCount'), waiting);
-        $('navRunsButton').setAttribute('aria-label', waiting
-            ? 'Запуски. Требуют внимания: ' + waiting
-            : active ? 'Запуски. Активных запусков: ' + active : 'Запуски');
-        document.querySelectorAll('[data-dvn-count]').forEach(el => setText(el, deviated || ''));
+        S.alertHeld = held;
+        S.alertUnseen = deviated;
+        S.alertActive = active;
+        if (typeof checkAlertsRefresh==='function') checkAlertsRefresh();
+        syncAlertBadge();
     } catch (e) {
+        if (request !== statusRequest) return;
         S.startStatus = null;
         if (S.view === 'start' && window.startRender) startRender();
         setHTML($('stStatus'), '<span style="color:var(--bad)">сервер недоступен</span>');
@@ -189,7 +220,7 @@ function startPolling() {
            список подтягиваем реже — раз в JOBS_IDLE_EVERY тиков. */
         setInterval(() => {
             jobsTick = (jobsTick + 1) % JOBS_IDLE_EVERY;
-            if (JOBS_LIVE_VIEWS.has(S.view) || !jobsTick) pollJobs();
+            if (JOBS_LIVE_VIEWS.has(S.view) || !jobsTick || document.querySelector('#modal.on .inbox-sheet')) pollJobs();
         }, POLL_JOBS_MS),
         setInterval(loadScenarios, POLL_SCENARIOS_MS),
         /* Список отклонений дёргаем только на открытом разделе: значок в

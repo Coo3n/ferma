@@ -139,3 +139,42 @@ def save_scenario(payload: dict = Body(...)):
     except saver.SaveError as e:
         raise HTTPException(400, str(e))
     return {"key": payload.get("key"), "path": str(path)}
+
+
+@router.get("/history/{key}")
+def scenario_history(key: str):
+    with saver._lock:
+        _recipe(key, None)
+        try:
+            return {"versions": saver.version_list(key)}
+        except (OSError, ValueError):
+            raise HTTPException(500, "Не удалось прочитать историю версий.") from None
+
+
+@router.get("/history/{key}/{version}")
+def scenario_version(key: str, version: str):
+    with saver._lock:
+        current = _recipe(key, None)
+        try:
+            snapshot = saver.version_read(key, version)
+        except (OSError, ValueError):
+            raise HTTPException(500, "Не удалось прочитать версию.") from None
+        if not snapshot:
+            raise HTTPException(404, "Версия больше не доступна. Откройте историю заново.")
+        return {"recipe": snapshot, "revision": current["revision"]}
+
+
+@router.post("/history/{key}/{version}")
+def scenario_restore(key: str, version: str, payload: dict = Body(...)):
+    with saver._lock:
+        data = scenario_version(key, version)
+        if payload.get("expected_revision") != data["revision"]:
+            raise HTTPException(409, "Сценарий изменился. Откройте историю заново.")
+        import hashlib
+        code_hash = hashlib.sha256(saver.target_path(key).read_bytes()).hexdigest()
+        if code_hash != saver.load_code_sha256(key):
+            raise HTTPException(409, "Код сценария изменён вне редактора. Откат отменён.")
+        snapshot = data["recipe"]
+        return save_scenario(dict(snapshot, key=key, overwrite=True,
+                                  situations=snapshot.get("situations", []),
+                                  expected_revision=data["revision"]))

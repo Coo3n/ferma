@@ -36,10 +36,12 @@ const snapshot=()=>[nodes.mTitle.textContent,nodes.mBody.innerHTML,nodes.mActs.i
  c.closeModal();const closed=snapshot();requests[1].resolve({...known,serial:'missing'});await missing;
  assert.deepEqual(snapshot(),closed,'unknown-device response cannot reopen a closed modal');
  const old=c.deviceInfo('a'),latest=c.deviceInfo('a');
+ const actions=nodes.mActs.firstElementChild;actions.querySelector('details').open=true;
  const disclosure=nodes.mBody.firstElementChild.querySelector('details');
  assert(disclosure,'technical facts have a disclosure');disclosure.open=true;
  requests[3].resolve({...known,current_app:'app.current'});await latest;
  assert(nodes.mBody.firstElementChild.querySelector('details').open,'current response preserves expanded details');
+ assert.strictEqual(nodes.mActs.firstElementChild,actions,'a slow response must preserve the open menu and keyboard target');
  const current=snapshot();requests[2].reject(Error('old failure'));await old;
  assert.deepEqual(snapshot(),current,'older request cannot change reopened device dialog');
  assert.equal(toasts.length,0,'stale errors do not notify over the current dialog');

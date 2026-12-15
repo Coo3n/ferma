@@ -60,8 +60,8 @@ ARGS = {
     "until": (("span",), ("tries", "on_fail")),
     # «Если на экране»: следующие span шагов выполняются, только если цель
     # (any) видна — или, с negate, если её НЕТ. timeout — сколько секунд ждать
-    # её появления. Пара «если есть» + «если нет» даёт «иначе».
-    "if_seen": (("span",), ("negate", "timeout")),
+    # её появления. Для пары с общим pair_id вторая ветка помечена otherwise.
+    "if_seen": (("span",), ("negate", "timeout", "pair_id", "otherwise")),
     # Выйти из ближайшего повтора / «пока не найдёшь». Только внутри них.
     "break": ((), ()),
     # Закончить сценарий: result ok — как успех, fail — как ошибку с reason.
@@ -72,7 +72,7 @@ ARGS = {
     # о телефоне верен (или, с negate, неверен). Поля — по виду check,
     # см. PHONE_CHECKS.
     "if_phone": (("span", "check"), ("negate", "package", "version", "percent", "gb",
-                                     "platform")),
+                                     "platform", "pair_id", "otherwise")),
     # «Потолок за сутки»: сколько действий с таким названием ферма допустит
     # за сутки на аккаунт телефона. Исчерпан — сценарий заканчивается.
     "budget": (("name", "limit"), ("platform",)),
@@ -195,6 +195,8 @@ def label_of(step: dict) -> str:
                 else f'{_minutes_text(args.get("minutes"))} мин')
     elif kind == "chance":
         tail = f'{_minutes_text(args.get("percent"))}%'
+    elif kind in ("if_seen", "if_phone") and args.get("otherwise"):
+        return "Иначе"
     elif kind in ("until", "if_seen"):
         m = re.search(r'="([^"]{1,40})"', ((step.get("any") or [""])[0]))
         tail = m.group(1) if m else ""
@@ -235,7 +237,7 @@ def label_of(step: dict) -> str:
         rid = re.search(r'resourceId\w*="(?:[\w.]+:id/)?([^"]{1,40})"', sel)
         word = texts[0][:40] if texts else m.group(1) if m else rid.group(1) if rid else ""
         if word:
-            return f"{base} «{word}»" + (f" — {step['note']}" if step.get("note") and step["note"] != word else "")
+            return f"{base} «{word}»" + (f" — {step['note']}" if step.get("note") and step["note"] not in (word, f"«{word}»") else "")
     note = step.get("note")
     text = f"{base}: {tail}" if tail else base
     return f"{text} — {note}" if note else text
@@ -584,7 +586,13 @@ def _args(kind: str, raw) -> dict:
                 raise StepError(f"шагу {kind} не хватает аргумента «{name}»")
             continue
         value = raw[name]
-        if kind == 'call' and name == 'params':
+        if name == "pair_id":
+            if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
+                raise StepError("Недопустимый идентификатор пары условий.")
+        elif name == "otherwise":
+            if value is not True or not raw.get("pair_id"):
+                raise StepError("Ветка «Иначе» должна быть связана с условием.")
+        elif kind == 'call' and name == 'params':
             if not isinstance(value, dict) or len(value) > 64 or not all(isinstance(k, str) and PARAM_NAME_RE.fullmatch(k) for k in value):
                 raise StepError('параметры блока — объект с именами параметров (до 64)')
             try:
@@ -662,6 +670,21 @@ def normalize_step(raw) -> dict:
         # Необязательный шаг: неудача не роняет сценарий; retries — сколько
         # раз повторить до сдачи. Только у FLEXIBLE, иначе ключи None.
     }
+    if "window_key" in raw:
+        # Non-executable 16x24 luminance signature, never an Android selector.
+        key = raw["window_key"]
+        if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{384}", key):
+            raise StepError("Неверный образец окна.")
+        step["window_key"] = key
+    if "stage" in raw:
+        stage = raw["stage"]
+        if not isinstance(stage, dict) or set(stage) != {"id", "title"}:
+            raise StepError("Этап должен содержать идентификатор и название.")
+        for field, limit in (("id", 64), ("title", 100)):
+            value = stage[field]
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise StepError(f"Этап: поле {field} должно содержать от 1 до {limit} символов.")
+        step["stage"] = {"id": stage["id"].strip(), "title": _text(stage["title"])}
     if raw.get('uid'):
         value = raw['uid']
         if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,96}', value):
@@ -931,12 +954,19 @@ def _check_call(args: dict) -> None:
 def check_blocks(steps: list) -> None:
     """Тело каждого блока целиком внутри сценария и внутри своего родителя;
     вложенность не глубже BLOCK_DEPTH_MAX."""
+    # Pairs are opt-in. Old adjacent, opposite conditions remain independent.
+    pending = {}
     ends = []   # концы открытых блоков, внешний первым
     kinds = []  # их виды — break ищет среди них повтор
     for i, step in enumerate(steps):
         while ends and i > ends[-1]:
             ends.pop()
             kinds.pop()
+        expected = pending.pop(i, None)
+        args = step.get("args", {})
+        if expected or args.get("otherwise"):
+            if not args.get("otherwise") or expected != (step["kind"], args.get("pair_id"), len(ends)):
+                raise StepError(f"шаг {i + 1}: сохраните «Если» и «Иначе» рядом в одном блоке")
         if step["kind"] == "break" and not LOOPS & set(kinds):
             raise StepError(f"шаг {i + 1}: «выйти из повтора» стоит вне повтора")
         if step["kind"] not in BLOCKS:
@@ -948,6 +978,10 @@ def check_blocks(steps: list) -> None:
             raise StepError(f"шаг {i + 1}: блок выходит за границу внешнего блока")
         if len(ends) >= BLOCK_DEPTH_MAX:
             raise StepError(f"шаг {i + 1}: блоки вложены глубже {BLOCK_DEPTH_MAX} уровней")
+        if args.get("pair_id") and not args.get("otherwise"):
+            if end + 1 >= len(steps) or (ends and end + 1 > ends[-1]):
+                raise StepError(f"шаг {i + 1}: отсутствует ветка «Иначе» в том же блоке")
+            pending[end + 1] = (step["kind"], args["pair_id"], len(ends))
         ends.append(end)
         kinds.append(step["kind"])
 

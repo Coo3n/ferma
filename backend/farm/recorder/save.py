@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from .. import config, scenarios
@@ -146,6 +147,57 @@ def load_assets(key) -> dict:
     return out
 
 
+# История вне *_assets: она не участвует в execution_revision и не попадает
+# в копии запуска. Все обращения под тем же _lock, что и сохранение.
+HISTORY_LIMIT = 10
+HISTORY_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _versions(key):
+    root = target_path(key).parent
+    return sorted((p for p in root.glob(f".{key}.*.jsonl")
+                   if re.fullmatch(rf"\.{key}\.[0-9]{{19}}\.jsonl", p.name)
+                   and not p.is_symlink() and p.is_file()), reverse=True)
+
+
+def version_list(key):
+    versions = []
+    for path in _versions(key):
+        with path.open('rb') as f:
+            versions.append(dict(json.loads(f.readline()), id=path.name.split('.')[2]))
+    return versions
+
+
+def version_read(key, version):
+    for path in _versions(key):
+        if path.name.split('.')[2] == version:
+            with path.open('rb') as f:
+                f.readline()
+                return json.load(f)
+    return None
+
+
+def _history_plan(key, previous, snap, plan):
+    recipe = recipe_path(key)
+    assets = {p.name: data for p, data in snap.items() if p.suffix == '.png' and data is not None}
+    if snap[recipe] == plan[-1][1] and assets == {p.name: data for p, data in plan if p.suffix == '.png'}:
+        return None
+    stamp = max(time.time_ns(), max((int(p.name.split('.')[2]) + 1 for p in _versions(key)), default=0))
+    path = recipe.parent.parent / f".{key}.{stamp:019d}.jsonl"
+    header = dict(name=previous['meta']['name'], steps=len(previous['steps']),
+                  saved_at=int(recipe.stat().st_mtime * 1000))
+    data = dict(previous, assets={name: base64.b64encode(raw).decode() for name, raw in assets.items()})
+    return path, (json.dumps(header) + '\n' + json.dumps(data, ensure_ascii=False)).encode()
+
+
+def _prune_history(key, clear=False):
+    used = 0
+    for i, path in enumerate(_versions(key)):
+        used += path.stat().st_size
+        if clear or i >= HISTORY_LIMIT or (i and used > HISTORY_MAX_BYTES):
+            path.unlink(missing_ok=True)
+
+
 def delete(key, path: Path | None = None) -> None:
     """Снести .py и папку ассетов под одним замком.
 
@@ -160,6 +212,7 @@ def delete(key, path: Path | None = None) -> None:
         if target is not None:
             target.unlink(missing_ok=True)
         try:
+            _prune_history(key, clear=True)
             shutil.rmtree(assets_dir(key), ignore_errors=True)
         except SaveError:
             pass
@@ -171,6 +224,7 @@ def delete_assets(key) -> None:
     удаление вызывается из эндпоинта, который уже отработал по .py-файлу."""
     with _lock:
         try:
+            _prune_history(key, clear=True)
             shutil.rmtree(assets_dir(key), ignore_errors=True)
         except SaveError:
             pass
@@ -408,13 +462,23 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
         tmps, touched = [], []
         made_dir = not directory.exists()   # пустую папку неудачной первой записи уберём
         try:
+            if previous and snap[path] is not None:
+                history = _history_plan(key, previous, snap, plan)
+                if history:
+                    snap[history[0]] = None
+                    plan.append(history)
             directory.mkdir(parents=True, exist_ok=True)
             path.parent.mkdir(parents=True, exist_ok=True)
             for target, data in plan:
                 t = _tmp(target)
                 tmps.append(t)
-                t.write_bytes(data)
-                if target in (path, recipe_file):
+                if target.suffix == ".jsonl":
+                    # Копии могут содержать введённый текст и фрагменты экрана.
+                    with os.fdopen(os.open(t, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as f:
+                        f.write(data)
+                else:
+                    t.write_bytes(data)
+                if target in (path, recipe_file) or target.suffix == ".jsonl":
                     _fsync(t)
             for target, _ in plan:
                 os.replace(_tmp(target), target)
@@ -449,4 +513,10 @@ def save(key, meta: dict, params: dict, steps: list, overwrite: bool = False,
                 raise SaveIOError(f"сбой записи на диск: {exc.strerror or exc}",
                                   rolled_back=rolled) from exc
             raise
+        # Не откатываем уже опубликованный сценарий из-за сбоя уборки.
+        try:
+            _prune_history(key, clear=not previous or snap[path] is None)
+        except OSError:
+            import logging
+            logging.getLogger(__name__).exception("Не удалось очистить историю %s", key)
     return path

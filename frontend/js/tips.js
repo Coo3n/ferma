@@ -77,7 +77,7 @@ function tipsRender() {
         </div>
       </div>
       <div class="tipc-dots" role="tablist">${list.map((_, k) => `<button type="button" role="tab"
-          aria-selected="${k === TIPS.i}" aria-label="${k + 1}" onclick="tipsGo(${k})"></button>`).join('')}</div>`;
+          aria-selected="${k === TIPS.i}" aria-label="${k + 1}. ${esc(list[k][1])}" onclick="tipsGo(${k})"></button>`).join('')}</div>`;
     const finish = TIPS.then ? t('tips.zapisyvat') : t('tips.ponyatno');
     $('mActs').innerHTML = (TIPS.i ? `<button class="sm ghost" onclick="tipsGo(${TIPS.i - 1})">${esc(t('tips.nazad'))}</button>`
         : `<button class="sm ghost" onclick="tipsDone()">${esc(t('tips.propustit'))}</button>`)

@@ -52,6 +52,25 @@ function queueForecastEta(eta) {
     return `около ${queueForecastDuration(eta.seconds)} (диапазон ${queueForecastDuration(eta.low_seconds)}–${queueForecastDuration(eta.high_seconds)})`;
 }
 
+function queueForecastDetail(job, phone) {
+    const help = {
+        held: 'В «Запусках» откройте «Нужна помощь» и выберите этот сценарий.',
+        parked: 'Запуск ещё не начался. Чтобы он попал в очередь, продолжите серию.',
+        cancelling: 'Дождитесь завершения остановки перед повторным запуском.',
+    };
+    const hints = [];
+    if (help[job.status]) hints.push(help[job.status]);
+    else if (job.reason && job.reason !== phone.reason) hints.push(job.reason + '.');
+    else if (job.status === 'queued') hints.push('Запуск начнётся, когда телефон будет готов.');
+    else if (job.status === 'running') hints.push('Текущий шаг виден в карточке запуска.');
+    if (job.sample_count > 0) hints.push('Выборка: ' + job.sample_count + '.');
+    if (job.observed_duration) {
+        const {low_seconds,high_seconds} = job.observed_duration;
+        hints.push('Длительности: ' + queueForecastDuration(low_seconds) + '–' + queueForecastDuration(high_seconds) + '.');
+    }
+    return esc(hints.join(' ') || 'Нет данных о ходе запуска.');
+}
+
 function queueForecastHtml(data) {
     const states = {idle:'Свободен', busy:'Занят', queued:'Есть очередь', held:'Ждёт решения', parked:'Серия на паузе',
         cancelling:'Останавливается', offline:'Недоступен', unknown:'Состояние неизвестно', blocked:'Заблокирован'};
@@ -76,56 +95,62 @@ function queueForecastHtml(data) {
         return `<li class="queue-phone">
         <div class="queue-phone-heading"><strong>${esc(d.name)}</strong><span class="queue-phone-state">${icon(icons[d.state] || icons.unknown)}${esc(states[d.state] || states.unknown)}</span></div>
         ${reason ? `<p class="queue-phone-reason">${esc(reason)}</p>` : ''}
-        ${d.jobs.length ? `<ul class="queue-run-evidence">${d.jobs.map(j => `<li>
-          <div class="queue-run-heading"><span>${esc(j.scenario_name)}</span>${j.status !== sameStatus[d.state] ? `<small>${esc(jobs[j.status] || 'состояние неизвестно')}</small>` : ''}</div>
-          <details><summary>Подробнее</summary><small>Статус: ${esc(jobs[j.status] || 'состояние неизвестно')}. Выборка: ${esc(j.sample_count)}.${j.observed_duration ? ` Длительности: ${esc(queueForecastDuration(j.observed_duration.low_seconds))}–${esc(queueForecastDuration(j.observed_duration.high_seconds))}.` : ''}
-          ${j.reason ? esc(j.reason) + '.' : ''}</small></details></li>`).join('')}</ul>` : ''}
+        ${d.jobs.length ? `<ul class="queue-run-evidence">${d.jobs.map(j => `<li data-id="queue-${esc(j.id)}">
+          <details><summary class="queue-run-heading"><span>${esc(j.scenario_name)}</span>${j.status !== sameStatus[d.state] ? `<small>${esc(jobs[j.status] || 'состояние неизвестно')}</small>` : ''}<svg class="ic queue-disclosure-chevron" aria-hidden="true"><use href="#i-right"/></svg></summary>
+          <small>${queueForecastDetail(j,d)}</small></details></li>`).join('')}</ul>` : ''}
         ${d.jobs.length && d.eta ? `<p class="queue-phone-estimate">${icon('timer')}${d.parked ? 'Без заданий на паузе' : 'До завершения'}: ${esc(queueForecastEta(d.eta))}</p>` : ''}
       </li>`;
     }).join('');
+    const hasCalculation = Boolean(data.eta) || data.devices.some(d => d.eta || d.jobs.some(j => j.observed_duration || j.sample_count > 0));
     const incomplete = !data.eta && data.devices.some(d => d.jobs.some(j => j.status !== 'parked'));
     return `<div class="queue-forecast-overview">
         <span>${icon('timer')}<strong>${esc(data.waiting)}</strong> ожидают</span>
         <span>${icon('play')}<strong>${esc(data.active)}</strong> в работе</span>
         ${data.parked ? `<span>${icon('pause')}<strong>${esc(data.parked)}</strong> на паузе</span>` : ''}
-        <span>${icon('alert-circle')}<strong>${esc(data.blocked_devices)}</strong> недоступны</span></div>
+        <span>${icon('alert-circle')}<strong>${esc(data.blocked_devices)}</strong> не готовы</span></div>
       ${data.parked ? '<p class="queue-forecast-note">На паузе: задания ещё не начинались и не учтены в оценке времени.</p>' : ''}
       ${data.eta ? `<p class="queue-forecast-total">${data.parked ? 'Без заданий на паузе' : 'До завершения очереди'}: ${esc(queueForecastEta(data.eta))}</p>`
-          : incomplete ? '<p class="queue-forecast-total">Пока нет оценки времени: время части запусков неизвестно.</p>'
+          : incomplete ? '<p class="queue-forecast-total">Пока нет оценки времени для всей очереди.</p>'
           : data.parked ? '' : '<p class="queue-forecast-total">Запусков в очереди нет.</p>'}
       ${rows ? `<ul class="queue-phone-list">${rows}</ul>` : ''}
-      ${free.length ? `<details class="queue-free"><summary>Свободны · ${esc(free.length)}</summary><ul class="queue-free-phones">${free.map(d => `<li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(d.name)}</li>`).join('')}</ul></details>` : ''}
+      ${free.length ? `<details class="queue-free"><summary>${icon('check-circle')}<span>${esc(t('queue.free_phones'))}</span><strong>${esc(free.length)}</strong><svg class="ic queue-disclosure-chevron" aria-hidden="true"><use href="#i-right"/></svg></summary><ul class="queue-free-phones">${free.map(d => `<li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>${esc(d.name)}</li>`).join('')}</ul></details>` : ''}
       ${!data.devices.length ? '<p>Телефонов пока нет. Подключите устройство в разделе «Ферма».</p>' : ''}
-      <details class="queue-forecast-method"><summary>Как рассчитано</summary><ul class="queue-forecast-note"><li>Оценка по 3–30 сопоставимым успешным запускам без вмешательства.</li><li>Показана вся текущая очередь, независимо от фильтров истории.</li><li>Будущие волны и расписания не учтены. Время ориентировочное.</li></ul></details>`;
+      ${hasCalculation ? `<details class="queue-forecast-method"><summary>${icon('info')}<span>${esc(t('queue.calculation'))}</span><svg class="ic queue-disclosure-chevron" aria-hidden="true"><use href="#i-right"/></svg></summary><ul class="queue-forecast-note"><li>Оценка по 3–30 сопоставимым успешным запускам без вмешательства.</li><li>Показана вся текущая очередь, независимо от фильтров истории.</li><li>Будущие волны и расписания не учтены. Время ориентировочное.</li></ul></details>` : ''}`;
 }
 
 async function queueForecastRefresh(force = false) {
     const panel = $('queueForecast'), body = $('queueForecastBody');
     if (!panel?.open || !body || S.view !== 'jobs') return;
-    if (!force && (queueForecastPending || Date.now() - queueForecastChecked < 15000)) return;
+    if (queueForecastPending || (!force && Date.now() - queueForecastChecked < 15000)) return;
     const seq = ++queueForecastSeq;
     queueForecastPending = true;
     const status = $('queueForecastStatus'), button = $('queueForecastRefresh');
-    status.textContent = 'Обновляем снимок очереди…';
-    button.disabled = true;
+    status.setAttribute('role', 'status');
+    panel.dataset.state = 'loading';
+    if (!body.innerHTML) status.textContent = 'Обновляем очередь…';
+    // Native disabled blurs the focused control on every refresh.
+    button.setAttribute?.('aria-disabled','true');
     const current = () => seq === queueForecastSeq && panel === $('queueForecast')
         && body === $('queueForecastBody') && panel.open && S.view === 'jobs';
     try {
         const data = await api('/api/queue-forecast');
         if (!current()) return;
         if (data?.basis !== 'retained_clean_runs' || !Array.isArray(data.devices)) throw Error('invalid response');
+        panel.dataset.state = 'ready';
         setHTML(body, queueForecastHtml(data));
         status.textContent = `Снимок на ${new Date(data.checked_at * 1000).toLocaleTimeString('ru-RU')}`;
     } catch (e) {
         if (current()) {
-            setHTML(body, '<p role="alert">Не удалось получить очередь. Повторите обновление.</p>');
-            status.textContent = 'Оценка недоступна';
+            panel.dataset.state = 'error';
+            setHTML(body, '');
+            status.textContent = t('queue.load_error');
+            status.setAttribute('role', 'alert');
         }
     } finally {
         if (seq === queueForecastSeq) {
             queueForecastPending = false;
             queueForecastChecked = Date.now();
-            if (button === $('queueForecastRefresh')) button.disabled = false;
+            if (button === $('queueForecastRefresh')) button.removeAttribute?.('aria-disabled');
         }
     }
 }

@@ -11,7 +11,7 @@ let visible=true;
 const root=()=>({innerHTML:'',contains:()=>false,querySelector:()=>null});
 const n={fdRoot:root(),mBody:root(),mActs:root(),mTitle:root(),modal:{classList:{contains:()=>visible}}};
 const pending=[],timers=new Map();let tid=0;
-const c={S:{active:null,devices:[]},document:{activeElement:null},$:id=>n[id],esc:s=>String(s??'').replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x])),modalSheet(){},openModal(){visible=true},ddIcon:()=>'',ddCheckHtml:check=>'<p>'+c.esc(check.title)+'</p>',devCapabilityTime:s=>s,
+const c={t:k=>k,S:{active:null,devices:[]},document:{activeElement:null},$:id=>n[id],esc:s=>String(s??'').replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x])),modalSheet(){},openModal(){visible=true},ddIcon:()=>'',ddCheckHtml:check=>'<p>'+c.esc(check.title)+'</p>',devCapabilityTime:s=>s,
  api:(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject})),
  setTimeout:fn=>{timers.set(++tid,fn);return tid},clearTimeout:id=>timers.delete(id)};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/fleet-diagnostics.js','utf8'),c);

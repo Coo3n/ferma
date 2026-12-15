@@ -10,7 +10,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const n={devCapabilityReport:{},ddRoot:{innerHTML:'',querySelector:()=>({focus(){}})},modal:{classList:{contains:()=>true}}};
 const pending=[];
 const c={S:{active:'one'},$:id=>n[id],esc:s=>String(s??'').replace(/[<>&"]/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[x])),devCapabilityTime:s=>s,api:(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject}))};
-vm.createContext(c);
+c.t=k=>JSON.parse(fs.readFileSync(process.argv[1]+'/frontend/strings/ru.json','utf8'))[k]||k;vm.createContext(c);
 for(const f of ['device-diagnostics','device-verification'])vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/'+f+'.js','utf8'),c);
 vm.runInContext("DD_VIEW={serial:'one',name:'Test',root:$('ddRoot'),tab:'session',report:null,items:[],busy:false,loading:false,error:'',sequence:0}",c);
 const view=vm.runInContext('DD_VIEW',c);

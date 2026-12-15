@@ -25,12 +25,16 @@ def observe(ctx) -> dict:
     provider = getattr(ctx, 'situation_observe', None)
     if provider:
         return provider()
-    from .ui import tree
     ctx.check_cancel()
     package = ctx.current_app()
     width, height = ctx.size
-    nodes = tree.parse(ctx.dump_hierarchy(), width, height)
-    return {'package': package, 'origin_package': getattr(ctx, '_situation_app', '') or package,
+    return _observation(package, width, height, ctx.dump_hierarchy(), getattr(ctx, '_situation_app', ''))
+
+
+def _observation(package, width, height, xml, origin=''):
+    from .ui import tree
+    nodes = tree.parse(xml, width, height)
+    return {'package': package, 'origin_package': origin or package,
             'width': width, 'height': height,
             'nodes': [{'text': n.text if not n.password else '', 'resourceId': n.resource_id,
                        'description': n.description if not n.password else '',
@@ -101,6 +105,43 @@ def in_application(rule, screen):
     return owner in packages and foreground in packages
 
 
+def _version_label(expected, version):
+    return (str(version.get('name', '')) + ':' + str(version.get('code', ''))
+            if ':' in expected else version.get('name', ''))
+
+
+def compare_window(rule, serial):
+    """Read one tree without binding job callbacks, saving evidence or executing a solution."""
+    from . import control
+    from .control.facts import app_version
+    package = control.current_app(serial)
+    width, height = control.size(serial)
+    screen = _observation(package, width, height, control.dump_hierarchy(serial))
+    if not package or package != control.current_app(serial):
+        raise ValueError('Приложение сменилось во время проверки. Откройте нужное окно и повторите.')
+    nodes = screen['nodes']
+    if not any(not n['password'] for n in nodes):
+        raise ValueError('Телефон не показал элементы окна. Откройте нужное окно и повторите проверку.')
+    predicate = rule['when']
+    groups = []
+    for group in predicate['any']:
+        groups.append({key: [_selector(selector, nodes) for selector in group.get(key, [])]
+                       for key in ('all', 'none')})
+    owner_ok = in_application(rule, screen)
+    version_ok = None
+    if owner_ok and rule.get('app_version'):
+        try:
+            version = app_version(serial, rule['package'])
+            if version:
+                version_ok = _version_label(rule['app_version'], version) == rule['app_version']
+        except Exception:
+            pass  # The window can still be compared if package metadata is unavailable.
+    # Never send arbitrary phone text, credentials, screenshots or the hierarchy.
+    return {'recognized': owner_ok and matches(predicate, screen),
+            'application_ok': owner_ok, 'window_ok': not predicate.get('package') or predicate['package'] == package,
+            'version_ok': version_ok, 'groups': groups}
+
+
 class SituationRuntime:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -113,7 +154,7 @@ class SituationRuntime:
 
     def rules(self, event, step_uid=''):
         ctx = self.ctx
-        owner = getattr(ctx, '_situation_owner', '') or ctx.scenario_key
+        owner = getattr(ctx, '_situation_owner', '') or getattr(ctx, 'scenario_key', '')
         catalog = getattr(ctx, '_execution_scenarios', None)
         source = getattr(catalog, 'situation_rules', {}).get(owner, [])
         return [r for r in source if r.get('enabled', True) and r.get('trigger') == event
@@ -226,7 +267,7 @@ class SituationRuntime:
             return False
         ctx = self.ctx
         ctx.check_cancel()
-        episode = (getattr(ctx, '_situation_owner', ctx.scenario_key), step_uid,
+        episode = (getattr(ctx, '_situation_owner', '') or getattr(ctx, 'scenario_key', ''), step_uid,
                    getattr(ctx, '_situation_generation', 0), event)
         if episode != self.episode:
             self.episode = episode
@@ -252,8 +293,7 @@ class SituationRuntime:
                     raise SituationBlocked('Не удалось проверить версию приложения. Требуется помощь.') from error
                 self.versions[package] = version or {}
             version = self.versions[package]
-            actual_version = (str(version.get('name', '')) + ':' + str(version.get('code', ''))
-                              if ':' in rule['app_version'] else version.get('name', ''))
+            actual_version = _version_label(rule['app_version'], version)
             if actual_version != rule['app_version']:
                 raise SituationBlocked('Приложение обновилось. Проверьте совместимость решения.')
         identity = (rule['id'], rule.get('revision'))

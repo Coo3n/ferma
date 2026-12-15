@@ -33,9 +33,24 @@ function structured(value){return JSON.parse(JSON.stringify(value))}
 '''
 
 
+def test_situation_panel_shows_window_rules_without_extra_navigation():
+    run_situation(r'''
+const host=node('recSituations'), legacy=node('legacy');
+host.nextElementSibling=legacy;legacy.classList.contains=name=>name==='pop';
+await situationRulesLoad('story-a','com.demo','recSituations');
+assert.equal(legacy.hidden,false,'window rules should be available directly');
+assert.equal(host.innerHTML,'','empty teaching list should not duplicate the window-rules empty state');
+api=async()=>({rules:[{id:'one',scope:'scenario',scenario:'story-a',name:'Rule',steps:[],enabled:true}]});
+await situationRulesLoad('story-a','com.demo','recSituations');
+assert(host.innerHTML.includes('Rule'));assert.equal(legacy.hidden,false);
+assert(!host.innerHTML.includes('situationLegacyShow'));
+''')
+
+
 def test_teaching_stashes_draft_and_routes_gesture_before_bulk():
     run_situation(r'''
 await situationTeach('job-a',12);
+assert(!node('situationTeaching').innerHTML.includes('situationCancel()" disabled'),'cancel must unlock after teaching starts');
 assert.equal(REC.situationSession,'teach-a');assert.equal(REC.steps.length,0);assert(REC.on);
 let bulk=0,normal=0,notes=0;syncRoute=()=>{bulk++;return null};actSend=()=>{normal++;return Promise.resolve({ok:true})};recNote=()=>{notes++};
 post=async(url,payload)=>{calls.push({url,payload});return {command_id:payload.command_id,status:'completed',session_id:'teach-a',action:payload.action}};
@@ -87,6 +102,77 @@ post=(url,payload)=>new Promise(resolve=>complete=()=>resolve({command_id:payloa
 const pending=act({type:'key',name:'back'});REC.on=false;complete();await pending;
 assert.equal(notes,1);assert.equal(REC.on,false);
 ''', ['screen.js'])
+
+
+def test_refresh_records_confirmed_gesture_once_even_when_recording_paused():
+    run_situation(r'''
+await situationTeach('job-a',12);
+post=async()=>{throw Error('response lost')};
+await assert.rejects(()=>situationActionRoute('phone-a',{type:'key',name:'back'}));
+const pending=structured(SITUATION.pendingAction);
+REC.on=false;
+recNote=action=>{if(REC.on)REC.steps.push({kind:'key',args:{name:action.name}})};
+api=async()=>({...session,receipts:[{...pending,status:'completed',session_id:'teach-a'}]});
+await situationRefresh();
+assert.equal(REC.steps.length,1,'confirmed physical gesture was lost from the saved solution');
+assert.equal(REC.steps[0].args.name,'back');assert.equal(REC.on,false);
+assert.equal(SITUATION.pendingAction,null);
+await situationRefresh();assert.equal(REC.steps.length,1,'refresh must not duplicate the gesture');
+''')
+
+
+def test_refresh_on_another_phone_retains_pending_gesture_for_its_owner():
+    run_situation(r'''
+await situationTeach('job-a',12);
+post=async()=>{throw Error('response lost')};
+await assert.rejects(()=>situationActionRoute('phone-a',{type:'key',name:'back'}));
+const pending=structured(SITUATION.pendingAction);let recordedOn=[];
+recNote=()=>recordedOn.push(S.active);
+api=async()=>({...session,receipts:[{...pending,status:'completed',session_id:'teach-a'}]});
+S.active='phone-b';await situationRefresh();
+assert.equal(recordedOn.length,0);assert(SITUATION.pendingAction,'confirmation was dropped on a different phone');
+S.active='phone-a';await situationRefresh();
+assert.deepEqual(recordedOn,['phone-a']);assert.equal(SITUATION.pendingAction,null);
+''')
+
+
+def test_late_restore_does_not_replace_new_phone_or_draft():
+    run_situation(r'''
+storage.set(SITUATION_KEY,JSON.stringify({id:'teach-a',steps:[{id:1,kind:'swipe',args:{}}],params:{},form:{scope:'scenario'}}));
+let complete;api=()=>new Promise(resolve=>complete=resolve);
+const restoring=situationRestore();
+const newDraft=[{id:1,uid:'new-draft',kind:'sleep',args:{seconds:2}}];
+REC.steps=newDraft;S.active='phone-b';
+complete(structured(session));await restoring;
+assert.equal(REC.steps,newDraft);assert.equal(S.active,'phone-b');
+assert.equal(SITUATION.session,null);assert(storage.has(SITUATION_KEY));
+''')
+
+
+def test_late_restore_preserves_in_place_draft_edits_and_original_stash():
+    run_situation(r'''
+storage.set(SITUATION_KEY,JSON.stringify({id:'teach-a',steps:[{id:1,kind:'swipe',args:{}}],params:{},
+  form:{scope:'scenario'},stash:{steps:[{id:7,uid:'obsolete-stash',kind:'sleep',args:{seconds:4}}],params:{}}}));
+let complete;api=()=>new Promise(resolve=>complete=resolve);
+const original=REC.steps,restoring=situationRestore();
+REC.steps.push({id:8,uid:'new-in-place',kind:'sleep',args:{seconds:2}});
+REC.params={delay:{default:2}};
+complete(structured(session));await restoring;
+assert.equal(REC.steps,original);assert.equal(REC.steps[1].uid,'new-in-place');
+assert.equal(REC.params.delay.default,2);assert.equal(REC.stash,undefined);
+assert.equal(SITUATION.session,null);assert(storage.has(SITUATION_KEY));
+''')
+
+
+def test_late_begin_preserves_in_place_draft_edits_and_releases_server_lease():
+    run_situation(r'''
+let complete;post=(url,payload)=>{calls.push({url,payload});if(url.endsWith('/cancel'))return Promise.resolve({state:'cancelled'});return new Promise(resolve=>complete=resolve)};
+const original=REC.steps,beginning=situationTeach('job-a',12);
+REC.steps[0].args.seconds=9;REC.steps.push({id:8,kind:'sleep',args:{seconds:2}});
+complete(structured(session));await beginning;
+assert.equal(REC.steps,original);assert.equal(REC.steps[0].args.seconds,9);assert.equal(REC.steps.length,2);
+assert.equal(SITUATION.session,null);assert.equal(calls.at(-1).url,'/api/situations/teaching/teach-a/cancel');
+''')
 
 
 def test_save_ack_does_not_close_new_modal_or_implicitly_continue_after_leaving_form():
@@ -242,4 +328,38 @@ REC.situations=[{id:'rule-a',scope:'scenario',step_uid:'111111111111111111111111
 recDelete(1);assert.equal(REC.steps.length,1);
 REC.sel.add(1);recSelDelete();assert.equal(REC.steps.length,1);
 REC.situations=[];recDelete(1);assert.equal(REC.steps.length,0);
+''')
+
+
+def test_pending_teaching_has_return_and_cancel_and_restores_draft_on_network_error():
+    run_situation(r'''
+await situationTeach('job-a',12);
+const teachingSteps=REC.steps;
+REC.steps.push({id:1,kind:'swipe',args:{}});
+S.active='other-phone';recOpen=()=>{};
+situationPending();
+assert(node('mActs').innerHTML.includes('situationPendingAction'));
+await situationPendingAction('return');assert.equal(S.active,'phone-a');assert.equal(REC.steps,teachingSteps);
+situationPending();post=async()=>{throw Error('offline')};
+await situationPendingAction('cancel');
+assert.equal(situationActive(),false);assert.equal(REC.situationSession,null);
+assert.equal(REC.steps[0].uid,'original');assert.equal(SITUATION.orphanSession.id,'teach-a');
+assert(JSON.parse(storage.get(SITUATION_KEY)).abandoned);
+''')
+
+
+def test_remote_teaching_conflict_offers_explicit_cancel_without_claiming_recording():
+    run_situation(r'''
+post=async(url,payload)=>{calls.push({url,payload});if(url==='/api/situations/teaching'){const e=Error('active elsewhere');e.status=409;throw e;}throw Error('unexpected write')};
+api=async()=>({session:{id:'remote',serial:'phone-a',job_id:'job-a',held_at:12,state:'open'}});
+const original=REC.steps;
+await situationTeach('job-a',12);
+assert.equal(SITUATION.session,null);assert.equal(REC.steps,original);
+assert(node('mActs').innerHTML.includes('situationCancelRemote'));
+assert.equal(calls.filter(c=>c.url.endsWith('/cancel')).length,0,'lookup cancelled another browser without a click');
+// An explicit cancellation starts a fresh session; no remote gestures are replayed.
+post=async(url,payload)=>{calls.push({url,payload});return url.endsWith('/cancel')?{state:'cancelled'}:structured(session)};
+await situationCancelRemote({disabled:false});
+assert.equal(calls.filter(c=>c.url.endsWith('/remote/cancel')).length,1);
+assert.equal(SITUATION.session.id,'teach-a');assert.equal(REC.steps.length,0);
 ''')

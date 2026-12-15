@@ -24,6 +24,7 @@ from ..devices import registry
 from ..devices.runner import runner, QueueCapacityError
 from ..recorder import save as saver, steps as schema
 from ..vlm import analyze, client, plan as vlm_plan, probe, review, settings
+from ..vlm import usage, video_steps as video
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 _cache: dict = {}      # request_id → ответ (идемпотентность)
@@ -58,6 +59,179 @@ def _cfg(url, model=None):
 
 def _model_error(e: Exception) -> HTTPException:
     return HTTPException(502, str(e))
+
+
+@router.get("/video-local")
+def video_local_available():
+    from ..vision import video_labels
+    return {"available": video_labels.available()}
+
+
+@router.post("/video-local")
+def video_local(payload: dict = Body(...)):
+    import subprocess
+    from ..vision import video_labels
+    if payload.get("consent") is not True:
+        raise HTTPException(400, "Подтвердите обработку кадров на сервере фермы.")
+    try:
+        return video_labels.propose(payload.get("frames"))
+    except BlockingIOError:
+        raise HTTPException(429, "Идёт распознавание другого видео. Повторите через минуту.") from None
+    except ValueError:
+        raise HTTPException(422, "Не удалось получить безопасный набор шагов. Проверьте запись и касания.") from None
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        raise HTTPException(503, "Apple Vision недоступен. Проверьте установку Swift или выберите другую модель.") from None
+
+
+@router.post("/video-steps")
+def video_steps(payload: dict = Body(...)):
+    """Разобрать выбранные кадры для предпросмотра, без запуска и сохранения."""
+    if payload.get("consent") is not True:
+        raise HTTPException(400, "Подтвердите отправку выбранных кадров в ИИ.")
+    cfg = settings.get()
+    if not cfg.enabled or not cfg.url or not cfg.model or cfg.vision == "no":
+        raise HTTPException(409, "Включите ИИ и выберите модель с поддержкой изображений.")
+    if (payload.get("url"), payload.get("model")) != (cfg.url, cfg.model):
+        raise HTTPException(409, "Настройки ИИ изменились. Проверьте получателя кадров заново.")
+    try:
+        images, times, touches = video.decode_frames(payload.get("frames"))
+    except ValueError:
+        raise HTTPException(400, "Проверьте порядок и размер кадров. Можно отправить до 12 JPEG, всего до 2 МБ.") from None
+    ok, reason = usage.reserve("", cfg.max_per_job, cfg.max_per_day)
+    if not ok:
+        raise HTTPException(429, reason or "Суточный лимит ИИ исчерпан.")
+    try:
+        raw = video.request_model(cfg, images, times, touches)
+        return video.decode_reply(raw, len(images))
+    except client.VlmError:
+        usage.refund("")
+        raise HTTPException(502, "Не удалось получить ответ ИИ. Проверьте подключение и поддержку нескольких кадров.") from None
+    except (ValueError, RecursionError):
+        usage.refund("")
+        raise HTTPException(502, "Не удалось безопасно разобрать шаги. Попробуйте более короткую запись.") from None
+
+
+@router.post("/run-advice")
+def run_advice(payload: dict = Body(...)):
+    """Совет перед запуском. Модель получает только счётчики, без данных телефонов."""
+    if payload.get("consent") is not True:
+        raise HTTPException(400, "Подтвердите отправку сводки в ИИ.")
+    cfg = settings.get()
+    if not cfg.url or not cfg.model or (payload.get("url"), payload.get("model")) != (cfg.url, cfg.model):
+        raise HTTPException(409, "Настройки ИИ изменились. Проверьте подключение ещё раз.")
+
+    facts = payload.get("facts")
+    limits = {"ready": 200, "busy": 200, "login": 200, "skipped": 200, "repeat": 200,
+              "steps": 100000, "branches": 100000, "passed": 10**9, "failed": 10**9}
+    if not isinstance(facts, dict) or set(facts) != set(limits) | {"trial"} or type(facts["trial"]) is not bool:
+        raise HTTPException(400, "Нет сводки запуска. Проверьте телефоны заново.")
+    for key, limit in limits.items():
+        value = facts[key]
+        if key in ("steps", "branches") and value is None:
+            continue
+        if type(value) is not int or not 0 <= value <= limit:
+            raise HTTPException(400, "Неверные данные сводки. Проверьте телефоны заново.")
+    runnable = facts["ready"] + facts["busy"] + facts["login"]
+    if (not 1 <= runnable + facts["skipped"] <= 200 or not facts["repeat"]
+            or (facts["trial"] and runnable < 2)
+            or (facts["branches"] or 0) > (facts["steps"] or 0)):
+        raise HTTPException(400, "Проверьте количество телефонов, шагов и повторов.")
+
+    prompt = (
+        "Ты помощник оператора тестовой фермы Android. Дай один конкретный совет перед запуском. "
+        "Используй только числовую сводку. ready — свободны, busy — в очереди, login — нужен вход, "
+        "но запуск разрешён, skipped — будут пропущены. repeat — повторы на каждом. "
+        "trial — сначала один телефон, потом при чистом успехе остальные автоматически. "
+        "steps и branches — количество шагов и развилок, null — неизвестно. passed и failed — "
+        "история сценария, не прогноз. Не выдумывай причин, не обещай успех и не советуй обходить проверки. "
+        "Верни только JSON на русском без разметки и ссылок, до 240 символов в каждом поле. "
+        '{"risk":"Главное наблюдение по цифрам","check":"Одно действие оператора перед запуском"}'
+    )
+    try:
+        raw = client.chat([{"role": "system", "content": prompt},
+                           {"role": "user", "content": json.dumps(facts)}], cfg=cfg)
+    except client.VlmError:
+        raise HTTPException(502, "Не удалось получить совет. Проверьте подключение к ИИ.") from None
+    try:
+        if not isinstance(raw, str) or len(raw) > 4000:
+            raise ValueError
+        advice = json.loads(raw)
+        if not isinstance(advice, dict) or set(advice) != {"risk", "check"}:
+            raise ValueError
+        for line in advice.values():
+            if (not isinstance(line, str) or not 1 <= len(line.strip()) <= 240
+                    or re.search(r"https?://|[<>]", line, re.I)):
+                raise ValueError
+            line.encode("utf-8")
+    except (ValueError, RecursionError):
+        raise HTTPException(502, "Не удалось разобрать совет ИИ. Попробуйте ещё раз.") from None
+    return {key: value.strip() for key, value in advice.items()}
+
+
+@router.post("/story-text")
+def story_text(payload: dict = Body(...)):
+    """Одно предложение для предпросмотра, без запуска сценария и чтения экрана."""
+    formats = {
+        "video": "Подпись к короткому ролику. Зацепи первой строкой, оставь место сюжету видео.",
+        "album": "Подпись к карусели фото. Свяжи кадры одной мыслью, не выдумывай их содержимое.",
+        "post": "Пост в канал. Начни с сути, разбей длинный текст на короткие абзацы.",
+    }
+    actions = {
+        "board": "Раскадровка",
+        "draft": "Напиши готовый текст по теме или плану. Не включай указания для съёмки.",
+        "improve": "Сделай текст яснее и живее, сохрани авторский голос.",
+        "shorten": "Сократи текст примерно вдвое. Убери повторы, сохрани основную мысль.",
+    }
+    kind, mode = payload.get("kind"), payload.get("mode")
+    if not isinstance(kind, str) or kind not in formats or not isinstance(mode, str) or mode not in actions:
+        raise HTTPException(400, "Выберите формат и задачу для ИИ.")
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+        raise HTTPException(400, "Введите от 1 до 4000 символов.")
+    if review.safety.secret_goal(text):
+        raise HTTPException(400, "Уберите пароли, коды и платёжные данные перед отправкой.")
+    cfg = settings.get()
+    # The form shows the destination before sending. Never silently reroute a stale form.
+    if not cfg.url or not cfg.model or (payload.get("url"), payload.get("model")) != (cfg.url, cfg.model):
+        raise HTTPException(409, "Настройки ИИ изменились. Проверьте подключение ещё раз.")
+    prompt = (
+        f"{formats[kind]} {actions[mode]} Сохрани язык, факты, имена, ссылки и числа. "
+        "Не добавляй выдуманные детали, хештеги или призывы без просьбы автора. "
+        "Верни только один текст до 4000 символов без пояснений и разметки."
+    )
+    if mode == "board":
+        format_name = {"video": "видеоролика", "album": "фотокарусели", "post": "поста в канале"}[kind]
+        prompt = (
+            f"Составь сюжет для {format_name} на языке автора по его теме. "
+            "От 3 до 8 частей с интригой, развитием и финалом. Для каждой дай конкретную "
+            "композицию кадра или смысл абзаца, готовую реплику или текст и длительность в секундах. "
+            "Не выдумывай личных фактов об авторе. Верни только JSON-массив до 4000 символов. "
+            'Формат каждого элемента {"shot":"...","line":"...","seconds":4}.'
+        )
+    try:
+        result = client.chat([{"role": "system", "content": prompt},
+                              {"role": "user", "content": text.strip()}], cfg=cfg)
+    except client.VlmError:
+        raise HTTPException(502, "ИИ не ответил. Проверьте подключение и повторите.") from None
+    result = result.strip() if isinstance(result, str) else ""
+    if not result or len(result) > 4000 or result == text.strip():
+        raise HTTPException(502, "ИИ не предложил новый текст. Уточните запрос и повторите.")
+    if mode == "shorten" and len(result) >= len(text.strip()):
+        raise HTTPException(502, "Вариант ИИ не стал короче. Попробуйте ещё раз.")
+    if mode == "board":
+        import json
+        try:
+            rows = json.loads(result)
+            if (not isinstance(rows, list) or not 3 <= len(rows) <= 8 or any(
+                not isinstance(r, dict) or type(r.get("seconds")) is not int or not 1 <= r["seconds"] <= 90
+                or any(not isinstance(r.get(k), str) or not r[k].strip() or len(r[k]) > 700
+                       for k in ("shot", "line")) for r in rows
+            )):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise HTTPException(502, "Не удалось разобрать раскадровку. Повторите запрос.") from None
+        return {"rows": [{key: r[key] for key in ("shot", "line", "seconds")} for r in rows]}
+    return {"text": result}
 
 
 @router.post("/models")

@@ -18,7 +18,7 @@
     pointer-events: none;
     opacity: 0;
     transform: translateY(4px);
-    transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+    overflow-wrap:anywhere;
 }
 
 #tip[data-side="bottom"] { transform: translateY(-4px); }

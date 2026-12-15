@@ -21,6 +21,9 @@ function element(id) {
       const p = element('filesPrev'); p.html = html;
       this.previews.push(p);
     }};
+  if (id === 'filesUploadInput') {
+    el.parentElement = {attrs:{},setAttribute(name,value){this.attrs[name]=value;}};
+  }
   Object.defineProperty(el, 'innerHTML', {set(html) {
     this.html = html;
     for (const m of html.matchAll(/id="([^"]+)"/g)) element(m[1]);
@@ -60,6 +63,21 @@ calls[0].reject(new Error('old error')); await a;
 assert.equal(ctx.state.busy, true); assert.notEqual(ctx.state.error, 'old error');
 calls[1].resolve(listing('/sdcard/new')); await b;
 assert.equal(ctx.state.busy,false);
+""",
+    'folder_actions_require_successful_listing': r"""
+ctx.filesOpen();
+const locked = state => {
+  assert.strictEqual(nodes.filesUploadInput.disabled, state);
+  assert.strictEqual(nodes.filesUploadInput.parentElement.attrs['aria-disabled'], String(state));
+  assert.strictEqual(nodes.filesNewFolder.disabled, state);
+};
+locked(true);
+calls[0].reject(new Error('No access')); await tick(); locked(true);
+const before = calls.length;
+await ctx.filesUpload([{name:'draft.txt'}]); ctx.filesMkdir();
+assert.equal(calls.length,before);
+const retry=ctx.filesGo('/sdcard'); locked(true);
+calls.at(-1).resolve(listing('/sdcard')); await retry; locked(false);
 """,
     'places_bound_to_open_dialog': r"""
 ctx.filesOpen(); const old=calls.find(c=>c.url.includes('/places'));

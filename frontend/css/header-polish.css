@@ -82,3 +82,31 @@
 @media (max-width: 640px) {
     #view-deviations > .deviations-heading:has(.area-nav-inline) { padding: var(--s3) var(--s4); }
 }
+
+/* Account navigation shares the same heading row as the phone list. */
+#view-accounts .acc-heading:has(.area-nav-inline) { grid-template-columns: auto minmax(160px, 400px) 1fr; min-height: 65px; }
+#view-accounts .acc-heading > .area-nav-inline { grid-column:1; grid-row:1; }
+#view-accounts.acc-empty .acc-heading { display:flex; }
+#view-fleet.fleet-empty #fleetDiagnosticsBtn { display:none; }
+@media (max-width:760px) {
+ #view-accounts .acc-heading:has(.area-nav-inline) { grid-template-columns:1fr auto; }
+ #view-accounts .acc-heading > .acc-search { grid-column:1 / -1; grid-row:2; }
+}
+
+#deviationsActions .runs-more-body > button { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); }
+#deviationsActions .runs-more-body .ic { flex:0 0 16px; width:16px; height:16px; color:var(--accent); }
+#deviationsActions .runs-more-body .danger .ic { color:var(--bad); }
+
+#view-fleet > .fleet-heading, #view-accounts > .acc-heading:has(.area-nav-inline) { min-height:71px; }
+
+/* Menu links and buttons share typography and selection treatment. */
+.runs-more-body > :is(a,button), .runs-more-body > a.btn {
+ font-family:var(--sans); font-size:var(--fs-2); font-weight:500; line-height:var(--lh);
+ min-height:var(--ctl); border:1px solid transparent; background:transparent;
+ color:var(--text); box-shadow:none; padding:var(--s2) var(--s3); justify-content:flex-start;
+}
+.runs-more-body > a b { font-size:inherit; font-weight:inherit; }
+.runs-more-body > :is(a,button):hover:not(:disabled) { background:var(--panel3); border-color:transparent; }
+.runs-more-body > :is(a,button):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.runs-more-body > .danger { color:var(--bad); }
+.runs-more-body > :is(a,button) > .ic { flex:0 0 16px; width:16px; height:16px; }

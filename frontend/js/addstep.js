@@ -107,16 +107,12 @@ const ADD_STEP_PRESET_KEY_ICON = {
     shell: 'terminal',
 };
 
-/* compact — готовые действия: название без пояснения (оно в подсказке).
-   Пятнадцать карточек с абзацем текста под каждой читались как статья. */
+/* Встроенное пояснение доступно и с касанием, и с клавиатуры. */
 function addStepCard(onclick, icon, title, desc, off, compact, sec) {
     const note = off ? addStepOffText(off) : desc;
-    /* Подсказка — только когда пояснение спрятано (компактная карточка):
-       иначе серый тултип повторял текст карточки слово в слово. */
-    const tip = compact && !off ? ` title="${esc(note)}"` : '';
-    return `<button type="button" class="addpick-card ${compact ? 'compact' : ''}" onclick="${onclick}"${off ? ' disabled' : ''}${tip}>
+    return `<button type="button" class="addpick-card ${compact ? 'compact' : ''}" onclick="${onclick}"${off ? ' disabled' : ''}>
         <span class="addpick-ic">${recIcon(icon)}</span>
-        <span class="addpick-tx"><b>${esc(title)}</b>${compact && !off ? '' : `<span>${esc(note)}</span>`}${sec ? `<span class="addpick-sec">${esc(sec)}</span>` : ''}</span>
+        <span class="addpick-tx"><b>${esc(title)}</b>${note && note !== title ? `<span>${esc(note)}</span>` : ''}${sec ? `<span class="addpick-sec">${esc(sec)}</span>` : ''}</span>
       </button>`;
 }
 
@@ -136,7 +132,7 @@ function addStepMineHtml() {
     const own = addStepOwn();
     const card = x => addStepMineCard(x);
     const cmds = own.filter(x => x.command), rest = own.filter(x => !x.command);
-    if (!own.length) return `<p class="addpick-empty">${esc(t('rec.dob_moi_pusto'))}</p>`;
+    if (!own.length) return `<p class="addpick-empty">${recIcon('layers')}${esc(t('rec.dob_moi_pusto'))}</p>`;
     return (cmds.length ? '' : `<p class="addpick-hint">${esc(t('rec.dob_komand_net'))}</p>`) + (cmds.length ? `<h5 class="addpick-sub">${esc(t('cmd.komandy'))}</h5><div class="addpick-grid">${cmds.map(card).join('')}</div>` : '')
         + (rest.length ? `<h5 class="addpick-sub">${esc(t('rec.dob_stsenarii'))}</h5><div class="addpick-grid">${rest.map(card).join('')}</div>` : '');
 }
@@ -145,16 +141,18 @@ const ADD_STEP_TAB_KEY = 'farm.addstep.tab';
 const ADD_STEP_RECENT_KEY = 'farm.addstep.recent';
 const ADD_STEP_RECENT_MAX = 4;
 const ADD_STEP_CHIP_KEY = 'farm.addstep.chip';
-/* «Частые»: недавние + эти готовые действия, всего не больше 8 карточек. */
-const ADD_STEP_POPULAR = ['launch_app', 'double_like', 'scroll_feed_minutes', 'sleep_range', 'type_variants', 'new_ip', 'swipe_up', 'home'];
-const ADD_STEP_FREQ_MAX = 8;
+/* Сначала источники шагов, затем недавние и базовые действия. */
+const ADD_STEP_PINNED = ['launch_app', 'capture', 'plain_text', 'sleep'];
+const ADD_STEP_POPULAR = ['material', 'capture_video', 'swipe_up', 'home'];
+const ADD_STEP_FREQ_MAX = 6;
 
 /* Разделы вкладки «Действие» — в этом порядке; старый ответ сервера без
    поля group целиком попадает в «Система». */
-const ADD_STEP_SECTIONS = ['apps', 'gestures', 'feed', 'input', 'network', 'wait', 'system'];
+const ADD_STEP_SECTIONS = ['apps', 'gestures', 'input', 'wait', 'media', 'feed', 'network', 'system'];
 
 function addStepSectionName(key) {
     switch (key) {
+        case 'media': return 'Фото и видео';
         case 'apps': return t('rec.grp_apps');
         case 'gestures': return t('rec.grp_gestures');
         case 'feed': return t('rec.grp_feed');
@@ -225,6 +223,22 @@ function addStepRecentPush(key) {
 
 function addStepBuildCards(plan, presets) {
     const out = [];
+    function action(key, group, title, desc, icon, onclick, words) {
+        out.push({key, group, tab:'action', preset:key, title, desc, words, sec:addStepSectionName(group),
+            html: sec => addStepCard(onclick, icon, title, desc, null, false, sec)});
+    }
+    if (!plan.wrap) {
+        action('plain_text', 'input', 'Ввести текст', 'В выбранное поле', 'text-input', 'addStepTextOpen()',
+            'написать ввести напечатать надпись вставить ввод подпись сообщение текст комментарий');
+        if (typeof captureAvailable === 'function' && captureAvailable()) {
+            if (S.active) action('capture', 'gestures', 'Нажать на элемент', 'Найти по надписи или фото', 'scan', 'captureOpen()',
+                'тап нажать кнопку кнопка касание экран телефон фрагмент снимок картинка скриншот id текст клик');
+            action('capture_video', 'media', 'Разобрать видео', 'Получить шаги из записи экрана', 'video', "captureOpen(null,'video')",
+                'запись экрана свайп ии распознать распознавание разобрать разбор нейросеть автоматически касание жест импорт');
+        }
+        if (typeof stageTemplates === 'function') action('material', 'media', 'Собрать публикацию', 'Ролик, карусель или пост', 'camera', 'stageTemplates()',
+            'материал файл фото видео ролик пост карусель подпись загрузить отправить публикация рилс reels shorts шортс альбом канал telegram телеграм instagram инстаграм галерея');
+    }
     for (const group of plan.groups) {
         for (const it of group.items) {
             if (it.key === 'presets') {
@@ -235,7 +249,8 @@ function addStepBuildCards(plan, presets) {
                     const sect = ADD_STEP_SECTIONS.includes(preset.group) ? preset.group : 'system';
                     out.push({key: 'p:' + preset.key, preset: preset.key, group: sect, tab: 'action', title: preset.title, desc: preset.desc,
                         words: (preset.keywords || []).join(' '), sec: addStepSectionName(sect),
-                        html: sec => addStepCard(`recLibPick(${index})`, icon, preset.title, preset.desc, null, true, sec)});
+                        html: sec => addStepCard(`recLibPick(${index})`, icon, preset.title,
+                            preset.key === 'type_variants' ? t('rec.variants_short') : preset.desc, null, true, sec)});
                 });
             } else if (it.key === 'mine') {
                 addStepOwn().forEach(x => out.push({key: 'm:' + x.key, group: 'mine', tab: 'mine', title: x.name || x.key,
@@ -255,10 +270,32 @@ function addStepBuildCards(plan, presets) {
     return out;
 }
 
+/* Только шаг сценария. Не отправляем введённый текст на устройство. */
+function addStepTextOpen() {
+    const steps = REC.steps, cursor = REC.insertAfter, serial = S.active, edit = REC.edit;
+    modalSheet('add-text-sheet');
+    $('mTitle').textContent = 'Ввести текст';
+    $('mBody').innerHTML = `<label for="addTextValue">Текст для ввода</label>
+        <textarea id="addTextValue" rows="4" placeholder="Например, подпись к фото" aria-describedby="addTextHint"></textarea>
+        <p id="addTextHint">Сначала добавьте шаг с нажатием на поле ввода. Не указывайте пароли и коды.</p>`;
+    $('mActs').innerHTML = `<button type="button" class="sm ghost" onclick="recLibOpen()">${recIcon('left')}Назад</button>
+        <button type="button" class="primary" id="addTextApply" disabled>Добавить шаг</button>`;
+    const input=$('addTextValue'), apply=$('addTextApply');
+    input.oninput=()=>{ apply.disabled=!input.value.trim(); };
+    apply.onclick=()=>{
+        if (input!==$('addTextValue') || !input.value.trim()) return;
+        if (steps!==REC.steps || edit!==REC.edit || cursor!==REC.insertAfter || serial!==S.active || REC.sel?.size || REC.runStarting || REC.run?.active) {
+            toast('Редактор изменился. Откройте добавление шага заново.', 'bad');
+            return;
+        }
+        recLibAdd({key:'plain_text', title:'Ввести текст', steps:[{kind:'type', args:{value:input.value, clear:false}}]}, {});
+    };
+    openModal();
+}
+
 function addStepFrequent(mine) {
-    const recent = addStepRecentKeys().map(k => mine.find(c => c.preset === k)).filter(Boolean).slice(0, ADD_STEP_RECENT_MAX);
-    const out = [...recent];
-    for (const k of ADD_STEP_POPULAR) {
+    const out = [];
+    for (const k of [...ADD_STEP_PINNED, ...addStepRecentKeys().slice(0, ADD_STEP_RECENT_MAX), ...ADD_STEP_POPULAR]) {
         const c = mine.find(x => x.preset === k);
         if (c && !out.includes(c) && out.length < ADD_STEP_FREQ_MAX) out.push(c);
     }
@@ -267,7 +304,7 @@ function addStepFrequent(mine) {
 
 /* Вкладка «Действие»: ряд чипов-фильтров и одна сетка выбранной группы —
    не простыня из сорока карточек. */
-function addStepActionPane(cards) {
+function addStepActionLists(cards) {
     const mine = cards.filter(c => c.tab === 'action');
     const frequent = addStepFrequent(mine);
     const lists = frequent.length ? [{key: 'freq', name: t('rec.dob_chastye'), list: frequent}] : [];
@@ -275,25 +312,52 @@ function addStepActionPane(cards) {
         const list = mine.filter(c => c.group === sect);
         if (list.length) lists.push({key: sect, name: addStepSectionName(sect), list});
     }
-    const saved = window.store ? store.get(ADD_STEP_CHIP_KEY, '') : '';
-    const active = lists.some(l => l.key === saved) ? saved : lists[0]?.key;
+    return lists;
+}
+
+function addStepActiveList(lists, fresh) {
+    const saved = window.store && !fresh ? store.get(ADD_STEP_CHIP_KEY, '') : '';
+    return lists.some(l => l.key === saved) ? saved : lists[0]?.key;
+}
+
+function addStepActionPane(cards, lists = addStepActionLists(cards), active = addStepActiveList(lists)) {
     /* Вкладки в один ряд с подчёркиванием, без цифр: восемь «таблеток» со
        счётчиками в два ряда читались как россыпь, а число карточек выбору не
        помогает. */
     const chips = lists.map(l => `<button type="button" class="addpick-chip" role="tab" data-chip="${l.key}"
-        id="addChip-${l.key}" aria-controls="addGrid-${l.key}" tabindex="${l.key === active ? 0 : -1}" aria-selected="${l.key === active}" onclick="addStepChip('${l.key}')">${esc(l.name)}</button>`).join('');
+        id="addChip-${l.key}" aria-controls="addGrid-${l.key}" tabindex="${l.key === active ? 0 : -1}" aria-selected="${l.key === active}" onclick="addStepChip('${l.key}', true)">${esc(l.name)}</button>`).join('');
     const grids = lists.map(l => `<div class="addpick-grid" role="tabpanel" id="addGrid-${l.key}" aria-labelledby="addChip-${l.key}" data-chipgrid="${l.key}"${l.key === active ? '' : ' hidden'}>${l.list.map(c => c.html()).join('')}</div>`).join('');
-    return `<div class="addpick-chips" role="tablist" onkeydown="addStepChipKey(event)">${chips}</div>${grids}`;
+    const current = lists.find(l => l.key === active);
+    if (!current) return grids;
+    return `<details class="addpick-categories" id="addCategories" onkeydown="addStepCategoryKey(event)">
+        <summary><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg>Категория · <span>${esc(current.name)}</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <div class="addpick-chips" role="tablist" aria-label="${esc(t('bulk.category_label'))}" onkeydown="addStepChipKey(event)">${chips}</div>
+    </details>${grids}`;
 }
 
-function addStepChip(key) {
+function addStepCategoryKey(ev) {
+    if (ev.key !== 'Escape' || !ev.currentTarget.open) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.currentTarget.open = false;
+    ev.currentTarget.querySelector('summary').focus();
+}
+
+function addStepChip(key, close = false) {
+    const menu = document.getElementById('addCategories');
     document.querySelectorAll('.addpick-chip').forEach(b => {
         const on = b.dataset.chip === key;
         b.tabIndex = on ? 0 : -1;
         b.setAttribute('aria-selected', String(on));
-        if (on && b.scrollIntoView) b.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if (on && menu) menu.querySelector('summary span').textContent = b.textContent;
     });
+    if (menu && close) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+    }
     document.querySelectorAll('[data-chipgrid]').forEach(g => { g.hidden = g.dataset.chipgrid !== key; });
+    const select = document.getElementById('addCategory');
+    if (select) select.value = 'action/' + key;
     try { if (window.store) store.set(ADD_STEP_CHIP_KEY, key); } catch (e) { /* без памяти обходимся */ }
 }
 
@@ -305,7 +369,7 @@ function addStepChipKey(ev) {
     const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (at + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
     if (!next) return;
     ev.preventDefault();
-    next.click();
+    addStepChip(next.dataset.chip);
     next.focus();
 }
 
@@ -318,25 +382,46 @@ function addStepCondPane(cards) {
     }).join('');
 }
 
+/* На телефоне один список вместо двух рядов навигации. Выбор сохраняется
+   и при изменении ширины окна: карточки в обоих режимах общие. */
+function addStepCategories(groups, lists, active, category) {
+    const options = groups.map(g => {
+        const label = esc(addStepGroupName(g.key));
+        if (g.key !== 'action') return `<option value="${g.key}"${active === g.key ? ' selected' : ''}>${label}</option>`;
+        const choices = lists.map(l => `<option value="action/${l.key}"${active === 'action' && category === l.key ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+        return `<optgroup label="${label}">${choices}</optgroup>`;
+    });
+    return `<select id="addCategory" aria-label="${esc(t('bulk.category_label'))}" onchange="addStepCategory(this.value)">${options.join('')}</select>`;
+}
+
+function addStepCategory(value) {
+    const [tab, chip] = value.split('/');
+    addStepTab(tab);
+    if (chip) addStepChip(chip);
+}
+
 function addStepHtml(plan, presets) {
     const head = plan.wrap
         ? `<p class="addpick-note">${esc(t('rec.dob_vybrano', {n: REC.sel.size}))}</p>` : '';
     const keys = plan.groups.map(g => g.key);
-    const saved = window.store ? store.get(ADD_STEP_TAB_KEY, '') : '';
+    const fresh = !plan.wrap && !REC.steps.length;
+    const saved = window.store && !fresh ? store.get(ADD_STEP_TAB_KEY, '') : '';
     const active = keys.includes(saved) ? saved : keys[0];
     ADD_STEP_CARDS = addStepBuildCards(plan, presets);
+    const lists = addStepActionLists(ADD_STEP_CARDS);
+    const category = addStepActiveList(lists, fresh);
     const nav = plan.groups.map(g => `<button type="button" role="tab" data-tab="${g.key}"
         id="addTab-${g.key}" aria-controls="addPane-${g.key}" tabindex="${g.key === active ? 0 : -1}" aria-selected="${g.key === active}" onclick="addStepTab('${g.key}')">${recIcon(ADD_STEP_GROUP_ICON[g.key])}
         <span>${esc(addStepGroupName(g.key))}</span></button>`).join('');
     const panes = plan.groups.map(group => {
         const cards = ADD_STEP_CARDS.filter(c => c.tab === group.key);
-        const hint = group.key === 'action' ? `<p class="addpick-hint">${esc(t('rec.dob_deystvie_d'))}</p>` : '';
+        const hint = group.key === 'action' && S.active ? ` aria-description="${esc(t('rec.dob_deystvie_d'))}"` : '';
         const body = group.key === 'mine' ? addStepMineHtml()
-            : group.key === 'action' ? addStepActionPane(ADD_STEP_CARDS)
+            : group.key === 'action' ? addStepActionPane(ADD_STEP_CARDS, lists, category)
             : group.key === 'cond' ? addStepCondPane(ADD_STEP_CARDS)
             : `<div class="addpick-grid">${cards.map(c => c.html()).join('')}</div>`;
-        return `<section class="addpick-g" role="tabpanel" id="addPane-${group.key}" aria-labelledby="addTab-${group.key}" data-pane="${group.key}"${group.key === active ? '' : ' hidden'}>
-        <h4>${esc(addStepGroupName(group.key))}</h4>${hint}${body}</section>`;
+        return `<section class="addpick-g" role="tabpanel" id="addPane-${group.key}" aria-labelledby="addTab-${group.key}" data-pane="${group.key}"${hint}${group.key === active ? '' : ' hidden'}>
+        <h4>${esc(addStepGroupName(group.key))}</h4>${body}</section>`;
     }).join('');
     const search = `<div class="addpick-search">${recIcon('search')}
         <input type="search" id="addSearch" autocomplete="off" spellcheck="false"
@@ -344,7 +429,7 @@ function addStepHtml(plan, presets) {
                oninput="addStepFind(this.value)" onkeydown="addStepSearchKey(event)">
         <button type="button" class="addpick-clear" id="addSearchClear" hidden
                 aria-label="${esc(t('rec.dob_poisk_clear'))}" onclick="addStepSearchReset()">${recIcon('x')}</button></div>`;
-    return `${head}${search}<div class="addpick" id="addMain"><nav class="addpick-nav" role="tablist" aria-orientation="vertical" onkeydown="addStepTabKey(event)">${nav}</nav>
+    return `${head}${search}<div class="addpick" id="addMain">${addStepCategories(plan.groups, lists, active, category)}<nav class="addpick-nav" role="tablist" aria-orientation="vertical" onkeydown="addStepTabKey(event)">${nav}</nav>
       <div class="addpick-pane">${panes}</div></div><div class="addpick-found" id="addFound" hidden></div>`;
 }
 
@@ -354,16 +439,20 @@ function addStepTab(key) {
         b.tabIndex = b.dataset.tab === key ? 0 : -1;
     });
     document.querySelectorAll('.addpick-g[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== key; });
+    const pane = document.querySelector('#addMain .addpick-pane');
+    if (pane) pane.scrollTop = 0;
+    const select = document.getElementById('addCategory');
+    if (select) select.value = key === 'action' ? 'action/' + document.querySelector('#addMain [data-chipgrid]:not([hidden])')?.dataset.chipgrid : key;
     if (window.store) store.set(ADD_STEP_TAB_KEY, key);
 }
 
 function addStepTabKey(ev) {
-    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) return;
     const tabs = [...document.querySelectorAll('.addpick-nav [data-tab]')];
     const at = tabs.indexOf(ev.target);
     if (at < 0) return;
     ev.preventDefault();
-    const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (at + (ev.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length];
+    const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : (at + (['ArrowDown', 'ArrowRight'].includes(ev.key) ? 1 : -1) + tabs.length) % tabs.length];
     next.click();
     next.focus();
 }
@@ -377,12 +466,17 @@ function addStepFind(value) {
     if (clear) clear.hidden = !String(value || '');
     main.hidden = on;
     found.hidden = !on;
+    found.scrollTop = 0;
     if (!on) { found.innerHTML = ''; return; }
     const list = addStepSearch(value, ADD_STEP_CARDS);
+    // Названия действий важнее случайных совпадений в описаниях и ключевых словах.
+    const query = addStepNorm(value).trim();
+    const priority = c => addStepNorm(c.title).startsWith(query) ? 0 : addStepNorm(c.title).includes(query) ? 1 : 2;
+    list.sort((a,b)=>priority(a)-priority(b));
     found.innerHTML = list.length
-        ? `<h4>${esc(t('rec.dob_najdeno', {n: list.length}))}</h4>
-           <div class="addpick-grid">${list.map(c => c.html(c.sec)).join('')}</div>`
-        : `<p class="addpick-empty">${esc(t('rec.dob_nichego'))}</p>
+        ? `<h4 role="status">${esc(t('rec.dob_najdeno', {n: list.length}))}</h4>
+           <div class="addpick-grid">${list.map(c => c.html(c.tab === 'mine' ? '' : c.sec)).join('')}</div>`
+        : `<p class="addpick-empty" role="status">${recIcon('search')}${esc(t('rec.dob_nichego'))}</p>
            <button type="button" class="sm" onclick="addStepSearchReset()">${esc(t('rec.dob_sbrosit'))}</button>`;
 }
 

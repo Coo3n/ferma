@@ -7,7 +7,7 @@
 const AP = {list: null, loading: false, err: '', sel: null, changing: false, key: '', model: '', url: '',
     region: '', models: null, mErr: '', mseq: 0, mBusy: false, manualModel: false, modelTimer: null,
     selectionSeq: 0, editSeq: 0, busy: false, status: null,
-    edits: {}, limitsOpen: false, clearKey: false, usage: null, usageErr: '',
+    edits: {}, advancedOpen: false, clearKey: false, usage: null, usageErr: '',
     usageBusy: false, usageLoaded: false, usageOpen: false, usageSeq: 0};
 
 function apDialogOwner() {
@@ -23,8 +23,9 @@ function apDialogReset() {
     if ($('apKey')) $('apKey').value = '';
     Object.assign(AP, {sel: null, changing: false, key: '', model: '', url: '', region: '',
         models: null, mErr: '', mBusy: false, manualModel: false, modelTimer: null,
-        busy: false, status: null, edits: {}, limitsOpen: false, clearKey: false,
+        busy: false, status: null, edits: {}, advancedOpen: false, clearKey: false,
         usage: null, usageErr: '', usageBusy: false, usageLoaded: false, usageOpen: false});
+    AP.advancedOpen = !!$('aiBackToAgent');
     W.probe = null; W.pullAsk = null;
 }
 
@@ -53,10 +54,10 @@ function apReadEdits() {
 
 function apEdited() {
     AP.editSeq++;
-    const wasRecovery = typeof aiRecoveryInvalidate === 'function' && aiRecoveryInvalidate();
+    if (typeof aiRecoveryInvalidate === 'function') aiRecoveryInvalidate();
     AP.status = null;
     if ($('apStatus')) $('apStatus').hidden = true;
-    if (wasRecovery) apActionsRefresh();
+    apActionsRefresh();
 }
 
 const AP_NAMES = {
@@ -162,7 +163,7 @@ async function apFetchModels() {
         AP.models = null;
         AP.mErr = 'Не удалось получить список моделей. Проверьте соединение и повторите.';
     }
-    if (current()) { AP.mBusy = false; apModelsPaint(); }
+    if (current()) { AP.mBusy = false; apModelsPaint(); apActionsRefresh(); }
 }
 
 function apPick(id) {
@@ -270,19 +271,20 @@ async function apTest() {
 function apConnection(d, choosing) {
     const id = AP.sel || apProvOf(d)?.id;
     const name = (AP_NAMES[id] || [id || 'Свой сервер'])[0];
-    const title = choosing ? 'Выберите ИИ' : name;
+    const title = choosing ? 'Как подключить ИИ?' : name;
     const vision = d.vision === 'yes' ? 'Понимает картинки' : d.vision === 'no' ? 'Только текст' : 'Картинки не проверены';
-    const description = choosing ? 'Облачный сервис или модель на вашем компьютере.'
-        : AP.sel ? AP.sel === 'local' ? 'Модели на компьютере фермы' : 'Настройки подключения'
+    const description = choosing ? 'Для работы со снимками выберите модель с поддержкой изображений.'
+        : AP.sel ? AP.sel === 'local' ? 'Через Ollama на компьютере фермы' : AP.sel === 'custom' ? 'Нужны адрес и название модели' : 'Нужен ключ этого сервиса'
         : d.model || 'Модель не выбрана';
     const icon = AP_ICON[id] || `<span>${esc(AP_MONO[id] || name.slice(0, 2))}</span>`;
     return `<section class="ap-connection" aria-label="Подключение ИИ">
       <i class="ap-connection-icon" aria-hidden="true">${choosing ? AP_ICON.custom : icon}</i>
-      <div class="ap-connection-body"><h3>${esc(title)}</h3><p class="ap-connection-model">${esc(description)}</p>
+      <div class="ap-connection-body"><h3>${esc(title)}</h3>${description ? `<p class="ap-connection-model">${esc(description)}</p>` : ''}
         ${!choosing && !AP.sel && d.model ? `<span class="ap-connection-capability">${esc(vision)}</span>` : ''}</div>
         ${!choosing || d.url ? `<div class="ap-connection-actions">
           ${!choosing && !AP.sel && d.url ? `<button class="ap-configure" data-pact="edit"${AP.busy ? ' disabled' : ''}>Настроить</button>` : ''}
-          <button class="sm ghost" data-pact="change" aria-expanded="${choosing}"${apDisabled(d, 'url')}>${choosing ? 'Вернуться к подключению' : d.url ? 'Сменить ИИ' : 'Выбрать ИИ'}</button>
+          ${!choosing && !AP.sel && d.url && d.model ? `<button class="sm ghost" data-pact="test"${AP.busy ? ' disabled' : ''}>${esc(t('vlm.proverit'))}</button>` : ''}
+          <button class="sm ghost" data-pact="change"${AP.busy || (!choosing && !AP.sel && apLocked(d,'url')) ? ' disabled' : ''}>${choosing ? 'Вернуться к подключению' : AP.sel ? 'Другой способ' : 'Сменить ИИ'}</button>
         </div>` : ''}
       </section>`;
 }
@@ -292,13 +294,14 @@ function apHelper(d) {
     return `<section class="ap-helper" aria-label="${esc(t('vlm.helper'))}">
       <label class="vlm-switch ap-switch"><input id="apEnabled" type="checkbox" role="switch" aria-describedby="apHelperHint"${v.enabled ? ' checked' : ''}${apDisabled(d, 'enabled')}>
         <span><b>${esc(t('vlm.helper'))}</b><small id="apHelperHint">${esc(t('vlm.helper_hint'))}</small>${apLockNote(d, 'enabled')}</span></label>
-      <details class="ap-limits" id="apLimits"${AP.limitsOpen ? ' open' : ''}>
-        <summary>${esc(t('vlm.gruppa_limity'))}<span>${esc(t('vlm.segodnya', {n: d.used_today || 0, m: d.max_per_day}))}</span></summary>
+      <div class="ap-limits" id="apLimits">
+        <p>${esc(t('vlm.gruppa_limity'))}${Number.isFinite(d.used_today) && Number.isFinite(d.max_per_day)
+            ? `<span>${esc(t('vlm.segodnya', {n: d.used_today, m: d.max_per_day}))}</span>` : ''}</p>
         <div class="ap-limit-fields">
           <label>${esc(t('vlm.na_zadachu'))}<input id="apJob" type="number" min="0" max="50" value="${esc(v.max_per_job ?? 3)}"${apDisabled(d, 'max_per_job')}>${apLockNote(d, 'max_per_job')}</label>
           <label>${esc(t('vlm.v_sutki'))}<input id="apDay" type="number" min="0" max="100000" value="${esc(v.max_per_day ?? 80)}"${apDisabled(d, 'max_per_day')}>${apLockNote(d, 'max_per_day')}</label>
         </div><p class="ai-note">${esc(t('vlm.limits_hint'))}</p>
-      </details></section>`;
+      </div></section>`;
 }
 
 /* Actual requests are independent of the screen-assistant quota and provider selection.
@@ -310,7 +313,7 @@ const apUsageNumber = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString(
 
 function apUsageHTML() {
     const u = AP.usage, d = u?.today;
-    const warning = AP.usageErr ? '<p class="ai-note" role="status">Не удалось обновить расход. <button class="sm" data-usage-refresh>Повторить</button></p>' : '';
+    const warning = AP.usageErr ? `<div class="ap-usage-warning" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg><span>${esc(t('ai.usage_load_error'))}</span><button class="sm" data-usage-refresh${AP.usageBusy ? ' disabled' : ''}>${esc(t('common.retry'))}</button></div>` : '';
     if (!u || !d || (!(d.calls > 0) && !(u.recent?.length) && u.complete !== false)) return warning;
     const tokens = u.complete === false ? null : d.tokens?.total;
     const known = d.reported_tokens?.total;
@@ -365,41 +368,68 @@ function apLockedSummary(d) {
 
 function apActions(d) {
     const editing = AP.sel && AP.sel !== 'local';
-    const canTest = editing || !!d.url;
+    const defaults = {enabled:false,max_per_job:3,max_per_day:80};
+    const dirty = Object.entries(AP.edits).some(([field,value]) =>
+        !apLocked(d,field) && value !== (d[field] ?? defaults[field]));
+    const ready = editing && apUrl() && AP.model.trim() && (AP.sel === 'custom' || AP.key.trim() || apSavedKey(d,apUrl()));
+    const canSave = editing ? ready : !AP.sel && dirty;
+    const back = !AP.sel && !dirty && W.open && !$('aiBackToAgent') && W.connectionState === 'ready' && AP.status?.kind === 'ok';
     if (!AP.busy && typeof aiRecoveryReady === 'function' && aiRecoveryReady()) {
         return `<div class="ap-actions" id="apActions"><p class="ai-msg" data-kind="ok" role="status">Подключение готово. Можно продолжить задачу.</p>
           <button class="primary" data-pact="draft-continue">${W.settingsRecovery.failure.withAnswers ? 'Продолжить с ответами' : 'Составить шаги'}</button></div>`;
     }
     return `<div class="ap-actions" id="apActions">
       ${AP.status ? `<p id="apStatus" class="ai-msg" data-kind="${AP.status.kind}" role="status" aria-live="polite">${esc(AP.status.text)}</p>` : ''}
-      ${canTest ? `<button class="ap-test" data-pact="test"${AP.busy ? ' disabled' : ''}>${esc(t('vlm.proverit'))}</button>` : ''}
-      <button class="primary" data-pact="${editing ? 'connect' : 'save'}"${AP.busy ? ' disabled' : ''}>${editing ? 'Сохранить и проверить' : esc(t('vlm.sohranit'))}</button>
+      ${ready ? `<button class="ap-test" data-pact="test"${AP.busy ? ' disabled' : ''}>Проверить без сохранения</button>` : ''}
+      ${canSave ? `<button class="primary" data-pact="${editing ? 'connect' : 'save'}"${AP.busy ? ' disabled' : ''}>${editing ? 'Сохранить и проверить' : esc(t('vlm.sohranit'))}</button>` : ''}
+      ${back ? '<button class="primary" data-pact="return">Вернуться к задаче</button>' : ''}
       </div>`;
 }
 
 function apActionsRefresh() {
     const host = $('apActions');
     if (!host || !W.set) return;
-    host.outerHTML = apActions(W.set);
+    const html = apActions(W.set);
+    if (host.outerHTML === html) return;
+    host.outerHTML = html;
     $('apActions')?.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
 }
 
 function apTiles() {
-    const ids = [...(AP.list || []).map(p => p.id), 'local', 'custom'];
-    return `<div class="ap-tiles" role="group" aria-label="Нейросеть">${ids.map(id => {
-        const n = AP_NAMES[id] || [id, ''];
-        const ico = AP_ICON[id] || `<span>${esc(AP_MONO[id] || n[0].slice(0, 2))}</span>`;
-        return `<button class="ap-tile" data-pact="pick" data-id="${esc(id)}" aria-pressed="${AP.sel === id}">
-          <i class="ap-ico">${ico}</i><b>${esc(n[0])}</b><small>${esc(n[1])}</small></button>`;
-    }).join('')}</div>`;
+    const cloud = (AP.list || []).filter(p => !['local', 'custom'].includes(p.id));
+    const provider = ({id}) => {
+        const [name, detail] = AP_NAMES[id] || [id, ''];
+        return `<button class="ap-tile" data-pact="pick" data-id="${esc(id)}">
+          <i class="ap-ico" aria-hidden="true">${esc(AP_MONO[id] || name.slice(0, 2))}</i>
+          <b>${esc(name)}</b><small>${esc(detail)}</small></button>`;
+    };
+    return `<section class="ap-paths" aria-label="Где будет работать ИИ">
+      <button type="button" class="ap-path" data-pact="pick" data-id="local">
+        <i class="ap-ico">${AP_ICON.local}</i><span><b>На этом компьютере</b><small>Установите Ollama или выберите уже скачанную модель.</small></span></button>
+      ${cloud.length ? `<details class="ap-cloud">
+        <summary class="ap-path"><i class="ap-ico">${AP_ICON.custom}</i><span><b>Облачный сервис</b>
+          <small>Понадобится ключ API. Сервис получит шаги и снимки.</small></span>
+          <svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <div class="ap-tiles" role="group" aria-label="Облачные сервисы">${cloud.map(provider).join('')}</div>
+      </details>` : ''}
+      <button type="button" class="ap-path" data-pact="pick" data-id="custom">
+        <i class="ap-ico">${AP_ICON.custom}</i><span><b>Свой сервер</b><small>Укажите адрес сервера для отправки шагов и снимков.</small></span></button>
+    </section>`;
 }
 
 function apModelsHTML(d) {
     const ms = AP.models || [], selected = AP.model;
     const unlisted = selected && !ms.includes(selected);
     const ready = !!apUrl() && !AP.clearKey && (AP.sel === 'custom' || AP.key.trim() || apSavedKey(d, apUrl()));
+    if (!ready && !AP.clearKey && !selected && !AP.manualModel) {
+        return `<p class="ai-note ap-wait" role="status">${AP.sel === 'custom'
+            ? 'Укажите адрес сервера. Затем выберите модель из списка или введите название.'
+            : 'Вставьте ключ API. Список доступных моделей загрузится автоматически.'}</p>`;
+    }
     const hint = AP.mBusy ? 'Получаю доступные модели…' : AP.mErr || (ms.length ? 'Список получен от сервиса. Поддержку картинок проверим при подключении.'
-        : ready ? 'Загрузите модели, доступные для этого подключения.' : 'Вставьте ключ, чтобы получить доступные модели.');
+        : ready ? 'Загрузите модели, доступные для этого подключения.'
+        : AP.sel === 'custom' ? 'Укажите адрес сервера для загрузки списка или введите имя модели вручную.'
+        : 'Вставьте ключ, чтобы получить доступные модели.');
     return `<label class="ap-lbl" for="${AP.manualModel ? 'apModelTxt' : 'apModel'}">Модель</label>
       ${AP.manualModel ? `<input id="apModelTxt" value="${esc(selected)}" placeholder="Точное имя модели" autocomplete="off" aria-describedby="apModelHint"${apDisabled(d, 'model')}>`
         : `<select id="apModel" aria-describedby="apModelHint"${apDisabled(d, 'model')}>
@@ -439,8 +469,8 @@ function apPanel(d) {
     const p = apPreset(id) || {};
     const url = apUrl();
     const saved = apSavedKey(d, url);
-    const presets = custom && typeof vlmPresets === 'function' ? `<details class="ap-presets"><summary>Модели для управления телефоном</summary>
-        <label>${esc(t('vlm.preset'))}<select id="apPreset" aria-label="${esc(t('vlm.preset'))}"${apDisabled(d, 'model')}>
+    const presets = custom && typeof vlmPresets === 'function' ? `<details class="ap-presets"><summary>Подставить имя модели из примеров</summary>
+        <label>Пример<select id="apPreset" aria-label="${esc(t('vlm.preset'))}"${apDisabled(d, 'model')}>
           <button type="button"><selectedcontent></selectedcontent></button>
           ${vlmPresets().map(x => `<option value="${esc(x.id)}" data-model="${esc(x.model || '')}"${x.id === vlmPresetOf(AP.model).id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
         </select></label><p class="ai-note">${esc(vlmPresetOf(AP.model).hint)}</p></details>` : '';
@@ -453,7 +483,7 @@ function apPanel(d) {
       <div class="ap-field" id="apModelsHost">${apModelsHTML(d)}</div>
       ${presets}
       ${p.note ? `<p class="ai-note">${esc(p.note)}</p>` : ''}
-      <p class="ai-dim">${custom ? 'Шаги и скриншоты уходят на этот сервер' : 'Шаги и скриншоты уходят к провайдеру'}</p></div>`;
+      <p class="ai-dim">${custom ? 'Этот сервер получит шаги и снимки экрана.' : 'Сервис получит шаги и снимки экрана.'}</p></div>`;
 }
 
 window.aiServerCard = function (d) {
@@ -465,7 +495,8 @@ window.aiServerCard = function (d) {
     return `${apConnection(d, choosing)}
       ${AP.sel && AP.sel !== 'local' ? apPanel(d) : ''}
       ${AP.sel === 'local' ? `<section class="ai-card ap-local" aria-label="Локальная модель">${aiLocalCard()}</section>` : ''}
-      ${apHelper(d)}${apLockedSummary(d)}<div id="apUsage"></div>${apActions(d)}`;
+      ${AP.sel === 'local' && W.local?.ollama?.running === false ? '' : `<details class="ap-advanced" id="apAdvanced"${AP.advancedOpen ? ' open' : ''}><summary>${esc(t('ai.advanced_settings'))}</summary>${apHelper(d)}${apLockedSummary(d)}</details>`}
+      ${!AP.sel ? '<div id="apUsage"></div>' : ''}${apActions(d)}`;
 };
 
 window.aiSetPaint = function () {
@@ -476,6 +507,7 @@ window.aiSetPaint = function () {
     if (W.set && typeof vlmChipSet === 'function' && VLM.data !== W.set) vlmChipSet(W.set);
     box.innerHTML = `<div class="ap">${aiServerCard(W.set)}</div>`;
     apUsagePaint();
+    $('apAdvanced')?.addEventListener('toggle', e => { AP.advancedOpen = e.currentTarget.open; });
     if (W.set && !AP.usageLoaded) apUsageLoad();
     box.querySelectorAll('[data-sact]').forEach(b => b.addEventListener('click', aiSetClick));
     box.querySelectorAll('[data-pact]').forEach(b => b.addEventListener('click', apClick));
@@ -514,8 +546,6 @@ window.aiSetPaint = function () {
             apEdited();
         });
     }
-    const limits = $('apLimits');
-    if (limits) limits.addEventListener('toggle', () => { if ($('apLimits') === limits) AP.limitsOpen = limits.open; });
     if ($('apPreset')) $('apPreset').addEventListener('change', () => {
         const preset = vlmPresets().find(p => p.id === $('apPreset').value);
         if (preset?.model) AP.model = preset.model;
@@ -527,6 +557,7 @@ window.aiSetPaint = function () {
 function apClick(e) {
     const b = e.currentTarget, a = b.dataset.pact;
     if (b.disabled) return;
+    if (a === 'return') return aiSettingsClose();
     if (a === 'draft-continue') return aiRecoveryContinue();
     if (a === 'reload') { AP.err = ''; return apLoad(); }
     if (a === 'edit') return apPick(apProvOf(W.set)?.id || 'custom');

@@ -276,3 +276,36 @@ c.rdOpenTable();assert.deepEqual(Array.from(calls[0].handoff.serials),['A','B'])
 c.openRunDialog({scenario:'vk',serials:['A']});assert.ok(nodes.mActs.innerHTML.includes('rdGo()'));assert.equal(nodes.rdParameters.hidden,false);
 console.log('DONE');
 ''')
+
+
+def test_mixed_accounts_are_split_by_explicit_platform_only():
+    run_js(r"""
+A.items=[{id:'one',serial:'A',platform:'vk',login:'one'}, {id:'two',serial:'B',platform:'tg',login:'two'}];
+A.sel=new Set(['two','one']);
+c.S.scenarios.push({key:'two-platforms',name:'Unsupported',needs_accounts:['vk','tg']});
+c.renderAccSelBar();
+assert.match(nodes.accSelBar.innerHTML,/Разные платформы/);
+assert.match(nodes.accSelBar.innerHTML,/Telegram · 1 — нет сценария/);
+assert.ok(nodes.accSelBar.innerHTML.includes('data-platform="vk"'));
+c.accPrepareScenario();assert.equal(nodes.rdScen._rdAccountTargets,undefined);
+c.accPrepareScenario('vk');
+assert.equal(nodes.rdScen.value,'vk');
+assert.ok(!nodes.mBody.innerHTML.includes('two-platforms'));
+assert.deepEqual(Array.from(nodes.rdScen._rdAccountTargets,r=>r.account_id),['one']);
+assert.deepEqual([...A.sel],['two','one']);assert.equal(calls.length,0);
+console.log('DONE');
+""")
+
+
+def test_deselect_visible_preserves_hidden_scope_until_explicit_clear_all():
+    run_js(r"""
+c.S.devices=[{serial:'a',online:true,name:'First'},{serial:'b',online:true,name:'Second'}];
+c.openRunDialog({scenario:'vk',serials:['a','b']});
+const rd=c.window.RD;rd.query='First';
+assert.match(c.rdPickerHtml(),/вне списка 1/);
+c.rdPickShown(false);assert.deepEqual([...rd.picked],['b']);
+assert.match(c.rdPickerHtml(),/Second/);
+c.rdPickShown(false,true);assert.equal(rd.picked.size,0);
+assert.equal(calls.length,0);
+console.log('DONE');
+""")

@@ -31,6 +31,9 @@ assert.ok(ready.includes('Выберите кнопку на снимке'));
 assert.ok(!ready.includes('не распознаны'));
 assert.ok(ready.includes('vpPick(VP.list[0])'),'discovered button needs a visible choice');
 vpChoiceHtml=()=> 'actual selected target';
-assert.equal(popChoiceHtml({node:{text:'fixture'},choice:'text=fixture'}),'actual selected target');
+POP.act='click';
+const chosen=popChoiceHtml({node:{text:'fixture'},choice:'text=fixture'});
+assert.ok(chosen.includes('actual selected target') && chosen.includes('popTargetCheck'));
+assert.ok(!popChoiceHtml({node:{text:'fixture',clickable:true},choice:'text=fixture'}).includes('popTargetCheck'));
 assert.ok(popChoiceHtml({node:{},list:[{}]}).includes('Выберите другую кнопку'));
 """)

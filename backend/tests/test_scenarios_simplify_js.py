@@ -42,6 +42,11 @@ vm.runInContext("APK_LIB.list=[{package:'app',name:'App',size:1024}];apkRender()
 let html=nodes.apkList.innerHTML;
 assert(!html.includes('apkPick()'),'header upload is the only picker when apps exist');
 assert(html.includes('<details'),'maintenance is secondary');
+assert(html.indexOf('<summary') < html.indexOf('class="apk-main"') && html.indexOf('apk-meta') < html.indexOf('</summary>'));
+let focused=false;
+const menu={open:true,querySelector:()=>({focus:()=>{focused=true}})};
+ctx.apkMenuKey({key:'Escape',preventDefault(){},stopPropagation(){}},menu);
+assert(!menu.open && focused);
 assert(html.includes('apkRename(')&&html.includes('apkRemove('),'maintenance actions preserved');
 assert(html.includes('apkHelpOpen()'),'loaded library exposes separate help');
 vm.runInContext('APK_LIB.list=[];apkRender()',ctx);html=nodes.apkList.innerHTML;

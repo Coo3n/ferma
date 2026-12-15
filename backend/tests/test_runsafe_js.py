@@ -26,6 +26,11 @@ assert.deepStrictEqual(plain(h.rdTrialPlan(['a', 'b'], [])), {first: 'a', rest: 
 assert.deepStrictEqual(plain(h.rdTrialPlan(['a', 'b'], [{serial: 'a', busy_job: 1}, {serial: 'b', busy_job: 2}])),
     {first: 'a', rest: ['b']});
 
+// Do not pick a busy or logged-out phone when a ready alternative exists.
+const checks={a:{status:'busy'},b:{status:'login'},c:{status:'ready'}};
+assert.strictEqual(h.rdTrialPlan(['a','b','c'],[],'',checks).first,'c');
+assert.strictEqual(h.rdTrialPlan(['a','b','c'],[],'b',checks).first,'b');
+assert.strictEqual(h.rdTrialPlan(['a','b'],[{serial:'a',busy_action:true}]).first,'b');
 // полоса пробы — по состоянию с сервера
 const tr = (state, extra) => Object.assign({state, job: 'j1', serial: 'a', device_name: 'Phone 3',
     job_status: 'running', rest: 9, started: 0, skipped: 0, error: ''}, extra || {});

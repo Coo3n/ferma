@@ -11,7 +11,8 @@ function failureClustersMount() {
     entry.id = 'failureClusters';
     entry.className = 'failure-clusters-entry';
     entry.innerHTML = '<button type="button" class="sm" aria-haspopup="dialog" onclick="failureClustersOpen()"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span id="failureClustersTitle">Похожие сбои</span></button>';
-    if ($('deviationFilters')) $('deviationFilters').append(entry);
+    if ($('issueTools')) $('issueTools').prepend(entry);
+    else if ($('deviationFilters')) $('deviationFilters').append(entry);
     else list.before(entry);
 }
 
@@ -75,7 +76,7 @@ function failureClustersPaint() {
     const state = FAILURE_CLUSTERS, box = $('failureClustersBody');
     const data = state.data;
     const repeated = data?.groups.filter(group => group.count > 1) || [];
-    setText($('failureClustersTitle'), data ? `Похожие сбои · ${repeated.length}` : 'Повторяющиеся сбои');
+    setText($('failureClustersTitle'), repeated.length ? `Похожие сбои · ${repeated.length}` : 'Разбор сбоев');
     if (!box) return;
     if (state.error) {
         setHTML(box, `<p role="alert">Не удалось обновить группы: ${esc(state.error)}</p><button class="sm" onclick="failureClustersPoll(true)">Обновить</button>`);
@@ -91,12 +92,12 @@ function failureClustersPaint() {
       ${typeof repairRolloutResumeButton === 'function' ? repairRolloutResumeButton() : ''}</div>`;
     const scope = `<p class="failure-clusters-scope">По последним ${data.scanned} запускам${data.truncated ? ' · более ранние не учтены' : ''}${data.ungrouped_count ? ` · без данных: ${data.ungrouped_count}` : ''}</p>`;
     if (!group) {
-        setHTML(box, filters + `<div class="failure-clusters-empty"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><p>${state.mode === 'repeated' ? 'Повторяющихся сбоев пока нет' : 'Здесь нет упавших запусков'}</p></div>` + scope);
+        setHTML(box, filters + `<div class="failure-clusters-empty"><svg class="ic" aria-hidden="true"><use href="#i-${data.ungrouped_count ? 'alert' : 'check'}"/></svg><p>${data.ungrouped_count ? 'Для части сбоев не хватает данных. Среди проверенных запусков совпадений нет.' : state.mode === 'repeated' ? 'Повторяющихся сбоев пока нет' : 'Здесь нет упавших запусков'}</p></div>` + scope);
         return;
     }
     const rep = group.representative;
     const selector = groups.length < 2 ? '' : `<label class="failure-clusters-select">Причина <select onchange="failureClusterSelect(this.value)">${groups.map(item =>
-        `<option value="${esc(item.id)}"${item.id === group.id ? ' selected' : ''}>${esc(item.scenario_name)} — ${esc(item.error_title)} (${item.count})</option>`).join('')}</select></label>`;
+        `<option value="${esc(item.id)}"${item.id === group.id ? ' selected' : ''}>${esc(item.scenario_name)} · ${Number.isInteger(item.step_index) ? 'шаг ' + (item.step_index + 1) + ' · ' : ''}${esc(item.error_title)} (${item.count})</option>`).join('')}</select></label>`;
     const shot = rep.shot ? `<img class="failure-cluster-shot" loading="lazy" alt="Сохранённый экран сбоя выбранного запуска"
       src="/api/jobs/${encodeURIComponent(rep.job_id)}/artifacts/${encodeURIComponent(rep.shot)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>Снимок больше недоступен</span>`
         : '<div class="failure-no-shot" role="img" aria-label="Снимок не сохранён"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><span>Нет снимка</span></div>';

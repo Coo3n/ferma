@@ -648,3 +648,15 @@ def test_next_run_serializes_state_iteration_with_another_schedule_tick(tmp_path
         assert reading.result(timeout=2) is None
         assert writing.result(timeout=2) == 1
     assert len(run.calls) == 1 and run.calls[0][1] == ["p2"]
+
+
+def test_disabled_preview_matches_future_activation_without_replaying_past_slots(tmp_path):
+    sc, s, clock, reg, run = make(tmp_path, [Dev('p1')], runs=3, enabled=False)
+    first, second, _ = S.plan_times(s, MON, 'p1')
+    clock.now = first + timedelta(seconds=1)
+    assert sc.next_run(s) is None
+    assert sc.preview_next_run(s) == second.timestamp()
+    assert sc.get(s['id'])['enabled'] is False
+    assert sc.tick() == 0 and not run.calls
+    assert sc.next_run(sc.toggle(s['id'], True)) == second.timestamp()
+    assert sc.tick() == 0 and not run.calls

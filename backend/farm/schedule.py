@@ -409,7 +409,14 @@ class Scheduler:
         with self._lock:
             return self._next_run_locked(sched, now)
 
-    def _next_run_locked(self, sched: dict, now: datetime | None = None) -> float | None:
+    def preview_next_run(self, sched: dict) -> float | None:
+        """Первый слот при включении сейчас. Прошедшие слоты не догоняются."""
+        with self._lock:
+            now = self.clock()
+            return self._next_run_locked({**sched, "enabled": True}, now, since=now.timestamp())
+
+    def _next_run_locked(self, sched: dict, now: datetime | None = None,
+                         *, since: float | None = None) -> float | None:
         now = now or self.clock()
         if not sched["enabled"]:
             return None
@@ -419,7 +426,8 @@ class Scheduler:
             return None
         best = None
         today = now.date()
-        since = self._since.get(sched["id"], 0)
+        if since is None:
+            since = self._since.get(sched["id"], 0)
         _, end = _window_dt(sched, today)
         for serial in serials:
             for at in plan_times(sched, today, serial):

@@ -73,18 +73,20 @@ async (browserPage) => {
         await hit('.navbtn[data-view="fleet"]',label+' navigation');
         await hit('#pultName',label+' phone name');
         await hit('#pultMeta',label+' phone status');
+        const textToggle = page.locator('#pult .pult-fold:has(#textInput) .pult-expand');
+        if (await textToggle.getAttribute('aria-expanded') === 'false') await textToggle.click();
         await hit('#textInput',label+' text field full hit area');
         await hit('#kbLabel',label+' live keyboard full hit area');
-        await hit('#pult .pult-foot button[onclick="devToolsOpen()"]',label+' tools');
+        await hit('#pult .pult-shortcuts .pult-tools',label+' tools');
         for (const key of ['back','home','recents']) {
           const selector = `#pultDock button[onclick="sendKey('${key}')"]`;
           await hit(selector,label+' Android '+key);
           await page.locator(selector).click();
         }
         await hit('#btnPultRec',label+' video');
-        await hit('#pultDock button[onclick="pultShot()"]',label+' screenshot');
         const more = page.locator('#pultDock .pult-more');
         await more.locator('summary').click();
+        await hit('#pultDock button[onclick="pultShot()"]',label+' screenshot');
         await page.setViewportSize({width:width-1,height});
         await page.setViewportSize({width,height});
         for (const selector of ["button[onclick=\"sendKey('volume_down')\"]", "button[onclick=\"sendKey('volume_up')\"]",
@@ -111,7 +113,7 @@ async (browserPage) => {
         await page.waitForFunction(() => !LIVE_KEYS.busy && !LIVE_KEYS.queue.length && !LIVE_KEYS.timer);
         await page.locator('#kbCapture').uncheck();
         await page.locator('#screen').tap();
-        await page.locator('#pult .pult-foot button[onclick="devToolsOpen()"]').click();
+        await page.locator('#pult .pult-shortcuts .pult-tools').click();
         await hit('#mTitle',label+' tools overlay in fullscreen subtree');
         await page.keyboard.press('Escape');
         check(await page.evaluate(() => !$('modal').classList.contains('on')),label+' Escape closes overlay');

@@ -14,6 +14,8 @@ c.S.scenarios.push({key:'with-input',name:'With input',params:{text:{type:'str',
 let callback=()=>true;
 c.openRunDialog({scenario:'demo',serials:['a'],onAccepted:callback});
 const owner=nodes.rdScen;
+assert(nodes.mBody.innerHTML.includes('id="rdRepeat"'));
+assert(!nodes.mBody.innerHTML.includes('id="rdFlowRepeatsSummary"'),'repeat count must be directly editable');
 assert.equal(c.window.RD.flowStep,1,'selected scenario without parameters should open at phones');
 assert.equal(nodes.rdFlowPanel1.hidden,false);
 assert.equal(nodes.rdGo.hidden,true,'entry must never expose an immediate execution button');

@@ -14,12 +14,12 @@ def test_open_copy(kind, mode):
     script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const [file, kind, mode] = process.argv.slice(1);
-let opened;
+let opened,view;
 const ctx = {
   document: {querySelector: () => null},
   S: {scenarios: [{key:'sample'}, {key:'sample_2'}, {key:'sample_3'}]},
-  showView: () => {}, loadScenarios: async () => {},
-  pickScenario: key => {opened=key}, editScenario: async key => {opened=key},
+  showView: key => {view=key}, loadScenarios: async () => {},
+  pickScenario: key => {opened=key}, editScenario: async () => assert.fail('opening a copy must not enter the phone editor'),
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(file, 'utf8') + ';this.G=GALLERY', ctx);
@@ -27,6 +27,7 @@ ctx.G.list = [{key:'sample', kind, added:true, ...(mode==='legacy'?{}:{added_key
 if (mode==='session') ctx.G.mine.sample='sample_3';
 if (mode==='stale_session') ctx.G.mine.sample='sample_4'; // deleted after adding
 ctx.galleryOpenMine('sample').then(() => {
+  assert.strictEqual(view,'scen');
   assert.strictEqual(opened, mode==='session'?'sample_3':mode==='legacy'?'sample':'sample_2');
 }).catch(e => { console.error(e); process.exitCode=1; });
 '''

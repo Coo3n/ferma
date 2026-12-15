@@ -15,6 +15,10 @@ function situationCommand() {
 }
 
 function situationCopy(value) { return JSON.parse(JSON.stringify(value)); }
+function situationDraftStamp() {
+    return JSON.stringify([REC.steps, REC.params, REC.edit, REC.situations,
+        REC.on, !!REC.teach, REC.situationRuleEdit]);
+}
 function situationEntry(options) {
     if (options?.mode !== 'hold' || !options.jobId || !Number.isFinite(options.heldAt)) return '';
     return `<button type="button" class="sm" onclick="closeModal();situationTeach('${esc(options.jobId)}',${options.heldAt})">${esc(t('situations.show_actions'))}</button>`;
@@ -32,7 +36,7 @@ function situationRemember() {
     const steps = (window.REC?.steps || []).map(({shot, ...step}) => step);
     try { localStorage.setItem(SITUATION_KEY, JSON.stringify({id: SITUATION.session.id,
         steps, params: REC.params, form: SITUATION.form, finishCommand: SITUATION.finishCommand,
-        continueCommand: SITUATION.continueCommand, pendingAction: SITUATION.pendingAction,
+        continueCommand: SITUATION.continueCommand, pendingAction: SITUATION.pendingAction, returnBatch: SITUATION.returnBatch,
         stash: REC.stash ? {...REC.stash, steps: REC.stash.steps.map(({shot, ...step}) => step)} : null}));
         return true;
     } catch (e) { return false; }
@@ -57,11 +61,12 @@ async function situationTeach(jobId, heldAt) {
         if (SITUATION.session.job_id === jobId && SITUATION.session.held_at === heldAt) {
             openDevice(SITUATION.session.serial); recOpen(true); situationPanel(); return;
         }
-        return situationError(new Error(t('situations.finish_current')));
+        return situationPending();
     }
     const job = (S.jobs || []).find(j => j.id === jobId && j.status === 'held' && j.held_at === heldAt);
     if (!job) return situationError(new Error(t('situations.stale_hold')));
     const seq = ++SITUATION.seq, originalPhone = S.active, originalSteps = REC.steps;
+    const originalDraft = situationDraftStamp(), originalView = S.view;
     const episode = jobId + '|' + heldAt;
     let begin = SITUATION.begin;
     if (!begin) { try { begin = JSON.parse(localStorage.getItem(SITUATION_BEGIN_KEY) || 'null'); } catch (e) { /* no saved command */ } }
@@ -74,9 +79,11 @@ async function situationTeach(jobId, heldAt) {
         const session = created = await post('/api/situations/teaching', {job_id: jobId, held_at: heldAt, command_id: begin.command_id});
         SITUATION.begin = null;
         try { localStorage.removeItem(SITUATION_BEGIN_KEY); } catch (e) { /* storage disabled */ }
-        if (seq !== SITUATION.seq || S.active !== originalPhone || REC.steps !== originalSteps) { await situationAbandon(session); return; }
+        if (seq !== SITUATION.seq || S.view !== originalView || S.active !== originalPhone || REC.steps !== originalSteps
+            || situationDraftStamp() !== originalDraft) { await situationAbandon(session); return; }
         recSave(); recStash();
         SITUATION.session = session; SITUATION.rule = null; SITUATION.editor = null;
+        SITUATION.returnBatch = originalView === 'jobs' ? (S.runBatch || '') : null;
         SITUATION.phase = 'recording'; SITUATION.error = '';
         SITUATION.pendingAction = null; SITUATION.finishCommand = null; SITUATION.continueCommand = null;
         SITUATION.form = {scope: 'scenario', name: '', when: situationPredicate(session.before), expected: null, bindings: {}};
@@ -90,9 +97,19 @@ async function situationTeach(jobId, heldAt) {
         situationRemember(); situationPanel();
     } catch (e) {
         if (created && SITUATION.session?.id === created.id) { await situationAbandon(created); situationRelease(); }
+        if (!created && e.status === 409 && seq === SITUATION.seq && S.active === originalPhone
+            && REC.steps === originalSteps && situationDraftStamp() === originalDraft) {
+            try {
+                const result = await api('/api/situations/teaching/active?job_id=' + encodeURIComponent(jobId) + '&held_at=' + heldAt);
+                if (seq === SITUATION.seq && S.active === originalPhone && REC.steps === originalSteps
+                    && situationDraftStamp() === originalDraft && result.session && !situationActive()) {
+                    situationRemote(result.session); return;
+                }
+            } catch (ignored) { /* Keep the original error if recovery lookup fails. */ }
+        }
         if (seq === SITUATION.seq || created) situationError(e);
     }
-    finally { if (seq === SITUATION.seq) SITUATION.busy = false; }
+    finally { if (seq === SITUATION.seq) { SITUATION.busy = false; situationPanel(); } }
 }
 
 /* Return null outside teaching. A Promise, including a rejected one, owns the
@@ -141,16 +158,21 @@ async function situationRefresh() {
         SITUATION.session = session;
         const pending = SITUATION.pendingAction;
         const receipt = (session.receipts || []).find(r => r.command_id === pending?.command_id);
-        if (pending && receipt?.status === 'completed') {
+        if (pending && receipt?.status === 'completed'
+            && S.active === session.serial && REC.situationSession === session.id
+            && typeof recNote === 'function') {
+            const recording = REC.on;
+            REC.on = true;
+            try { recNote(pending.action); }
+            finally { REC.on = recording; if (typeof recSync === 'function') recSync(); }
             SITUATION.pendingAction = null;
-            if (REC.on && S.active === session.serial && typeof recNote === 'function') recNote(pending.action);
         }
         if (session.state === 'saved') { SITUATION.phase = 'saved'; SITUATION.rule = session.rule || SITUATION.rule; }
         if (session.state === 'continued' || session.state === 'cancelled') return situationRelease();
         SITUATION.error = SITUATION.pendingAction ? t('situations.action_unknown') : '';
         situationRemember(); situationPanel();
     } catch (e) { if (seq === SITUATION.seq) situationError(e); }
-    finally { SITUATION.busy = false; }
+    finally { SITUATION.busy = false; situationPanel(); }
 }
 
 function situationPredicate(dump, exclude) {
@@ -172,24 +194,154 @@ function situationPredicate(dump, exclude) {
 }
 
 function situationPredicateText(predicate) {
-    const label = s => s.text || s.description || String(s.resourceId || '').split('/').pop();
+    const label = s => s.text || s.description || String(s.resourceId || '').split('/').pop() || situationSelectorText(s);
     return (predicate?.any || []).map(group => [...(group.all || []).map(label),
         ...(group.none || []).map(s => t('situations.absent', {what: label(s)}))].filter(Boolean).join(' · ')).join(' / ');
 }
 
+function situationSelectorText(selector) {
+    const labels = {text:'Текст', textContains:'Текст содержит', textStartsWith:'Текст начинается с',
+        description:'Описание', descriptionContains:'Описание содержит', descriptionStartsWith:'Описание начинается с',
+        resourceId:'ID', className:'Класс', packageName:'Приложение'};
+    return Object.entries(selector).map(([key, value]) => {
+        if (key === 'clickable') return value ? 'можно нажать' : 'нельзя нажать';
+        if (key === 'instance') return '№ ' + (value + 1);
+        return (labels[key] || key) + ' «' + value + '»';
+    }).join(' · ');
+}
+
+function situationCompareHtml(rule, result) {
+    const notes = [];
+    if (!result.application_ok) {
+        const app = typeof recApp === 'function' ? recApp(rule.package) : rule.package;
+        notes.push('Открыто другое приложение. Перейдите в ' + app + '.');
+    }
+    else if (!result.window_ok) notes.push('Сейчас открыто другое окно приложения.');
+    else if (rule.app_version && result.version_ok !== true) notes.push(result.version_ok === false
+        ? 'Версия приложения изменилась. Проверьте действия перед запуском.'
+        : 'Не удалось проверить версию приложения.');
+    if (rule.enabled === false) notes.push('Решение выключено и не сработает автоматически.');
+    const groups = rule.when.any.map((group, i) => {
+        const found = result.groups[i];
+        const checks = ['all','none'].flatMap(key => (group[key] || []).map((selector, index) => {
+            const present = found[key][index];
+            const ok = key === 'all' ? present : !present;
+            const status = key === 'all' ? (present ? 'Найдено' : 'Не найдено')
+                : (present ? 'Мешает распознаванию' : 'Отсутствует, как ожидалось');
+            return `<div class="sit-check ${ok ? 'is-match' : 'is-missing'}">${recIcon(ok ? 'check-circle' : 'alert-circle')}
+                <span><b>${status}</b> · ${esc(situationSelectorText(selector))}</span></div>`;
+        }));
+        return `${result.groups.length > 1 ? `<strong>Вариант ${i+1}</strong>` : ''}${checks.join('')}`;
+    });
+    const title = result.recognized ? 'Окно распознано' : 'Окно не распознано';
+    return `<strong>${title}</strong>${notes.map(text => `<p>${esc(text)}</p>`).join('')}
+        ${groups.join('')}`;
+}
+
+function situationCompareOpen(panel) {
+    const host = panel.querySelector('.sit-check-body');
+    if (!panel.open) { host.replaceChildren(); return; }
+    const devices = (S.devices || []).filter(d => d.online && !S.hidden?.has(d.serial));
+    if (!devices.length) {
+        host.innerHTML = '<p>Подключите телефон и снова откройте сравнение.</p>';
+        host.scrollIntoView({block:'nearest'});
+        return;
+    }
+    const active = devices.find(d => d.serial === S.active) || (devices.length === 1 ? devices[0] : null);
+    host.innerHTML = `<p>Проверим только признаки окна. Действия не выполняются, экран не сохраняется.</p>
+        <div class="sit-check-controls"><select aria-label="Телефон для сравнения" onchange="situationCompare(this)">
+        ${active ? '' : '<option disabled selected value="">Выберите телефон</option>'}
+        ${devices.map(d => `<option value="${esc(d.serial)}"${active === d ? ' selected' : ''}>${esc(d.name || d.label || d.serial)}</option>`).join('')}
+        </select><button class="sm" type="button" ${active ? '' : 'disabled'} onclick="situationCompare(this)">Сверить ещё раз</button></div>
+        <div class="sit-check-result" role="status"></div>`;
+    if (active) situationCompare(host.querySelector('select'));
+    else host.scrollIntoView({block:'nearest'});
+}
+
+async function situationCompare(control) {
+    const panel = control.closest('.sit-compare');
+    const rule = SITUATION.rules.find(r => r.revision === panel.dataset.revision && r.id === panel.dataset.id);
+    const result = panel.querySelector('.sit-check-result'), button = panel.querySelector('button');
+    const serial = panel.querySelector('select').value;
+    if (!rule || !serial) return;
+    const request = result.request = (result.request || 0) + 1;
+    button.disabled = true;
+    result.textContent = 'Проверяем окно…';
+    const query = new URLSearchParams({serial, revision:rule.revision, package:rule.package,
+        scenario:rule.scenario || ''});
+    try {
+        const data = await api('/api/situations/rules/' + encodeURIComponent(rule.id) + '/compare?' + query);
+        if (result.isConnected && result.request === request) result.innerHTML = situationCompareHtml(rule, data);
+    } catch (e) {
+        if (result.isConnected && result.request === request) result.textContent = e.message || 'Не удалось проверить окно.';
+    } finally {
+        if (result.request === request) {
+            button.disabled = false;
+            if (panel.open && result.isConnected && (panel.contains(document.activeElement) || document.activeElement === document.body))
+                result.scrollIntoView({block:'nearest'});
+        }
+    }
+}
+
+function situationRemote(session) {
+    SITUATION.remote = session;
+    $('mTitle').textContent = t('situations.remote_title');
+    $('mBody').innerHTML = `<section id="situationRemote" class="dr-pending">${recIcon('phone')}<div><strong>${esc(typeof deviceLabel === 'function' ? deviceLabel(session.serial) : session.serial)}</strong><p>${esc(t('situations.remote_hint'))}</p><p id="situationRemoteError" class="situation-error" role="alert"></p></div></section>`;
+    $('situationRemote')._session = session;
+    $('mActs').innerHTML = `<button type="button" class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button><span class="sp"></span><button type="button" onclick="situationCancelRemote(this)">${esc(t('situations.cancel_remote'))}</button>`;
+    modalSheet('wide', 'situations-sheet'); openModal();
+}
+async function situationCancelRemote(button) {
+    const panel = $('situationRemote'), session = SITUATION.remote;
+    if (!session || panel?._session !== session || button.disabled) return;
+    button.disabled = true;
+    try {
+        await post('/api/situations/teaching/' + encodeURIComponent(session.id) + '/cancel', {command_id:situationCommand()});
+        if ($('situationRemote') !== panel || SITUATION.remote !== session) return;
+        SITUATION.remote = null; SITUATION.begin = null;
+        try { localStorage.removeItem(SITUATION_BEGIN_KEY); } catch (ignored) {}
+        closeModal(); await situationTeach(session.job_id, session.held_at);
+    } catch (error) {
+        if ($('situationRemote') === panel) { $('situationRemoteError').textContent = error.message; button.disabled = false; }
+    }
+}
+function situationPending() {
+    if (!situationActive() && !SITUATION.editor) return;
+    const session = SITUATION.session, owner = session || SITUATION.editor;
+    const serial = session?.serial || S.active;
+    $('mTitle').textContent = t('situations.pending_title');
+    $('mBody').innerHTML = `<section id="situationPending" class="dr-pending">${recIcon('phone')}<div><strong>${esc(typeof deviceLabel === 'function' ? deviceLabel(serial) : serial)}</strong><p>${esc(t('situations.pending_hint'))}</p>${SITUATION.error ? `<p class="situation-error" role="alert">${esc(SITUATION.error)}</p>` : ''}</div></section>`;
+    $('situationPending')._owner = owner;
+    $('mActs').innerHTML = `<button type="button" class="danger" onclick="situationPendingAction('cancel')">${esc(t('situations.cancel_teaching'))}</button><span class="sp"></span><button type="button" class="primary" onclick="situationPendingAction('return')">${esc(t('situations.return_teaching'))}</button>`;
+    modalSheet('wide', 'situations-sheet'); openModal();
+}
+async function situationPendingAction(action) {
+    if (!$('situationPending') || $('situationPending')._owner !== (SITUATION.session || SITUATION.editor)) return;
+    if (action === 'cancel') {
+        await situationCancel();
+        if (!situationActive() && !SITUATION.editor) closeModal();
+        return;
+    }
+    if (action !== 'return') return;
+    closeModal();
+    if (SITUATION.session) openDevice(SITUATION.session.serial);
+    recOpen(true); situationPanel();
+    $('situationTeaching')?.scrollIntoView?.({block:'nearest'});
+    if (SITUATION.editor) situationReview();
+}
 function situationPanel() {
     const host = $('situationTeaching');
     if (!host) return;
     const active = situationActive(); host.hidden = !active;
     if (!active) return;
     const waiting = !!SITUATION.pendingAction, saved = SITUATION.phase === 'saved';
-    host.innerHTML = `<div class="situation-teaching-head"><strong>${esc(saved ? t('situations.saved') : t('situations.show_actions'))}</strong>
-      <button type="button" class="sm ghost" onclick="situationCancel()">${esc(t('situations.cancel_teaching'))}</button></div>
-      <p>${esc(saved ? t('situations.saved_continue') : t('situations.record_hint'))}</p>
-      ${SITUATION.error ? `<p class="situation-error" role="alert">${esc(SITUATION.error)}</p>` : ''}
-      <div class="situation-actions">${waiting ? `<button type="button" class="primary sm" onclick="situationRefresh()">${esc(t('situations.check_action'))}</button>`
+    const elsewhere = S.active !== SITUATION.session.serial;
+    host.innerHTML = `<p>${esc(elsewhere ? t('situations.other_phone') : saved ? t('situations.saved_continue') : t('situations.record_hint'))}</p>
+      <div class="situation-actions">${elsewhere ? `<button type="button" class="primary sm" onclick="situationPending()">${esc(t('situations.return_teaching'))}</button>` : waiting ? `<button type="button" class="primary sm" onclick="situationRefresh()">${esc(t('situations.check_action'))}</button>`
         : saved ? `<button type="button" class="primary sm" onclick="situationContinue()" ${SITUATION.busy ? 'disabled' : ''}>${esc(t('situations.continue'))}</button>`
-        : `<button type="button" class="primary sm" onclick="situationReview()" ${!REC.steps.length || SITUATION.busy ? 'disabled' : ''}>${esc(t('situations.done_showing'))}</button>`}</div>`;
+        : `<button type="button" class="primary sm" onclick="situationReview()" ${!REC.steps.length || SITUATION.busy ? 'disabled' : ''}>${esc(t('situations.done_showing'))}</button>`}
+      <button type="button" class="sm ghost" onclick="situationCancel()" ${SITUATION.busy ? 'disabled' : ''}>${esc(t('situations.cancel_teaching'))}</button></div>
+      ${SITUATION.error ? `<p class="situation-error" role="alert">${esc(SITUATION.error)}</p>` : ''}`;
 }
 
 async function situationReview() {
@@ -351,7 +503,10 @@ async function situationContinue() {
         const result = await post(situationUrl('continue'), {command_id: SITUATION.continueCommand});
         if (SITUATION.session !== session) return;
         if (!result.continued) throw new Error(t('situations.not_continued'));
+        const batch = SITUATION.returnBatch;
         situationRelease(); toast(t('situations.remembered_continued'), 'ok');
+        if (typeof batch === 'string' && S.view === 'device' && S.active === session.serial
+            && !$('modal')?.classList.contains('on')) showRuns(batch, session.job_id);
     } catch (e) { if (SITUATION.session === session) situationError(e); }
     finally { SITUATION.busy = false; situationPanel(); }
 }
@@ -362,12 +517,18 @@ async function situationCancel() {
     if (!SITUATION.session) return;
     SITUATION.busy = true;
     try { await post(situationUrl('cancel'), {command_id: situationCommand()}); situationRelease(); }
-    catch (e) { situationError(e); }
-    finally { SITUATION.busy = false; }
+    catch (e) {
+        const session = SITUATION.session;
+        SITUATION.orphanSession = session;
+        try { localStorage.setItem(SITUATION_KEY, JSON.stringify({id:session.id, abandoned:true})); } catch (ignored) {}
+        situationRelease(); toast(t('situations.cancel_local'));
+    }
+    finally { SITUATION.busy = false; situationPanel(); }
 }
 
 function situationRelease() {
     if (REC.on) recPause();
+    SITUATION.returnBatch = null;
     ++SITUATION.seq; SITUATION.session = null; SITUATION.editor = null; SITUATION.editorOwner = null; SITUATION.pendingAction = null;
     SITUATION.phase = ''; SITUATION.error = ''; SITUATION.busy = false; REC.situationSession = null; REC.situationRuleEdit = null;
     if (!SITUATION.orphanSession) { try { localStorage.removeItem(SITUATION_KEY); } catch (e) { /* storage disabled */ } }
@@ -378,9 +539,13 @@ async function situationRestore() {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(SITUATION_KEY) || 'null'); } catch (e) { return; }
     if (!saved?.id || situationActive()) return;
+    const seq = SITUATION.seq, originalPhone = S.active, originalSteps = REC.steps;
+    const originalDraft = situationDraftStamp();
     try {
         const session = await api('/api/situations/teaching/' + encodeURIComponent(saved.id));
-        if (situationActive()) return;
+        if (seq !== SITUATION.seq || situationActive() || SITUATION.editor
+            || S.active !== originalPhone || REC.steps !== originalSteps
+            || situationDraftStamp() !== originalDraft) return;
         if (saved.abandoned) { await situationAbandon(session); return; }
         if (['continued', 'cancelled'].includes(session.state)) { localStorage.removeItem(SITUATION_KEY); return; }
         recStash();
@@ -389,6 +554,7 @@ async function situationRestore() {
         REC.nextId = Math.max(1, ...REC.steps.map(step => (step.id || 0) + 1));
         REC.situationSession = session.id; REC.situations = [];
         SITUATION.session = session; SITUATION.form = saved.form;
+        SITUATION.returnBatch = saved.returnBatch;
         SITUATION.phase = session.state === 'saved' ? 'saved' : 'recording';
         SITUATION.finishCommand = saved.finishCommand; SITUATION.continueCommand = saved.continueCommand;
         SITUATION.pendingAction = saved.pendingAction;
@@ -398,17 +564,30 @@ async function situationRestore() {
     } catch (e) { toast(t('situations.restore_failed'), 'bad'); }
 }
 
-function situationRulesHtml(rules) {
-    return `<section class="situation-rules"><h4>${esc(t('situations.known'))}</h4>
-      ${rules.length ? `<ol>${rules.map(rule => `<li><div class="situation-rule-heading"><strong>${esc(rule.name)}</strong>
-        <span class="situation-scope-label">${esc(rule.scope === 'application' ? t('situations.whole_app') : t('situations.only_scenario'))}</span></div>
-        <p>${esc(situationPredicateText(rule.when))}</p><div class="situation-actions">
-        <button class="sm" onclick="situationRuleEdit('${esc(rule.id)}')">${esc(t('situations.edit'))}</button>
-        <button class="sm ghost" onclick="situationRuleToggle('${esc(rule.id)}')">${esc(rule.enabled ? t('situations.disable') : t('situations.enable'))}</button>
-        <button class="sm ghost danger" onclick="situationRuleDelete('${esc(rule.id)}',false,this)">${esc(t('situations.delete'))}</button></div>
-        <details ontoggle="if(this.open)situationHistory('${esc(rule.id)}','sitHistory${esc(rule.id)}')"><summary>${esc(t('situations.result_history'))}</summary><p>${esc(situationPredicateText(rule.expected))}</p>
-          <p>${esc(rule.last_outcome || t('situations.no_auto_run'))}</p><div id="sitHistory${esc(rule.id)}"></div></details></li>`).join('')}</ol>`
-        : `<p class="situation-note">${esc(t('situations.empty'))}</p>`}</section>`;
+function situationRulesHtml(rules, heading = true) {
+    const flow = (icon, label, value, kind) => `<div class="situation-flow-row ${kind}">${recIcon(icon)}<dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+    return `<section class="situation-rules">${heading ? `<h4>${recIcon('shield')}${esc(t('situations.known'))}</h4>` : ''}
+      ${rules.length ? `<ol>${rules.map(rule => {
+        const steps = rule.steps || [];
+        const actions = typeof recLabel === 'function' && steps.length
+            ? steps.slice(0, 2).map(step => recLabel({...step, args: step.args || {}})).join(' → ') + (steps.length > 2 ? ` · ${t('situations.actions_count', {n: steps.length})}` : '')
+            : t('situations.actions_count', {n: steps.length});
+        const scope = rule.scope === 'application' ? t('situations.whole_app') : t('situations.only_scenario');
+        const app = rule.package && typeof recApp === 'function' ? recApp(rule.package).replace(/[«»]/g, '') : '';
+        const appName = app && app !== rule.package ? app : '';
+        return `<li class="situation-rule${rule.enabled === false ? ' is-disabled' : ''}"><div class="situation-rule-heading"><strong>${esc(rule.name)}</strong>
+        ${rule.enabled === false ? `<span class="situation-disabled">${recIcon('pause')}${esc(t('situations.rule_disabled'))}</span>` : ''}<div class="situation-actions situation-rule-actions">
+        <button class="sm icon" title="${esc(t('situations.edit'))}" aria-label="${esc(t('situations.edit'))}" onclick="situationRuleEdit('${esc(rule.id)}')">${recIcon('pencil')}</button>
+        <button class="sm icon ghost" title="${esc(rule.enabled ? t('situations.disable') : t('situations.enable'))}" aria-label="${esc(rule.enabled ? t('situations.disable') : t('situations.enable'))}" onclick="situationRuleToggle('${esc(rule.id)}')">${recIcon(rule.enabled ? 'pause' : 'play')}</button>
+        <button class="sm icon ghost danger" title="${esc(t('situations.delete'))}" aria-label="${esc(t('situations.delete'))}" onclick="situationRuleDelete('${esc(rule.id)}',false,this)">${recIcon('trash')}</button></div></div>
+        <div class="situation-scope-label"${rule.package ? ` title="${esc(rule.package)}"` : ''}>${recIcon(rule.scope === 'application' ? 'app' : 'layers')}<span>${esc(scope)}${rule.scope === 'application' && appName ? ` · ${esc(appName)}` : ''}</span></div>
+        <dl class="situation-flow">${flow('eye', t('situations.when_short'), situationPredicateText(rule.when), 'when')}${flow('play', t('situations.actions_short'), actions, 'actions')}${flow('check-circle', t('situations.result_short'), situationPredicateText(rule.expected), 'result')}</dl>
+        <details class="sit-compare" data-id="${esc(rule.id)}" data-revision="${esc(rule.revision)}" ontoggle="situationCompareOpen(this)">
+          <summary>Сравнить с экраном телефона</summary><div class="sit-check-body"></div></details>
+        ${rule.last_outcome || rule.last_at ? `<details class="situation-history-disclosure" ontoggle="if(this.open)situationHistory('${esc(rule.id)}','sitHistory${esc(rule.id)}')"><summary>${esc(t('situations.result_history'))}</summary>
+          <div id="sitHistory${esc(rule.id)}"></div></details>` : ''}</li>`;
+      }).join('')}</ol>`
+        : `<p class="situation-empty">${esc(t('situations.empty'))}</p>`}</section>`;
 }
 
 async function situationRulesLoad(scenario, package_, hostId) {
@@ -426,23 +605,18 @@ async function situationRulesLoad(scenario, package_, hostId) {
         SITUATION.rules = (data.rules || []).filter(rule => rule.scope === 'scenario'
             || (context.package && rule.package === context.package));
         if (REC.edit?.key === context.scenario && !SITUATION.editor) REC.situations = SITUATION.rules.filter(r => r.scope === 'scenario');
-        host.innerHTML = situationRulesHtml(SITUATION.rules);
+        host.innerHTML = situationRulesHtml(SITUATION.rules, context.hostId !== 'recSituations');
         const legacy = host.nextElementSibling;
         if (context.hostId === 'recSituations' && legacy?.classList.contains('pop')) {
-            const hasLegacy = typeof POP !== 'undefined' && (POP.rules || []).length > 0;
-            legacy.hidden = SITUATION.rules.length > 0 && !hasLegacy;
-            if (legacy.hidden) host.insertAdjacentHTML('beforeend', `<button type="button" class="sm ghost" onclick="situationLegacyShow(this)">${esc(t('situations.legacy_rules'))}</button>`);
+            legacy.hidden = false;
+            legacy.classList.toggle?.('has-situations', SITUATION.rules.length > 0);
+            if (SITUATION.rules.length) { const add = legacy.querySelector?.('.pop-head > button'); if (add) add.innerHTML = recIcon('plus') + esc(t('situations.add_window_rule')); }
+            if (!SITUATION.rules.length) host.innerHTML = '';
         }
     } catch (e) {
         if (request !== SITUATION.request) return;
         host.innerHTML = `<p class="situation-error" role="status">${esc(t('situations.rules_failed'))}</p><button class="sm" onclick="situationRulesLoad()">${esc(t('situations.retry'))}</button>`;
     }
-}
-
-function situationLegacyShow(button) {
-    const legacy = document.querySelector('#recSide .pop');
-    if (legacy) legacy.hidden = false;
-    if (button) button.hidden = true;
 }
 
 async function situationHistory(id, hostId) {
@@ -489,7 +663,7 @@ async function situationRuleDelete(id, confirmed, button) {
 
 function situationRuleEdit(id) {
     const rule = SITUATION.rules.find(r => r.id === id); if (!rule) return;
-    if (situationActive() || SITUATION.editor) return situationError(new Error(t('situations.finish_current')));
+    if (situationActive() || SITUATION.editor) return situationPending();
     if (!S.active) return pickPhone(t('situations.choose_phone'), serial => {openDevice(serial); situationRuleEdit(id);});
     SITUATION.editorOwner = {scenario: rule.scenario || SITUATION.context?.scenario || REC.edit?.key || '',
         package: rule.package, hostId: SITUATION.context?.hostId || 'recSituations'};

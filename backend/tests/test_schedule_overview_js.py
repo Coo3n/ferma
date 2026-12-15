@@ -20,12 +20,15 @@ assert(card.indexOf('Утро') < card.indexOf('sch-next'));
 assert(card.indexOf('sch-next') < card.indexOf('sch-timing'));
 assert(card.includes('aria-label="Расписание «Утро»"'));
 assert(card.includes('aria-expanded="false"') && card.includes('aria-controls="schPlan-s"'));
-assert(card.includes('class="sch-card-open"') && card.includes('План и действия'));
+assert(card.includes('class="sch-card-open"') && card.includes('schedule.plan_actions'));
 assert(card.includes('class="sch-mark"') && card.includes('aria-hidden="true"'));
 assert.equal((card.match(/onclick="schTogglePlan/g)||[]).length,1,'one disclosure opens the plan');
 assert.equal((card.match(/class="sch-toggle"/g)||[]).length,1,'toggle stays available');
 assert(card.includes('id="schPlan-s" hidden'),'secondary actions stay hidden with the plan');
 assert(card.includes("schEdit('s')") && card.includes("schDelete('s', this)"));
+const closed=card.split('id="schPlan-s" hidden')[0];
+assert.equal((closed.match(/<button\b/g)||[]).length,1,'one row opens schedule details');
+assert(!closed.includes('schToggle('),'cannot enable a schedule while browsing rows');
 """
     result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
@@ -111,6 +114,25 @@ c.loadSchedules=async()=>{};
  assert(html.includes('Прошлый исход не подтверждён'));
  assert(!html.includes('<button'),'reviewed result cannot offer repeat acknowledgment');
 })().catch(e=>{console.error(e);process.exit(1)});
+"""
+    result = subprocess.run([require_node(), '-e', script, str(JS)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_daily_plan_sorts_by_time_and_retains_phone_grouping():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const c={esc:String,t:k=>k,S:{scheduleTimezone:'MSK'}};
+c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
+const plan={working:true,phones:[
+ {name:'A',online:true,slots:[{at:100,status:'wait',time:'10:00'},{at:300,status:'wait',time:'12:00'}]},
+ {name:'B',online:true,slots:[{at:200,status:'wait',time:'11:00'}]}]};
+let html=c.schPlanHtml(plan,'id');
+assert.ok(html.indexOf('11:00')<html.indexOf('12:00'));
+vm.runInContext("SCH.grouped.add('id')",c);
+html=c.schPlanHtml(plan,'id');
+assert.ok(html.indexOf('11:00')>html.indexOf('12:00'));
+assert.equal(plan.phones[0].slots.length,2);
 """
     result = subprocess.run([require_node(), '-e', script, str(JS)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

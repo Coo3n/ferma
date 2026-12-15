@@ -18,6 +18,12 @@ function startHasDraft() {
     if (typeof aiInputDraftRestore === 'function') aiInputDraftRestore();
     return typeof aiHasDraft === 'function' && aiHasDraft();
 }
+function startTaskShortcut(event) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.repeat) return;
+    event.preventDefault();
+    startTaskOpen();
+}
+
 function startTaskOpen(origin = 'start', preferredSerial = '') {
     if (origin === 'fleet' && !fleetFirstTaskEligible()) return;
     const state = startState();
@@ -120,40 +126,37 @@ function startRender() {
     if (!box) return;
     const state = startState();
     const resume = startHasDraft();
-    const hints = {loading: t('start.loading_hint'), devices_error: t('start.devices_error_hint'), scenarios_error: t('start.scenarios_error_hint'), choose_ready: t('start.task_hint'), connect: t('start.connect_hint'), run: t('start.task_hint')};
+    const connect = state === 'connect';
     const loading = state === 'loading';
-    const unavailable = loading || state === 'devices_error' || state === 'scenarios_error';
-    const labels = {connect: t('start.connect'), resume: t('start.resume_task'), continue: t('start.continue_task')};
-    const primary = unavailable
-        ? `<button class="primary" onclick="startRefresh()">${esc(t('common.retry'))}</button>`
-        : `<button class="primary" onclick="startTaskOpen()">${esc(labels[state === 'connect' ? 'connect' : resume ? 'resume' : 'continue'])}</button>`;
-    const status = S.startStatus;
-    const held = status && Number.isFinite(status.held) ? status.held : null;
-    const current = held > 0
-        ? `<button class="ghost start-attention" onclick="showView('deviations')">${esc(t('start.held', {n: held}))}</button>` : '';
-    const html = `<div class="start-workspace">
-      <section class="start-entry" aria-labelledby="startTitle">
-        <h2 id="startTitle">${esc(t('start.title'))}</h2>
-        <p class="start-intro">${esc(t('start.intro'))}</p>
-        <ol class="start-path" aria-label="${esc(t('start.path_label'))}">
-          <li><span>1</span>${esc(t('start.step_describe'))}</li>
-          <li><span>2</span>${esc(t('start.step_check'))}</li>
-          <li><span>3</span>${esc(t('start.step_result'))}</li>
-        </ol>
-        <div class="start-next">
-          <p ${state.endsWith('_error') ? 'role="alert"' : 'role="status"'}>${esc(hints[state])}</p>
-          ${!unavailable && state !== 'connect' && !resume ? `<label class="start-task-label" for="startTask">${esc(t('start.task_label'))}</label>
-            <textarea id="startTask" class="start-task-input" rows="3" oninput="startTaskInput(this.value)" placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>` : ''}
-          <div class="start-actions">${primary}
-            ${!unavailable ? `<button class="ghost" onclick="startRun()">${esc(t('start.existing_task'))}</button>` : ''}
-          </div>
-        </div>
-      </section>
-      ${current ? `<section class="start-current" aria-labelledby="startCurrentTitle">
-        <h3 id="startCurrentTitle">${esc(t('start.current'))}</h3>
-        <div class="start-current-content">${current}</div>
-      </section>` : ''}
-    </div>`;
+    const error = state.endsWith('_error');
+    const available = !loading && !error;
+    const actions = [];
+    if (error) actions.push({label:t('common.retry'), icon:'refresh', onClick:'startRefresh()'});
+    if (available) {
+        actions.push({label:connect ? t('start.connect') : resume ? t('start.resume_task') : t('start.continue_task'),
+            icon:connect ? 'phone' : 'sparkle', onClick:'startTaskOpen()'});
+        if (!S.scenarios.length) actions.push({label:t('start.templates'), icon:'grid', onClick:'startRun()'});
+    }
+    const field = available && !connect && !resume
+        ? `<label class="start-task-label" for="startTask">${esc(t('start.task_label'))}<kbd aria-hidden="true">${/Mac/.test(typeof navigator !== 'undefined' ? navigator.platform : '') ? '⌘' : 'Ctrl'} + Enter</kbd></label>
+           <textarea id="startTask" class="start-task-input" aria-keyshortcuts="Control+Enter Meta+Enter" onkeydown="startTaskShortcut(event)" rows="3" oninput="startTaskInput(this.value)" placeholder="${esc(t('start.task_placeholder'))}">${esc(startTask)}</textarea>` : '';
+    const held = S.startStatus?.held;
+    const html = startPanel({
+        titleId:'startTitle',
+        title:loading ? t('start.loading_title') : error ? t('common.load_error')
+            : connect ? t('start.connect_title') : resume ? t('start.draft_title') : t('start.title'),
+        text:loading ? t('start.loading_hint') : state === 'devices_error' ? t('start.devices_error_hint')
+            : state === 'scenarios_error' ? t('start.scenarios_error_hint')
+            : connect ? t('start.connect_hint') : resume ? t('start.draft_hint') : t('start.task_hint'),
+        role:error ? 'alert' : loading ? 'status' : '',
+        image:connect || !available ? 'assets/illustrations/farm-connect.png' : 'assets/illustrations/farm-ready.png',
+        actions, field,
+        below:held > 0 ? `<div class="start-current">
+            <button type="button" class="start-attention" onclick="inboxOpen()">
+             <svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg>${esc(t('start.held',{n:held}))}
+             <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+            </button></div>` : '',
+    });
     // Polls must preserve keyboard focus and the current DOM when unchanged.
     if (box._startHTML !== html) {
         const input = $('startTask');

@@ -1,0 +1,165 @@
+/* A short list needs no additional navigation. */
+#stepFinder:not([hidden]) {
+    display:flex; flex:none; align-items:center; gap:var(--s2);
+    padding:var(--s2) var(--s3); border-bottom:1px solid var(--line-soft);
+}
+.step-find-field {
+    flex:1; min-width:0; display:flex; align-items:center; gap:var(--s2);
+    padding-inline:var(--s3); height:40px;
+    background:var(--well); border-radius:var(--r2); border:1px solid var(--line);
+}
+.step-find-field:focus-within { border-color:var(--accent); }
+.step-find-field > .ic { flex:none; color:var(--dim); }
+#stepQuery {
+    min-width:0; width:100%; height:100%; margin:0; padding:0;
+    background:transparent; outline:none; border:none; box-shadow:none;
+}
+#stepMatches { font-size:var(--fs-2); color:var(--text2); font-variant-numeric:tabular-nums; }
+#stepMatches:empty { display:none; }
+#stepArrows:not([hidden]) { display:flex; }
+#stepArrows button,.step-selection > button:last-child { min-width:40px; min-height:40px; padding:0; }
+#recSteps .rs.find-current { box-shadow:inset 3px 0 var(--accent); }
+#recSteps .rs.find-current:not(.open) { background:var(--accent-dim); }
+#recSteps .rs.find-current.sel { outline:1px solid var(--accent); outline-offset:-1px; }
+#recSteps:not(.has-sel) .rs-acts { opacity:1; }
+#recSteps .rs:not(.open) .rs-acts > button:first-child { display:none; }
+#recSteps:not(.has-sel) .rs:not(.open) .rs-head { padding-right:48px; }
+#recSteps.has-sel .rs-acts { display:none; }
+#recSteps.has-sel .rs-head { padding-right:var(--s2); }
+#recSteps .rs.open .rs-body { padding-block:var(--s2) var(--s3); }
+#recSteps .rs.open .rs-label { white-space:normal; overflow-wrap:anywhere; -webkit-line-clamp:unset; }
+#recSteps .rs.open:is(.rs-cat-act):has(.rec-target-card) .rs-sub { display:none; }
+#recSteps .rec-target-card {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3);
+    background:var(--panel2); border-radius:var(--r2);
+    padding:var(--s3); margin-bottom:var(--s3); max-width:680px;
+}
+#recSteps .rec-target-card .rec-target-copy button { min-height:40px; white-space:normal; }
+#recSteps .rec-target-card .rec-target-overview { min-width:0; }
+#recSteps .rec-target-card .rec-command-repeat { font-size:var(--fs-2); gap:var(--s2); }
+#recSteps .rec-command-repeat input { width:76px; min-height:40px; }
+#recSteps .rec-step-settings { max-width:680px; padding-block:var(--s1); margin:0; }
+#recSteps .rec-step-settings > summary {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1);
+    padding:var(--s2); min-height:44px; border-radius:var(--r2); color:var(--text);
+}
+#recSteps .rec-step-settings > summary::after { margin-left:auto; }
+#recSteps .rec-step-settings > summary small { flex:1 1 100%; order:2; }
+#recSteps .rec-step-settings > summary:hover { background:var(--panel3); }
+#recSteps .rec-step-settings-body { padding:var(--s2); }
+#recSteps .rec-step-settings :is(.how,.rs-more,.rs-flex) { margin:var(--s2) 0; min-width:0; }
+#recSteps .rec-step-settings .how-head { flex-wrap:wrap; }
+#recSteps .stage-heading { padding-block:var(--s1); }
+#recSteps .stage-bar { padding-block:var(--s1); }
+#recSteps .step-selection,#recSchemeSel .step-selection {
+    display:flex; gap:var(--s2); flex-wrap:nowrap; padding:var(--s1) var(--s2);
+    box-shadow:none; align-items:center;
+}
+.step-selection .selbar-n { margin-right:auto; }
+#recSteps .step-selection > button:last-child { margin-left:0; }
+.row-actions-sheet,.selection-sheet,.step-commands,.selection-grid,.step-move {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s2);
+}
+.row-actions-sheet > strong { overflow-wrap:anywhere; padding-bottom:var(--s1); }
+.step-move { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.selection-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+:is(.selection-sheet,.row-actions-sheet) :is(button,summary) {
+    display:flex; align-items:center; justify-content:flex-start; text-align:left;
+    gap:var(--s2); min-width:0; padding:var(--s3); min-height:44px;
+    font-size:var(--fs-3); white-space:normal; height:auto; line-height:1.35;
+}
+.row-actions-sheet .step-move button { flex-direction:column; justify-content:center; padding-inline:var(--s1); }
+:is(.selection-sheet,.row-actions-sheet) button:not(.danger) .ic { color:var(--accent-hi); flex:none; }
+:is(.selection-sheet,.row-actions-sheet) details { border-radius:var(--r2); background:var(--panel2); }
+:is(.selection-sheet,.row-actions-sheet) summary { cursor:pointer; }
+:is(.selection-sheet,.row-actions-sheet) summary::after { margin-left:auto; }
+:is(.selection-sheet,.row-actions-sheet) details > div { padding:var(--s2); }
+.selection-sheet .selbar-options { width:auto; overflow:visible; max-height:none; }
+.selection-sheet :is(.selbar-group,.selbar-field) { grid-template-columns:minmax(0,1fr); min-width:0; }
+.selection-sheet .selbar-group { padding-inline:var(--s1); gap:var(--s2); }
+.selection-sheet .selbar-options select { min-height:40px; width:100%; }
+.selection-sheet .selbar-group > button { padding-inline:var(--s1); }
+.selection-sheet .danger { color:var(--bad); }
+#recMore > .recmore-pop > .rec-options:first-of-type { border-top:0; margin-top:0; }
+.selection-sheet .selbar-options .selbar-pause { flex-wrap:wrap; }
+.row-actions-sheet > div:last-child { border-top:1px solid var(--line); padding-top:var(--s3); margin-top:var(--s1); }
+.selection-sheet > .danger { margin-top:var(--s2); }
+@container build (max-width:620px) {
+    #recSteps .rec-target-card { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+    #recSteps .rec-target-card .rec-command-repeat { display:flex; justify-content:space-between; }
+    #recSteps .rec-target-card .rec-command-repeat label { flex:1 1 100px; }
+    #recSteps .rec-target-overview .rs-thumb img { max-width:60px; }
+    .step-selection .step-copy { display:none; }
+    #stepFinder:not([hidden]) { padding:var(--s1) var(--s2); gap:var(--s1); }
+    .step-find-field { padding-inline:var(--s2); gap:var(--s1); }
+    #stepMatches { font-size:var(--fs-1); }
+    #recSteps.has-sel > .stage-bar { display:none; }
+    #recSteps .rs-head .rs-sel { width:18px; height:18px; margin-right:var(--s1); }
+}
+@media (max-width:480px) {
+    .selection-grid { grid-template-columns:minmax(0,1fr); }
+    :is(.selection-sheet,.row-actions-sheet) :is(button,summary) { padding:var(--s2); }
+}
+
+#recSteps .rec-text-value {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s1); max-width:680px;
+}
+#recSteps .rec-text-value textarea { width:100%; min-height:7em; line-height:1.55; }
+#recSteps .rec-text-value button { justify-self:start; color:var(--accent-hi); height:auto; min-height:40px; white-space:normal; }
+#recSteps .rec-command-repeat { max-width:680px; }
+#recSteps .rec-text-options > summary { min-height:40px; }
+#recSteps .rs-body > .rs-more { max-width:680px; }
+#recSteps .rs-body > .rs-more > summary { padding-block:var(--s2); min-height:40px; }
+#recSteps .rs-body > .rs-more > summary:hover { background:var(--panel3); }
+#recSteps .rs-body > .rs-more[open] { padding-bottom:var(--s2); }
+#recSteps .rs-body > .rs-more .blk-ed-row { flex-wrap:wrap; }
+#recSteps .rs-body > .rs-more .chips { min-width:0; flex-wrap:wrap; }
+#recSteps .rs:has(.rs-text:focus-visible) .rs-text { outline-offset:0; }
+#stepMatches { padding-inline:var(--s1); white-space:nowrap; }
+#mirror #padKeys > .key:nth-child(6) { white-space:normal; overflow-wrap:anywhere; padding-inline:var(--s1); }
+@container build (max-width:560px) {
+    #recSteps .rec-target-card { gap:var(--s3); }
+    #recSteps .stage-heading button.stage-fold { padding-block:var(--s1); }
+    .col.build .recbar { padding-block:var(--s2); }
+    .col.build .recbar-top .rec-save-control > #btnRecSave { min-height:40px; }
+    #recSteps .emptywrap { padding-block:var(--s2); }
+    #recSteps .emptybig > button { margin-top:var(--s2); }
+}
+
+#btnRecSave .save-short { display:none; }
+@container build (min-width:290px) and (max-width:560px) {
+    .recbar-top:has(#btnRecRun:not([hidden])):has(#btnRecSave:not([hidden])) {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+        gap:var(--s2);
+    }
+    .recbar-top:has(#btnRecRun:not([hidden])):has(#btnRecSave:not([hidden])) .recbar-heading {
+        grid-column:1/3; grid-row:1; min-width:0;
+    }
+    .recbar-top:has(#btnRecRun:not([hidden])) .recbar-row { display:contents; }
+    .recbar-top:has(#btnRecRun:not([hidden])) .recbar-device { grid-column:3; grid-row:1; min-width:0; justify-self:stretch; }
+    .recbar-top:has(#btnRecRun:not([hidden])) .recbar-run { grid-column:1/3; grid-row:2; flex-wrap:nowrap; }
+    .recbar-top:has(#btnRecRun:not([hidden])) .recbar-actions { grid-column:3; grid-row:2; margin:0; width:100%; min-width:0; }
+    .recbar-top:has(#btnRecRun:not([hidden])) :is(#btnSwitchPhone,.rec-save-control,#btnRecSave) { max-width:100%; min-width:0; width:100%; }
+    .col.build .recbar-top:has(#btnRecRun:not([hidden])) :is(#btnRecStart,#btnRecRun,#btnRecSave) {
+        padding:var(--s1); min-height:44px; font-size:var(--fs-2); height:auto; white-space:normal;
+    }
+    .recbar-top:has(#btnRecRun:not([hidden])) #btnRecSave > :not(.save-short) { display:none; }
+    .recbar-top:has(#btnRecRun:not([hidden])) #btnRecSave .save-short { display:inline; }
+}
+
+@container build (max-width:620px) {
+    .recbar-top #recMore > .rec-title-menu { height:auto; text-align:left; }
+    #recMore .rec-title-menu #recTitle,#btnSwitchPhone #scrTitle {
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+        overflow:hidden; overflow-wrap:anywhere; white-space:normal;
+        line-height:1.28; font-size:var(--fs-2);
+    }
+    #recMore > .recmore-pop {
+        width:min(340px,calc(100cqw - 24px)); max-width:calc(100cqw - 24px);
+        min-width:0; max-height:min(65dvh,520px);
+    }
+    #recMore .rec-options > summary { white-space:normal; text-align:left; min-height:44px; }
+    #recMore .rec-options .kb { min-width:0; white-space:normal; }
+    #recMore > .recmore-pop > button { text-align:left; justify-content:flex-start; }
+    #recMore > .recmore-pop > button > .ic { flex:none; }
+}

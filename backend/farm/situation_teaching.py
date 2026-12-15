@@ -146,6 +146,20 @@ class TeachingService:
         with self.lock:
             return copy.deepcopy(self._get(identity))
 
+    def active(self, job_id, held_at):
+        if type(held_at) not in (int, float) or not math.isfinite(held_at):
+            raise ValueError('Нужно указать точную остановку запуска.')
+        with self.lock:
+            for session in self.sessions.values():
+                if session['job_id'] != job_id or session['held_at'] != held_at:
+                    continue
+                try:
+                    self._valid(session)
+                except TeachingConflict:
+                    continue
+                return {key: copy.deepcopy(session[key]) for key in ('id', 'serial', 'job_id', 'held_at', 'state')}
+        return None
+
     def locked(self, serial):
         with self.lock:
             for session in self.sessions.values():

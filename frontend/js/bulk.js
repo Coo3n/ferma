@@ -202,8 +202,22 @@ function bulkTick() {
 /* Кнопки окна выключены, пока действие идёт: двойной запуск установки на
    40 телефонов — это 80 установок и вдвое дольше. */
 function bulkLock() {
-    document.querySelectorAll('#mBody .bulk-grid button, #bulkPanel button').forEach(b =>
-        disableWithReason(b, BULK_RUN.busy, t('bulk.uzhe_idet')));
+    const controls = document.querySelectorAll('#mBody .bulk-action-grid button, #bulkPanel button');
+    if (!controls.length) return;
+    const n = bulkTargets().length;
+    const locked = BULK_RUN.busy || !n;
+    const reason = BULK_RUN.busy ? t('bulk.uzhe_idet') : locked ? bulkSelectionContext() : '';
+    const none = $('bulkUnavailable');
+    if (none) {
+        const empty = !n && !BULK_RUN.busy && $('bulkPanel')?.hidden;
+        none.hidden = !empty;
+        if ($('bulkChoices')) $('bulkChoices').hidden = empty || !$('bulkPanel')?.hidden;
+        if ($('bulkJitterLabel')) $('bulkJitterLabel').hidden = !!empty || n<2;
+    }
+    controls.forEach(b => {
+        const sync = b.dataset?.tile === 'sync';
+        disableWithReason(b, locked || (sync && n < 2), reason || (sync && n < 2 ? syncUnavailableReason() : ''));
+    });
 }
 
 /* Панель итога — только в открытом окне: закрытое окно хранит старую
@@ -289,12 +303,67 @@ async function bulkAction(action, what) {
 /* ---------------------------------------------------------- синхронно */
 
 function syncFollowers() {
-    return bulkTargets().filter(s => s !== S.active);
+    const targets = bulkTargets();
+    // The source is part of the selection too. Losing it ends this session.
+    return targets.includes(S.active) ? targets.filter(s => s !== S.active) : [];
+}
+
+function bulkSelectionContext() {
+    const selected = S.selected.size, ready = bulkTargets().length, busy = bulkBusyCount();
+    const offline = [...S.selected].filter(s => !S.devices.find(d => d.serial === s)?.online).length;
+    return [t('bulk.selection_context', {selected, ready}),
+        busy ? t('bulk.selection_busy', {n: busy}) : '',
+        offline ? t('bulk.selection_offline', {n: offline}) : ''].filter(Boolean).join(' · ');
+}
+
+function syncUnavailableReason() {
+    return `${bulkSelectionContext()}. ${t('bulk.sync_need')}`;
+}
+
+function bulkRecipientsHtml(kind = '') {
+    const all = ['tags', 'group'].includes(kind);
+    const devices = new Map(S.devices.map(d => [d.serial, d]));
+    const targets = new Set(all ? S.selected : bulkTargets());
+    const outside = serial => typeof FLEET !== 'undefined' && !FLEET.tiles.has(serial);
+    const hidden = [...targets].filter(outside).length;
+    const summary = all ? 'Все выбранные · ' + targets.size
+        : targets.size === 1 && S.selected.size === 1 ? devices.get([...targets][0])?.name || 'Выбран 1 телефон'
+        : targets.size && targets.size === S.selected.size ? 'Получатели · ' + targets.size
+        : bulkSelectionContext();
+    const label = summary + (hidden ? ' · вне фильтра: ' + hidden : '');
+    return `<summary><span id="bulkSelectionContext" aria-live="polite">${esc(label)}</span></summary>
+        <ul>${[...S.selected].map(serial => {
+            const d = devices.get(serial);
+            const state = [outside(serial) && 'вне фильтра', !d?.online ? 'нет связи' : d.busy_job && 'занят',
+                !targets.has(serial) && 'пропущен'].filter(Boolean).join(' · ');
+            return `<li>${esc(d?.name || serial)} <small>${esc(serial)}${state ? ' · ' + state : ''}</small></li>`;
+        }).join('')}</ul>`;
+}
+
+function bulkSelectionUpdate() {
+    const panel = $('bulkPanel'), recipients = $('bulkRecipients');
+    if (!recipients) return;
+    const html = bulkRecipientsHtml(panel?.hidden ? '' : panel?.dataset.kind);
+    if (recipients._content !== html) {
+        const focused = recipients.contains(document.activeElement);
+        const top = recipients.querySelector('ul')?.scrollTop || 0;
+        recipients.innerHTML = html;
+        recipients._content = html;
+        if (top) recipients.querySelector('ul').scrollTop = top;
+        if (focused) recipients.querySelector('summary').focus({preventScroll:true});
+    }
+    bulkLock();
+}
+
+function bulkSyncOpen() {
+    if (BULK_RUN.busy || bulkTargets().length < 2) return toast(syncUnavailableReason(), 'bad');
+    closeModal();
+    startSync();
 }
 
 function startSync() {
     const serials = bulkTargets();
-    if (serials.length < 2) return toast('нужно 2+ свободных телефона в сети', 'bad');
+    if (serials.length < 2) return toast(syncUnavailableReason(), 'bad');
     /* Ведущий — открытый телефон, если он среди выбранных, иначе первый.
        sync включаем ПОСЛЕ openDevice: смена телефона выключает режим. */
     openDevice(serials.includes(S.active) ? S.active : serials[0]);
@@ -310,11 +379,13 @@ function stopSync() {
 }
 
 function renderSyncBar() {
+    bulkSelectionUpdate();
     const bar = $('syncBar');
     if (!bar) return;
     const n = BULK.sync ? syncFollowers().length : 0;
+    if (BULK.sync && !n) BULK.sync = false;
     bar.hidden = !n;
-    if (n) setText($('syncCount'), `Синхронно: повтор ещё на ${n} тел.`);
+    if (n) setText($('syncCount'), t('bulk.sync_context', {total: n + 1, source: deviceLabel(S.active)}));
     const j = $('syncJitter');
     if (j) j.value = BULK.mode;
 }
@@ -329,7 +400,7 @@ const SYNC_TYPES = new Set(['tap', 'long_tap', 'swipe', 'text', 'key', 'unlock']
 function syncRoute(payload) {
     if (!BULK.sync || !SYNC_TYPES.has(payload.type)) return null;
     const followers = syncFollowers();
-    if (!followers.length) return null;
+    if (!followers.length) { stopSync(); return Promise.reject(new Error(syncUnavailableReason())); }
     const lead = S.active;
     return post('/api/bulk/action', {
         serials: [lead, ...followers], action: payload, jitter: bulkJitter(), lead,
@@ -464,37 +535,74 @@ async function bulkLinesLoad(file) {
     }
 }
 
-function bulkLinesPreview() {
-    const rows = bulkLinesRows($('bulkLines').value);
-    const names = bulkTargets().map(serial => {
-        const d = S.devices.find(x => x.serial === serial);
-        return d ? d.name : serial;
-    });
-    const plan = bulkLinesPlan(names, rows, $('bulkLinesMode').value);
+// Keep the preview on the current form. A retry owns a separate snapshot.
+function bulkLinePlan(field, serials, rows, mode, reshuffle = false) {
+    const key = JSON.stringify([serials, rows, mode]);
+    if (reshuffle || field._plan?.key !== key) {
+        field._plan = {key, pairs: bulkLinesPlan(serials, rows, mode)};
+    }
+    return field._plan.pairs;
+}
+
+function bulkRenderedLine(text, separator, template) {
+    if (text == null) return '';
+    const fields = separator ? text.split(separator).map(s => s.trim()) : [text];
+    return template ? template.replace(/\{(\d{1,2})\}/g, (_, n) => fields[Number(n) - 1] || '') : fields.join(' ');
+}
+
+function bulkLinesPreview(reshuffle = false) {
+    const field = $('bulkLines'), rows = bulkLinesRows(field.value);
+    const serials = bulkTargets(), mode = $('bulkLinesMode').value;
+    const plan = bulkLinePlan(field, serials, rows, mode, reshuffle);
     const separator = $('bulkLinesSep').value, template = $('bulkLinesTpl').value;
-    const previewText = text => {
-        if (text === null) return '—';
-        const fields = separator ? text.split(separator).map(s => s.trim()) : [text];
-        return template ? template.replace(/\{(\d{1,2})\}/g, (_, n) => fields[Number(n) - 1] || '') : fields.join(' ');
-    };
-    const missing = plan.filter(p => p.text === null).length;
+    const names = new Map(S.devices.map(d => [d.serial, d.name || d.serial]));
+    const lines = plan.map(p => bulkRenderedLine(p.text, separator, template));
+    const counts = new Map();
+    for (const text of lines) if (text.trim()) counts.set(text, (counts.get(text) || 0) + 1);
+    const missing = lines.filter(text => !text.trim()).length;
+    const duplicates = lines.length - missing - counts.size;
+    const ignored = mode === 'order' ? Math.max(0, rows.length - serials.length) : 0;
+    const empty = field.value.split(/\r?\n/).filter(s => !s.trim()).length;
     $('bulkLinesInfo').textContent = rows.length
-        ? `Строк: ${rows.length}, телефонов: ${names.length}`
-            + (missing ? ` · без строки останутся ${missing}` : '')
-            + ($('bulkLinesMode').value === 'random' ? ' · ' + t('bulk.lines_random_preview') : '')
-            + ' · ' + plan.slice(0, 3).map(p => `${p.name} → ${previewText(p.text)}`).join('; ')
+        ? [`Строк: ${rows.length} · телефонов: ${serials.length}`, empty && `пропущено пустых строк: ${empty}`,
+            missing && `без текста: ${missing}`, ignored && `лишних строк: ${ignored}`,
+            duplicates && `повторов текста: ${duplicates}`, mode === 'random' && t('bulk.lines_random_preview')]
+            .filter(Boolean).join(' · ')
         : 'Вставьте строки или выберите файл .txt / .csv';
+    $('bulkLineList').hidden = !rows.length;
+    $('bulkReroll').hidden = mode !== 'random' || !rows.length;
+    $('bulkLineSearch').hidden = lines.length < 6;
+    if (lines.length < 6) $('bulkLineSearch').value = '';
+    $('bulkLineRows').innerHTML = rows.length ? plan.map(({name}, i) =>
+        `<li><span>${esc(names.get(name))}<small>${esc(name)}</small></span><span>${lines[i].trim()
+            ? esc(lines[i]) + (counts.get(lines[i]) > 1 ? '<small>Повтор текста</small>' : '')
+            : '<small>Нет текста · проверьте строку</small>'}</span></li>`).join('') : '';
+    bulkLineSearch();
+}
+
+function bulkLineSearch() {
+    const query = $('bulkLineSearch').value.trim().toLocaleLowerCase();
+    let visible = 0;
+    for (const row of $('bulkLineRows').children) {
+        row.hidden = !!query && !row.textContent.toLocaleLowerCase().includes(query);
+        if (!row.hidden) visible++;
+    }
+    $('bulkLineCount').textContent = query ? `Найдено: ${visible}. Поиск не меняет получателей.` : '';
 }
 
 function bulkSendLines() {
-    const rows = bulkLinesRows($('bulkLines').value);
+    const field = $('bulkLines'), rows = bulkLinesRows(field.value);
     if (!rows.length) return toast('нет строк', 'bad');
     const serials = bulkTargets();
     if (!serials.length) return toast('выберите телефоны в сети', 'bad');
-    // Строка и параметры принадлежат запуску, не форме при нажатии «Повторить».
-    // В random выбираем один раз; сервер адресует строку по serial даже после offline.
     const mode = $('bulkLinesMode').value;
-    const assignments = Object.fromEntries(bulkLinesPlan(serials, rows, mode).map(p => [p.name, p.text]));
+    const previous = field._plan;
+    const plan = bulkLinePlan(field, serials, rows, mode);
+    if (previous && field._plan !== previous) {
+        bulkLinesPreview();
+        return toast('Список получателей изменился. Проверьте строки ещё раз.', 'bad');
+    }
+    const assignments = Object.fromEntries(plan.map(p => [p.name, p.text]));
     const options = {mode, separator: $('bulkLinesSep').value, template: $('bulkLinesTpl').value,
         clear: $('bulkLinesClear').checked};
     return bulkRun('Каждому своё', serials, list => post('/api/bulk/text_lines', {
@@ -556,79 +664,102 @@ function bulkContactsParse(text) {
 }
 
 function bulkContactsClear(ev) {
-    const n = bulkTargets().length;
-    if (!armConfirm(ev.currentTarget, `Стереть ВСЕ контакты на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}?`)) return;
+    const serials = bulkTargets(), n = serials.length;
+    if (!n || BULK_RUN.busy || !bulkConfirmTargets(ev.currentTarget, 'contacts', serials,
+        `Стереть ВСЕ контакты на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}?`)) return;
     bulkAction({type: 'contacts_clear'}, 'Очистка контактов');
 }
 
 function bulkMenu() {
-    const n = bulkTargets().length;
-    const busy = bulkBusyCount();
-    if (!n) return toast(busy ? 'все выбранные заняты сценарием' : 'выберите телефоны в сети', 'bad');
-    $('mTitle').textContent = `Действия на ${n} тел.` + (busy ? ` · ${busy} заняты, пропустим` : '');
+    $('mTitle').textContent = t('bulk.actions_title');
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     /* Плитки — сами действия. Тем, кому нужно уточнение (какое приложение,
        какой текст), плитка открывает маленькую панель под сеткой — одну за
        раз. Раньше все поля висели разом, хотя обычно нужно одно. */
-    const tile = (onclick, icon, title, sub, more, words = '') => `<button onclick="${onclick}"${more ? ' aria-expanded="false" aria-controls="bulkPanel"' : ''}
-        data-tile="${more || ''}" data-bulk-search="${esc(words)}"><svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg>
-        <b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
+    const tile = (onclick, icon, title, sub, more, words = '', id = '') => `<button class="addpick-card" onclick="${onclick}"${more ? ' aria-expanded="false" aria-controls="bulkPanel"' : ''}
+        data-tile="${more || id}" data-bulk-search="${esc(words)}"><span class="addpick-ic"><svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg></span>
+        <span class="addpick-tx"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span></button>`;
     const saved = S.scenarios || [];
+    const categories = [['common', 'grid', t('bulk.category_common')], ['screen', 'phone', t('bulk.category_screen')],
+        ['settings', 'sliders', t('bulk.category_settings')], ...(saved.length ? [['saved', 'play', t('bulk.category_saved')]] : [])];
+    const nav = categories.map(([key, icon, label]) => `<button type="button" role="tab" id="bulkTab-${key}" data-bulk-category="${key}" aria-controls="bulkPane-${key}" aria-selected="${key === 'common'}" tabindex="${key === 'common' ? 0 : -1}" onclick="bulkCategory('${key}')"><svg class="ic" aria-hidden="true"><use href="#i-${icon}"/></svg><span>${esc(label)}</span></button>`).join('');
     $('mBody').innerHTML = `
+    <details id="bulkRecipients" class="bulk-recipients">${bulkRecipientsHtml()}</details>
     <div class="bulk-result" id="bulkResult" hidden></div>
-    <div id="bulkChoices">
-    <label class="bulk-search" for="bulkSearch"><span>Найти действие или сценарий</span>
-      <input type="search" id="bulkSearch" autocomplete="off" placeholder="Например, ввести текст"
+    <div id="bulkUnavailable" class="bulk-unavailable" hidden>
+      <strong>Нет свободных телефонов</strong>
+      <span>Выберите устройство в сети без активного запуска.</span>
+      <button onclick="closeModal();selectAll(false);resetFleetFilters('online')">Снять выбор и показать свободные</button>
+    </div>
+    <div id="bulkChoices" data-category="common">
+    <label class="addpick-search" for="bulkSearch"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" id="bulkSearch" autocomplete="off" aria-label="Найти действие или сценарий" placeholder="Найти действие или сценарий"
         oninput="bulkFind(this.value)" onkeydown="bulkSearchKey(event)"></label>
     <p class="bulk-search-status" id="bulkSearchStatus" role="status" aria-live="polite" hidden></p>
     <p class="bulk-search-empty" id="bulkSearchEmpty" hidden>Ничего не найдено. Попробуйте другое слово.</p>
-    <section class="bulk-action-section">
-    <h3 class="bulk-sect">На экране телефона</h3>
-    <div class="bulk-grid">
-      ${tile("bulkPanel('text')", 'keyboard', 'Ввести текст', 'в поле, где стоит курсор', 'text')}
-      ${tile("bulkPanel('url')", 'external', 'Открыть ссылку', 'в браузере телефона', 'url')}
-      ${tile("bulkAction({type:'key',name:'HOME'},'Домой')", 'home', 'Домой', 'свернуть всё')}
-      ${tile("bulkAction({type:'unlock'},'Разбудить')", 'unlock', 'Разбудить', 'включить и разблокировать')}
-      ${tile("bulkAction({type:'screen_off'},'Погасить экран')", 'moon', 'Погасить экран', 'телефон останется в сети')}
-      ${tile('bulkShots()', 'image', 'Скриншоты', 'что сейчас на экранах')}
+    <select id="bulkCategorySelect" aria-label="${esc(t('bulk.category_label'))}" onchange="bulkCategory(this.value)">
+      ${categories.map(([key, , label])=>`<option value="${key}">${esc(label)}</option>`).join('')}
+    </select>
+    <div class="addpick bulk-catalog" id="bulkCatalog"><nav class="addpick-nav" id="bulkCategories" role="tablist" aria-label="${esc(t('bulk.category_label'))}" aria-orientation="vertical" onkeydown="bulkCategoryKey(event)">${nav}</nav><div class="addpick-pane">
+    <section class="bulk-action-section addpick-g" id="bulkPane-common" data-category="common" role="tabpanel" aria-labelledby="bulkTab-common">
+    <h4>${esc(t('bulk.category_common'))}</h4>
+    <div class="bulk-action-grid addpick-grid">
+      ${tile("bulkPanel('text')", 'keyboard', 'Ввести текст', 'Общий или каждому свой', 'text', 'разный текст каждому своё строки из файла импорт csv txt каждому свой текст')}
+      ${tile("bulkPanel('url')", 'external', 'Открыть ссылку', 'В браузере', 'url', 'браузер телефона')}
+      ${tile("bulkFilePick('push')", 'upload', 'Отправить файл', 'В папку «Загрузки»', '', 'фото или видео')}
+      ${tile("bulkPanel('app')", 'grid', 'Приложение', 'Открыть или закрыть', 'app', 'запустить остановить сбросить удалить очистить данные приложения')}
+      ${tile('prepareSelected()', 'sliders', 'Подготовить', 'Проверить настройки', '', 'для съёмки или прогона анимации таймаут режим вернуть настройки')}
+      ${tile('bulkShots()', 'image', 'Скриншоты', 'С выбранных в сети', '', 'снимки экрана')}
     </div>
-    </section><section class="bulk-action-section">
-    <h3 class="bulk-sect">Приложения и данные</h3>
-    <div class="bulk-grid">
-      ${tile("bulkPanel('app')", 'grid', 'Приложение', 'открыть, закрыть, очистить данные', 'app', 'запустить остановить сбросить удалить данные')}
-      ${tile("bulkFilePick('install')", 'plus', 'Установить приложение', 'файл .apk с компьютера')}
-      ${tile("bulkFilePick('push')", 'external', 'Отправить файл', 'фото или видео в «Загрузки»')}
-      ${tile("bulkPanel('lines')", 'keyboard', 'Каждому свой текст', 'строка файла — на свой телефон', 'lines', 'разный текст импорт csv txt каждому своё')}
+    </section><section class="bulk-action-section addpick-g" id="bulkPane-screen" data-category="screen" role="tabpanel" aria-labelledby="bulkTab-screen" hidden>
+    <h4>${esc(t('bulk.category_screen'))}</h4>
+    <div class="bulk-action-grid addpick-grid">
+      ${S.selected.size>1 ? tile("bulkSyncOpen()", 'crosshair', t('fleet.sinhronno'), 'Повторять касания', '', 'синхронизация зеркало '+t('fleet.klik_na_odnom_telefone'), 'sync') : ''}
     </div>
-    </section><details class="bulk-action-section bulk-advanced-actions">
-    <summary class="bulk-sect">Настройки, группы и контакты<svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
-    <div class="bulk-grid">
+    <h5>${esc(t('bulk.screen_direct'))}</h5>
+    <div class="bulk-action-grid addpick-grid bulk-direct">
+      ${tile("bulkAction({type:'key',name:'HOME'},'Домой')", 'home', 'Домой', 'Свернуть всё')}
+      ${tile("bulkAction({type:'unlock'},'Разбудить')", 'unlock', 'Разбудить', 'Включить и разблокировать')}
+      ${tile("bulkAction({type:'screen_off'},'Погасить экран')", 'moon', 'Погасить экран', 'Останется в сети', '', 'телефон')}
+    </div>
+    </section><section class="bulk-action-section addpick-g" id="bulkPane-settings" data-category="settings" role="tabpanel" aria-labelledby="bulkTab-settings" hidden>
+    <h4>Настройки, группы и контакты</h4>
+    <div class="bulk-action-grid addpick-grid">
       ${tile("bulkPanel('group')", 'layers', 'Группа', groups.length ? 'назначить или убрать' : 'например, «VK-10»', 'group')}
-      ${tile("bulkPanel('tags')", 'layers', 'Теги', 'добавить или снять, например «прогрет»', 'tags')}
-      ${tile("bulkPanel('contacts')", 'layers', 'Контакты', 'добавить пачкой или очистить', 'contacts')}
-      ${tile("bulkPanel('res')", 'grid', 'Разрешение', 'одинаковое на всех, чтобы клики попадали', 'res')}
-      ${tile('prepareSelected()', 'sliders', 'Подготовить', 'без анимаций, экран не гаснет')}
-      ${tile('bulkReboot(event)', 'power', 'Перезагрузить', 'телефоны выпадут на минуту')}
+      ${tile("bulkPanel('tags')", 'tag', 'Теги', 'Добавить или снять', 'tags')}
     </div>
-    </details>
-    <section class="bulk-action-section bulk-saved-actions" hidden>
-      <h3 class="bulk-sect">Сценарии и команды</h3>
-      <div class="bulk-grid">${saved.map(sc => tile(
-        esc(`openRunDialog({scenario:${JSON.stringify(sc.key)}})`), 'play', sc.name || sc.key,
-        sc.command ? 'команда · проверить и запустить' : 'сценарий · проверить и запустить', '', sc.description || '')).join('')}</div>
+    <h5>${esc(t('bulk.category_apps'))}</h5>
+    <div class="bulk-action-grid addpick-grid">
+      ${tile("bulkFilePick('install')", 'plus', 'Установить приложение', 'Файл .apk с компьютера')}
+      ${tile("bulkPanel('contacts')", 'phone', 'Контакты', 'Импорт и очистка', 'contacts', 'добавить пачкой очистить удалить')}
+    </div>
+    <h5>${esc(t('bulk.device_changes'))}</h5>
+    <div class="bulk-action-grid addpick-grid bulk-direct">
+      ${tile("bulkPanel('res')", 'grid', 'Разрешение', 'Размер и плотность экрана', 'res')}
+      ${tile('bulkReboot(event)', 'power', 'Перезагрузить', 'Связь временно прервётся')}
+    </div>
     </section>
-    </div>
+    <section class="bulk-action-section addpick-g bulk-saved-actions" id="bulkPane-saved" data-category="saved" role="tabpanel" aria-labelledby="bulkTab-saved" hidden>
+      <h4>Сценарии и команды</h4>
+      <div class="bulk-action-grid addpick-grid">${saved.map(sc => tile(
+        esc(`openRunDialog({scenario:${JSON.stringify(sc.key)}})`), 'play', sc.name || sc.key,
+        sc.command ? 'Команда' : '', '', [sc.description, sc.command ? 'команда' : 'сценарий', 'проверить и запустить'].join(' '))).join('')}</div>
+    </section>
+    </div></div></div>
     <div class="bulk-current" id="bulkCurrent" hidden>
       <b id="bulkCurrentTitle"></b>
       <button class="sm" onclick="bulkOtherActions()" aria-controls="bulkChoices">${esc(t('bulk.other_actions'))}</button>
     </div>
     <div class="bulk-panel" id="bulkPanel" aria-labelledby="bulkCurrentTitle" hidden></div>
     <input type="file" id="bulkFile" hidden>`;
-    $('mActs').innerHTML = `<label class="bulk-jitter" title="${esc(t('bulk.jitter_hint'))}">
-        Разброс ${jitterSelectHtml()}</label>
+    $('mActs').innerHTML = `<label class="bulk-jitter" id="bulkJitterLabel" aria-description="${esc(t('bulk.jitter_hint'))}">
+        ${jitterSelectHtml()}</label>
       <span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
     modalSheet('wide', 'bulk-actions-sheet');
     openModal();
+    const recipients = $('bulkRecipients');
+    if (recipients) recipients._content = bulkRecipientsHtml();
+    bulkLock();
     if (BULK_RUN.busy) bulkPaint();   // окно открыли заново, пока действие идёт
 }
 
@@ -638,28 +769,53 @@ function bulkFind(value) {
     const choices = $('bulkChoices');
     if (!choices) return;
     const query = String(value || '').trim();
-    const cards = [...choices.querySelectorAll('.bulk-grid button')].map(node => ({
+    const armed = choices.querySelector('.bulk-action-grid button.armed');
+    if (armed) bulkDisarmTargets(armed);
+    const cards = [...choices.querySelectorAll('.bulk-action-grid button')].map(node => ({
         node, title: node.querySelector('b')?.textContent || '',
-        desc: node.querySelector('span')?.textContent || '', words: node.dataset.bulkSearch,
+        desc: node.querySelector('.addpick-tx > span')?.textContent || '', words: node.dataset.bulkSearch,
     }));
     const found = new Set(query ? addStepSearch(query, cards).map(card => card.node) : []);
     cards.forEach(card => { card.node.hidden = !!query && !found.has(card.node); });
     choices.querySelectorAll('.bulk-action-section').forEach(section => {
-        section.hidden = query ? ![...section.querySelectorAll('.bulk-grid button')].some(node => !node.hidden)
-            : section.classList.contains('bulk-saved-actions');
-        if (section.classList.contains('bulk-advanced-actions')) {
-            if (query && section.dataset.searchOpen === undefined) section.dataset.searchOpen = String(section.open);
-            if (query) section.open = !section.hidden;
-            else if (section.dataset.searchOpen !== undefined) {
-                section.open = section.dataset.searchOpen === 'true';
-                delete section.dataset.searchOpen;
-            }
-        }
+        section.hidden = query ? ![...section.querySelectorAll('.bulk-action-grid button')].some(node => !node.hidden)
+            : section.dataset.category !== choices.dataset.category;
     });
+    $('bulkCategories').hidden = !!query;
+    if ($('bulkCategorySelect')) $('bulkCategorySelect').hidden = !!query;
+    const pane = $('bulkCatalog').querySelector('.addpick-pane');
+    if (pane) pane.scrollTop = 0;
+    $('bulkCatalog').classList.toggle('is-search', !!query);
     const status = $('bulkSearchStatus');
     status.hidden = !query;
     status.textContent = query ? `Найдено: ${found.size}` : '';
     $('bulkSearchEmpty').hidden = !query || !!found.size;
+}
+
+function bulkCategory(key) {
+    const choices = $('bulkChoices');
+    if (!choices) return;
+    choices.dataset.category = key;
+    if ($('bulkCategorySelect')) $('bulkCategorySelect').value = key;
+    choices.querySelectorAll('[data-bulk-category]').forEach(button => {
+        const active = button.dataset.bulkCategory === key;
+        button.setAttribute('aria-selected', String(active));
+        button.tabIndex = active ? 0 : -1;
+    });
+    $('bulkSearch').value = '';
+    bulkFind('');
+}
+
+function bulkCategoryKey(ev) {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+    const tabs = [...$('bulkChoices').querySelectorAll('[data-bulk-category]')];
+    const at = tabs.indexOf(ev.target);
+    if (at < 0) return;
+    const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1
+        : (at + (['ArrowDown', 'ArrowRight'].includes(ev.key) ? 1 : -1) + tabs.length) % tabs.length];
+    ev.preventDefault();
+    bulkCategory(next.dataset.bulkCategory);
+    next.focus();
 }
 
 function bulkSearchKey(ev) {
@@ -681,24 +837,39 @@ function bulkShots() {
     $('mBody').innerHTML = `<div class="shots">${list.map(d => {
         const url = `/api/devices/${encodeURIComponent(d.serial)}/frame?t=${t}`;
         return `<figure><a href="${url}" target="_blank" rel="noopener" title="Открыть в полный размер">
-            <img alt="" data-src="${url}"></a><figcaption>${esc(d.name || d.serial)}</figcaption></figure>`;
+            <img alt="Экран ${esc(d.name || d.serial)}" data-src="${url}"></a><figcaption>${esc(d.name || d.serial)}</figcaption>
+            <button type="button" class="sm" hidden>Повторить снимок</button></figure>`;
     }).join('')}</div>`;
     $('mActs').innerHTML = `<span class="sp"></span><button onclick="closeModal()">Закрыть</button>`;
     modalSheet('wide');
     openModal();
     $('mBody').querySelectorAll('.shots img').forEach((img, i) => {
-        img.onerror = () => img.closest('figure').classList.add('fail');
+        const figure = img.closest('figure'), retry = figure.querySelector('button');
+        img.onerror = () => { figure.classList.add('fail'); retry.hidden = false; };
+        retry.onclick = () => {
+            const url = new URL(img.dataset.src, location.href);
+            url.searchParams.set('t', Date.now());
+            retry.hidden = true;
+            figure.classList.remove('fail');
+            figure.querySelector('a').href = img.src = url.href;
+        };
         setTimeout(() => { if (img.isConnected) img.src = img.dataset.src; }, i * 150);
     });
 }
 
 function bulkOtherActions() {
     const box = $('bulkPanel');
+    box.querySelectorAll('.bulk-reset').forEach(section => {
+        section.open = false;
+        bulkDisarmTargets(section.querySelector('button'));
+    });
     box.hidden = true;
     $('bulkCurrent').hidden = true;
     $('bulkChoices').hidden = false;
-    const tile = document.querySelector(`#bulkChoices [data-tile="${box.dataset.kind}"]`);
+    bulkSelectionUpdate();
+    const tile = document.querySelector(`#bulkChoices [data-tile="${box.dataset.kind === 'lines' ? 'text' : box.dataset.kind}"]`);
     if (tile) {
+        tile.classList.remove('on');
         tile.setAttribute('aria-expanded', 'false');
         tile.focus();
     }
@@ -709,16 +880,25 @@ function bulkPanel(kind) {
     const box = $('bulkPanel');
     const tiles = document.querySelectorAll('#mBody [data-tile]');
     const same = box.dataset.kind === kind;
+    const action = kind === 'lines' ? 'text' : kind;
     tiles.forEach(t => {
-        const on = t.dataset.tile === kind;
+        const on = t.dataset.tile === action;
         t.classList.toggle('on', on);
         if (t.dataset.tile) t.setAttribute('aria-expanded', String(on));
     });
     $('bulkChoices').hidden = true;
     $('bulkCurrent').hidden = false;
-    $('bulkCurrentTitle').textContent = [...tiles].find(t => t.dataset.tile === kind).querySelector('b').textContent;
+    $('bulkCurrentTitle').textContent = [...tiles].find(t => t.dataset.tile === action).querySelector('b').textContent;
+    if (box.dataset.kind === 'text' || box.dataset.kind === 'lines') {
+        // Keep drafts local to this chooser, including the exact random allocation.
+        const fields = [...box.querySelectorAll('input:not([type=file]), textarea, select')];
+        box._drafts ||= {};
+        box._drafts[box.dataset.kind] = {plan: $('bulkLines')?._plan,
+            fields: fields.filter(f => f.id).map(f => [f.id, f.value, f.checked])};
+    }
     box.dataset.kind = kind;
     box.hidden = false;
+    bulkSelectionUpdate();
     if (same) {
         box.querySelector('input, select, textarea, button')?.focus();
         return;
@@ -730,11 +910,14 @@ function bulkPanel(kind) {
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))];
     box.innerHTML = {
         app: `<div class="bp-row">
-            <select id="bulkApp" aria-label="Приложение" onchange="bulkAppDisarm()"><option value="">загружаю список с телефонов…</option></select>
+            <select id="bulkApp" aria-label="Приложение" onchange="bulkDisarmTargets($('bulkAppClear'))"><option value="">загружаю список с телефонов…</option></select>
             <button class="sm" onclick="bulkAppDo('launch')">Открыть</button>
-            <button class="sm" onclick="bulkAppDo('stop')">Закрыть</button>
-            <button class="sm danger" id="bulkAppClear" onclick="bulkAppDo('clear', event)"><span>Очистить данные</span></button></div>
-          <small class="dim">${esc(t('bulk.clear_data_hint'))}</small>`,
+            <button class="sm" onclick="bulkAppDo('stop')">Закрыть</button></div>
+          <details class="bulk-reset" ontoggle="if(!this.open) bulkDisarmTargets(this.querySelector('button'))">
+            <summary>${esc(t('bulk.delete_app_data'))}</summary>
+            <small class="dim">${esc(t('bulk.clear_data_hint'))}</small>
+            <button class="sm danger" id="bulkAppClear" onclick="bulkAppDo('clear', event)"><span>Очистить данные</span></button>
+          </details>`,
         url: `<div class="bp-row"><input id="bulkOpen" type="url" placeholder="https://…" aria-label="Ссылка"
               onkeydown="if(event.key==='Enter')bulkOpen()">
             <button class="sm primary" onclick="bulkOpen()">Открыть</button></div>`,
@@ -746,9 +929,10 @@ function bulkPanel(kind) {
           <div class="ph" id="bulkPhrases">${phrasesHtml()}</div>`,
         tags: bulkTagsHtml(),
         group: `<div class="bp-row"><input id="bulkGroup" list="bulkGroups" aria-label="Группа"
-              placeholder="имя группы, пусто — убрать" onkeydown="if(event.key==='Enter')bulkSetGroup()">
+              placeholder="Название группы" onkeydown="if(event.key==='Enter')bulkSetGroup()">
             <datalist id="bulkGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
-            <button class="sm primary" onclick="bulkSetGroup()">Назначить</button></div>`,
+            <button class="sm primary" onclick="bulkSetGroup()">Назначить</button>
+            <button type="button" class="sm danger" onclick="bulkRemoveGroup()">Убрать из группы</button></div>`,
         res: `<small class="dim" id="bulkResInfo">считаю размеры…</small>
           <div class="bp-row">
             <input id="bulkResW" type="number" min="320" max="4000" placeholder="ширина" aria-label="Ширина"
@@ -779,7 +963,13 @@ function bulkPanel(kind) {
                 <input id="bulkLinesTpl" placeholder="{1}@mail.ru" oninput="bulkLinesPreview()"></label>
             </div></details>
           <small class="dim" id="bulkLinesInfo" role="status"></small>
-          <div class="bp-row"><button class="sm primary" onclick="bulkSendLines()">Ввести</button></div>`,
+          <div id="bulkLineList" hidden>
+            <input id="bulkLineSearch" type="search" aria-label="Поиск по получателям и тексту" oninput="bulkLineSearch()" placeholder="Найти телефон или текст">
+            <small id="bulkLineCount" role="status"></small>
+            <ul id="bulkLineRows" tabindex="0" aria-label="Кому какой текст"></ul>
+          </div>
+          <div class="bp-row"><button class="sm primary" onclick="bulkSendLines()">Ввести</button>
+            <button type="button" class="sm" id="bulkReroll" onclick="bulkLinesPreview(true)" hidden>Перемешать</button></div>`,
         contacts: `<div class="bp-row">
             <label class="bp-field" for="bulkCtPrefix">${esc(t('bulk.contacts_prefix'))}
               <input id="bulkCtPrefix" placeholder="+7999"></label>
@@ -790,15 +980,31 @@ function bulkPanel(kind) {
             <button class="sm primary" onclick="bulkContactsGenerate()" title="${esc(t('bulk.contacts_generate_hint'))}">${esc(t('bulk.contacts_generate'))}</button></div>
           <div class="bp-row">
             <input type="file" accept=".txt,.csv" aria-label="Файл" title="${esc(t('bulk.contacts_import_hint'))}" onchange="bulkContactsFile(this.files[0])">
-            <button class="sm primary" id="bulkCtAddBtn" style="display:none" onclick="bulkContactsAddFromFile()"></button>
-            <button class="sm danger" onclick="bulkContactsClear(event)"><span>Очистить все контакты</span></button></div>
+            <button class="sm primary" id="bulkCtAddBtn" style="display:none" onclick="bulkContactsAddFromFile()"></button></div>
           <small class="dim" id="bulkCtInfo">${esc(t('bulk.contacts_format'))}
             <span class="fmt"><b>${esc(t('bulk.contact_number'))}</b></span> ${esc(t('accounts.fmt_ili'))}
-            <span class="fmt"><b>${esc(t('bulk.contact_name'))}</b><i>;</i><b>${esc(t('bulk.contact_number'))}</b></span></small>`,
+            <span class="fmt"><b>${esc(t('bulk.contact_name'))}</b><i>;</i><b>${esc(t('bulk.contact_number'))}</b></span></small>
+          <details class="bulk-reset" ontoggle="if(!this.open) bulkDisarmTargets(this.querySelector('button'))">
+            <summary>${esc(t('bulk.delete_contacts'))}</summary>
+            <button class="sm danger" onclick="bulkContactsClear(event)"><span>Очистить все контакты</span></button>
+          </details>`,
     }[kind];
+    if (kind === 'lines' || kind === 'text') {
+        box.insertAdjacentHTML('afterbegin', `<div class="bulk-text-mode" role="group" aria-label="Распределение текста">
+          <button type="button" aria-pressed="${kind === 'text'}" onclick="bulkPanel('text')">Один для всех</button>
+          <button type="button" aria-pressed="${kind === 'lines'}" onclick="bulkPanel('lines')">Свой для каждого</button></div>`);
+        const draft = box._drafts?.[kind];
+        if (draft) {
+            for (const [id, value, checked] of draft.fields) {
+                const f = $(id);
+                if (f && box.contains(f)) { f.value = value; f.checked = checked; }
+            }
+            if (kind === 'lines') $('bulkLines')._plan = draft.plan;
+        }
+    }
     const first = box.querySelector('input, select, textarea');
     if (first) first.focus();
-    if (kind === 'text') { phrasesRender(); phrasesLoad(); }
+    if (kind === 'text') { phrasesRender(); phrasesLoad(); bulkTextChanged(); }
     if (kind === 'app') bulkLoadApps();
     if (kind === 'res') bulkResLoad();
     if (kind === 'lines') bulkLinesPreview();
@@ -843,7 +1049,7 @@ async function bulkLoadApps() {
     }
 }
 
-function bulkAppDisarm(btn = $('bulkAppClear')) {
+function bulkDisarmTargets(btn) {
     const prompt = btn?._bulkClearPrompt;
     if (!prompt) return;
     clearTimeout(prompt.timer);
@@ -853,21 +1059,21 @@ function bulkAppDisarm(btn = $('bulkAppClear')) {
     btn.classList.remove('armed');
 }
 
-function bulkAppConfirm(btn, pkg, serials) {
-    const key = JSON.stringify([pkg, [...serials].sort()]);
+function bulkConfirmTargets(btn, operation, serials, message) {
+    const key = JSON.stringify([operation, [...serials].sort()]);
     if (btn._bulkClearPrompt?.key === key) {
-        bulkAppDisarm(btn); // One confirmation authorizes one dispatch.
+        bulkDisarmTargets(btn); // One confirmation authorizes one dispatch.
         return true;
     }
-    bulkAppDisarm(btn);
-    const label = btn.querySelector('span') || btn;
+    bulkDisarmTargets(btn);
+    const label = btn.querySelector('.addpick-tx b') || btn.querySelector('span') || btn;
     const prompt = btn._bulkClearPrompt = {key, label, text: label.textContent};
     btn.dataset.armed = '1';
     btn.classList.add('armed');
     const n = serials.length;
-    label.textContent = `Очистить на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}? Вход пропадёт`;
+    label.textContent = message || `Очистить на ${n} ${declOfNum(n, ['телефоне', 'телефонах', 'телефонах'])}? Вход пропадёт`;
     prompt.timer = setTimeout(() => {
-        if (btn._bulkClearPrompt === prompt) bulkAppDisarm(btn);
+        if (btn._bulkClearPrompt === prompt) bulkDisarmTargets(btn);
     }, 4000);
     return false;
 }
@@ -881,7 +1087,7 @@ function bulkAppDo(kind, ev) {
     if (kind === 'stop') return bulkAction({type: 'stop', package: pkg}, `Закрыть ${name}`);
     const serials = bulkTargets();
     if (!serials.length) return toast('выберите телефоны в сети', 'bad');
-    if (!bulkAppConfirm(ev.currentTarget, pkg, serials)) return;
+    if (!bulkConfirmTargets(ev.currentTarget, pkg, serials)) return;
     const action = {type: 'shell', cmd: `pm clear ${pkg}`}, jitter = bulkJitter();
     return bulkRun(`Очистка ${name}`, serials, list => post('/api/bulk/action', {serials: list, action, jitter}));
 }
@@ -939,8 +1145,11 @@ function renderTagFilter() {
     const tags = allTags();
     if (FLEET.tag && !tags.includes(FLEET.tag)) FLEET.tag = '';   // тег сняли со всех
     sel.hidden = !tags.length;
-    const key = tags.join('|');
-    if (sel.dataset.key === key) return;
+    const key = JSON.stringify(tags);
+    if (sel.dataset.key === key) {
+        if (sel.value !== FLEET.tag) sel.value = FLEET.tag || '';
+        return;
+    }
     sel.dataset.key = key;
     sel.innerHTML = '<option value="">Все теги</option>'
         + tags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
@@ -954,11 +1163,28 @@ function setTagFilter(value) {
     renderFleet();
 }
 
-async function bulkSetGroup() {
+function bulkRemoveGroup() {
+    const ids = [...S.selected];
+    if (!ids.length) return;
+    confirmModal('Убрать из группы?', `<p>Телефонов: ${ids.length}. Сами устройства останутся в списке.</p>
+        <ul>${ids.map(id => `<li>${esc(deviceLabel(id))} · ${esc(id)}</li>`).join('')}</ul>`,
+        'Убрать из группы', () => bulkSaveGroup(ids, ''), true);
+    $('mCancel').focus();
+}
+
+function bulkSetGroup() {
+    const group = $('bulkGroup').value.trim();
+    if (!group) { $('bulkGroup').focus(); return toast('Введите название группы', 'bad'); }
+    return bulkSaveGroup([...S.selected], group);
+}
+
+async function bulkSaveGroup(serials, group) {
+    if (!serials.length) return;
+    const panel = $('bulkGroup');
     try {
-        await post('/api/bulk/group', {serials: [...S.selected], group: $('bulkGroup').value});
-        toast(`${$('bulkGroup').value.trim() ? 'группа назначена' : 'группа убрана'}: ${S.selected.size} тел.`, 'ok');
-        closeModal();
+        await post('/api/bulk/group', {serials, group});
+        toast(`${group ? 'Группа назначена' : 'Группа снята'} · ${serials.length}`, 'ok');
+        if (panel && panel === $('bulkGroup')) closeModal();
         pollDevices();
     } catch (e) {
         toast(e.message, 'bad');
@@ -966,24 +1192,36 @@ async function bulkSetGroup() {
 }
 
 async function bulkReboot(ev) {
-    const n = bulkTargets().length;
-    if (!armConfirm(ev.currentTarget, `Перезагрузить ${n} ${declOfNum(n, ['телефон', 'телефона', 'телефонов'])}?`)) return;
-    bulkRun('Перезагрузка', bulkTargets(), list => post('/api/bulk/reboot', {serials: list}));
+    const serials = bulkTargets(), n = serials.length;
+    if (!n || BULK_RUN.busy || !bulkConfirmTargets(ev.currentTarget, 'reboot', serials,
+        `Перезагрузить ${n} ${declOfNum(n, ['телефон', 'телефона', 'телефонов'])}?`)) return;
+    bulkRun('Перезагрузка', serials, list => post('/api/bulk/reboot', {serials: list}));
 }
 
 function bulkFilePick(kind) {
     const input = $('bulkFile');
+    const recipients = bulkTargets();
+    input.value = '';
     input.accept = kind === 'install' ? '.apk' : '';
-    input.onchange = () => input.files[0] && bulkUpload(bulkTargets(), input.files[0]);
+    input.onchange = () => {
+        if (input !== $('bulkFile') || !$('modal').classList.contains('on') || !input.files?.length) return;
+        uploadFiles(recipients, [...input.files], kind);
+    };
     input.click();
 }
 
-/* Файл с компьютера на телефоны: APK ставится, остальное — в «Загрузки».
-   Установка на 40 телефонов идёт минутами — строка «устанавливаю на 37
-   телефонов…» со счётчиком времени висит в окне до итога. */
-async function bulkUpload(serials, file) {
+// A file extension never authorises installation. Only the explicit APK
+// confirmation below can select the install endpoint.
+async function bulkUpload(serials, file, kind = 'push') {
+    if (serials.length !== 1 || kind !== 'push') return false;
+    const receipt = await bulkTransfer(serials, file, kind);
+    return receipt?.results?.[serials[0]]?.ok === true;
+}
+
+async function bulkTransfer(serials, file, kind) {
     if (!serials.length) return toast('телефоны заняты или не в сети', 'bad');
-    const apk = /\.apk$/i.test(file.name);
+    const apk = kind === 'install';
+    if (apk !== /\.apk$/i.test(file.name)) return toast('Проверьте тип файла и способ передачи.', 'bad');
     const what = `${apk ? 'Установка' : 'Файл'} ${file.name}`;
     const progress = n => (apk
         ? t('bulk.ustanavlivayu', {file: file.name, n, tel: bulkTel(n)})
@@ -996,13 +1234,38 @@ async function bulkUpload(serials, file) {
     return res;
 }
 
-/* Одна дорога для пульта и для плиток фермы; файлы — по очереди. */
-async function uploadFiles(serials, files) {
-    if (!serials.length) return toast('телефоны заняты или не в сети', 'bad');
-    for (const file of files) {
-        if (BULK_RUN.busy) return toast(t('bulk.uzhe_idet'), 'bad');
-        await bulkUpload(serials, file);
-    }
+// The picker, the remote and drag-and-drop share the same review.
+function uploadFiles(serials, files, source = 'drop') {
+    if (!files.length) return;
+    if (BULK_RUN.busy) return toast(t('bulk.uzhe_idet'), 'bad');
+    const ids = [...new Set(serials)];
+    const devices = new Map(S.devices.map(d => [d.serial, d]));
+    const unavailable = id => !devices.get(id)?.online || devices.get(id).busy_job;
+    if (!ids.length || ids.some(unavailable)) return toast('Проверьте связь и занятость телефонов.', 'bad');
+    const apkCount = files.filter(f => /\.apk$/i.test(f.name)).length;
+    if (apkCount && apkCount !== files.length) return toast('Выберите APK отдельно от обычных файлов.', 'bad');
+    if (!apkCount && source === 'install') return toast('Для установки выберите файл .apk.', 'bad');
+    const kind = apkCount ? 'install' : 'push';
+    const title = apkCount ? 'Установка APK' : 'Передача в «Загрузки»';
+    const hint = apkCount ? 'На каждом указанном телефоне будет установлено или обновлено приложение из APK.'
+        : 'Файлы будут отправлены на каждый указанный телефон.';
+    const review = `<p>${hint}</p><ul class="bulk-review">${files.map(f => `<li>${esc(f.name)}</li>`).join('')}</ul>
+        <b>Получатели · ${ids.length}</b><ul class="bulk-review">${ids.map(id =>
+            `<li>${esc(devices.get(id).name || id)} <small>${esc(id)}</small></li>`).join('')}</ul>`;
+    confirmModal(title, review, apkCount ? 'Установить APK' : 'Отправить файлы', async () => {
+        const ready = new Set(S.devices.filter(d => d.online && !d.busy_job).map(d => d.serial));
+        if (ids.some(id => !ready.has(id))) return toast('Состав доступных телефонов изменился. Проверьте выбор.', 'bad');
+        for (const file of files) {
+            if (BULK_RUN.busy) return toast(t('bulk.uzhe_idet'), 'bad');
+            const receipt = await bulkTransfer(ids, file, kind);
+            if (!receipt || !receipt.ok) {
+                if (file !== files.at(-1)) toast('Оставшиеся файлы не отправлены. Проверьте результат.', 'bad');
+                break;
+            }
+        }
+    }, !!apkCount);
+    // Avoid Enter confirming an APK installation as the file picker closes.
+    $('mCancel').focus();
 }
 
 /* ------------------------------------------------------- быстрые фразы
@@ -1503,8 +1766,11 @@ function renderGroupFilter() {
     if (!sel) return;
     const groups = [...new Set(S.devices.map(d => d.group).filter(Boolean))].sort();
     sel.hidden = !groups.length;
-    const key = groups.join('|');
-    if (sel.dataset.key === key) return;
+    const key = JSON.stringify(groups);
+    if (sel.dataset.key === key) {
+        if (sel.value !== FLEET.group) sel.value = FLEET.group || '';
+        return;
+    }
     sel.dataset.key = key;
     sel.innerHTML = '<option value="">Все группы</option>'
         + groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');

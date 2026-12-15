@@ -33,6 +33,17 @@ assert.ok(html.includes('aria-haspopup="dialog"'), 'подробности от�
 assert.ok(!html.includes('gal-steps'), 'шаги не растягивают карточку');
 assert.ok(html.includes('tabindex="-1"'));
 assert.ok(ctx.card(item, {focus: true}).includes('tabindex="0"'));
+assert.ok(html.includes('2 шага'));
+const track = {...item, description:'Ищет слово, запускает первый трек, слушает полминуты-полторы, лайкает по шансу.',
+  steps_text:Array.from({length:12}, () => ({text:'Действие'}))};
+const compact = ctx.card(track);
+assert.ok(compact.includes('12 шагов') && compact.includes('30–90 секунд') && compact.includes('лайк'));
+assert.ok(!compact.includes('полминуты'));
+assert.ok(ctx.preview(track).includes(track.description));
+assert.equal(ctx.filter([track],'полминуты','').length,1);
+assert.equal(ctx.filter([track],'30–90','').length,1);
+const changed = ctx.card({...track,description:track.description+' Важно: <ограничение>',steps_text:[]});
+assert.ok(changed.includes('Важно: &lt;ограничение&gt;') && !changed.includes('0 шагов'));
 
 html = ctx.preview(item);
 assert.ok(html.includes('Открыть &lt;приложение&gt;'), 'шаги экранируются');
@@ -52,7 +63,10 @@ assert.ok(!html.includes('gallery.ne_proveren'));
 assert.ok(html.includes('gallery.pravitsya</span>'));
 assert.ok(html.includes('В ваших сценариях') && html.includes('Открыть</button>'));
 assert.ok(html.includes("galleryOpenMine('tiktok_feed')"));
-assert.ok(html.includes('<span>Удалить</span>') && !html.includes('О шаблоне'), 'удаление понятно, лишней кнопки нет');
+assert.equal((html.match(/<button\b/g)||[]).length,1,'в списке оставили только переход к своей копии');
+assert.ok(!html.includes('galleryRemoveMine('),'случайно удалить прямо из каталога нельзя');
+assert.ok(ctx.actions(added).includes("galleryRemoveMine('tiktok_feed')"),'удаление доступно в просмотре');
+assert.ok(ctx.preview(added).includes('galleryBookmark('),'избранное доступно в просмотре');
 assert.ok(!ctx.actions(added).includes("galleryAdd('tiktok_feed')"));
 assert.ok(ctx.actions(added).includes("closeModal();galleryOpenMine('tiktok_feed')"));
 
@@ -167,7 +181,7 @@ const item={key:'story',added:true,added_key:'story_2',kind:'recipe',editable:tr
 ctx.G.list=[item];ctx.S.scenarios=[{key:'story_2',template:false}];
 await ctx.galleryRemoveMine('story');
 assert.deepEqual(calls,['close','story_2'],'reuse guarded workflow with the actual added copy');
-assert.ok(ctx.galleryCard(item,{}).includes("galleryRemoveMine('story')"),'removal discoverable on added card');
+assert.ok(ctx.galleryPreviewActions(item).includes("galleryRemoveMine('story')"),'removal available in template details');
 assert.ok(!ctx.galleryCard({...item,added:false},{}).includes("galleryEditable"),'capability badge does not add another action');
 ctx.G.mine.story='story_2';ctx.galleryLoad=async()=>calls.push('refresh');await ctx.deleted();assert.equal(ctx.G.mine.story,undefined);assert.equal(calls.at(-1),'refresh','refresh gallery only after confirmed deletion');
 calls.length=0;ctx.S.scenarios=[{key:'story_2',template:true}];await ctx.galleryRemoveMine('story');assert.equal(calls.length,0,'builtins cannot be removed');

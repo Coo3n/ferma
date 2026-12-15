@@ -20,7 +20,9 @@ def _check_scenario(data: dict) -> None:
 def _public(sched: dict) -> dict:
     sc = scenarios.get(sched["scenario"])
     next_at = scheduler.next_run(sched)
-    return {**sched, "scenario_name": sc.name if sc else sched["scenario"],
+    preview_at = scheduler.preview_next_run(sched) if sc and not sched["enabled"] else None
+    return {**sched, "preview_label": datetime.fromtimestamp(preview_at).astimezone().strftime("%d.%m в %H:%M %Z") if preview_at else "",
+            "scenario_name": sc.name if sc else sched["scenario"],
             "scenario_missing": sc is None, "next_at": next_at,
             "next_label": datetime.fromtimestamp(next_at).astimezone().strftime("%d.%m в %H:%M %Z") if next_at else ""}
 

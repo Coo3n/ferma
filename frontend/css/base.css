@@ -28,30 +28,6 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-@keyframes ripple {
-    0% {
-        opacity: .6;
-        transform: scale(0);
-    }
-    100% {
-        opacity: 0;
-        transform: scale(1);
-    }
-}
-
-/* Фон: одно неподвижное пятно акцентного цвета сверху. Второе, фиолетовое,
-   убрано: оно единственное в интерфейсе тянуло в другой тон и спорило с
-   зелёным. */
-body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    /* зелёное пятно сверху убрано: спокойный ровный фон */
-    background: none;
-}
-
 /* ------------------------------------------------------------------ иконки */
 
 /* Масштаб задаёт viewBox внутри каждого <symbol> в спрайте, а не эти
@@ -112,20 +88,6 @@ button {
     filter var(--fast) var(--ease);
 }
 
-button::before {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 25%, transparent) 0%, transparent 65%);
-    opacity: 0;
-}
-
-button:not(:disabled).ripple::before {
-    animation: ripple 400ms var(--spring) forwards;
-}
-
 /* Тап-цель набирается собственной высотой кнопки, а не невидимым ::after
    вокруг. Прозрачная накладка при gap 4px в панели вкладок перекрывала бы
    соседа и воровала его клики — цена больше пользы. */
@@ -139,19 +101,6 @@ button.sm {
 
 button:hover:not(:disabled) {
     background: var(--panel3)
-}
-
-/* Нажатие: кнопка чуть проседает под пальцем и гаснет.
-
-   Прежний комментарий здесь предостерегал от transform, «потому что он
-   дёргает соседей». Это не так: transform рисуется поверх раскладки и
-   рефлоу не вызывает — сдвинуть соседей может только изменение размеров
-   или отступов. scale безопасен и даёт то самое ощущение отклика, ради
-   которого нажатие вообще подсвечивают. */
-button:active:not(:disabled) {
-    transform: scale(.97);
-    filter: brightness(.92);
-    transition-duration: 60ms;
 }
 
 /* Ссылка, которая выглядит как кнопка (скачивание файла: <a download>). */
@@ -291,6 +240,10 @@ input[type=time], input[type=date], input[type=url], input[type=email], input[ty
    к тексту и не по центру, а у узких списков («Все платформы») налезал на
    подпись. Один рисунок на все select сайта. */
 select {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     appearance: none;
     -webkit-appearance: none;
     padding-right: 28px;
@@ -319,8 +272,10 @@ select option, select optgroup {
     }
 
     select:not([multiple]):not([size]) {
-        display: inline-flex;
+        display: flex;
         align-items: center;
+        overflow: hidden;
+        padding-right: 32px;
         color: var(--text);
     }
 
@@ -653,19 +608,6 @@ input[type=checkbox] {
     .emptybig ol { width: 100%; }
 }
 
-/* Анимация рисунка — один раз на появление, а не вечный цикл: пустой
-   экран не должен мигать в углу глаза, пока человек читает инструкцию. */
-@media (prefers-reduced-motion: no-preference) {
-    .emptybig .art {
-        animation: art-in 420ms var(--ease) both;
-    }
-}
-
-@keyframes art-in {
-    from { opacity: 0; transform: translateY(6px) scale(.97); }
-    to { opacity: .85; transform: none; }
-}
-
 .warn {
     color: var(--warn);
     font-size: var(--fs-2);
@@ -784,3 +726,9 @@ input[type=password], input[type=url], input[type=email], input[type=tel], selec
 .scr-load:not([hidden]) {
     animation: sk-late 0s 450ms both;
 }
+
+/* Hover and press effects stay inside the visible control, including links. */
+a.btn, summary.btn { position:relative; isolation:isolate; overflow:hidden; }
+button, a.btn, summary.btn { background-clip:padding-box; }
+button::before, a.btn::before, summary.btn::before { border-radius:inherit; }
+select:not([multiple]):not([size]) { background-position:right 10px center; }

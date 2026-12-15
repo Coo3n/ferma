@@ -15,8 +15,9 @@ const node=()=>{const classes=new Set(),label={textContent:''};return {value:'x'
 const nodes={};
 for(const id of ['notifPkgs','notifText','notifOut','notifScanBtn','devOut','pkgSelect','devAppsStatus','devAppsReload','shellInput','schForm','schScen','schName','schGroup','schTag','schFrom','schTo','schRuns','files']) nodes[id]=node();
 nodes.notifPkgs.value='com.example';nodes.notifText.checked=false;
-nodes.schScen.value='demo';nodes.schForm.querySelector=()=>null;
-nodes.schForm.querySelectorAll=selector=>selector.includes('sch-days')?[{dataset:{day:'1'}}]:[];
+nodes.schScen.value='demo';
+nodes.schForm.querySelector=selector=>selector.includes('sch-kind') && scenario!=='schedule-no-target'?{dataset:{kind:'serials'}}:null;
+nodes.schForm.querySelectorAll=selector=>selector.includes('sch-days')?[{dataset:{day:'1'}}]:selector.includes('schPhones')?[{value:'phone-a'}]:[];
 nodes.schFrom.value='10:00';nodes.schTo.value='14:00';nodes.schRuns.value='1';
 let opened=true,closed=0;
 nodes.modal={classList:{contains:()=>opened}};
@@ -102,6 +103,12 @@ if(scenario.startsWith('files-')||scenario.startsWith('delete-')){
    assert.equal(nodes.pkgSelect.disabled,false);assert.equal(nodes.devAppsStatus.hidden,true);
  }else if(scenario.startsWith('schedule-')){
    const btn=node(),a=c.schSave(btn);
+   if(scenario==='schedule-no-target'){
+     await a;assert.equal(requests.length,0,'missing scope must never expand to all phones');assert.ok(toasts.length);console.log('DONE');return;
+   }
+   const data=JSON.parse(requests[0].opts.body);
+   assert.strictEqual(data.enabled,false,'new schedule starts disabled');
+   assert.deepStrictEqual(data.target,{kind:'serials',value:['phone-a']});
    if(scenario.endsWith('duplicate')){
      const b=c.schSave(btn);assert.equal(requests.length,1,'duplicate schedule creation');
      requests[0].resolve({});await Promise.all([a,b]);
@@ -174,7 +181,7 @@ if(scenario.startsWith('files-')||scenario.startsWith('delete-')){
     'diagnostic-runShell-late', 'diagnostic-loadPackages-late', 'diagnostic-dumpUi-clear',
     'diagnostic-dumpUi-normal', 'diagnostic-showLogcat-normal',
     'diagnostic-runShell-normal', 'diagnostic-loadPackages-normal', 'schedule-normal',
-    'schedule-late', 'schedule-duplicate', 'delete-late', 'delete-duplicate',
+    'schedule-late', 'schedule-duplicate', 'schedule-no-target', 'delete-late', 'delete-duplicate',
     'mkdir-other-dialog', 'mkdir-switch', 'mkdir-normal',
     'files-navigation-clears-selection', 'files-selection-requires-new-confirmation',
     'tools-modes-and-selection', 'tools-launch-duplicate-late', 'tools-apps-failure-retry',

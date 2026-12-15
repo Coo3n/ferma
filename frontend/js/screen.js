@@ -34,7 +34,7 @@ function canInteract() {
 function pultLive() {
     if (!(window.pultOn && pultOn())) return false;
     const device = S.devices.find(d => d.serial === S.active);
-    return !(device && device.busy_job);
+    return !!device?.online && !device.busy_job;
 }
 
 /* «Управлять»: трогать устройство, не записывая шаги, вместо перехода в
@@ -79,8 +79,12 @@ function syncDeviceHeldBar() {
 
 function syncInteractive() {
     const live = canInteract();
+    const reason = window.pultOn?.()
+        ? (activeOffline() ? t('pult.ne_v_seti') : S.devices.some(d => d.serial === S.active && d.busy_job)
+            ? t('pult.idet_zapusk') : t('pult.choose_phone'))
+        : 'Включите «Управлять телефоном» над экраном';
     document.querySelectorAll('[data-live]').forEach(el =>
-        disableWithReason(el, !live, 'Включите «Управлять телефоном» над экраном'));
+        disableWithReason(el, !live, reason));
     const stage = document.querySelector('.stage');
     if (stage) stage.classList.toggle('ro', !live);
     /* Пока идёт запись или задача HELD, экран и так управляется —

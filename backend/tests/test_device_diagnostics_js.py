@@ -11,7 +11,7 @@ const node=()=>({innerHTML:'',hidden:true,classList:{contains:()=>true,toggle(){
 const n={devCapabilityReport:node(),devOut:node(),devOutput:node(),modal:node()};
 const pending=[];
 const c={S:{active:'one'},$:id=>n[id],esc:s=>String(s??'').replace(/[<>&"]/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[x])),api:url=>new Promise((resolve,reject)=>pending.push({url,resolve,reject}))};
-vm.createContext(c);
+c.t=k=>JSON.parse(fs.readFileSync(process.argv[1]+'/frontend/strings/ru.json','utf8'))[k]||k;vm.createContext(c);
 for(const f of ['device-tools','device-diagnostics'])vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/'+f+'.js','utf8'),c);
 const report={checked_at:'2026-12-01T10:00:00Z',history:{saved:true},checks:[{id:'play_integrity',group:'google',title:'Google Play Integrity',status:'setup_required',value:true,detail:'<img onerror=alert(1)>',method:'Google API'}],integrity_setup:{steps:['<script>bad</script>']}};
 (async()=>{
@@ -32,7 +32,7 @@ def test_dedicated_view_discards_late_lab_and_history_results():
     script=r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const n={ddRoot:{innerHTML:'',querySelector:()=>({focus(){}})},modal:{classList:{contains:()=>true}},devCapabilityReport:{}};
-const pending=[];const c={S:{active:'one'},$:id=>n[id],esc:s=>String(s??'').replace(/</g,'&lt;'),devCapabilityTime:s=>s,api:(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject}))};vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/device-diagnostics.js','utf8'),c);
+const pending=[];const c={S:{active:'one'},$:id=>n[id],esc:s=>String(s??'').replace(/</g,'&lt;'),devCapabilityTime:s=>s,api:(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject}))};c.t=k=>JSON.parse(fs.readFileSync(process.argv[1]+'/frontend/strings/ru.json','utf8'))[k]||k;vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/device-diagnostics.js','utf8'),c);
 vm.runInContext("DD_VIEW={serial:'one',name:'Test',root:$('ddRoot'),tab:'lab',report:null,items:[],busy:false,loading:false,error:'',sequence:0}",c);
 (async()=>{
  let work=c.ddLabAction('install');assert(pending[0].options.method==='POST');assert(pending[0].url.endsWith('/lab/install'));

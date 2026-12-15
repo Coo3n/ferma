@@ -206,6 +206,10 @@ function repairBuildStep(built, oldStep, cropName) {
         note: built.note || '',
     };
     if (oldStep?.uid) out.uid = oldStep.uid;
+    // A replacement changes the target, not its stage or failure policy.
+    if (oldStep?.stage) out.stage = {...oldStep.stage};
+    if (oldStep?.optional) out.optional = true;
+    if (oldStep?.retries) out.retries = oldStep.retries;
     if (built.texts && built.texts.length) out.texts = built.texts.slice();
     if (built.point) out.point = built.point.slice();
     if (cropName) out.crop = cropName;
@@ -236,7 +240,7 @@ function repairApply(recipe, stepIndex, newStep, cropData) {
     newStep = Object.assign({}, newStep);
     next.steps[stepIndex] = newStep;
     const assets = next.assets || {};
-    if (old && old.crop && old.crop !== newStep.crop) delete assets[old.crop];
+    if (old?.crop && !next.steps.some(s => s?.crop === old.crop)) delete assets[old.crop];
     if (newStep.crop && cropData) assets[newStep.crop] = cropData;
     if (newStep.crop && !assets[newStep.crop]) delete newStep.crop;
     next.assets = assets;
@@ -308,7 +312,7 @@ function repairHookClose() {
 }
 
 function repairSession() {
-    if (RP.state === 'live' && !$('modal').classList.contains('on')) {
+    if (RP.state === 'live' && (!$('modal').classList.contains('on') || RP.owner?.isConnected === false)) {
         RP.state = 'closed';
         RP.token = (RP.token || 0) + 1;
     }
@@ -328,6 +332,8 @@ function repairShell(html, acts, focusId) {
     const n = RP.opts.stepIndex;
     $('mTitle').textContent = Number.isInteger(n) && n >= 0 ? 'Починка шага ' + (n + 1) : 'Починка шага';
     $('mBody').innerHTML = html;
+    RP.owner = $('mBody').firstElementChild;
+    $('mBody').scrollTop = 0;
     $('mActs').innerHTML = acts;
     modalSheet('wide', 'repair-sheet');
     if (st !== 'live') {
@@ -346,14 +352,18 @@ function repairFocus(id) {
     if (el && typeof el.focus === 'function') el.focus();
 }
 
+function repairAlternatives(opts) {
+    const items = (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(opts) : '')
+        + (typeof situationEntry === 'function' ? situationEntry(opts) : '');
+    return items ? `<div class="rp-options"><span>${esc(t('repair.other'))}</span>${items}</div>` : '';
+}
+
 function repairMessage(text, retry) {
     if (!repairShell(
         `<div class="rp-msg" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>`
-        + `<p>${esc(text)}</p></div>`,
+        + `<p>${esc(text)}</p></div>` + repairAlternatives(RP.opts),
         '<span class="sp"></span>'
         + (retry ? '<button class="sm primary" id="rpRetry">Повторить</button>' : '')
-        + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(RP.opts) : '')
-        + (typeof situationEntry === 'function' ? situationEntry(RP.opts) : '')
         + (RP.opts.scenarioKey ? `<button id="rpEdit">${esc(t('repair.open_editor'))}</button>` : '')
         + '<button class="sm" id="rpClose">Закрыть</button>',
         retry ? 'rpRetry' : 'rpClose')) return;
@@ -413,7 +423,7 @@ async function repairLoad() {
         /* 404: повтор загрузки не поможет. Предлагаем перейти к сценарию,
            где шаг можно исправить без сохранённого снимка. */
         repairMessage(e.status === 404 ? t('repair.missing_snapshot') : t('repair.load_failed', {reason: e.message}),
-            e.status === 404 ? null : repairLoad);
+            [400,403,404,409,422].includes(e.status) ? null : repairLoad);
         return;
     }
     if (token !== RP.token) return;   // закрыли или открыли заново, пока грузилось
@@ -428,7 +438,8 @@ async function repairLoad() {
         return;
     }
     Object.assign(RP, {recipe: recipe, dump: dump, plan: plan, built: null, hover: -1,
-        busy: false, confirmed: false, expected: repairExpected(recipe, o.stepIndex, o.miss),
+        busy:false, picked:null, confirmed:false, once:o.mode === 'hold' && Number.isFinite(o.heldAt) && !o.rolloutGroup,
+        expected: repairExpected(recipe, o.stepIndex, o.miss),
         list: repairNodes(dump)});
     if (!RP.list.some(repairUsable)) {
         repairMessage(t('repair.no_targets'), repairLoad);
@@ -437,43 +448,169 @@ async function repairLoad() {
     repairPicker();
 }
 
+// Search only targets that the recorder can address. A result is a preview,
+// never a request to the device or a new guessed selector.
+function repairCandidates(list,query,nodes = []) {
+    const norm = s => String(s || '').trim().toLowerCase().replace(/ё/g,'е');
+    const q = norm(query);
+    if (!q) return [];
+    const words = q.split(/\s+/);
+    // Android often puts the label on a child of the clickable control.
+    const labels = new Map();
+    for (const child of nodes) {
+        const parent = nodes[child.target];
+        if (!parent || parent === child) continue;
+        if (!labels.has(parent)) labels.set(parent,[]);
+        labels.get(parent).push(child.text, child.description);
+    }
+    const matches = [];
+    list.forEach((node,i)=>{
+        if (!repairUsable(node)) return;
+        const fields = [node.text,node.description,...(labels.get(node)||[]),node.resourceId].filter(Boolean);
+        const values = fields.map(norm);
+        if (!words.every(w=>values.some(v=>v.includes(w)))) return;
+        const label = fields.find(v=>norm(v)===q) || fields.find(v=>norm(v).includes(words[0]));
+        matches.push({i,label,exact:values.includes(q)});
+    });
+    return matches.sort((a,b)=>Number(b.exact)-Number(a.exact));
+}
+// Empty search shows the available controls, never an empty list that looks like a dead end.
+function repairRows(list, nodes, query, proposal) {
+    if (query.trim()) return repairCandidates(list,query,nodes);
+    const rows = [];
+    const nested = new Map();
+    for (const n of nodes) {
+        const owner = nodes[n.target];
+        if (owner && owner !== n && !nested.has(owner) && (n.text || n.description))
+            nested.set(owner, n.text || n.description);
+    }
+    list.forEach((node,i) => {
+        if (!repairUsable(node)) return;
+        const label = node.text || node.description || nested.get(node)
+            || (node.resourceId || '').split('/').pop() || recNodeLabel(node);
+        rows.push({i,label, suggested:node === proposal, clickable:node.clickable});
+    });
+    return rows.sort((a,b) => Number(b.suggested)-Number(a.suggested)
+        || Number(!!b.clickable)-Number(!!a.clickable));
+}
+
+function repairClear() {
+    RP.built = RP.picked = null;
+    // A previous decision to persist must not follow a different selection.
+    RP.once = RP.opts.mode === 'hold' && Number.isFinite(RP.opts.heldAt) && !RP.opts.rolloutGroup;
+    RP.confirmed = false;
+    document.querySelectorAll('#rpLayer .rp-box.chosen').forEach(el => el.classList.remove('chosen'));
+    repairRefresh();
+    repairStatus('');
+}
+
+function repairFind(query) {
+    if (RP.busy) return;
+    if (RP.built) repairClear();
+    repairHover(-1);
+    repairRenderMatches(query);
+}
+
+function repairRenderMatches(query, limit = 12) {
+    const box = $('rpMatches');
+    const rows = repairRows(RP.list,RP.dump.nodes,query,RP.proposal);
+    const result = rows.slice(0,limit).map(({i,label,suggested})=>{
+        const node = RP.list[i];
+        const [left,top,right,bottom] = node.bounds;
+        const position = Math.round((top+bottom)*50);
+        return `<button type="button" class="rp-result" data-index="${i}"
+            onmouseenter="repairHover(${i})" onmouseleave="repairHover(-1)"
+            onfocus="repairHover(${i})" onblur="repairHover(-1)" onclick="repairSelect(${i})">
+          <span class="rp-marker" aria-hidden="true"><i style="left:${(left+right)*50}%;top:${position}%"></i></span>
+          <span>${esc(label)}</span><small>${esc(suggested ? t('repair.suggested') : t('repair.location',{n:position}))}</small>
+          <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>`;
+    }).join('');
+    const more = rows.length > limit ? `<button type="button" class="sm ghost" onclick="repairRenderMatches($('rpSearch').value, ${limit+12})">
+        ${esc(t('repair.more',{n:Math.min(12,rows.length-limit)}))}</button>` : '';
+    box.innerHTML = result ? result + more : `<p class="rp-none">${esc(t('repair.absent'))}</p>`;
+    $('rpCount').textContent = t('repair.matches',{count:rows.length,n:Math.min(rows.length,limit)});
+    if (limit > 12) box.querySelectorAll('button')[limit-12]?.focus();
+    else box.scrollTop = 0;
+}
+
+function repairListKey(event) {
+    if (event.isComposing || RP.busy || event.altKey || event.ctrlKey || event.metaKey) return;
+    const rows = Array.from($('rpMatches').querySelectorAll('.rp-result'));
+    const i = rows.indexOf(event.target);
+    if (event.key === 'Enter' && event.target === $('rpSearch') && rows.length === 1) {
+        event.preventDefault();
+        rows[0].click();
+        return;
+    }
+    if (!rows.length || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'ArrowUp' && i === 0) return $('rpSearch').focus();
+    rows[i < 0 ? (event.key === 'ArrowUp' ? rows.length-1 : 0)
+        : Math.min(i+(event.key === 'ArrowUp' ? -1 : 1),rows.length-1)].focus();
+}
+
+function repairSelect(i) {
+    if (RP.busy || !repairUsable(RP.list[i])) return;
+    repairPick(RP.list[i],null);
+    repairFocus('rpDiff');
+}
+
 function repairPicker() {
     const o = RP.opts, hold = o.mode === 'hold';
-    const n = o.stepIndex + 1;
-    const banner = o.rolloutGroup ? 'Укажите новую цель. Сначала создадим кандидата, затем отдельно проверим копию сценария на одном телефоне.' : hold
-        ? t('repair.pick_hold', {n})
-        : t('repair.pick_fail', {n});
+    const old = RP.plan.old;
+    RP.proposal = repairProposal(old,RP.list,RP.dump.nodes);
     const boxes = RP.list.map((node, i) => {
+        if (!repairUsable(node)) return '';
         const [x1, y1, x2, y2] = node.bounds;
         return `<div class="rp-box" data-i="${i}" style="left:${x1 * 100}%;top:${y1 * 100}%;`
             + `width:${(x2 - x1) * 100}%;height:${(y2 - y1) * 100}%"></div>`;
     }).join('');
+    const target = old.texts?.[0] || old.label || old.selector;
+    const previous = RP.recipe.steps[o.stepIndex-1];
+    const previousName = previous?.note || previous?.texts?.[0];
+    const found = target && repairCandidates(RP.list,target,RP.dump.nodes).some(row=>row.exact);
+    const hint = !found && !RP.proposal ? t('repair.missing') : t('repair.choose');
     if (!repairShell(`
-        <p class="rp-banner">${esc(banner)}</p>
-        <p class="rp-hint">${esc(t('repair.keyboard'))}</p>
         <div class="rp-workspace"><div class="rp-preview">
-        <div class="rp-stage" id="rpStage" tabindex="0" role="application"
-             aria-label="Экран телефона. Стрелки — выбор, Enter — выбрать.">
+          <div class="rp-stage" id="rpStage" tabindex="0" role="application"
+             aria-label="${esc(t('repair.keyboard'))}">
             <img class="rp-shot" id="rpShot" alt="" draggable="false" src="${esc(RP.dump.screenshot)}">
             <div class="rp-layer" id="rpLayer">${boxes}</div>
-        </div>
-        <p class="rp-hover" id="rpHover" aria-live="polite"></p>
-        </div><div class="rp-selection"><div class="rp-diff" id="rpDiff"></div>
-        <p class="rp-hint">${esc(o.rolloutGroup ? 'Исходный сценарий и старые запуски сейчас не изменятся.' : hold ? t('repair.effect_hold') : t('repair.effect_fail'))}</p></div></div>
-        <p class="rp-status" id="rpStatus" role="status"></p>`,
-        '<span class="sp"></span>'
-        + (typeof demonstratedRepairEntry === 'function' ? demonstratedRepairEntry(o) : '')
-        + (typeof situationEntry === 'function' ? situationEntry(o) : '')
-        + '<button class="sm" id="rpCancel">Отмена</button>'
-        + `<button class="primary" id="rpSave">${hold ? 'Сохранить и повторить' : 'Сохранить шаг'}</button>`, 'rpStage')) return;
-    $('rpCancel').onclick = closeModal;
+          </div>
+          <p class="rp-hover" id="rpHover" aria-live="polite"></p>
+          ${hold ? `<button class="sm ghost" id="rpReload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>${esc(t('repair.reload'))}</button>` : ''}
+        </div><div class="rp-selection">
+          <div class="rp-original"><small>${esc(t('repair.original'))}</small><strong>${esc(target)}</strong>
+          ${previousName ? `<span>${esc(t('repair.previous',{name:previousName}))}</span>` : ''}</div>
+          <div id="rpChoose">
+            <p class="rp-hint">${esc(hint)} ${esc(hold ? t('repair.pick_hold') : t('repair.pick_fail'))}</p>
+            <label class="rp-search-wrap"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="rpSearch" autocomplete="off" placeholder="${esc(t('repair.find'))}" aria-label="${esc(t('repair.find'))}" oninput="repairFind(this.value)"></label>
+            <div id="rpCount" role="status"></div><div id="rpMatches"></div>
+            ${repairAlternatives(o)}
+          </div>
+          <div id="rpDiff" tabindex="-1" hidden></div>
+          <p class="rp-status" id="rpStatus" role="status"></p>
+        </div></div>`,
+        `<span class="rp-foot-hint">${esc(t('repair.keyboard'))}<button type="button" class="sm ghost" onclick="coachHelp()">${esc(t('repair.help'))}</button></span><span class="sp"></span>
+          <button class="sm ghost" id="rpCancel">${esc(t('repair.back'))}</button>
+          <button class="primary" id="rpSave"></button>`, 'rpStage')) return;
+    $('rpCancel').onclick = () => {
+        if (RP.busy) return;
+        repairClear();
+        repairHover(-1);
+        repairFocus('rpSearch');
+    };
     $('rpSave').onclick = repairSubmit;
+    if (hold) $('rpReload').onclick = () => { if (!RP.busy) repairLoad(); };
+    $('rpChoose').addEventListener('keydown', repairListKey);
     const stage = $('rpStage');
     stage.addEventListener('click', ev => repairPointer(ev, true));
     stage.addEventListener('mousemove', ev => repairPointer(ev, false));
     stage.addEventListener('mouseleave', () => repairHover(-1));
     stage.addEventListener('keydown', repairKey);
     repairRefresh();
+    repairRenderMatches('');
 }
 
 /* Точка события в долях экрана: снимок вписан в рамку, поэтому считаем по
@@ -491,6 +628,7 @@ function repairPointer(ev, pick) {
 }
 
 function repairHover(i) {
+    if (RP.hover === i || RP.busy) return;
     RP.hover = i;
     document.querySelectorAll('#rpLayer .rp-box.hov').forEach(b => b.classList.remove('hov'));
     const box = i >= 0 && document.querySelector(`#rpLayer .rp-box[data-i="${i}"]`);
@@ -516,19 +654,26 @@ function repairKey(ev) {
         return;
     } else return;
     ev.preventDefault();
+    for (let tries = 0; tries < len && !repairUsable(RP.list[i]); tries++)
+        i = (i + (['ArrowLeft','ArrowUp'].includes(ev.key) ? -1 : 1) + len) % len;
     repairHover(i);
 }
 
 function repairPick(node, point) {
     if (RP.busy) return;
     if (!repairUsable(node)) {
+        if (RP.built) repairClear();
         repairStatus(node
             ? 'Здесь нет надёжного элемента — выберите другой.'
             : 'Здесь нет элемента — выберите другой.', 'warn');
         return;
     }
+    if (RP.picked && RP.picked !== node) repairClear();
     RP.built = recBuildClickStep(node, RP.dump, null);
     RP.picked = node;
+    document.querySelectorAll('#rpLayer .rp-box.chosen').forEach(el => el.classList.remove('chosen'));
+    const mark = document.querySelector(`#rpLayer .rp-box[data-i="${RP.list.indexOf(node)}"]`);
+    mark?.classList.add('chosen');
     RP.confirmed = false;
     repairRefresh();
     repairStatus(RP.built.warn ? 'Внимание: ' + RP.built.warn + '.' : '', 'warn');
@@ -541,28 +686,71 @@ function repairStatus(text, kind) {
     el.className = 'rp-status' + (kind ? ' ' + kind : '');
 }
 
-function repairSide(title, label, selector, texts) {
-    return `<div class="rp-side"><h3>${esc(title)}</h3>
-        <div class="rp-lbl">${label ? esc(label) : '—'}</div>
-        <details class="job-error-details"><summary>${esc(t('repair.target_details'))}</summary><code class="rp-sel">${selector ? esc(selector) : '—'}</code>
-        <div class="rp-txt">${texts && texts.length ? texts.map(esc).join(' · ') : ''}</div></details></div>`;
+function repairZoom(bounds) {
+    const canvas = $('rpZoom'), image = $('rpShot');
+    if (!canvas?.getContext || !image?.naturalWidth || !bounds) return;
+    const [l,t,r,b] = bounds;
+    const w = image.naturalWidth, h = image.naturalHeight;
+    const dw = (r-l)*w, dh = (b-t)*h;
+    if (dw <= 0 || dh <= 0) return;
+    const factor = Math.min(640/dw,176/dh, 3);
+    canvas.width = Math.max(1,Math.round(dw*factor));
+    canvas.height = Math.max(1,Math.round(dh*factor));
+    canvas.getContext('2d').drawImage(image,l*w,t*h,dw,dh,0,0,canvas.width,canvas.height);
+    canvas.hidden = false;
+}
+
+function repairButtonLabel() {
+    return RP.opts.rolloutGroup ? t('repair.candidate')
+        : RP.once ? t('repair.retry_once') : RP.confirmed ? t('repair.overwrite')
+        : RP.opts.mode === 'hold' ? t('repair.save_retry') : t('repair.save');
 }
 
 function repairRefresh() {
-    const old = RP.plan.old, b = RP.built;
-    $('rpDiff').innerHTML = repairSide('Было', old.label, old.selector, old.texts)
-        + '<svg class="ic rp-arrow" aria-hidden="true"><use href="#i-right"/></svg>'
-        + (b ? repairSide('Стало', b.note, b.selector.args, b.texts)
-            : '<div class="rp-side rp-empty"><h3>Стало</h3><div class="rp-lbl">'
-              + 'Кликните по элементу на экране</div></div>');
-    const btn = $('rpSave');
-    disableWithReason(btn, !b || RP.busy, 'сначала выберите элемент на экране');
-    btn.textContent = RP.opts.rolloutGroup ? 'Создать кандидата' : RP.confirmed ? 'Всё равно заменить'
-        : (RP.opts.mode === 'hold' ? 'Сохранить и повторить' : 'Сохранить шаг');
+    const old = RP.plan.old, b = RP.built, hold = RP.opts.mode === 'hold';
+    const btn = $('rpSave'), diff = $('rpDiff');
+    btn.hidden = $('rpCancel').hidden = diff.hidden = !b;
+    $('rpChoose').hidden = !!b;
+    if (hold) $('rpReload').hidden = !!b;
+    disableWithReason(btn, !b || RP.busy, t('repair.choose'));
+    btn.textContent = repairButtonLabel();
+    diff.innerHTML = '';
+    if (!b) return;
+    const allowOnce = hold && Number.isFinite(RP.opts.heldAt) && !RP.opts.rolloutGroup;
+    const matching = b.alts?.find(a=>a.args === b.selector.args);
+    const unique = !b.warn && (b.scopeMatches === 1 || matching?.matches === 1);
+    diff.innerHTML = `<div class="rp-new">
+        <small>${esc(t('repair.new'))}</small><strong>${esc(b.note || b.texts?.[0] || b.selector.args)}</strong>
+        <canvas id="rpZoom" hidden aria-hidden="true"></canvas>
+        ${unique ? `<span>${esc(t('repair.unique'))}</span>` : ''}
+      </div>
+      ${allowOnce ? `<label class="rp-persist"><input type="checkbox" id="rpPersist" ${RP.once?'':'checked'}>
+        <span>${esc(t('repair.persist'))}</span></label>` : ''}
+      <p class="rp-hint" id="rpEffect"></p>
+      <details class="rp-method"><summary>${esc(t('repair.target_details'))}</summary>
+        <div><small>${esc(t('repair.original'))}</small><code>${esc(old.selector)}</code></div>
+        <div><small>${esc(t('repair.new'))}</small><code>${esc(b.selector.args)}</code></div>
+      </details>`;
+    const effect = () => {
+        $('rpEffect').textContent = RP.opts.rolloutGroup ? t('repair.rollout') : RP.once ? t('repair.effect_once')
+            : hold ? t('repair.effect_hold') : t('repair.effect_fail');
+        btn.textContent = repairButtonLabel();
+    };
+    if (allowOnce) $('rpPersist').onchange = ev => {
+        if (RP.busy) return;
+        RP.once = !ev.target.checked;
+        effect();
+    };
+    effect();
+    repairZoom(b.bounds);
+    if (!$('rpShot').naturalWidth) $('rpShot').onload = () => {
+        if (RP.built === b && repairSession() === 'live') repairZoom(b.bounds);
+    };
 }
 
 function repairBusy(on, text) {
     RP.busy = on;
+    document.querySelectorAll('.repair-sheet .rp-options button, #rpSearch, #rpPersist, #rpReload').forEach(el=>{ el.disabled = on; });
     const btn = $('rpSave');
     if (!btn) return;
     disableWithReason($('rpCancel'), on, 'запрос уже отправлен — отменить его нельзя');
@@ -621,7 +809,7 @@ function repairPost(path, data) {
    ждать, а тост говорит об этом. Закрывать модалку по завершении можно, только
    если сеанс всё ещё наш (alive): она могла достаться другому диалогу. */
 async function repairSubmit() {
-    if (RP.busy || !RP.built) return;
+    if (RP.busy || !RP.built || repairSession() !== 'live') return;
     const o = RP.opts, hold = o.mode === 'hold';
     if (o.rolloutGroup) {
         const token = RP.token;
@@ -640,12 +828,35 @@ async function repairSubmit() {
        другому диалогу. */
     const done = o.onDone;
     const token = RP.token;
-    const alive = () => token === RP.token && RP.state === 'live';
+    const alive = () => token === RP.token && repairSession() === 'live';
     const finish = () => {
         const live = alive();
         if (token === RP.token) RP.busy = false;
         if (live) closeModal();
     };
+    if (hold && RP.once && Number.isFinite(o.heldAt)) {
+        // Use the runner's episode-scoped patch, without rewriting the saved recipe.
+        const replacement = repairBuildStep(RP.built, RP.recipe.steps[o.stepIndex], '');
+        const body = repairDecideBody(replacement);
+        if (!body.target) return repairStatus(t('repair.no_targets'), 'bad');
+        repairBusy(true, t('repair.sending'));
+        repairStatus('');
+        try {
+            await repairPost('/api/jobs/' + encodeURIComponent(o.jobId) + '/decide', {...body, held_at:o.heldAt});
+        } catch (e) {
+            if (e.status >= 400 && e.status < 500) {
+                if (alive()) { repairBusy(false); repairStatus(e.message, 'bad'); }
+            } else {
+                finish();
+                toast(t('repair.uncertain'), 'bad');
+            }
+            return;
+        }
+        finish();
+        toast(t('repair.sent'), 'ok');
+        if (done) done();
+        return;
+    }
     repairBusy(true, 'Сохраняю…');
     repairStatus('');
     let fresh, step, sent = false;
@@ -730,3 +941,23 @@ function repairDone(done) {
 }
 
 window.repairOpen = repairOpen;
+
+// A unique stable match can prepare a patch. Applying or retrying stays explicit.
+function repairProposal(old,list,nodes){
+    const attrs=repairParseSel(old.selector)||{};
+    const clues=[...new Set([attrs.resourceId,attrs.text,attrs.description,...(old.texts||[])].filter(x=>typeof x==='string' && x.trim().length>1))];
+    const candidates=new Set();
+    for(const clue of clues.slice(0,5)){
+        const exact=repairCandidates(list,clue,nodes).filter(row=>row.exact);
+        if(exact.length>1)return null;
+        if(exact.length)candidates.add(list[exact[0].i]);
+    }
+    if(candidates.size!==1)return null;
+    const [node]=candidates, sel=node.selectors[0];
+    if(sel.fragile||sel.dynamic||sel.matches!==1||sel.args===old.selector||!sel.args)return null;
+    const next=repairParseSel(sel.args);
+    if(!next || (attrs.packageName && attrs.packageName!==next.packageName))return null;
+    if(attrs.resourceId && next.resourceId && attrs.resourceId.includes(':id/') &&
+        next.resourceId.split(':id/')[0]!==attrs.resourceId.split(':id/')[0])return null;
+    return node;
+}

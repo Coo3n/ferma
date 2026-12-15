@@ -114,30 +114,69 @@ function dfInlineRecheck(id,retry=false) {
 }
 function dfCurrent(view) {return DF_VIEW===view && !!view.root && $('dfRoot')===view.root && $('modal').classList.contains('on');}
 function dfOpen() {
-    const view=DF_VIEW={root:null,seq:0,items:[],entry:null,loading:false,error:''};
+    const view=DF_VIEW={root:null,seq:0,items:[],query:'',entry:null,loading:false,error:''};
     $('mTitle').textContent='Сохранённые проверки';$('mBody').innerHTML='<div id="dfRoot" class="diagnostic-followups"></div>';$('mActs').innerHTML='';
     view.root=$('dfRoot');modalSheet('');openModal();return dfLoad();
+}
+function dfFilterSaved(value){
+    const view=DF_VIEW;
+    if(!dfCurrent(view)||view.entry)return;
+    view.query=value;
+    const query=value.trim().toLowerCase().replace(/\s+/g,' ');
+    let count=0;
+    for(const node of view.root.querySelectorAll('.df-list-item')){
+        node.hidden=!!query&&![...node.children].some(child=>child.textContent.toLowerCase().replace(/\s+/g,' ').includes(query));
+        if(!node.hidden)count++;
+    }
+    const label=$('dfFound');
+    label.textContent=count?`${count} из ${view.items.length}`:t('diagnostics.no_match');
+    $('mBody').scrollTop=0;
 }
 function dfRender(view) {
     if(!dfCurrent(view))return;
     view.root.innerHTML=view.entry?`<button class="sm df-back" type="button" onclick="dfLoad()">К списку проверок</button>${dfEntryHtml(view.entry)}`:
         `${view.loading?'<p role="status">Загружаю проверки…</p>':''}${view.error?`<p class="tp-error" role="alert">${esc(view.error)}</p><button class="sm" type="button" onclick="dfLoad()">Повторить загрузку</button>`:''}
-        ${!view.loading && !view.error && !view.items.length?'<p>Сохранённых проверок пока нет. После проверки условий телефона сохраните расхождение или неизвестный результат для перепроверки.</p>':''}
-        <p class="df-meta">Исторические измерения по сохранённым условиям.</p><div class="df-list">${view.items.map(card=>`<button type="button" class="df-list-item" data-card="${esc(card.id)}" onclick="dfShow(this.dataset.card)"><strong>${esc(card.device_name || card.serial)}</strong><span>${esc(dfStatus(card.latest_status))} · ${esc(dfTime(card.updated_at))}</span></button>`).join('')}</div>`;
+        ${!view.loading && !view.error && !view.items.length?`<p>Сохранённых проверок пока нет.</p><p>Выберите сценарий и подготовьте таблицу с телефонами. Укажите условие, например минимальную версию Android. Если проверка покажет расхождение или не хватит данных, нажмите «Сохранить для перепроверки».</p>
+         <button type="button" class="primary" onclick="openRunDialog({dataMode:true})">Выбрать сценарий для проверки</button>`:''}
+        ${view.items.length?'<p class="df-meta">Исторические измерения по сохранённым условиям.</p>':''}
+        ${view.items.length>5||view.query?`<div class="df-filter"><input type="search" autocomplete="off" placeholder="${esc(t('diagnostics.saved_search'))}" aria-label="${esc(t('diagnostics.saved_search'))}" value="${esc(view.query)}" oninput="dfFilterSaved(this.value)"><span id="dfFound" role="status"></span></div>`:''}
+        <div class="df-list">${view.items.map(card=>`<button type="button" class="df-list-item" data-card="${esc(card.id)}" onclick="dfShow(this.dataset.card)"><strong>${esc(card.device_name || card.serial)}</strong><span>${card.device_name&&card.serial&&card.device_name!==card.serial?esc(card.serial)+' · ':''}${esc(dfStatus(card.latest_status))} · ${esc(dfTime(card.updated_at))}</span></button>`).join('')}</div>`;
+    if(!view.entry&&$('dfFound'))dfFilterSaved(view.query);
 }
 async function dfLoad() {
     const view=DF_VIEW;if(!dfCurrent(view))return;
-    const seq=++view.seq;view.entry=null;view.loading=true;view.error='';dfRender(view);
+    const seq=++view.seq,back=view.entry?.card?.id;
+    view.entry=null;view.loading=true;view.error='';
+    if(!back||!view.items.length)dfRender(view);
     try {const result=await api(DF_API);if(dfCurrent(view) && seq===view.seq)view.items=result.items || [];}
     catch(e){if(dfCurrent(view) && seq===view.seq)view.error=e.message || 'Не удалось загрузить проверки.';}
-    finally {if(dfCurrent(view) && seq===view.seq){view.loading=false;dfRender(view);}}
+    finally {
+        if(dfCurrent(view)&&seq===view.seq){
+            view.loading=false;dfRender(view);
+            if(back){
+                const current=Array.from(view.root.querySelectorAll?.('.df-list-item')||[]).find(el=>el.dataset.card===back&&!el.hidden);
+                if(current){
+                    $('mBody').scrollTop=view.savedScroll||0;
+                    current.focus({preventScroll:true});
+                    current.scrollIntoView({block:'nearest'});
+                }else view.root.querySelector?.('input')?.focus();
+            }
+        }
+    }
 }
 async function dfShow(id) {
     const view=DF_VIEW;if(!dfCurrent(view))return;
-    const seq=++view.seq;view.loading=true;view.error='';dfRender(view);
+    const seq=++view.seq;view.loading=true;view.error='';
+    view.savedScroll=$('mBody').scrollTop;
+    view.root.setAttribute?.('aria-busy','true');
     try {const card=await api(DF_API+'/'+encodeURIComponent(id));if(dfCurrent(view) && seq===view.seq){view.entry={card,busy:false,error:''};dfRestorePending(view.entry,true);}}
     catch(e){if(dfCurrent(view) && seq===view.seq)view.error=e.message || 'Не удалось открыть проверку.';}
-    finally {if(dfCurrent(view) && seq===view.seq){view.loading=false;dfRender(view);}}
+    finally {
+        if(dfCurrent(view)&&seq===view.seq){
+            view.root.removeAttribute?.('aria-busy');view.loading=false;dfRender(view);
+            $('mBody').scrollTop=0;view.root.querySelector?.('.df-back')?.focus({preventScroll:true});
+        }
+    }
 }
 function dfRecheck(retry=false) {
     const view=DF_VIEW,entry=view?.entry;if(!dfCurrent(view) || !entry)return;

@@ -1,0 +1,76 @@
+/* A shared dialog frame. Local controls inherit the same surface ramp as the
+   header, including the menus in the footer. Status colours keep their meaning. */
+#modal .sheet {
+    --panel: color-mix(in srgb, var(--bg) 88%, var(--busy) 12%);
+    --panel2: color-mix(in srgb, var(--panel) 91%, var(--text) 9%);
+    --panel3: color-mix(in srgb, var(--panel) 84%, var(--text) 16%);
+    --well: color-mix(in srgb, var(--bg) 71%, var(--glass));
+    --line: color-mix(in srgb, var(--busy) 14%, var(--panel2));
+    --line-soft: color-mix(in srgb, var(--text2) 12%, var(--panel));
+    --line-hover: color-mix(in srgb, var(--text2) 32%, var(--panel));
+    --hover-surface: color-mix(in srgb, var(--busy) 12%, var(--panel2));
+    --hover-line: color-mix(in srgb, var(--busy) 42%, var(--panel));
+    background:var(--panel);
+    border-color:var(--line-hover);
+}
+#modal .sheet > .mhead {
+    gap:var(--s3);
+    background:color-mix(in srgb, var(--panel) 93%, var(--accent));
+    border-color:var(--line-soft);
+    border-radius:inherit;
+    border-end-start-radius:0;
+    border-end-end-radius:0;
+}
+#modal .sheet:has(#dialogMark[data-tone=blue]) > .mhead { background:color-mix(in srgb, var(--panel) 90%, var(--busy)); }
+#modal .sheet:has(#dialogMark[data-tone=amber]) > .mhead { background:color-mix(in srgb, var(--panel) 92%, var(--warn)); }
+#dialogMark {
+    display:grid; place-items:center; flex:none;
+    width:var(--ctl); height:var(--ctl);
+    border-radius:var(--r2); color:var(--accent-hi); background:var(--accent-dim);
+}
+#dialogMark[data-tone=blue] { color:var(--busy); background:var(--busy-dim); }
+#dialogMark[data-tone=amber] { color:var(--warn); background:var(--warn-dim); }
+#dialogMark .ic { width:var(--icon-lg); height:var(--icon-lg); }
+#modal .sheet .mhead button[onclick="closeModal()"] { background:transparent; color:var(--text2); }
+#modal .sheet .mhead button[onclick="closeModal()"]:hover { background:var(--panel2); color:var(--text); }
+#modal .sheet > .macts {
+    border-color:var(--line-soft);
+    padding-block:var(--s4);
+    gap:var(--s3);
+}
+#modal .sheet .mbody { scrollbar-gutter:auto; }
+#modal .sheet .mbody > :is(h3,p) + :is(button,select,input) { margin-top:var(--s2); }
+#modal .sheet .mbody > .row + .row { margin-top:var(--s3); }
+#modal .sheet .mbody > .box + .box { margin-top:var(--s3); padding-top:var(--s4); }
+#modal .sheet .mbody > hr, :is(.recmore-pop,.runs-more-body) > hr {
+    height:0; border:0; border-top:1px solid var(--line); margin-block:var(--s2);
+}
+.runs-more-body > .menu-heading { padding-block:var(--s1) var(--s2); }
+#modal .sheet :is(input:not([type]),input[type=text],input[type=search],input[type=number],select,textarea):focus-visible {
+    outline:2px solid var(--accent); outline-offset:1px;
+}
+#modal .sheet .ap-advanced > summary:hover { background:var(--hover-surface); }
+#modal .sheet .ap-advanced[open] > summary { color:var(--busy); }
+#modal .sheet .ap-connection { background:var(--well); border-color:var(--line-soft); }
+#modal .sheet .ap-connection .ap-connection-icon { color:var(--accent-hi); background:var(--accent-dim); }
+#modal .sheet:has(#aiSet) { overflow:hidden; }
+@media (max-width:640px), (max-height:520px) {
+    #modal .sheet > .mhead { gap:var(--s2); padding:var(--s2) var(--s3); }
+    #dialogMark { width:var(--s6); height:var(--s6); }
+    #modal .sheet > .macts { padding:var(--s3); gap:var(--s2); }
+}
+@media (max-height:420px) {
+    #modal .sheet > .mhead { padding-block:var(--s1); }
+    #modal .sheet > .macts { padding-block:var(--s2); }
+}
+
+
+/* Avoid a stack of equally filled buttons in picker lists. */
+#modal #bulkCatalog .addpick-grid { gap:var(--s1); }
+#modal :is(#bulkCatalog,.addpick-sheet) .addpick-card:not(.on):not(:hover):not(:focus-visible):not([aria-selected=true]) {
+    background:transparent; border-color:transparent;
+}
+#modal #bulkCatalog .addpick-card .addpick-ic { color:var(--busy); background:var(--busy-dim); }
+#modal #bulkPane-screen .addpick-card[data-tile]:not([data-tile=""]) .addpick-ic { color:var(--accent-hi); background:var(--accent-dim); }
+#modal #bulkPane-settings .addpick-card .addpick-ic { color:var(--warn); background:var(--warn-dim); }
+#modal #bulkCatalog .addpick-card:hover { background:var(--hover-surface); border-color:var(--hover-line); }

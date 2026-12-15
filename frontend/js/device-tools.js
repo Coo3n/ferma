@@ -83,9 +83,9 @@ function devToolsOpen(mode = 'app') {
     `;
     $('mActs').innerHTML = '';
     modalSheet('wide', 'device-tools-sheet');
+    if (mode === 'url' || mode === 'diagnostics') devToolsMode(mode);
     openModal();
-    loadPackages();
-    if (mode === 'diagnostics') devToolsMode('diagnostics');
+    if (mode === 'app') loadPackages();
 }
 
 function devToolsMode(mode) {
@@ -98,6 +98,7 @@ function devToolsMode(mode) {
         tab.tabIndex = id === mode ? 0 : -1;
         panel.hidden = id !== mode;
     }
+    if (mode === 'app' && !$('pkgSelect')._loaded) loadPackages();
 }
 
 function devToolsTabKey(ev) {

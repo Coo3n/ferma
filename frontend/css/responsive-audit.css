@@ -1,0 +1,47 @@
+/* Сохраняем полную ширину названий разделов и общий ряд поля с действием. */
+@media(max-width:420px) {
+    #view-accounts:not(.acc-empty) .acc-heading:has(.area-nav-inline) {
+        grid-template-columns:minmax(0,1fr) auto;
+        padding-inline:var(--s3);
+        gap:var(--s2);
+    }
+    #view-accounts .acc-heading > .area-nav-inline { grid-column:1 / -1; }
+    #view-accounts .acc-heading > .acc-search { grid-column:1; grid-row:2; }
+    #view-accounts .acc-heading > #accountsActions { grid-column:2; grid-row:2; }
+    #view-accounts .acc-heading .area-nav-inline a { padding-inline:var(--s2); }
+    #view-accounts .acc-heading #btnAccAdd { min-height:40px; }
+    #view-jobs #jobFilters #jobHelp { flex:1 1 42%; min-width:0; height:auto; min-height:44px; white-space:normal; text-wrap:balance; justify-content:center; }
+    #view-jobs #jobFilters .queue-forecast { flex:1 1 50%; min-width:0; }
+    #view-jobs #jobFilters .queue-forecast > summary {
+        width:100%; min-height:44px; white-space:normal; text-align:center; justify-content:center;
+        padding:var(--s1) var(--s2); text-wrap:balance;
+    }
+}
+
+/* В окне выбора держим фокус-рамку внутри области прокрутки. */
+.phone-picker-sheet .phone-pick-cards { margin-inline:0; }
+.phone-picker-sheet .phone-pick-cards .phone-pick-state { grid-column:2 / -1; white-space:normal; overflow-wrap:anywhere; }
+
+/* Метки и команды телефона не должны сдвигать показания в соседних плитках. */
+#view-fleet .tiles:not([data-density="s"]) .tile :is(.pick,.acts button) {
+    width:32px; height:32px;
+}
+#view-fleet .tiles:not([data-density="s"]) .tile .pick:not(:disabled) + .acts {
+    top:calc(32px + var(--s3));
+}
+#view-fleet .tiles:not([data-density="s"]) .tile .flag { max-width:calc(100% - 56px); }
+#view-fleet .tile .device-labels .device-group { min-height:32px; }
+#view-fleet .tile .device-labels .tagchip[role="button"] { line-height:32px; min-width:min(32px,100%); }
+#view-fleet .tile .device-labels .tagchip[role="button"]:hover {
+    color:var(--text); background:var(--hover-line);
+}
+
+/* Сводка без результатов занимает место по содержимому. */
+#modal .fleet-diagnostics-sheet .mbody:has(.fd-scope):not(:has(.fd-progress)) { min-height:0; }
+#modal .fleet-diagnostics-sheet .fd-scope:last-child { margin-bottom:0; }
+#jobFilters .queue-run-evidence summary { min-height:36px; display:inline-flex; align-items:center; gap:var(--s2); }
+#modal #rdRecipientEditor > .seg > button { height:auto; min-height:36px; justify-content:center; }
+@media(max-width:640px) {
+    #modal #rdRecipientEditor > .seg > button { flex:1 1 auto; min-height:40px; }
+    #jobFilters .queue-run-evidence summary { min-height:40px; }
+}

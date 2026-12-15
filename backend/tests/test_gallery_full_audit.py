@@ -157,7 +157,8 @@ def test_recipe_runtime_branches(mine, key, chance, optional_missing):
     expected_budget = {"spotify_one": 1, "vk_feed": 40, "youtube_shorts": 40}.get(key, 0)
     assert ctx.budget.call_count == (expected_budget if chance else 0)
     if key == "telegram_one":
-        assert [c.args for c in ctx.key.call_args_list] == [("back",)] * 3
+        ctx.open_telegram_channel.assert_called_once_with(ctx.params["channel"])
+        ctx.key.assert_not_called()
     if key == "spotify_one":
         ctx.type.assert_called_once_with("lofi", clear=True)
         assert ctx.sleep_between.call_args.args == (30, 90)
@@ -182,12 +183,14 @@ def test_code_launch_failure(key):
         mod.run(ctx)
 
 
-def test_telegram_all_channels_rounds_and_back_navigation():
+def test_telegram_all_channels_rounds_and_direct_navigation():
     mod = imported(ASSETS / "telegram_channels.py")
     ctx = context(mod, channels="news\ntech", rounds=2, scrolls=3)
     mod.run(ctx)
-    assert [c.args[0] for c in ctx.type.call_args_list] == ["news", "tech"] * 2
-    assert ctx.swipe.call_count == 12 and ctx.back.call_count == 12
+    assert [c.args[0] for c in ctx.open_telegram_channel.call_args_list] == ["news", "tech"] * 2
+    assert ctx.swipe.call_count == 12
+    ctx.back.assert_not_called()
+    ctx.type.assert_not_called()
 
 
 @pytest.mark.parametrize("mode", ["Целиком", "Диапазон секунд"])

@@ -37,6 +37,40 @@ assert.equal(c.accDeviceName('phone-1'), 'accounts.telefon_ne_v_ferme');
 c.S.devices = [{serial:'phone-1', name:'Телефон 1'}];
 assert.equal(c.accDeviceName('phone-1'), 'Телефон 1');
 
+// Preserve the suffix when operators have many nearly identical logins.
+const longLogin = 'catalog-north-team-123456';
+assert(c.accRowLogin(longLogin).includes('<span>123456</span>'));
+assert.equal(c.accRowLogin(longLogin).replace(/<[^>]+>/g,''), longLogin);
+
+// Both saved states remain filterable, including accounts not bound to a phone.
+const source = [{id:'ready', status:'active'}, {id:'draft',status:'new'}, {id:'needs-login',status:'login'}];
+A.status = 'active';
+assert.deepEqual(c.accShownRows(source).map(row=>row.id), ['ready']);
+A.status = 'new';
+assert.deepEqual(c.accShownRows(source).map(row=>row.id), ['draft']);
+A.status = '';
+assert.equal(c.accShownRows(source).length,3);
+
+// Select-all follows visible rows without discarding selected hidden records.
+nodes.accFilters = {innerHTML:'',hidden:false};
+nodes.accStatusFilter = {innerHTML:'',value:''};
+c.setHTML = (el, html) => {el.innerHTML = html};
+A.items = [{id:'visible', login:'alice', platform:'vk'}, {id:'filtered', login:'bob', platform:'vk'}];
+A.sel = new Set(['visible', 'filtered', 'missing']);
+A.query = 'missing login';
+c.renderAccFilters(c.accBaseRows());
+assert.equal(nodes.accFilters.hidden, true, 'no results must remove select-all');
+assert.equal(nodes.accFilters.innerHTML, '');
+assert.deepEqual([...A.sel], ['visible', 'filtered', 'missing']);
+A.query = 'alice';
+c.renderAccFilters(c.accBaseRows());
+assert.equal(nodes.accFilters.hidden, false);
+assert.ok(nodes.accFilters.innerHTML.includes('accounts.vybrat_vse_pokazannye (1)'), 'visible label explains selected scope');
+assert.ok(nodes.accFilters.innerHTML.includes('checked'));
+A.sel.delete('visible');
+A.query = '';
+c.renderAccFilters(c.accBaseRows());
+assert.equal(nodes.accSelAll.indeterminate, true, 'partial visible selection stays mixed');
 A.sel = new Set(['visible', 'filtered', 'missing']);
 const emit = (type, event) => (listeners[type] || []).forEach(fn => fn(event));
 let prevented = 0;
@@ -57,6 +91,15 @@ menu.open = true;
 emit('click', {target:outside});
 assert.equal(menu.open, false, 'outside click closes secondary actions');
 assert.deepEqual(focused, ['more'], 'outside click keeps intentional focus');
+for (const id of ['accGroups','accRecipients']) {
+  const disclosure = nodes[id] = {open:true,querySelector(){return {focus(){focused.push(id)}}}};
+  emit('keydown',{key:'Escape',target:inside,preventDefault(){prevented++}});
+  assert.equal(disclosure.open,false);
+  assert.equal(focused.at(-1),id);
+  disclosure.open=true;
+  emit('click',{target:outside});
+  assert.equal(disclosure.open,false);
+}
 // Clearing explicitly removes the entire scope, including filtered/missing IDs,
 // and moves keyboard focus to a surviving list control.
 c.document.activeElement = {closest(){return {id:'accSelBar'}}};

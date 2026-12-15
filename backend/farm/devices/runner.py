@@ -410,8 +410,16 @@ def _open_step(job: Job, index: int, labels: list) -> None:
             entry["n"] = entry.get("n", 1) + 1
             entry["open"] = now
             return
-    job.timeline.append({"i": index, "label": job.step_label,
-                         "status": "ok", "t0": now, "open": now})
+    entry = {"i": index, "label": job.step_label, "status": "ok", "t0": now, "open": now}
+    # Берём идентификатор только из версии, принятой на выполнение.
+    # Загруженный заново рецепт мог измениться между запуском и сбоем.
+    recipe = getattr(job._scenario, "execution_recipe", None)
+    steps = recipe.get("steps") if isinstance(recipe, dict) else None
+    if isinstance(steps, list) and 0 <= index < len(steps) and isinstance(steps[index], dict):
+        uid = steps[index].get("uid")
+        if isinstance(uid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,96}", uid):
+            entry["uid"] = uid
+    job.timeline.append(entry)
     job.add_line(f"▶ шаг {index + 1}/{job.step_total}: {job.step_label}")
 
 
@@ -1736,7 +1744,7 @@ class Runner:
             return n
 
     def list_jobs(self, limit: int = 60, serial: str | None = None,
-                  batch: str | None = None) -> list[dict]:
+                  batch: str | None = None, *, include_held: bool = False) -> list[dict]:
         with self._lock:
             ids = list(self.order)[::-1]
         out = []
@@ -1744,8 +1752,11 @@ class Runner:
             job = self.jobs.get(jid)
             if job is None or (serial and job.serial != serial) or (batch and job.batch != batch):
                 continue
+            # Keep older stops accessible even after a burst of newer jobs.
+            if include_held and len(out) >= max(1, limit) and job.status != HELD:
+                continue
             out.append(self.job_dict(job))
-            if len(out) >= limit:
+            if len(out) >= limit and not include_held:
                 break
         return out
 
@@ -1784,12 +1795,21 @@ class Runner:
             d["trial"] = trial.to_dict(self.jobs.get(trial.job_id))
         return d
 
+    def status_snapshot(self) -> tuple[dict, list[tuple[str, float | None]]]:
+        # Counts and episode identities must refer to the same observations.
+        counts = {QUEUED: 0, RUNNING: 0, HELD: 0, CANCELLING: 0,
+                  PASSED: 0, FAILED: 0, CANCELLED: 0}
+        episodes = []
+        with self._lock:
+            for job in self.jobs.values():
+                state = job.status
+                counts[state] = counts.get(state, 0) + 1
+                if state == HELD:
+                    episodes.append((job.id, job.held_at))
+        return counts, episodes
+
     def stats(self) -> dict:
-        s = {QUEUED: 0, RUNNING: 0, HELD: 0, CANCELLING: 0,
-             PASSED: 0, FAILED: 0, CANCELLED: 0}
-        for job in self.jobs.values():
-            s[job.status] = s.get(job.status, 0) + 1
-        return s
+        return self.status_snapshot()[0]
 
     def _prune(self) -> None:
         """Держать в журнале не больше JOB_HISTORY задач, выбрасывая старейшие

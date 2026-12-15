@@ -1,15 +1,17 @@
 """Сценарии: список, исходник, запуск."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 
-from .. import block_catalog, config, execution, guards, obstacle, scenarios, steps_text
+from .. import block_catalog, config, execution, guards, obstacle, scenarios, steps_text, story_share
 from ..run_commands import CommandError, RunCommands, command_id, uncertain
 from ..run_recommend import recommend
 from ..devices.runner import runner, QueueCapacityError
@@ -103,6 +105,53 @@ def scenario_blocks():
     with runner._lock:
         jobs = [job.to_dict(with_log=True) for job in runner.jobs.values() if job.status == 'passed']
     return {'blocks': block_catalog.catalog(jobs)}
+
+
+def _share_result(operation, value):
+    try:
+        return operation(value)
+    except story_share.ShareError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except saver.Conflict:
+        raise HTTPException(409, "Не удалось создать копию. Повторите импорт.") from None
+    except (saver.SaveError, OSError):
+        raise HTTPException(500, "Не удалось прочитать или сохранить сюжет. Проверьте папку сценариев.") from None
+
+
+async def _share_body(request: Request):
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Нужен JSON-файл сюжета.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > story_share.MAX_BYTES:
+            raise HTTPException(413, "Размер файла сюжета не должен превышать 256 КБ.")
+        body.extend(chunk)
+
+    def unique_fields(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    try:
+        return json.loads(body.decode("utf-8-sig"), object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Не удалось прочитать JSON-файл сюжета.") from None
+
+
+@router.get("/api/scenarios/{key}/share")
+def share_story(key: str):
+    return _share_result(story_share.export, key)
+
+
+@router.post("/api/scenarios/share/preview")
+async def preview_story(request: Request):
+    return _share_result(story_share.preview, await _share_body(request))
+
+
+@router.post("/api/scenarios/share/import")
+async def import_story(request: Request):
+    return await run_in_threadpool(_share_result, story_share.import_copy, await _share_body(request))
 
 
 @router.get("/api/scenarios/{key}/source", response_class=PlainTextResponse)

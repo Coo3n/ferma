@@ -11,10 +11,13 @@ let visible=true;const node=()=>({innerHTML:'',contains:()=>false,querySelector:
 const n={fdRoot:node(),mTitle:node(),mBody:node(),mActs:node(),modal:{classList:{contains:()=>visible}}};
 const pending=[];
 const c={document:{activeElement:null},$:id=>n[id],esc:s=>String(s??'').replace(/[<>&]/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[x])),ddIcon:()=>'',devCapabilityTime:s=>s,modalSheet(){},openModal(){},setTimeout(){},clearTimeout(){},api:(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject}))};
+const strings=JSON.parse(fs.readFileSync(process.argv[1]+'/frontend/strings/ru.json','utf8'));
+c.t=key=>{assert(Object.hasOwn(strings,key),key);return strings[key]};
 vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/js/fleet-diagnostics.js','utf8'),c);
 (async()=>{
  let opening=c.fleetDiagnosticsOpen();pending.shift().resolve({scope:{online:0,total:0,limit:500},job:null});await opening;
- assert(n.fdRoot.innerHTML.includes('Устойчивость проверок'));
+ assert(n.fdRoot.innerHTML.includes('Надёжность проверок'));
+ assert(n.fdRoot.innerHTML.includes('Нет телефонов в сети'));
  let load=c.fdMode('resilience');assert(pending[0].url.endsWith('/resilience'));pending.shift().resolve({items:[]});await load;
  assert(n.fdRoot.innerHTML.includes('Запустить подмены'));
  let run=c.fdResilienceRun();assert(pending[0].options.method==='POST');await c.fdResilienceRun();assert(pending.length===1);
@@ -22,7 +25,11 @@ vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1]+'/frontend/j
  pending.shift().resolve(report);await run;
  assert(n.fdRoot.innerHTML.includes('Подмена прошла: 1'));assert(n.fdRoot.innerHTML.includes('Тест не выполнен: 1'));assert(n.fdRoot.innerHTML.includes('Защита сработала: 2'));assert(!n.fdRoot.innerHTML.includes('Обнаружено:'));assert(n.fdRoot.innerHTML.includes('&lt;img&gt;'));assert(!n.fdRoot.innerHTML.includes('<script>'));
 
- assert(!n.fdRoot.innerHTML.includes('<details'));
+ // Only the introductory help is collapsible. Findings must stay visible.
+ const help='<details class="fd-footer"><summary>Как работает проверка</summary>';
+ assert(n.fdRoot.innerHTML.includes(help));
+ assert(!n.fdRoot.innerHTML.replace(help,'').includes('<details'));
+ assert(n.fdRoot.innerHTML.indexOf('</details>')<n.fdRoot.innerHTML.indexOf('id="frResult"'));
  c.fdResilienceCaseOpen(0);assert(n.fdRoot.innerHTML.includes('&lt;script&gt;'));assert(n.fdRoot.innerHTML.includes('К результатам'));
  c.fdResilienceCaseClose();assert(!n.fdRoot.innerHTML.includes('&lt;script&gt;'));
  c.fdResilienceFilter('history');assert(n.fdRoot.innerHTML.includes('Подмена прошла: 1'));assert(!n.fdRoot.innerHTML.includes('&lt;img&gt;'));
