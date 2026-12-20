@@ -9,7 +9,7 @@
 | Строки | `frontend/strings/ru.json` | никакого русского текста литералом в разметке и JS |
 | Иконки | `frontend/icons.svg` | Lucide, `<svg class="ic"><use href="#i-имя"/></svg>` |
 
-![Токены](images/design-tokens.png)
+[![Палитра, типографика, кнопки и статусы Android Farm](images/design-tokens.png)](images/design-tokens.png)
 
 ## Принципы
 

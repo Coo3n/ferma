@@ -6,20 +6,28 @@
 | Файл | Назначение |
 | --- | --- |
 | `screenshots.js` | Скриншоты документации в `docs/images/` на подставных данных |
+| `cover.html` | Обложка README с логотипом фермы и демоэкранами |
 | `tokens.html` | Шаблон для скриншота дизайн-токенов; открывается через `screenshots.js` |
 | `onboarding.html` | Исходник печатного руководства |
 | `onboarding-pdf.js` | Печать руководства в `docs/onboarding.pdf` через Chromium |
 | `accounts-preview.js` | Фикстура Playwright `browser_run_code` для демонстрации аккаунтов |
 | `accounts-interaction-check.js` | Проверка взаимодействий после `accounts-preview.js` |
 
+## Обновить снимки
+
 ```sh
-node tools/screenshots.js [путь-к-playwright]
-node tools/onboarding-pdf.js [путь-к-playwright]
+npm install --no-save playwright
+npx playwright install chromium
+node tools/screenshots.js
 ```
 
-Нужен установленный Playwright; скриншоты также требуют запущенный сервер
-на порту 8777 (можно переопределить переменной `BASE`). Фикстуры аккаунтов —
-функции для браузерного инструмента, а не самостоятельные Node.js-команды.
+Сценарий берёт интерфейс из `frontend/`, подставляет тестовые ответы API
+и демоэкраны из `docs/images/screens/`. Сервер фермы и телефоны не нужны.
+Путь к установленному Chromium можно передать в `CHROMIUM`, путь к пакету
+Playwright — первым аргументом. Проверьте [галерею](../docs/gallery.md) после съёмки.
+
+Для PDF запустите `node tools/onboarding-pdf.js [путь-к-playwright]`.
+Фикстуры аккаунтов предназначены для браузерного инструмента.
 
 Временные результаты проверок сохраняются в `artifacts/` (вне Git).
 Снимки и отчёты после проверки можно удалять; фикстуры, скрипты и патчи сохраняйте.

@@ -10,7 +10,7 @@
     body { margin: 0; padding: 28px; background: var(--bg); color: var(--text); font: var(--fs-3)/var(--lh) var(--sans); width: 1100px; }
     h2 { font-size: var(--fs-2); color: var(--text2); font-weight: 600; margin: 20px 0 10px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; }
-    .sw { width: 120px; border-radius: var(--r2); overflow: hidden; background: var(--panel); border: 1px solid var(--line-soft); }
+    .sw { flex: 1; border-radius: var(--r2); overflow: hidden; background: var(--panel); border: 1px solid var(--line-soft); }
     .sw i { display: block; height: 52px; }
     .sw span { display: block; padding: 6px 8px; font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
     .type div { margin: 4px 0; }
@@ -30,16 +30,16 @@
 <h2>Типографика — Golos Text</h2>
 <div class="type">
     <div style="font-size:var(--fs-5);font-weight:700">--fs-5 · 20 · Заголовок раздела</div>
-    <div style="font-size:var(--fs-4);font-weight:600">--fs-4 · 16 · Phone 12</div>
+    <div style="font-size:var(--fs-4);font-weight:600">--fs-4 · 16 · Телефон 12</div>
     <div style="font-size:var(--fs-3)">--fs-3 · 14 · Основной текст и кнопки</div>
     <div style="font-size:var(--fs-2);color:var(--text2)">--fs-2 · 13 · Подписи и метаданные</div>
     <div style="font-size:var(--fs-1);color:var(--dim)">--fs-1 · 12 · Бейджи и сноски</div>
 </div>
 <h2>Кнопки и метки</h2>
 <div class="btns">
-    <span class="b p">Записать сценарий</span><span class="b">Скриншот</span><span class="b a">Показать, как быть</span><span class="b d">Завершить</span>
+    <span class="b p">Записать сценарий</span><span class="b">Скриншот</span><span class="b a">Открыть шаг</span><span class="b d">Завершить</span>
     <span class="pill" style="background:var(--busy-dim);color:var(--busy)">занято</span>
-    <span class="pill" style="background:var(--bad-dim);color:var(--bad)">бан VK</span>
+    <span class="pill" style="background:var(--bad-dim);color:var(--bad)">ошибка</span>
     <span class="pill" style="background:var(--warn-dim);color:var(--warn)">ждёт</span>
 </div>
 <script>

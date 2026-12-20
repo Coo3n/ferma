@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Android Farm</title>
+<link rel="stylesheet" href="design/tokens.css">
+<style>
+  body { margin:0; color:white; font-family:var(--sans); background:#0b1413; }
+  main { position:relative; height:448px; overflow:hidden; background:radial-gradient(ellipse 52% 130% at 80% 75%, #226956 0%, #0c3028 50%, transparent 92%),linear-gradient(110deg,#0f1919,#0b1615); }
+  main::before, main::after { content:""; position:absolute; inset:0; }
+  main::before { background:radial-gradient(#9beec431 1px, transparent 1px) 0 0/24px 24px; mask-image:linear-gradient(90deg,transparent 12%,black); }
+  main::after { background:repeating-radial-gradient(circle at 76% 74%,transparent 0 77px,#86ffbb1a 78px 79px,transparent 80px 96px); mask-image:linear-gradient(90deg,transparent 30%,black 70%); }
+  section { position:absolute; left:72px; top:103px; z-index:1; }
+  .logo { background:var(--accent); color:#0a1a14; width:70px; height:70px; display:grid; place-items:center; border-radius:21px; }
+  svg { width:46px; }
+  h1 { margin:23px 0 10px; font-size:78px; line-height:1.12; letter-spacing:-4px; font-weight:700; }
+  em { font-style:normal; color:#61e5a5; }
+  p { color:#c6d9d4; font-size:27px; letter-spacing:-.6px; margin:0; }
+  figure { position:absolute; margin:0; padding:7px; background:#0c1012; border-radius:34px; border:2px solid #576761; box-shadow:inset 1px 1px 1px #b5c3c1,0 30px 50px #01070791; z-index:2; }
+  figure::before { content:""; position:absolute; top:14px; left:calc(50% - 5px); width:10px; height:10px; background:#0b1115; border-radius:50%; }
+  img { display:block; width:208px; border-radius:26px; }
+  .back { left:640px; top:113px; transform:rotate(-12deg); }
+  .right { left:973px; top:100px; transform:rotate(12deg); }
+  .front { left:805px; top:68px; }
+  .front img { width:226px; }
+</style>
+<main>
+  <section>
+    <div class="logo"></div>
+    <h1>Android <em>Farm</em></h1>
+    <p>Управление телефонами из браузера</p>
+  </section>
+  <figure class="back"><img src="screens/s5.jpg" alt=""></figure>
+  <figure class="right"><img src="screens/s3.jpg" alt=""></figure>
+  <figure class="front"><img src="screens/s0.jpg" alt=""></figure>
+</main>
+</html>
