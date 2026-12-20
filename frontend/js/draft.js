@@ -13,7 +13,7 @@
    Возраст и количество шагов не определяют ценность работы. */
 function draftPlan(draft, now, snoozed) {
     if (!draft || !Array.isArray(draft.steps)) return 'drop';
-    if (!draft.steps.length && !draft.edited && !Object.keys(draft.params || {}).length) return 'drop';
+    if (!draft.steps.length && !draft.edited && !draft.situations?.length && !draft.form && !Object.keys(draft.params || {}).length) return 'drop';
     return snoozed ? 'skip' : 'ask';
 }
 

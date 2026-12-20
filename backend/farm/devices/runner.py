@@ -1187,6 +1187,7 @@ def _execute(job: Job) -> None:
             if line_map:
                 def open_traced_step(index):
                     _open_step(job, index, labels)
+                    ctx._flow_trace = (sc, job.timeline[-1]) if job.timeline else None
                     # last_tap is report metadata. A miss before dispatch has no coordinates.
                     ctx.last_tap = None
                     ctx._situation_enter(sc, index)

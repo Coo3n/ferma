@@ -125,20 +125,22 @@ def validate(payload: dict = Body(...)):
 def save_scenario(payload: dict = Body(...)):
     meta, params, items = _parse(payload)
     try:
-        path = saver.save(payload.get("key"), meta, params, items,
-                          bool(payload.get("overwrite")),
-                          assets=payload.get("assets"),
-                          screen_width=payload.get("screen_width"),
-                          expected_revision=payload.get("expected_revision"),
-                          situations=payload['situations'] if 'situations' in payload else saver._SITUATIONS_UNSET,
-                          assign_uids=True)
+        with saver._lock:
+            path = saver.save(payload.get("key"), meta, params, items,
+                              bool(payload.get("overwrite")),
+                              assets=payload.get("assets"),
+                              screen_width=payload.get("screen_width"),
+                              expected_revision=payload.get("expected_revision"),
+                              situations=payload['situations'] if 'situations' in payload else saver._SITUATIONS_UNSET,
+                              assign_uids=True)
+            revision = saver.execution_revision(path)
     except saver.Conflict as e:
         raise HTTPException(409, str(e))
     except saver.SaveIOError as e:
         raise HTTPException(500, _io_detail(e))
     except saver.SaveError as e:
         raise HTTPException(400, str(e))
-    return {"key": payload.get("key"), "path": str(path)}
+    return {"key": payload.get("key"), "path": str(path), "revision": revision}
 
 
 @router.get("/history/{key}")

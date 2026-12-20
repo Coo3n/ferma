@@ -42,6 +42,21 @@ def adb_path() -> str:
 
 ADB = adb_path()
 
+
+def fastboot_path() -> str:
+    for cand in (os.getenv("FASTBOOT_PATH", ""),
+                 "fastboot",
+                 os.path.join(_DEPS, "fastboot.exe" if os.name == "nt" else "fastboot")):
+        if not cand:
+            continue
+        found = shutil.which(cand) if os.path.sep not in cand else (cand if os.path.exists(cand) else None)
+        if found:
+            return found
+    return "fastboot"
+
+
+FASTBOOT = fastboot_path()
+
 # Как поставить adb — своими словами для каждой системы.
 _ADB_HINT = ("Запустите run.bat — он скачает adb сам, или поставьте Platform-Tools: "
              "https://developer.android.com/tools/releases/platform-tools") if os.name == "nt" else (

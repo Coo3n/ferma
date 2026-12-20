@@ -326,15 +326,17 @@ window.recSync = function () {
    вопроса «сохранён ли сценарий»; история начинается с него. */
 const stOrigEdit = window.editScenario;
 window.editScenario = async function (key) {
-    const previous = REC.edit;
-    await stOrigEdit.apply(this, arguments);
-    if (REC.edit !== previous && REC.edit?.key === key && (REC.run || REC.runOpen || REC.runSettings)) stRunReset();
-    if (REC.edit && REC.edit.key === key) {
-        REC.base = stSnap();
-        REC.savedSig = stCurSig();
-    }
+    const opened = await stOrigEdit.apply(this, arguments);
+    // Ошибка, отложенный выбор телефона и поздний ответ не принимают
+    // текущие несохранённые изменения за версию из файла.
+    if (!opened || REC.edit !== opened || opened.key !== key) return;
+    if (REC.run || REC.runOpen || REC.runSettings) stRunReset();
+    REC.runAfterAt = 0;
+    REC.runAfterSel = null;
+    REC.savedSig = stCurSig();
+    REC.base = stSnap();
     stHistReset();
-    stSyncButtons();
+    return opened;
 };
 
 function stAfterExit() {
@@ -361,16 +363,21 @@ for (const name of ['recSubmit', 'recModeOff', 'recTeachSubmit']) {
    recOpen() как есть, и после правки (или «остаться в конструкторе») в
    конструкторе оставался прежний сценарий. Черновик правки лежит под ключом
    сценария и не теряется. */
-function recNew(command) {
+function recNew(command, fresh = false) {
     if (REC.situationSession || REC.situationRuleEdit) return situationPending();
-    if (command !== undefined) REC.command = !!command;
     if (!S.active || !S.devices.some(d => d.serial === S.active && d.online && !d.busy_job && d.enabled !== false && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial))) {
+        const owner = REC.edit, request = REC.editRequest, steps = REC.steps, signature = stSig(stSnap());
+        const epoch = REC.pultEpoch, draft = REC.draftOwner, form = REC.draftForm;
         return pickPhone('На каком телефоне записывать?', serial => {
+            if (owner !== REC.edit || request !== REC.editRequest || steps !== REC.steps ||
+                epoch !== REC.pultEpoch || draft !== REC.draftOwner || form !== REC.draftForm ||
+                signature !== stSig(stSnap()) || REC.situationSession || REC.situationRuleEdit) return;
             openDevice(serial);
-            recNew(command);
+            recNew(command, fresh);
         });
     }
-    if (REC.edit || REC.teach) {
+    if (fresh || REC.edit || REC.teach) {
+        if (typeof recDraftDetach === 'function') recDraftDetach();
         REC.edit = null;
         REC.teach = null;
         REC.steps = [];
@@ -382,11 +389,20 @@ function recNew(command) {
         REC.savedSig = null;
         REC.sel.clear();
         REC.issues = new Map();
+        REC.nextId = 1;
+        REC.fold?.clear();
+        REC.insertAfter = null;
+        REC.runAfterAt = 0;
+        REC.runAfterSel = null;
+        REC.screenN = 0;
+        REC.branchN = 0;
+        if (REC.blockPick != null && typeof recBlockPickToggle === 'function') recBlockPickToggle(REC.blockPick);
         recBanner('');
         stRunReset();
         stHistReset();
     }
-    recOpen();
+    if (command !== undefined || fresh) REC.command = !!command;
+    recOpen(fresh);
 }
 
 /* -------------------------------------------- необязательность и повторы */
@@ -899,8 +915,8 @@ function recDiff() {
 /* ----------------------------------------------------- проверка и запуск */
 
 function stCurSig() {
-    const meta = REC.edit ? REC.edit.meta : recMeta();
-    return JSON.stringify([recPayload(meta).steps, REC.params]);
+    const payload = recPayload(REC.edit?.meta || {command: !!REC.command});
+    return JSON.stringify([payload.steps, REC.params, REC.situations || [], !!REC.command]);
 }
 
 /* A validation/save belongs to the editor and phone that requested it.
@@ -908,11 +924,13 @@ function stCurSig() {
 function stEditorCurrent() {
     const edit = REC.edit, teach = REC.teach, steps = REC.steps, params = REC.params;
     const serial = S.active, view = S.view, builder = REC.builder, request = REC.editRequest;
+    const epoch = REC.pultEpoch, form = REC.draftForm;
     const signature = () => JSON.stringify(recPayload(REC.edit?.meta || {}));
     const revision = signature();
     return () => REC.edit === edit && REC.teach === teach && REC.steps === steps
         && REC.params === params && S.active === serial && S.view === view
-        && REC.builder === builder && REC.editRequest === request && signature() === revision;
+        && REC.builder === builder && REC.editRequest === request && epoch === REC.pultEpoch
+        && form === REC.draftForm && signature() === revision;
 }
 
 function recRunAfterPending() {
@@ -1061,7 +1079,7 @@ function stRunRange(index, only) {
     const repeat = only && stRunRepeatHeadAt(index);
     const start = repeat ? REC.steps.indexOf(repeat) : index;
     const first = REC.steps[start];
-    const group = only && blockIsHead(first)
+    const group = only && typeof blockIsHead === 'function' && blockIsHead(first)
         ? (first.args?.pair_id && !first.args.otherwise ? blockPairGroup(first) : blockOf(first)) : [first];
     const end = only ? start + group.length : REC.steps.length;
     return {start, end, repeat, label: end === start + 1 ? `шаг ${end}` : `шаги ${start + 1}–${end}`};
@@ -1144,7 +1162,7 @@ function stRunNote(follow = false) {
         const same = run && !run.stale && run.from === start && run.only === only;
         label = (same ? 'Повторить ' : 'Запустить ') + range;
         if (repeat) parts.push(`Повторить команду ${repeat.args.times} раз`);
-        else if (only && REC.steps[start].kind === 'loop') {
+        else if (only && ['loop','until'].includes(REC.steps[start].kind)) {
             label = (same ? 'Повторить' : 'Пройти') + ` ${start + 1}–${end} один раз`;
         }
         else if (only && end > start + 1) parts.push('Проверка блока целиком');
@@ -1335,7 +1353,7 @@ function recRunShow(index) {
 }
 
 async function stEnsureSaved() {
-    if (!REC.edit) {
+    if (!REC.edit || REC.draftForm) {
         REC.runAfterAt = Date.now();
         /* Панель пересоберётся после сохранения и сбросит «с шага» и «только
            этот» — запоминаем, что именно просили запустить. */
@@ -1350,16 +1368,19 @@ async function stEnsureSaved() {
     const body = recPayload(REC.edit.meta);
     body.key = REC.edit.key;
     body.overwrite = true;
+    if (REC.edit.revision) body.expected_revision = REC.edit.revision;
+    let saved;
     try {
-        await post('/api/recorder/save', body);
+        saved = await post('/api/recorder/save', body);
     } catch (e) {
         if (current()) toast('не удалось сохранить перед запуском: ' + e.message, 'bad');
         return false;
     }
     if (!current()) return false;
+    REC.edit.revision = saved?.revision || null;
     REC.savedSig = sig;
     REC.base = stSnap();
-    localStorage.removeItem(recDraftKey());
+    recDraftClear();
     stSyncButtons();
     await loadScenarios(true);
     return current();
@@ -1367,23 +1388,25 @@ async function stEnsureSaved() {
 
 /* Сохранение из формы с галкой «остаться»: сценарий становится правкой
    собственного файла, конструктор не закрывается. */
-async function recStayAfterSave(key, meta, wasEdit) {
+async function recStayAfterSave(key, meta, wasEdit, revision) {
     closeModal();
-    localStorage.removeItem(recDraftKey());
-    REC.edit = {key: key, meta: meta};
+    recDraftClear();
+    REC.edit = {key, meta, ...(revision ? {revision} : {})};
     REC.command = !!meta.command;
     REC.savedSig = stCurSig();
     REC.base = stSnap();
     recBanner(`Правка «${meta.name}»`, 'info');
     recSync();
     recRender();
+    const current = stEditorCurrent();
+    const runAfter = recRunAfterPending(), want = REC.runAfterSel;
+    REC.runAfterAt = 0;
+    REC.runAfterSel = null;
     await loadScenarios(true);
+    if (!current()) return;
     toast(wasEdit ? 'изменения сохранены' : meta.command ? 'Команда сохранена на пульте' : 'сценарий сохранён, конструктор остался открытым', 'ok');
-    if (recRunAfterPending()) {
-        REC.runAfterAt = 0;
+    if (runAfter) {
         recRunOpen();
-        const want = REC.runAfterSel;
-        REC.runAfterSel = null;
         if (want) {
             if ($('runFrom') && want.from != null) $('runFrom').value = want.from;
             if ($('runOnly')) $('runOnly').checked = want.only;
@@ -1480,10 +1503,14 @@ async function recRunStart() {
     const panel = $('recRun'), fromInput = $('runFrom'), onlyInput = $('runOnly'), shotsInput = $('runShots');
     if (!REC.runOpen || !panel || !fromInput || !onlyInput || !shotsInput) return;
     const fromValue = fromInput.value, from = Number(fromValue), only = !!onlyInput.checked;
-    const repeat = only && stRunRepeatHeadAt(from), start = repeat ? REC.steps.indexOf(repeat) : from;
     const speed = Number(REC.runSpeed), shots = !!shotsInput.checked;
     if (fromInput.value === '' || !Number.isInteger(from) || from < 0 || from >= REC.steps.length
         || !Number.isFinite(speed) || speed <= 0) return;
+    const {start, end, repeat} = stRunRange(from, only);
+    // Single-pass loop checks keep their one-iteration contract. Conditional
+    // headers must include their bodies or the server unwraps their guards.
+    const singleLoop = !repeat && ['loop','until'].includes(REC.steps[start].kind);
+    const stop = only ? (singleLoop ? start + 1 : end) : null;
     const editorCurrent = stEditorCurrent();
     const current = () => editorCurrent() && REC.runOpen && $('recRun') === panel
         && $('runFrom') === fromInput && $('runOnly') === onlyInput && $('runShots') === shotsInput
@@ -1517,7 +1544,7 @@ async function recRunStart() {
         REC.runPending = {command_id: commandId, source: 'builder'};
         result = await post('/api/run', {draft_recipe: draftRecipe, serials: [serial],
             ...(edit?.key ? {source_scenario: edit.key} : {}),
-            start_step: start, stop_step: only ? start + (repeat ? 2 : 1) : null, speed: speed,
+            start_step: start, stop_step: stop, speed: speed,
             step_shots: shots, command_id: commandId});
         if (!rdCommandReceipt(result, commandId)) {
             throw Error('Сервер не подтвердил результат проверки. Проверьте отправленный запуск.');
@@ -1646,6 +1673,10 @@ function stRunRenderStatus() {
     const completed = stTrialPassed(run);
     const pct = run.only && !run.stale && REC.steps.length && stRunSettingsCurrent()
         ? Math.round(completed.size / REC.steps.length * 100) : job.status === 'passed' ? 100 : total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    if (run.stale && !run.active) {
+        setHTML(box, '');
+        return;
+    }
     const stale = run.stale
         ? '<div class="run-note">Сценарий изменён после запуска — подсветка шагов скрыта.</div>' : '';
     let head = '';
@@ -1689,6 +1720,21 @@ function stRunChips(run) {
     }).join('') + '</div>';
 }
 
+function stFlowSummary(timeline) {
+    const notes = [];
+    const executed = new Set(timeline.filter(item => item.status === 'ok').map(item => item.i));
+    for (const entry of timeline) {
+        const step = REC.steps?.[entry.i];
+        if (step?.args?.pair_id && entry.status === 'ok' && REC.steps[entry.i + 1]?.parent === step.id
+            && executed.has(entry.i + 1)) {
+            notes.push(step.args.otherwise ? t('trial.else_used') : t('trial.if_used'));
+        }
+        if (entry.matched_screen) notes.push(t('trial.matched', {name:entry.matched_screen}));
+        if (Number.isInteger(entry.iterations)) notes.push(t('trial.iterations', {n:entry.iterations}));
+    }
+    return notes.length ? ' · ' + esc(notes.slice(0, 3).join(' · ')) : '';
+}
+
 function stRunResult(job) {
     const timeline = job.timeline || [];
     const skipped = timeline.filter(t => t.status === 'skipped').length;
@@ -1706,14 +1752,15 @@ function stRunResult(job) {
           <div class="runprog-acts">${open}${stReportLink(job)}</div></div>`;
     }
     if (job.status === 'passed') {
+        const flow = stFlowSummary(timeline);
         const done = run && !run.stale && REC.steps[run.from] ? stRunRange(run.from, run.only).label : 'проба';
         const completed = stTrialPassed(run).size;
         if (completed) {
             const progress = completed === REC.steps.length ? t('trial.complete')
                 : t('trial.count', {n:completed,total:REC.steps.length});
-            return `<span class="run-ok-txt">✓ ${esc(progress)} · ${done}</span> ${stReportLink(job)}`;
+            return `<span class="run-ok-txt">✓ ${esc(progress)} · ${done}${flow}</span> ${stReportLink(job)}`;
         }
-        return `<span class="run-ok-txt">✓ Выполнено · ${done}${job.duration != null ? ' · ' + esc(String(job.duration)) + ' с' : ''}${extra ? ' · ' + extra : ''}</span>
+        return `<span class="run-ok-txt">✓ Выполнено · ${done}${job.duration != null ? ' · ' + esc(String(job.duration)) + ' с' : ''}${extra ? ' · ' + extra : ''}${flow}</span>
           ${stReportLink(job)}`;
     }
     if (job.status === 'cancelled') return '<span>остановлен</span>';
@@ -1734,11 +1781,12 @@ function stRunResult(job) {
     const retry = step == null || uncertain ? '' : run?.only
         ? `<button class="sm ghost" onclick="recRunStep(${run.from})">Повторить пробу шага</button>`
         : `<button class="sm ghost" onclick="recRunFrom(${step})">Повторить с шага ${step+1}</button>`;
-    const hint = uncertain && run?.reviewed ? 'Сверьте выбранный шаг перед запуском.'
+    const hint = /Цель перекрыта окном/i.test(job.error || '') ? t('trial.covered_hint')
+        : uncertain && run?.reviewed ? 'Сверьте выбранный шаг перед запуском.'
         : info.hint || (uncertain ? 'Проверьте результат через «К телефону». Вернуться можно кнопкой «К пробе».'
             : step != null ? 'Другой экран? Откройте «К телефону», затем вернитесь к пробе.' : '');
     return `<div class="run-fail-box${edit && !uncertain ? ' can-edit' : ''}">
-      <b>${info.timeout ? 'Время ожидания истекло' : 'Сбой'}${step != null ? ` на шаге ${step+1}` : ''} · ${esc(info.title || job.error || 'Проба не завершена')}</b>
+      <b>${info.timeout ? 'Время ожидания истекло' : 'Сбой'}${step != null ? ` на шаге ${step+1}` : ''} · ${esc(/Цель перекрыта окном/i.test(job.error || '') ? t('trial.covered') : info.title || job.error || 'Проба не завершена')}</b>
       ${hint ? `<p>${esc(hint)}</p>` : ''}
       <div class="runprog-acts">${review}${edit}${retry}${shot} ${stReportLink(job)}</div></div>`;
 }

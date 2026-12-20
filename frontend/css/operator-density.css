@@ -1,0 +1,97 @@
+/* Панели оператора. Поля действий остаются крупными, свободное место
+   возвращается спискам. Не меняем размеры кнопок внутри пульта и диалогов. */
+@media (min-width:901px) {
+    :is(#view-accounts,#view-scen,#view-jobs,#view-fleet,#view-gallery,#view-schedule,#view-deviations) > .section-head:has(.area-nav-inline) {
+        min-height:64px;
+        padding-block:var(--s3);
+        gap:var(--s2) var(--s4);
+    }
+    #view-jobs #jobFilters { padding-block:var(--s2); }
+    #view-accounts .acc-detail {
+        margin:var(--s4);
+        max-height:calc(100% - 2 * var(--s4));
+    }
+    #view-accounts .acc-editor { padding:var(--s4); }
+}
+
+#view-accounts .acc-detail-head h2,
+#scParams .sc-detail-head .sc-heading h3,
+#view-jobs .job-overview h3,
+#view-jobs .job-summary-title h3 {
+    font-size:var(--fs-4);
+    line-height:1.35;
+    overflow-wrap:anywhere;
+}
+#view-accounts :is(.acc-detail-head,.acc-binding) { margin-bottom:var(--s4); }
+#view-accounts .acc-data .acc-section-heading { margin-bottom:var(--s2); }
+#view-accounts .acc-data .acc-section-title { margin:0; }
+#view-accounts .acc-binding .acc-session-hint { line-height:1.4; }
+#view-accounts .acc-binding-change { color:var(--accent-hi); }
+
+/* Учитываем реальную ширину карточки за вычетом полей формы. */
+@container (min-width:460px) {
+    #view-accounts .acc-data .acc-form-grid {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        column-gap:var(--s3);
+    }
+}
+
+/* Краткое содержание и статистика переносятся, если вместе не помещаются. */
+#scList #scCards > .sc { padding-block:var(--s2); }
+#scList #scCards .sc-summary {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:var(--s1) var(--s3);
+}
+#scList #scCards .sc-summary > :is(.nm,.ds,.sc-hit,.er) { flex:1 1 100%; min-width:0; }
+#scList #scCards .sc-summary > :is(.sc-facts,.health) { max-width:100%; overflow-wrap:anywhere; }
+#scParams .sc-detail-head .sc-meta {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:var(--s1) var(--s3);
+}
+#scParams #scArchive button { margin:0; }
+
+/* Номер повтора остаётся различимым и на отдельной строке. */
+#view-jobs #jobList > .job {
+    padding-block:var(--s2);
+    row-gap:var(--s1);
+    min-height:56px;
+}
+#view-jobs #jobList > .job .job-device { margin-top:2px; }
+#view-jobs #jobList .job-name .job-repeat {
+    margin:0;
+    margin-inline-start:var(--s1);
+    padding-inline:var(--s1);
+    border-radius:var(--r1);
+    background:var(--panel3);
+    white-space:normal;
+}
+#view-jobs .job-overview p + p { margin-top:var(--s1); }
+
+/* У вторичных действий с текстом видны границы даже до наведения. */
+:is(#btnScenRecord,#btnAccExport,#scParams #scArchive button,#view-fleet .fleet-select-all) {
+    min-height:36px;
+    padding-inline:var(--s3);
+    border:1px solid var(--line);
+    border-radius:var(--r2);
+    color:var(--text);
+    background:var(--panel2);
+    gap:var(--s2);
+    white-space:normal;
+    height:auto;
+}
+@media (hover:hover) {
+    :is(#btnScenRecord,#btnAccExport,#scParams #scArchive button,#view-fleet .fleet-select-all):hover:not(:disabled) {
+        background:var(--hover-surface);
+        border-color:var(--hover-line);
+    }
+}
+@media (pointer:coarse), (max-width:640px) {
+    :is(#btnScenRecord,#btnAccExport,#scParams #scArchive button,#view-fleet .fleet-select-all) {
+        min-height:44px;
+        padding-inline:var(--s2);
+    }
+}

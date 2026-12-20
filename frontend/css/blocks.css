@@ -1,0 +1,81 @@
+/* Панель может быть уже окна, когда справа открыт телефон. */
+#recSteps .blk-settings {
+    container:block-form / inline-size;
+    gap:var(--s2); margin:0; padding:0; background:transparent;
+}
+#recSteps .blk-settings .blk-ed-row { min-width:0; gap:var(--s2); }
+#recSteps .blk-settings .blk-ed-k { min-width:0; flex:0 0 96px; }
+#recSteps .blk-settings :is(.chips,button,select,.blk-target,.chip) {
+    max-width:100%; min-width:0; overflow-wrap:anywhere; white-space:normal;
+}
+#recSteps .blk-settings .chips { flex-wrap:wrap; }
+#recSteps .blk-settings .chip { min-height:32px; height:auto; }
+#recSteps .blk-settings .blk-wait { display:flex; gap:var(--s2); align-items:center; color:var(--text2); }
+#recSteps .blk-settings .blk-wait input { width:68px; }
+#recSteps .blk-settings :is(.blk-loop-details,.blk-alternative) {
+    display:grid; min-width:0; margin:0;
+}
+#recSteps .blk-settings summary {
+    border-radius:var(--r1); cursor:pointer; padding:var(--s2);
+    display:flex; gap:var(--s2); align-items:center; color:var(--text2);
+}
+#recSteps .blk-settings summary:hover { background:var(--hover-surface); color:var(--text); }
+#recSteps .blk-settings details[open] summary { margin-bottom:var(--s2); }
+#recSteps .blk-settings .blk-loop-details .kb { min-height:36px; margin-top:var(--s1); white-space:normal; }
+#recSteps .blk-settings .blk-manual {
+    display:grid; grid-template-columns:minmax(0,170px) minmax(110px,1fr) auto;
+}
+#recSteps .blk-settings .blk-manual :is(input,select) { width:100%; min-width:0; }
+#recSteps .blk-settings .blk-target { display:inline-flex; align-items:center; }
+#recSteps .blk-settings .feat-x { flex:none; width:32px; min-height:32px; }
+#recSteps .blk-settings .blk-actions { padding-top:var(--s2); border-top:1px solid var(--line-soft); }
+#recSteps .blk-enter { color:var(--accent); }
+.rec-build-footer:has(#blockCursor) { flex-wrap:wrap; gap:var(--s2); align-items:center; }
+#blockCursor {
+    display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s2);
+    color:var(--accent); font-size:var(--fs-2); padding-inline:var(--s2) 0;
+    border-radius:var(--r2); background:var(--accent-dim);
+}
+#blockCursor button { min-height:36px; white-space:normal; }
+@container build (max-width:620px) {
+    #blockCursor { order:-1; flex:1 0 100%; justify-content:space-between; }
+}
+@container block-form (max-width:440px) {
+    #recSteps .blk-settings .blk-ed-k { flex-basis:auto; }
+    #recSteps .blk-settings .blk-manual { grid-template-columns:minmax(0,1fr) auto; }
+    #recSteps .blk-settings .blk-manual select { grid-column:1 / -1; }
+    #recSteps .blk-condition .blk-ed-k { display:none; }
+    #recSteps .blk-settings :is(.chips,.chip) { flex:1 1 auto; }
+}
+@media (pointer:coarse) {
+    #recSteps .blk-settings :is(.chip,button,select,input:not([type=checkbox]),summary),
+    #recSteps .rs.rs-empty button { min-height:44px; }
+}
+
+/* Внутри пустой ветки оба способа добавления выглядят как действия. */
+#recSteps .rs.rs-empty {
+    padding-block:var(--s2);
+    gap:var(--s2);
+}
+#recSteps .rs.rs-empty > button,
+#recSteps .blk-settings .blk-actions > button,
+#recSteps .rs-branch-tools > button,
+#blockCursor > button {
+    background:var(--panel2);
+    border:1px solid var(--line);
+    padding-inline:var(--s3);
+    min-height:36px;
+}
+#recSteps .rs.rs-empty > .blk-enter,
+#recSteps .rs-branch-tools > button {
+    background:var(--accent-dim);
+    border-color:color-mix(in srgb,var(--accent) 32%,var(--line));
+}
+#recSteps .rs.rs-empty > button:hover,
+#recSteps .blk-settings .blk-actions > button:hover,
+#recSteps .rs-branch-tools > button:hover,
+#blockCursor > button:hover { background:var(--hover-surface); border-color:var(--line-hover); }
+@media (pointer:coarse) {
+    #recSteps .rs.rs-empty > button, #recSteps .blk-settings .blk-actions > button,
+    #recSteps .rs-branch-tools > button, #blockCursor > button { min-height:44px; }
+}

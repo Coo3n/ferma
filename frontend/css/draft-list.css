@@ -1,0 +1,82 @@
+/* Черновики хранятся отдельно от запускаемых сценариев. */
+#scList > #scDraftHome {
+    display:flex;
+    flex:none;
+    align-items:center;
+    gap:var(--s3);
+    width:calc(100% - 2 * var(--s3));
+    min-height:52px;
+    height:auto;
+    margin:var(--s3) var(--s3) var(--s1);
+    padding:var(--s2) var(--s3);
+    text-align:left;
+    background:var(--panel2);
+    border:1px solid var(--line);
+    border-radius:var(--r2);
+}
+#view-scen.sc-empty #scList > #scDraftHome { max-width:540px; margin-inline:auto; }
+#scDraftHome > .ic { flex:none; color:var(--text2); }
+#scDraftHome > .ic:first-child { color:var(--accent-hi); }
+#scDraftHome > span, #scDraftRows .sc-draft-resume > span:first-child {
+    display:grid;
+    flex:1;
+    min-width:0;
+    gap:2px;
+    line-height:1.35;
+}
+#scDraftHome :is(b,small) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#scDraftHome b, #scDraftRows b { font-size:var(--fs-3); font-weight:600; }
+#scDraftHome small, #scDraftRows small { font-size:var(--fs-1); color:var(--text2); font-weight:400; }
+
+#modal .sc-draft-sheet { width:560px; }
+#scDraftQuery { width:100%; min-height:var(--ctl); margin-bottom:var(--s2); }
+#scDraftRows { list-style:none; padding:0; margin:0; }
+#scDraftRows > li {
+    display:flex;
+    align-items:center;
+    gap:var(--s2);
+    padding-block:var(--s2);
+}
+#scDraftRows > li:first-child { padding-top:0; }
+#scDraftRows > li:last-child { padding-bottom:0; }
+#scDraftRows > li + li { border-top:1px solid var(--line-soft); }
+#scDraftRows .sc-draft-resume {
+    display:flex;
+    align-items:center;
+    flex:1;
+    min-width:0;
+    height:auto;
+    gap:var(--s3);
+    padding:var(--s2) var(--s3);
+    text-align:left;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    border:1px solid transparent;
+    background:var(--panel2);
+}
+#scDraftRows .sc-draft-go {
+    display:inline-flex;
+    align-items:center;
+    gap:var(--s1);
+    font-size:var(--fs-2);
+    color:var(--accent-hi);
+}
+#scDraftRows .sc-draft-delete {
+    flex:none;
+    min-width:44px;
+    min-height:44px;
+    padding-inline:var(--s2);
+}
+#scDraftRows .sc-draft-delete:not([data-armed],:hover,:focus-visible) { color:var(--text2); }
+#scDraftRows .sc-draft-delete[data-armed] .ic, #scDraftRows .sc-draft-delete span:empty { display:none; }
+#scDraftEmpty { color:var(--text2); font-size:var(--fs-2); margin:var(--s3) 0; }
+@media (hover:hover) {
+    #scList > #scDraftHome:hover, #scDraftRows .sc-draft-resume:hover {
+        background:var(--hover-surface);
+        border-color:var(--hover-line);
+    }
+}
+@media (max-width:480px) {
+    #scDraftRows .sc-draft-resume { flex-direction:column; gap:var(--s1); align-items:stretch; }
+    #scDraftRows .sc-draft-resume > span:first-child { flex:auto; }
+}

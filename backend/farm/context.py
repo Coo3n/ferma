@@ -1444,6 +1444,20 @@ class DeviceContext(OperationsMixin):
             self._expect_artifacts(name)
             self.fail(беда)
 
+    def _flow_entry(self):
+        # A called scenario must not change its caller's branch result.
+        trace = getattr(self, "_flow_trace", None)
+        if trace and getattr(self, "_situation_leaf", None) is trace[0]:
+            return trace[1]
+        return None
+
+    def _matched_screen(self, name):
+        entry = self._flow_entry()
+        if entry is not None:
+            entry["matched_screen"] = name
+        self.log(f"развилка: ветка «{name}»")
+        return name
+
     def which_screen(self, варианты: dict, timeout: float = 10,
                      default: str = "", report: bool = True, on_unknown: str | None = None,
                      strict: bool = False) -> str:
@@ -1477,10 +1491,9 @@ class DeviceContext(OperationsMixin):
                 if self._wait_features(list(features or []), 0):
                     found.append(имя)
                     if not strict:
-                        self.log(f"развилка: ветка «{имя}»")
-                        return имя
+                        return self._matched_screen(имя)
             if len(found) == 1:
-                return found[0]
+                return self._matched_screen(found[0])
             if len(found) > 1:
                 message = "Развилке подходят несколько экранов. Требуется выбрать решение."
                 decision = self._stuck(message, kind="branch_unknown")
@@ -2066,6 +2079,9 @@ class DeviceContext(OperationsMixin):
             except Exception:  # noqa: BLE001 — без пакета сторож молчит
                 package = ""
         i = 0
+        entry = self._flow_entry()
+        if entry is not None:
+            entry.setdefault("iterations", 0)
         while True:
             self.check_cancel()
             if times is not None and i >= times:
@@ -2081,6 +2097,8 @@ class DeviceContext(OperationsMixin):
                     self.on_track(package)
             if i == 0 or (i + 1) % self.LOOP_LOG_EVERY == 0:
                 self.log(f"повтор: круг {i + 1}" + (f" из {times}" if times else ""))
+            if entry is not None:
+                entry["iterations"] += 1
             yield i
             i += 1
         self.log(f"повтор закончен: кругов {i}")
@@ -2280,6 +2298,9 @@ class DeviceContext(OperationsMixin):
         if not features:
             raise ValueError("ctx.until_found: не задано, что искать")
         что = ", ".join(str(next(iter(f.values()), "?")) for f in features)
+        entry = self._flow_entry()
+        if entry is not None:
+            entry.setdefault("iterations", 0)
         while True:
             for i in range(int(tries)):
                 self.check_cancel()
@@ -2289,6 +2310,8 @@ class DeviceContext(OperationsMixin):
                     return
                 if i == 0:
                     self.log(f"ищу «{что}»: до {tries} кругов")
+                if entry is not None:
+                    entry["iterations"] += 1
                 yield i
             if self._wait_features(features, 1):
                 return

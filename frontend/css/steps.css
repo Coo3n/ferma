@@ -106,6 +106,7 @@
 #modal .addpick-sheet #addSearch:focus-visible { outline:none; box-shadow:none; }
 #modal .addpick-sheet .addpick-search { gap:var(--s1); }
 #modal .addpick-sheet .addpick-card { align-items:center; }
+#modal .addpick-sheet .addpick-card:focus-visible { outline-offset:-2px; }
 #modal .addpick-sheet .addpick-card:hover:not(:disabled) {
     background:var(--hover-surface);
     border-color:var(--hover-line);
@@ -113,11 +114,20 @@
 #modal .addpick-sheet .addpick-grid { gap:var(--s2); }
 #modal .addpick-sheet .addpick-sub:first-of-type { border:0; padding-top:0; }
 #modal .addpick-sheet .addpick-nav { overflow-y:auto; }
+#modal .addpick-sheet #addMain .addpick-card { padding:var(--s2); min-height:56px; gap:var(--s2); }
+#modal .addpick-sheet #addMain .addpick-tx { gap:2px; line-height:1.35; }
+#modal .addpick-sheet #addFound .addpick-grid { grid-template-columns:minmax(0,1fr); gap:var(--s1); }
+#modal .addpick-sheet #addFound .addpick-card { padding:var(--s2); min-height:52px; }
+#modal .addpick-sheet #addFound .addpick-tx { gap:2px; line-height:1.4; }
+@media (min-width:650px) {
+    #modal .addpick-sheet #addFound .addpick-tx { display:grid; grid-template-columns:minmax(0,1fr) auto; flex:1; column-gap:var(--s3); }
+    #modal .addpick-sheet #addFound .addpick-sec { grid-area:1/2/3/3; align-self:center; color:var(--text2); }
+}
 #modal .addpick-sheet .addpick-nav button { height:auto; padding-block:var(--s2); }
 #modal .addpick-sheet .addpick-categories > summary { min-height:40px; }
 #modal .addpick-sheet .addpick-g > h4 { display:none; }
 @media (min-width:901px) {
-    #modal .addpick-sheet :is(#addMain,#addFound) { height:min(330px,calc(90dvh - 160px)); }
+    #modal .addpick-sheet :is(#addMain,#addFound) { height:min(376px,calc(90dvh - 160px)); }
 }
 @media (max-width:540px) {
     #modal .addpick-sheet :is(#addMain,#addFound) { height:min(500px,calc(92dvh - 148px)); }

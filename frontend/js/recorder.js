@@ -138,6 +138,7 @@ function recDone() {
 function recStepControlsSync() {
     const empty = !REC.steps.length;
     if (typeof stepSearchVisibility === 'function') stepSearchVisibility();
+    if ($('btnRecCode')) $('btnRecCode').hidden = !recDebugMode();
     disableWithReason($('btnRecCode'), empty, 'Сначала запишите хотя бы один шаг');
     disableWithReason($('btnRecSave'), empty, 'Сначала запишите хотя бы один шаг');
     const save = $('btnRecSave'), localCheck = $('btnRecRun'), transferCheck = $('btnShowOnce');
@@ -145,7 +146,7 @@ function recStepControlsSync() {
     if (save) save.hidden = empty || REC.on || !!REC.situationSession;
     if (localCheck) localCheck.hidden = empty || REC.on || !!REC.teach || !!REC.runOpen || !!REC.situationSession || !!REC.situationRuleEdit;
     if (localCheck && !localCheck.hidden && localCheck.lastChild?.nodeType === 3) {
-        const label = REC.run && typeof stRunSettingsCurrent === 'function' && stRunSettingsCurrent()
+        const label = REC.run && !REC.run.stale && typeof stRunSettingsCurrent === 'function' && stRunSettingsCurrent()
             ? 'К пробе' : t('rec.trial_run');
         if (localCheck.lastChild.nodeValue.trim() !== label) localCheck.lastChild.nodeValue = ' ' + label;
     }
@@ -160,8 +161,8 @@ function recStepControlsSync() {
 function recSync() {
     const title = $('recTitle');
     if (title) setText(title, REC.situationSession ? t('situations.show_actions') : REC.situationRuleEdit ? t('situations.edit_rule') : REC.teach ? 'Обучение автозакрытию'
-        : REC.edit ? REC.edit.meta.name || REC.edit.key
-        : REC.command ? 'Новая команда' : 'Новый сценарий');
+        : REC.draftForm?.name || (REC.edit ? REC.edit.meta.name || REC.edit.key
+        : REC.command ? 'Новая команда' : 'Новый сценарий'));
     if (title) title.title = title.textContent;
     const teachingMode = !!(REC.situationSession || REC.situationRuleEdit);
     if ($('btnPultBack')) { const label = teachingMode ? t('situations.exit_teaching') : t('situations.back_phone'); setText($('btnPultBack').querySelector('span'), label); $('btnPultBack').title = label; $('btnPultBack').setAttribute('aria-label', label); }
@@ -276,6 +277,7 @@ function recStopAfterActions() {
 }
 
 function recPause() {
+    const onDrained = REC.capture?.stopping && !REC.capture?.pending && REC.capture.onDrained;
     if (REC.capture?.stopping) recBanner('');
     REC.capture = null;
     $('recSteps')?.querySelector?.('.rec-just-picked')?.remove();
@@ -285,11 +287,13 @@ function recPause() {
     REC.stale = false;
     if (REC.insertAfter) {
         REC.insertAfter = null;
-        recBanner(REC.bannerBefore || '', REC.bannerBeforeTone);   // вернуть плашку правки, если была
+        recBanner(REC.bannerBefore || '', REC.bannerBeforeTone);
+        recRender();
     }
     recOverlayOff();
     recSync();
     recSave();
+    if (onDrained) queueMicrotask(onDrained);
 }
 
 async function recLoadDump() {
@@ -364,16 +368,29 @@ function recHit(x, y, dump) {
     const nodes = (src && src.nodes) || [];
     // У дерева может оставаться вся лента под диалогом. Пустое место
     // в окне не должно «пробиваться» до кнопки, которую пользователь не видит.
-    const modal = nodes.some(n => n.modalRoot != null);
+    const modal = nodes.some(n => n.modalRoot != null && !recIsIme(n));
+    // A sticky toolbar can overlap a smaller product behind it. Prefer the
+    // foreground actionable subtree, retaining the label inside the button.
+    let top = null;
+    for (const n of nodes) {
+        const [l,t,r,b] = n.bounds;
+        if (!n.clickable || recIsIme(n) || (modal && n.modalRoot == null)
+            || (r-l)*(b-t) > .25 || x < l || x >= r || y < t || y >= b) continue;
+        top = n;
+    }
+    const front = new Set();
+    if (top) front.add(top);
     let best = null, bestArea = Infinity, onKey = false;
     for (const node of nodes) {
+        if (top && front.has(nodes[node.parent])) front.add(node);
         const [x1, y1, x2, y2] = node.bounds;
         if (x < x1 || x >= x2 || y < y1 || y >= y2) continue;
         const area = (x2 - x1) * (y2 - y1);
         // Мелкая плитка в ленте под клавиатурой может быть меньше клавиши.
         // Контейнер IME часто занимает весь экран, поэтому нужен сам ключ.
-        const key = !!(node.keyboard && area < .25 && (node.clickable || node.text || node.description));
+        const key = !!(recIsIme(node) && area < .25 && (node.clickable || node.text || node.description));
         const nav = node.package === 'com.android.systemui' && node.clickable;
+        if (top && !key && !nav && !front.has(node)) continue;
         if (modal && !key && !nav && (node.modalRoot == null ||
             !(node.text || node.description || (node.clickable && area <= .25)))) continue;
         if ((key && !onKey) || (key === onKey && area <= bestArea)) {
@@ -383,6 +400,10 @@ function recHit(x, y, dump) {
         }
     }
     return best;
+}
+
+function recIsIme(n) {
+    return !!n.keyboard || n.package === 'com.github.uiautomator';
 }
 
 function recNodeLabel(node) {
@@ -503,6 +524,28 @@ function recHumanNote(note) {
     return t ? `«${Object.hasOwn(labels,t) ? labels[t] : t}»` : note;
 }
 
+// Только точные совпадения со встроенными действиями. У произвольной
+// команды всегда показываем полный текст, включая любые дополнительные операции.
+function recSystemAction(command) {
+    const cmd = String(command || '').trim();
+    const clear = /^pm clear ([a-zA-Z0-9_.]+)$/.exec(cmd);
+    if (clear) return `Очистить данные ${recApp(clear[1])}`;
+    switch (cmd) {
+        case 'svc data enable': return t('rec.data_enable');
+        case 'svc data disable': return t('rec.data_disable');
+        case 'svc wifi enable': return t('rec.wifi_enable');
+        case 'svc wifi disable': return t('rec.wifi_disable');
+        case 'cmd connectivity airplane-mode enable': return t('rec.air_enable');
+        case 'cmd connectivity airplane-mode disable': return t('rec.air_disable');
+        case 'settings put system accelerometer_rotation 0': return t('rec.no_auto_rotation');
+        case 'settings put system user_rotation 0': return t('rec.default_rotation');
+        case 'cmd media_session volume --stream 3 --set 0 || ' +
+            '(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do input keyevent KEYCODE_VOLUME_DOWN; done)':
+            return t('rec.mute_media');
+        default: return '';
+    }
+}
+
 function recLabel(step) {
     const a = step.args;
     switch (step.kind) {
@@ -568,10 +611,8 @@ function recLabel(step) {
             return `Открыть Telegram-канал ${a.channel || ''}`;
         case 'open_url':
             return `Открыть ссылку ${a.url}`;
-        case 'shell': {
-            const clear = /^pm clear (\S+)$/.exec((a.cmd || '').trim());
-            return clear ? `Очистить данные ${recApp(clear[1])}` : `Команда: ${a.cmd}`;
-        }
+        case 'shell':
+            return recSystemAction(a.cmd) || `Команда: ${a.cmd}`;
         case 'sleep':
             return a.seconds_max != null && Number(a.seconds_max) > Number(a.seconds)
                 ? t('rec.pauza_ot_do', {a: recNum(a.seconds), b: recNum(a.seconds_max)}) : `Пауза ${a.seconds} с`;
@@ -605,7 +646,9 @@ function recRecordAfter(id) {
     if (index < 0) return;
     if (!REC.insertAfter) { REC.bannerBefore = REC.bannerMsg || ''; REC.bannerBeforeTone = REC.bannerTone; }
     REC.insertAfter = id;
-    recBanner(`Запись после шага ${index + 1}. Пауза — вернуться в конец.`);
+    if (typeof blockCursorSync === 'function') blockCursorSync();
+    if (typeof blockCursorOwner !== 'function' || !blockCursorOwner())
+        recBanner(`Запись после шага ${index + 1}. Пауза — вернуться в конец.`);
     if (!REC.on) recStart();
 }
 
@@ -768,7 +811,10 @@ function recClickChoice(target, nodes) {
 function recBuildClickStep(target, dump, point) {
     const nodes = dump?.nodes || [];
     const {selector, scopes, cardOnly} = recClickChoice(target, nodes);
-    const label = nodes[target.selectorNode] || target;
+    const placeholder = !target.text && !target.description && nodes.find(n =>
+        n.parent === target.id && !n.inputField && !n.password && n.text && !n.textDynamic
+        && /placeholder|hint/i.test(n.resourceId));
+    const label = placeholder || nodes[target.selectorNode] || target;
     // Когда карточка сохранилась, а действие исчезло, старая точка может
     // принадлежать уже другой кнопке. Остаются подпись и картинка в карточке.
     const scopedOnly = cardOnly || target.modalRoot != null ||
@@ -1358,7 +1404,7 @@ function recScreenSig(dump) {
     if (!dump || !dump.nodes) return null;
     const marks = [];
     dump.nodes.forEach(node => {
-        if (node.keyboard) return;
+        if (recIsIme(node)) return;
         const mark = node.resourceId || (node.inputField ? node.hint : node.text || node.description);
         if (mark && marks.indexOf(mark) < 0) marks.push(mark);
     });
@@ -1379,19 +1425,7 @@ function recScreenChanged(sig) {
 /* Признаки экрана для якоря: самые надёжные однозначные селекторы.
    resourceId устойчивее текста — он не меняется от локали. */
 function recAnchorFeatures(dump) {
-    const строгие = [];
-    const прочие = [];
-    (dump.nodes || []).forEach(node => {
-        if (node.keyboard) return;
-        const sel = (node.selectors || [])[0];
-        if (!sel || sel.call !== 'click' || sel.fragile || sel.dynamic || sel.matches !== 1) return;
-        /* Системная панель есть на любом экране — якорь на ней ничего не проверяет. */
-        if (/com\.android\.systemui|android:id\//.test(sel.args)) return;
-        const куда = sel.args.indexOf('resourceId=') === 0 ? строгие : прочие;
-        if (куда.indexOf(sel.args) < 0) куда.push(sel.args);
-    });
-    const ranked = typeof windowMemory === "undefined" ? строгие : windowMemory.rank(dump, строгие);
-    return ranked.concat(прочие).slice(0, REC_ANCHOR_MAX);
+    return recBranchEvidence(dump).any;
 }
 
 /* Поставить якорь, если экран сменился. Зовётся перед записью действия:
@@ -1419,12 +1453,13 @@ function recMaybeAnchor() {
         return;
     }
     REC.lastSig = sig;
-    const features = recAnchorFeatures(REC.dump);
+    const evidence = recBranchEvidence(REC.dump);
+    const features = evidence.any;
     if (!features.length) return;  // опознать экран нечем — якорь был бы пустым
     REC.screenN += 1;
     recPush({
         kind: 'expect',
-        args: {name: 'screen' + REC.screenN},
+        args: {name: evidence.name && evidence.name !== t('rec.other_screen') ? evidence.name : 'screen' + REC.screenN},
         any: features,
         shot: REC.dump.screenshot,
     });
@@ -1450,7 +1485,12 @@ async function recBranchArm() {
         toast('сначала выберите телефон', 'bad');
         return null;
     }
-    await recLoadDump();
+    const serial = S.active, request = REC.editRequest, steps = REC.steps, after = REC.insertAfter;
+    const pending = recLoadDump();
+    const sequence = REC.dumpSeq;
+    await pending;
+    if (serial !== S.active || request !== REC.editRequest || steps !== REC.steps ||
+        REC.insertAfter !== after || sequence !== REC.dumpSeq) return;
     if (!REC.dump) {
         toast('не удалось снять экран', 'bad');
         return null;
@@ -1468,11 +1508,11 @@ async function recBranchArm() {
 function recBranchEvidence(dump) {
     const nodes = dump.nodes || [];
     let modal;
-    for (const n of nodes) if (n.modalRoot != null) modal = n.modalRoot;
+    for (const n of nodes) if (n.modalRoot != null && !recIsIme(n)) modal = n.modalRoot;
     const idName = id => (id || '').split('/').pop().replace(/[_-]/g, '').toLowerCase();
-    const chrome = /snackbar|bottombar|bottomnav|navigationbar|statusbar|systembar|tabbar|toast|^clock$/;
-    const generic = /^(?:toolbar|topbar|container|root|content|scrim|spacer|shadow|compose|title|header|text|icon|list|back|close|search)(?:view|layout|compose)?$/;
-    const hidden = new Set();
+    const chrome = /snackbar|bottombar|bottomnav|navigationbar|statusbar|systembar|tabbar|toast|^clock$|^navbar|^vpnmessage|^keyboard$/;
+    const generic = /^(?:actionbarroot|maincontentroot|maintabcontainer|fragmenttabcontainer|toolbar|topbar|container|root|content|scrim|spacer|shadow|compose|title|header|text|icon|list|back|close|search)(?:view|layout|compose)?$/;
+    const hidden = new Set(), repeated = new Set(), insideButton = new Set();
     const labels = [], ids = [], headings = [], texts = [];
     function readable(value) {
         const s = (value || '').replace(/[\u200e\u200f]/g, '').trim().replace(/\s+/g, ' ');
@@ -1480,16 +1520,20 @@ function recBranchEvidence(dump) {
         return /^(назад|закрыть|поиск|back|close|search|navigate up)$/i.test(s) ? '' : s;
     }
     for (const n of nodes) {
-        if (hidden.has(nodes[n.parent]) || n.keyboard || n.inputField || n.password || chrome.test(idName(n.resourceId))
+        if (insideButton.has(nodes[n.parent]) || nodes[n.parent]?.clickable) insideButton.add(n);
+        if (repeated.has(nodes[n.parent]) || /(?:card|item|cart|cell)\w*[_-]\d+$/i.test(n.resourceId || '')) repeated.add(n);
+        if (hidden.has(nodes[n.parent]) || recIsIme(n) || n.inputField || n.password || chrome.test(idName(n.resourceId))
             || /^(android|com\.android\.systemui)$/.test(n.package)) {
             hidden.add(n);
         }
     }
     for (const n of nodes) {
-        if (hidden.has(n) || hidden.has(nodes[n.selectorNode]) || hidden.has(nodes[n.target])
+        if (hidden.has(n) || repeated.has(n) || hidden.has(nodes[n.selectorNode]) || hidden.has(nodes[n.target])
             || (modal != null && n.modalRoot !== modal)) continue;
         const id = idName(n.resourceId);
         const title = /title|header|heading/.test(id);
+        const nearTop = n.bounds && n.bounds[1] < .20 && !insideButton.has(n);
+        const field = /searchinputfield|searchtoolbar|searchbox/.test(id);
         const text = !n.textDynamic && readable(n.text);
         const label = text || (!n.descriptionDynamic && readable(n.description));
         // Дочерняя подпись может дать имя, а селекторы её кнопки уже учтены.
@@ -1509,15 +1553,21 @@ function recBranchEvidence(dump) {
             }
         }
         const feature = stableId || exact;
-        if (feature) (title ? headings : stableId ? ids : texts).push(feature);
-        if (label && label.length <= 48) {
+        if (feature && !/^(?:очистить|отменить|cancel|clear|ещё|еще)$/i.test(label || '')) {
+            if (title || field || (nearTop && label && !n.clickable)) headings.push(feature);
+            else if (stableId || !insideButton.has(n)) (stableId ? ids : texts).push(feature);
+        }
+        if (label && label.length <= 48 && (title || !n.bounds || (nearTop && !n.clickable) || modal != null)) {
             const score = (title ? 8 : 0) + (feature ? 4 : 0) + (text ? 2 : 0) + (n.clickable ? 0 : 1);
             labels.push({label, score});
         }
     }
     const ranked = typeof windowMemory === 'undefined' ? ids : windowMemory.rank(dump, ids);
-    const any = [...new Set([...headings, ...ranked, ...texts])].slice(0, REC_ANCHOR_MAX);
-    const name = labels.sort((a, b) => b.score - a.score)[0]?.label || 'ветка';
+    const candidates = headings.length && nodes.some(n => n.bounds) ? headings : [...headings, ...ranked, ...texts];
+    const any = [...new Set(candidates)].slice(0, REC_ANCHOR_MAX);
+    const list = nodes.some(n => !hidden.has(n) && /(?:feed|content|catalog|product)list/.test(idName(n.resourceId)));
+    const name = labels.sort((a, b) => b.score - a.score)[0]?.label ||
+        (list && repeated.size ? t('rec.catalog_screen') : t('rec.other_screen'));
     return {name, any, run: ''};
 }
 
@@ -1548,8 +1598,10 @@ async function recBranchAdd(id) {
         return;
     }
     const ветка = await recBranchArm();
-    if (!ветка) return;
-    if (step.arms.some(a => ветка.any.every(feature => a.any?.includes(feature)))) {
+    if (!ветка || recFind(id) !== step || step.arms.length >= REC_ARMS_MAX) return;
+    const taken = new Set(step.arms.flatMap(a => a.any || []));
+    ветка.any = ветка.any.filter(f => !taken.has(f));
+    if (!ветка.any.length) {
         toast('Этот экран уже есть. Откройте другой экран на телефоне.', 'bad');
         return;
     }
@@ -1641,7 +1693,7 @@ function recBranchBlocks(выбран) {
     const пропал = выбран && !живые.some(s => s.key === выбран)
         ? `<option value="${esc(выбран)}" selected>«${esc(выбран)}» — блок не найден</option>`
         : '';
-    return `<option value="" ${выбран ? '' : 'selected'}>— ничего не делать —</option>`
+    return `<option value="" ${выбран ? '' : 'selected'}>${esc(t('rec.next_step'))}</option>`
         + пропал + опции;
 }
 
@@ -1667,7 +1719,7 @@ function recBranchEditor(step) {
           ${remove}
           ${features.length ? `<details class="rs-branch-features">
             <summary>Признаки экрана · ${features.length}</summary>
-            <ul>${features.map(args => `<li title="${esc(args)}">${esc(recFeatText(args))}</li>`).join('')}</ul>
+            <ul>${features.map(args => `<li>${esc(recFeatText(args))}</li>`).join('')}</ul>
           </details>` : '<span class="rs-warn">Нет признаков экрана</span>'}
         </div>`;
     }).join('');
@@ -2676,12 +2728,18 @@ async function recAnchorHere() {
     }
     /* Дамп мог устареть после последнего действия, а якорь описывает экран
        «прямо сейчас» — берём свежий, иначе зафиксируем прошлый экран. */
-    await recLoadDump();
+    const serial = S.active, request = REC.editRequest, steps = REC.steps, after = REC.insertAfter;
+    const pending = recLoadDump();
+    const sequence = REC.dumpSeq;
+    await pending;
+    if (serial !== S.active || request !== REC.editRequest || steps !== REC.steps ||
+        REC.insertAfter !== after || sequence !== REC.dumpSeq) return;
     if (!REC.dump) {
         toast('не удалось снять экран', 'bad');
         return;
     }
-    const features = recAnchorFeatures(REC.dump);
+    const evidence = recBranchEvidence(REC.dump);
+    const features = evidence.any;
     if (!features.length) {
         toast('Не удалось распознать экран. Дождитесь загрузки и попробуйте ещё раз.', 'bad');
         return;
@@ -2690,7 +2748,7 @@ async function recAnchorHere() {
     REC.screenN += 1;
     const step = recPush({
         kind: 'expect',
-        args: {name: 'screen' + REC.screenN},
+        args: {name: evidence.name && evidence.name !== t('rec.other_screen') ? evidence.name : 'screen' + REC.screenN},
         any: features,
         shot: REC.dump.screenshot,
     });
@@ -2926,7 +2984,7 @@ function recAddCtx() {
         depthMax: BLOCK_DEPTH_MAX,
         inLoop: recBreakInLoop(probe),
         branchAllowed,
-        forkAllowed: branchAllowed && !REC.on && !prev,
+        forkAllowed: branchAllowed,
         phone: !!S.active,
     };
 }
@@ -3004,12 +3062,12 @@ function recAccountEditor(step) {
     const a = step.args;
     const options = Object.entries(PLATFORM_NAMES).map(([key, name]) =>
         `<option value="${esc(key)}" ${key === a.platform ? 'selected' : ''}>${esc(name)}</option>`).join('');
-    return `<div class="blk-ed account-check-editor"><p>Сверяем логин аккаунта телефона. Не совпал или не прочитан — остановка.</p>
+    return `<div class="blk-ed account-check-editor"><p>${esc(t('rec.dob_profile_d'))}</p>
       <div class="account-check-field"><label for="accountPlatform${step.id}">Платформа аккаунта</label>
       <select data-platform-picker id="accountPlatform${step.id}" onchange="recAccountSet(${step.id}, 'platform', this.value)">${options}</select></div>
       <div class="account-check-field"><label for="accountTimeout${step.id}">Ждать, секунд</label>
       <input id="accountTimeout${step.id}" type="number" min="0" max="60" value="${recNum(a.timeout ?? 10)}" onchange="recAccountSet(${step.id}, 'timeout', this.value)"></div>
-      <button type="button" class="sm" onclick="recAccountNew(${step.id})">Выбрать другой элемент</button>
+      <button type="button" class="sm" onclick="recAccountNew(${step.id})">${esc(t('rec.change_field'))}</button>
       <details><summary>Что проверяем</summary><p>Точный логин на собственном профиле. Серверную сессию эта проверка не подтверждает.</p>
       <p>${esc(a.package)} · ${esc(a.resource_id)}</p></details></div>`;
 }
@@ -3692,11 +3750,22 @@ const REC_FEAT = {
     className: 'по типу элемента', packageName: 'в приложении', index: 'по номеру', instance: 'по номеру',
 };
 
+function recFriendlyTarget(id) {
+    const key = String(id || '').split('/').pop().replace(/[_-]/g, '').toLowerCase();
+    if (/^(?:searchinputfield(?:placeholder)?|searchbox|searchfield|searchbar|searchtoolbar)$/.test(key))
+        return t('rec.search_field');
+    return '';
+}
+
 function recFeatText(args) {
     const parts = [];
     String(args || '').replace(/(\w+)\s*=\s*(?:"([^"]*)"|(\S+?))(?=,|$)/g, (m, k, q, v) => {
         let val = q != null ? q : v;
         if (k === 'resourceIdMatches') val = val.replace(/^\.\*\//, '').replace(/\$$/, '').replace(/\\(.)/g, '$1');
+        if (k === 'resourceId' && !recDebugMode() && recFriendlyTarget(val)) {
+            parts.push(recFriendlyTarget(val));
+            return m;
+        }
         if (k === 'resourceId' || k === 'resourceIdMatches') val = val.split('/').pop().replace(/_/g, ' ');
         if (k === 'className') val = val.split('.').pop();
         /* instance считается с нуля: instance=1 — второй по счёту. */
@@ -3756,7 +3825,7 @@ function recAlts(step, showMain = true) {
     const radios = choices.length > 1 ? choices.map(({alt, index}) => `
       <label><input type="radio" name="sel${step.id}" ${alt.args === main ? 'checked' : ''}
              onchange="recPickSelector(${step.id}, ${index})">
-        <span title="${esc('ctx.' + alt.call + '(' + alt.args + ')')}">${esc(recFeatText(alt.args))}</span>
+        <span>${esc(recFeatText(alt.args))}</span>
         <span class="${alt.matches === 1 && !alt.dynamic ? 'rs-sel-ok' : 'rs-sel-bad'}">${esc(recSelMark(alt))}</span></label>`).join('') : `
       <span class="rs-feat">${esc(recFeatText(main))}</span>`;
     const others = [...new Set([...alts.filter(a => a.call === 'click' && !a.fragile && !a.dynamic).map(a => a.args), ...picked])]
@@ -3766,7 +3835,7 @@ function recAlts(step, showMain = true) {
         const on = picked.includes(args);
         return `<label><input type="checkbox" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''}
              onchange="recOrToggle(${step.id}, this.dataset.args, this.checked)" data-args="${esc(args)}">
-        <span title="${esc(args)}">${esc(recFeatText(args))}</span></label>`;
+        <span>${esc(recFeatText(args))}</span></label>`;
     }).join('');
     return `<div class="rs-alts">${showMain ? esc(t('rec.kak_iskat_dvoetochie')) + radios : ''}
       ${recScopeHtml(step)}
@@ -3816,14 +3885,15 @@ function recOrAdd(id) {
 function recAnchorEditor(step) {
     if (step.kind !== 'expect') return '';
     const признаки = (step.any || [])
-        .map(args => `<span class="rs-feat" title="${esc(args)}">${esc(recFeatText(args))}</span>`).join('');
+        .map(args => `<span class="rs-feat">${esc(recFeatText(args))}</span>`).join('');
     return `<div class="row">
     <label>Имя экрана</label>
     <input type="text" value="${esc(step.args.name || '')}"
            placeholder="например: вход"
            oninput="recEditAnchor(${step.id}, this.value)">
   </div>
-  <div class="rs-alts">опознаётся по:${признаки}</div>`;
+  <details class="rs-more"><summary>${esc(t('rec.screen_matches', {n: (step.any || []).length}))}</summary>
+      <div class="rs-alts">${признаки}</div></details>`;
 }
 
 function recEditAnchor(id, value) {
@@ -3834,6 +3904,7 @@ function recEditAnchor(id, value) {
     const имя = value.split('\n')[0].trim();
     step.args.name = имя || ('screen' + step.id);
     recSave();
+    recBranchSyncText(step);
 }
 
 /* Что вводит шаг «Ввести»: свой текст или поле аккаунта этого телефона из
@@ -3936,6 +4007,10 @@ function recValueEditor(step) {
     const key = REC_VALUE_KEY[step.kind];
     if (!key) return '';
     if (step.kind === 'sleep' && !step.param) return recSleepEditor(step);
+    if (step.kind === 'shell' && !step.param && recSystemAction(args.cmd)) {
+        return `<details class="rs-more"><summary>${esc(t('rec.system_settings'))}</summary>
+            ${recValueEditorPlain(step, key)}</details>`;
+    }
     if (step.kind === 'type') {
         if (step.args.account) return recTypeSource(step);
         if (step.param) return recTypeSource(step) + recValueEditorPlain(step,key) + recTypeMethod(step);
@@ -4033,7 +4108,7 @@ function recValueEditorPlain(step, key) {
         const pid = 'appStep' + step.id;
         setTimeout(() => appPickFill(pid), 0);
         return `<div class="row">${appPickHtml(pid, step.args.package, v => recEditValue(step.id, v))}
-    <button class="sm" title="Спрашивать значение при запуске" onclick="recParam(${step.id})">При запуске</button>
+    <button class="sm" title="Спрашивать значение при запуске" onclick="recParam(${step.id})">${esc(t('rec.ask_at_run'))}</button>
   </div>`;
     }
     if (step.kind === 'type') {
@@ -4043,10 +4118,12 @@ ${esc(step.args.value ?? '')}</textarea>
            <button class="sm ghost" onclick="recParam(${step.id})">Спрашивать текст при запуске</button></div>`;
     }
     const type = key === 'seconds' ? 'number' : 'text';
+    const label = {name:t('rec.shot_name'), url:t('rec.link_address'), channel:t('rec.channel_name'),
+        cmd:t('rec.command_text'), seconds:t('rec.pause_length')}[key];
     return `<div class="row">
-    <input type="${type}" step="any" value="${esc(step.args[key] ?? '')}"
+    <input type="${type}" step="any" aria-label="${esc(label)}" placeholder="${esc(label)}" value="${esc(step.args[key] ?? '')}"
            oninput="recEditValue(${step.id}, this.value)">
-    <button class="sm" title="Спрашивать значение при запуске" onclick="recParam(${step.id})">При запуске</button>
+    <button class="sm" title="Спрашивать значение при запуске" onclick="recParam(${step.id})">${esc(t('rec.ask_at_run'))}</button>
   </div>`;
 }
 
@@ -4200,10 +4277,11 @@ function recRow(step, index) {
   </div>${blockEmptyRow(step)}`;
 }
 
-/* Раскрытый шаг: сверху то, что правят каждый день (картинка, имя экрана,
-   ветки развилки, значение, блок, «если не нашёл»), ниже под
-   «Дополнительно» — код строки и запасные признаки «как искать». Раскрыт
-   сам, если запасные уже выбраны: спрятать заданное — потерять его из виду. */
+// Технический просмотр доступен только при явном включении ?debug.
+function recDebugMode() {
+    return typeof ACT_DEBUG !== 'undefined' && ACT_DEBUG;
+}
+
 function recStepBody(step, index) {
     /* A recorded tap is ready to use. Its target and count answer the daily
        questions; selector fallbacks and recovery are only needed for tuning.
@@ -4213,6 +4291,8 @@ function recStepBody(step, index) {
         const point = step.kind === 'tap';
         const methods = !point && step.selector ? recTargetMethods(step) : '';
         const preview = recThumb(step) || `<span class="rec-target-icon">${recIcon(point ? 'target' : 'pointer')}</span>`;
+        const target = point ? 'Нажатие в точку' : step.note || 'Как найти кнопку';
+        const detail = methods ? '' : point ? recWhere({x: step.args.x, y: step.args.y}) : recFeatText(step.selector?.args || '');
         const settings = [];
         if (step.scroll) settings.push(`поиск с прокруткой: до ${step.scroll.max}`);
         if (typeof stFailGet === 'function') {
@@ -4222,8 +4302,8 @@ function recStepBody(step, index) {
         }
         const extra = step.kind === 'click' ? recFallbacks(step).length : 0;
         return `<div class="rec-target-card"><div class="rec-target-overview">${preview}<div class="rec-target-copy">
-          <strong>${esc(point ? 'Нажатие в точку' : step.note || 'Как найти кнопку')}</strong>
-          ${methods ? '' : `<span>${esc(point ? recWhere({x: step.args.x, y: step.args.y}) : recFeatText(step.selector?.args || ''))}</span>`}
+          <strong>${esc(target)}</strong>
+          ${detail && detail !== target ? `<span>${esc(detail)}</span>` : ''}
           <button type="button" class="sm" onclick="howPick(${step.id}, '${point ? 'point' : 'button'}')">${recIcon('crosshair')}${point ? 'Изменить точку' : 'Изменить цель'}</button>
           ${point ? `<button type="button" class="sm" onclick="howPick(${step.id}, 'button')">${recIcon('pointer')}Выбрать элемент</button>` : ''}
         </div></div>${recRepeatEditor(step)}</div>${methods}
@@ -4235,23 +4315,32 @@ function recStepBody(step, index) {
         <details class="rec-step-settings rec-search-methods"><summary>Другие способы поиска${extra ? ` · способов: ${extra + 1}` : ''}</summary>
             ${recHowHtml(step)}
             <details class="rs-more"><summary>Технические настройки</summary>
-              ${recAlts(step, !methods)}<div class="rs-code">${esc(recCode(step, index))}</div>
+              ${recAlts(step, !methods)}${recDebugMode() ? `<div class="rs-code">${esc(recCode(step, index))}</div>` : ''}
             </details>
         </details>`;
     }
     const main = recThumb(step) + (step.kind === 'swipe' ? recSwipeEditor(step) : '') + recHowHtml(step) + recAnchorEditor(step) + recBranchEditor(step)
         + recAccountEditor(step) + recValueEditor(step) + recEnsureEditor(step) + recBudgetEditor(step) + recCallEditor(step) + recBlockEditor(step) + recScrollEditor(step, index)
-        + recRepeatEditor(step) + (recFlexEditor(step) ? '<details class="rs-more"><summary>При ошибке · попыток до ' + stFailGet(step).tries + '</summary>' + recFlexEditor(step) + '</details>' : '') + recNewKindEditor(step);
-    /* «Дополнительно» закрыто всегда: запасные способы — для того, кто их
-       ищет, остальным в раскрытом шаге нужны только его настройки. Что внутри
-       уже задано — видно по числу в заголовке. Код строки — последним и
-       мелко: его читает тот, кто правит файл руками. */
-    const extra = step.kind === 'click' ? recFallbacks(step).length : 0;
+        + recNewKindEditor(step) + recExecutionOptions(step);
+    if (!recDebugMode()) return main;
     return main + `<details class="rs-more">
-      <summary>Показать код${extra ? ` · ${esc(t('rec.zapasnyh', {n: extra}))}` : ''}</summary>
-      ${recAlts(step)}
+      <summary>${esc(t('device.pokazat_kod_stsenariya'))}</summary>
       <div class="rs-code">${esc(recCode(step, index))}</div>
     </details>`;
+}
+
+function recExecutionOptions(step) {
+    const repeat = recRepeatEditor(step);
+    const recovery = recFlexEditor(step);
+    if (!repeat && !recovery) return '';
+    const count = repeat && blockRepeatHead(step)?.args.times;
+    const failure = recovery && stFailGet(step);
+    const status = [];
+    if (count > 1) status.push(t('rec.run_count', {n: count}));
+    if (failure?.tries > 1) status.push(t('rec.attempt_count', {n: failure.tries}));
+    if (failure?.skip) status.push(t('rec.skip_failure'));
+    const label = repeat && recovery ? t('rec.repeat_failure') : repeat ? t('rec.repeat_step') : t('rec.nenashel');
+    return `<details class="rs-more"><summary>${esc([label, ...status].join(' · '))}</summary>${repeat}${recovery}</details>`;
 }
 
 function recRepeatEditor(step) {
@@ -4328,6 +4417,7 @@ function recRowMenu(ev, id) {
 function recRender() {
     recStepControlsSync();
     recBlocksFix();
+    if (typeof blockCursorSync === 'function') blockCursorSync();
     recSchemeSpine();
     recSchemeRefresh();
     const box = $('recSteps');
@@ -4714,98 +4804,285 @@ function recPrune() {
 
 /* ------------------------------------------------------------------ черновик */
 
-/* Миниатюры в localStorage не кладём: лимит 5 МБ выбирается десятком кадров. */
-function recSave() {
-    /* Скриншоты и кропы в черновик не кладём: их там десятки, а квота
-       localStorage маленькая. Черновик хранит структуру, не картинки.
+/* Каждый редактор меняет только ту версию, которую сам восстановил или записал.
+   Старые ключи остаются читаемыми. Отложенная работа и другая вкладка получают
+   разные слоты без копирования и удаления исходного черновика. */
+function recDraftOwner() {
+    return REC.draftOwner?.edit === REC.edit ? REC.draftOwner : null;
+}
 
-       Сохраняем варианты поиска и имя кропа. Сам кроп из сохранённого
-       файла вернёт /api/recorder/recipe по имени. */
-    /* Шаги обучения — не черновик сценария: он отложен (REC.stash) и не
-       должен затираться шагами обхода окна. */
+function recDraftKey() {
+    return recDraftOwner()?.key || (REC.edit ? REC_DRAFT_KEY + '.' + REC.edit.key : REC_DRAFT_KEY);
+}
+
+function recDraftDetach() {
+    REC.draftOwner = null;
+    REC.draftForm = null;
+    REC.draftError = false;
+}
+
+function recDraftChanged() {
+    toast(t('draft.changed'), 'bad');
+    window.scDraftRefresh?.();
+}
+
+function recDraftCurrent(entry) {
+    try {
+        if (entry && localStorage.getItem(entry.key) === entry.raw) return true;
+    } catch (e) { toast(t('draft.unavailable'), 'bad'); return false; }
+    recDraftChanged();
+    return false;
+}
+
+function recDraftDelete(entry) {
+    if (!recDraftCurrent(entry)) return false;
+    try {
+        localStorage.removeItem(entry.key);
+    } catch (e) { toast(t('draft.delete_error'), 'bad'); return false; }
+    REC_DRAFT_SNOOZED.delete(entry.key);
+    if (recDraftOwner()?.key === entry.key && REC.draftOwner.raw === entry.raw && !REC.draftError) {
+        recDraftDetach();
+        // Удалённая из списка работа не должна воскреснуть при входе через пульт.
+        if (S.view === 'scen' && !recDraftBusy()) {
+            Object.assign(REC, {edit:null, steps:[], params:{}, situations:[], open:null, insertAfter:null,
+                baseWidth:null, base:null, savedSig:null, builder:false, command:false, nextId:1});
+            REC.editRequest++;
+            REC.fold?.clear();
+            window.stAfterExit?.();
+        }
+    }
+    toast(t('draft.udalen'));
+    return true;
+}
+
+function recDraftClear() {
+    const owner = recDraftOwner();
+    try {
+        if (owner && localStorage.getItem(owner.key) === owner.raw) {
+            localStorage.removeItem(owner.key);
+            REC_DRAFT_SNOOZED.delete(owner.key);
+        }
+    } catch (e) { toast(t('draft.delete_error'), 'bad'); }
+    recDraftDetach();
+}
+
+function recDraftEntry(key, raw) {
+    if (!raw) return null;
+    let d;
+    try { d = JSON.parse(raw); } catch (e) { return null; }
+    if (!d || !Array.isArray(d.steps) || d.steps.some(s => !s || typeof s.kind !== 'string')) return null;
+    const editKey = d.edited === false ? '' : d.editKey || (key.startsWith(REC_DRAFT_KEY + '.') ? key.slice(REC_DRAFT_KEY.length + 1) : '');
+    if (editKey) d.edited = true;
+    if (draftPlan(d, Date.now(), false) === 'drop') return null;
+    const serial = d.serial || d.steps.find(s => s.recordedSerial)?.recordedSerial || '';
+    const phone = S.devices?.find(device => device.serial === serial)?.name || d.phone || serial;
+    const scenario = editKey && S.scenarios?.find(sc => sc.key === editKey);
+    const title = d.form?.name?.trim?.() || scenario?.name || d.title || editKey
+        || (d.command ? t('draft.new_command') : t('draft.new_story'));
+    return {key, raw, title, serial, phone, editKey, count:d.steps.length, command:!!d.command, savedAt:d.savedAt || 0};
+}
+
+// У одноимённых копий показываем первое различие. Произвольный текст,
+// поля аккаунта и системные команды из шагов не выводим.
+function recDraftVariants(entries) {
+    const groups = new Map();
+    for (const entry of entries) {
+        const name = JSON.stringify([entry.title, entry.serial, entry.count]);
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(entry);
+    }
+    for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const variants = group.map(entry => JSON.parse(entry.raw).steps);
+        const first = variants[0].findIndex((step,i) => {
+            const shape = JSON.stringify([step.kind,step.args,step.selector]);
+            return variants.some(steps => JSON.stringify([steps[i].kind,steps[i].args,steps[i].selector]) !== shape);
+        });
+        group.forEach((entry,index) => {
+            const step = variants[index][first];
+            const label = step?.kind === 'key' && Object.hasOwn(REC_KEYS, step.args?.name)
+                ? REC_KEYS[step.args.name] : '';
+            entry.variant = [t('draft.variant_number', {n:index+1}),
+                first < 0 ? '' : t('draft.step_number', {n:first+1}), label].filter(Boolean).join(' · ');
+        });
+    }
+    return entries;
+}
+
+function recDraftList() {
+    const entries = [];
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key !== REC_DRAFT_KEY && !key?.startsWith(REC_DRAFT_KEY + '.') && !key?.startsWith(REC_DRAFT_KEY + ':')) continue;
+            const entry = recDraftEntry(key, localStorage.getItem(key));
+            if (entry) entries.push(entry);
+        }
+    } catch (e) { /* запись сообщает об ошибке отдельно */ }
+    return recDraftVariants(entries.sort((a,b) => b.savedAt - a.savedAt));
+}
+
+function recDraftBusy() {
+    return REC.situationSession || REC.situationRuleEdit || REC.teach || REC.on || REC.submitting
+        || REC.runStarting || REC.run?.active || REC.runPending;
+}
+
+function recDraftCanLeave() {
+    if (recDraftBusy()) { toast(t('draft.busy'), 'bad'); return false; }
+    if (REC.draftError && !recSave()) { toast(t('draft.write_error'), 'bad'); return false; }
+    return true;
+}
+
+function recSave() {
     if (REC.teach) return;
     if (REC.situationSession) { if (window.situationRemember) situationRemember(); return; }
     if (REC.situationRuleEdit) return;
-    const light = REC.steps.map(step => Object.assign({}, step, {
-        shot: null,
-        crop: null,
-        // Alternatives also belong to a newly recorded step. Keep the
-        // text selectors, but never embed a crop hidden by point mode.
-        ...(step._click ? {_click:{...step._click, crop:null}} : {}),
-    }));
+    const owner = recDraftOwner();
+    const empty = !REC.steps.length && !Object.keys(REC.params || {}).length && !REC.situations?.length;
+    if (!REC.edit && empty && !REC.draftForm) {
+        if (owner) recDraftClear();
+        return true;
+    }
+    // Не создавать правку от одного входа и остановки записи.
+    if (REC.edit && REC.savedSig && !REC.draftForm && typeof stCurSig === 'function' && stCurSig() === REC.savedSig) {
+        if (owner) recDraftClear();
+        return true;
+    }
+    // Не сохранять кадры экрана в хранилище браузера. Кропы из файла
+    // восстанавливаются по имени только для той же версии рецепта.
+    const steps = REC.steps.map(s => ({...s, shot:null, crop:null,
+        ...(s._click ? {_click:{...s._click, crop:null}} : {})}));
     try {
-        localStorage.setItem(recDraftKey(), JSON.stringify(
-            {steps: light, params: REC.params, situations: REC.situations || [], nextId: REC.nextId, command: !!REC.command,
-                edited: !!REC.edit, savedAt: Date.now()}));
-        REC_DRAFT_SNOOZED.delete(recDraftKey());   // новая работа — новый вопрос
+        let key = recDraftKey();
+        const previous = localStorage.getItem(key);
+        const conflict = owner && previous !== owner.raw;
+        if (conflict || (!owner && previous !== null)) key = REC_DRAFT_KEY + ':' + recStepUid();
+        const deviceState = typeof S === 'undefined' ? null : S;
+        const serial = deviceState?.active || '';
+        const raw = JSON.stringify({steps, params:REC.params, situations:REC.situations || [],
+            nextId:REC.nextId, command:!!REC.command, edited:!!REC.edit, editKey:REC.edit?.key,
+            revision:REC.edit?.revision, title:REC.edit?.meta?.name, form:REC.draftForm,
+            serial, phone:deviceState?.devices?.find(d => d.serial === serial)?.name, baseWidth:REC.baseWidth,
+            missingCrop:REC.steps.some(s => s.crop && !s.cropName), savedAt:Date.now()});
+        localStorage.setItem(key,raw);
+        REC.draftOwner = {key,raw,edit:REC.edit};
+        REC_DRAFT_SNOOZED.delete(key);
+        if (conflict) toast(t('draft.separate'));
+        if (REC.draftError) toast(t('draft.recovered'), 'ok');
+        REC.draftError = false;
+        return true;
     } catch (e) {
-        /* переполнение хранилища не должно ронять запись */
+        if (!REC.draftError) toast(t('draft.write_error'), 'bad');
+        REC.draftError = true;
+        return false;
     }
 }
 
-/* Черновик предлагаем не больше раза за сеанс: «Не сейчас» молчит до
-   перезагрузки страницы, «Удалить» стирает насовсем. Пустой черновик без
-   правок удаляется сам (draftPlan). Раньше «нет» ничего не запоминало, и диалог
-   возвращался при каждом входе в конструктор. */
+function recDraftApply(entry, assets = {}, missing = false) {
+    if (!recDraftCurrent(entry) || (!missing && (REC.edit?.key || '') !== entry.editKey)) return false;
+    const d = JSON.parse(entry.raw);
+    const changed = missing || d.revision && REC.edit?.revision && d.revision !== REC.edit.revision;
+    if (changed) {
+        // Не связываем старый набор шагов с новой версией файла.
+        REC.edit = REC.base = REC.savedSig = null;
+        assets = {};
+        d.form = {...d.form, name:entry.title + ' · ' + t('draft.copy'), key:''};
+    }
+    REC.steps = d.steps;
+    REC.params = d.params || {};
+    REC.situations = d.situations || [];
+    REC.draftForm = d.form || null;
+    REC.draftError = false;
+    REC.draftOwner = {...entry, edit:REC.edit};
+    REC.baseWidth = d.baseWidth || (REC.edit ? REC.baseWidth : null);
+    if (typeof d.command === 'boolean') REC.command = d.command;
+    REC.nextId = REC.steps.reduce((n,s) => Math.max(n, (Number(s.id) || 0) + 1), d.nextId || 1);
+    REC.open = REC.insertAfter = REC.lastSig = null;
+    REC.sel?.clear();
+    REC.issues = new Map();
+    for (const step of REC.steps) {
+        if (step.cropName && assets[step.cropName]) step.crop = assets[step.cropName];
+    }
+    window.stHistReset?.();
+    recRender();
+    recSync();
+    if (changed) toast(t('draft.version_changed'), 'bad');
+    else if (d.missingCrop) toast(t('draft.check_images'));
+    return true;
+}
+
 function recDraftSnoozed(storageKey) {
     return REC_DRAFT_SNOOZED.has(storageKey);
 }
 
 function recDraftOffer(storageKey, title, onRestore) {
-    let draft;
-    try {
-        draft = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    } catch (e) {
-        return;
-    }
-    // Старые черновики правки не содержат edited, но их ключ уже привязан к файлу.
-    if (draft && storageKey !== REC_DRAFT_KEY) draft.edited = true;
-    const plan = draftPlan(draft, Date.now(), recDraftSnoozed(storageKey));
-    if (plan === 'drop') {
-        try { localStorage.removeItem(storageKey); } catch (e) { /* хранилище недоступно */ }
-        return;
-    }
-    if (plan === 'skip') return;
+    let entry;
+    try { entry = recDraftEntry(storageKey, localStorage.getItem(storageKey)); }
+    catch (e) { return; }
+    if (!entry || entry.editKey !== (REC.edit?.key || '') || recDraftSnoozed(storageKey)) return;
 
-    const first = draft.steps[0] ? recLabel(draft.steps[0]) : '';
+    const edit = REC.edit, request = REC.editRequest, steps = REC.steps, serial = S.active;
+    const current = () => REC.edit === edit && request === REC.editRequest && REC.steps === steps && serial === S.active;
+    const meta = [entry.phone, draftAgo(entry.savedAt, Date.now())].filter(Boolean).join(' · ');
     $('mTitle').textContent = title;
-    $('mBody').innerHTML = `<p>${esc(!draft.steps.length ? t('draft.empty_edit') : t('draft.opisanie', {
-        n: draft.steps.length, ago: draftAgo(draft.savedAt, Date.now()) || t('draft.tolko_chto'),
-        first}))}</p>
-        <p style="color:var(--dim)">${esc(t('draft.podskazka'))}</p>`;
+    $('mBody').innerHTML = `<p><b>${esc(entry.title)}</b> · ${esc(t('draft.steps_count',{n:entry.count}))}</p>
+        <p>${esc(meta)}</p><p class="dim">${esc(entry.serial && serial !== entry.serial ? t('draft.different_phone') : t('draft.podskazka'))}</p>`;
     $('mActs').innerHTML = `<button class="danger sm" id="mDraftDel">${esc(t('draft.udalit'))}</button>
-        <span class="sp"></span>
-        <button class="sm" id="mDraftLater">${esc(t('draft.ne_seychas'))}</button>
+        <span class="sp"></span><button class="sm" id="mDraftLater">${esc(t('draft.ne_seychas'))}</button>
         <button class="primary" id="mDraftOk">${esc(t('draft.vosstanovit'))}</button>`;
     $('mDraftLater').onclick = () => {
+        if (!current()) return;
         REC_DRAFT_SNOOZED.add(storageKey);
         closeModal();
     };
     $('mDraftDel').onclick = () => {
-        if (!armConfirm($('mDraftDel'), t('draft.udalit_tochno'))) return;
-        try { localStorage.removeItem(storageKey); } catch (e) { /* хранилище недоступно */ }
-        closeModal();
-        toast(t('draft.udalen'));
+        if (!current() || !armConfirm($('mDraftDel'), t('draft.udalit_tochno'))) return;
+        if (recDraftDelete(entry)) closeModal();
     };
     $('mDraftOk').onclick = () => {
+        if (!current()) return;
         closeModal();
-        REC.steps = draft.steps;
-        REC.params = draft.params || {};
-        REC.situations = draft.situations || [];
-        if (typeof draft.command === 'boolean') REC.command = draft.command;
-        REC.nextId = draft.nextId || (REC.steps.length + 1);
-        onRestore();
-        recRender();
-        recSync();
+        if (recDraftApply(entry, REC.edit?.draftAssets)) onRestore?.();
     };
     openModal();
     $('mDraftOk').focus();
 }
 
 function recRestore() {
-    if (REC.steps.length) return;
-    recDraftOffer(REC_DRAFT_KEY, t('draft.vosstanovit_title'), () => {});
+    if (REC.steps.length || REC.edit || REC.teach || REC.situationSession || REC.situationRuleEdit) return;
+    const drafts = recDraftList();
+    const latest = drafts.find(d => !d.editKey && d.command === !!REC.command);
+    if (latest || !drafts.length) recDraftOffer(latest?.key || REC_DRAFT_KEY, t('draft.vosstanovit_title'));
 }
+
+function recDraftResume(entry) {
+    if (!recDraftCurrent(entry) || !recDraftCanLeave()) return;
+    const view = S.view, request = REC.editRequest, steps = REC.steps;
+    closeModal();
+    const resume = async serial => {
+        if (S.view !== view || REC.editRequest !== request || REC.steps !== steps || !recDraftCurrent(entry) || !recDraftCanLeave()) return;
+        setActive(serial);
+        if (recDraftOwner()?.raw === entry.raw && REC.draftOwner.key === entry.key) {
+            recOpen(true);
+            if (serial !== entry.serial) recSave();
+            return;
+        }
+        if (entry.editKey) {
+            const editor = await editScenario(entry.editKey, null, entry);
+            if (!editor || editor !== REC.edit || S.active !== serial || S.view !== 'device') return;
+            if (recDraftApply(entry, editor.draftAssets) && serial !== entry.serial) recSave();
+        } else {
+            recNew(entry.command, true);
+            if (!REC.edit && REC.builder && S.active === serial && S.view === 'device'
+                && recDraftApply(entry) && serial !== entry.serial) recSave();
+        }
+    };
+    const previous = S.devices.find(d => d.serial === entry.serial && d.online && !d.busy_job && d.enabled !== false
+        && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial));
+    if (previous) return resume(previous.serial);
+    pickPhone(t('draft.choose_phone'), resume, !!entry.serial);
+}
+
 
 /* ------------------------------------------------------------------ оверлей */
 
@@ -5162,7 +5439,7 @@ function recSaveForm() {
        менять нельзя — смена ключа означала бы «сохранить копию», а нажали
        «править». */
     const правка = REC.edit;
-    const meta = (правка && REC.edit.meta) || {};
+    const meta = {...(правка && REC.edit.meta), ...REC.draftForm};
     const command = meta.command === undefined ? !!REC.command : !!meta.command;
     const baseName = meta.name || (command ? 'Новая команда' : 'Записанный сценарий');
     let имя = baseName, ключ = правка ? REC.edit.key : recSlug(имя);
@@ -5177,12 +5454,16 @@ function recSaveForm() {
             ключ = recSlug(baseName).slice(0,48-suffix.length) + suffix;
         }
     }
+    if (REC.draftForm) {
+        имя = meta.name;
+        if (!правка) ключ = meta.key || recSlug(имя);
+    }
     const popups = meta.watch_popups === undefined ? true : !!meta.watch_popups;
     const human = !!meta.human;
     const canBeCommand = command || REC.steps.length <= 8;
     const runAfter = !!recRunAfterPending();
     const lastApp = [...REC.steps].reverse().find(s => s.kind === 'launch_app' && !s.param && s.args?.package);
-    const expected = recExpectedRead(REC.steps) || {text: '', package: lastApp?.args.package || ''};
+    const expected = REC.draftForm?.expected || recExpectedRead(REC.steps) || {text: '', package: lastApp?.args.package || ''};
 
     const saveTitle = asCommand => {
         $('mTitle').textContent = правка ? 'Сохранить изменения' : asCommand ? 'Сохранить команду' : 'Сохранить сценарий';
@@ -5239,7 +5520,15 @@ function recSaveForm() {
         saveTitle(checked);
         $('recDesc').setAttribute('aria-label', checked ? 'Описание команды' : 'Описание сценария');
     });
-    $('recSaveDialogForm')?.addEventListener('input', recSaveClearError);
+    const form = $('recSaveDialogForm');
+    form?.addEventListener('input', recSaveClearError);
+    const steps = REC.steps;
+    form?.addEventListener('input', () => {
+        if (form !== $('recSaveDialogForm') || REC.steps !== steps || REC.edit !== правка) return;
+        REC.draftForm = {...recMeta(), name:$('recName').value, key:$('recKey')?.value,
+            expected:{text:$('recExpectedText').value, package:$('recExpectedApp').value}};
+        recSave();
+    });
     if (typeof recResumeToggle === 'function' && $('recResume')?.checked) recResumeToggle();
 }
 
@@ -5321,7 +5610,7 @@ async function recTeachSubmit() {
     /* Вернуть отложенный сценарий; черновик переписываем им же, а не
        шагами обучения (их recSave успел туда положить). */
     if (recUnstash() && REC.steps.length) recSave();
-    else localStorage.removeItem(REC_DRAFT_KEY);
+
     recRender();
     recSync();
     if (resume) {
@@ -5406,13 +5695,15 @@ async function recSubmit(overwrite) {
     body.key = key;
     body.overwrite = !!overwrite;
     const правка = !!REC.edit;
+    if (правка && REC.edit.revision) body.expected_revision = REC.edit.revision;
     const stay = !!($('recStay') && $('recStay').checked);
     const buttons = [...$('mActs').querySelectorAll('button'), ...(errorBox ? errorBox.querySelectorAll('button') : [])];
     REC.submitting = true;
     buttons.forEach(b => { b.disabled = true; });
     if (errorBox) errorBox.hidden = true;
+    let saved;
     try {
-        await post('/api/recorder/save', body);
+        saved = await post('/api/recorder/save', body);
     } catch (e) {
         if (!current()) {
             toast(e.message, 'bad');
@@ -5454,15 +5745,17 @@ async function recSubmit(overwrite) {
                 }
             }
         }
-        await recStayAfterSave(key, body.meta, правка);
+        await recStayAfterSave(key, body.meta, правка, saved?.revision);
         return;
     }
     closeModal();
-    localStorage.removeItem(recDraftKey());   // до сброса REC.edit: ключ зависит от него
+    recDraftClear();   // до сброса REC.edit: ключ зависит от него
     REC.steps = [];
     REC.params = {};
     REC.open = null;
     REC.edit = null;
+    REC.situations = [];
+    REC.command = false;
     REC.baseWidth = null;
     recBanner('');
     recRender();
@@ -5479,7 +5772,7 @@ async function recSubmit(overwrite) {
 function recModeOff(confirmed) {
     if (REC.situationSession || REC.situationRuleEdit) return situationCancel();
     const учили = !!REC.teach;
-    const грязно = window.stCurSig && stCurSig() !== REC.savedSig;
+    const грязно = REC.draftForm || window.stCurSig && stCurSig() !== REC.savedSig;
     if (!confirmed && (грязно || учили && REC.steps.length)) {
         return confirmModal(учили ? 'Прервать обучение?' : 'Выйти без сохранения?',
             '<p>Несохранённые шаги пропадут. Файл сценария не изменится.</p>',
@@ -5501,7 +5794,9 @@ function recModeOff(confirmed) {
     const editKey = REC.edit && REC.edit.key;
     if (REC.on) recPause();
     if (REC.edit) {
-        localStorage.removeItem(recDraftKey());
+        recDraftClear();
+        REC.situations = [];
+        REC.command = false;
         REC.edit = null;
         REC.steps = [];
         REC.params = {};
@@ -5525,28 +5820,43 @@ function recModeOff(confirmed) {
 /* Сгенерированный .py в шаги обратно не разбирается — это односторонняя
    сборка. Поэтому конструктор сохраняет рядом рецепт (шаги в том виде, в
    каком их прислал браузер), и правка открывает именно его. */
-async function editScenario(key, recovery = null) {
+async function editScenario(key, recovery = null, fromList = null) {
     if (REC.situationSession || REC.situationRuleEdit) return situationPending();
+    if (REC.draftError && !recDraftCanLeave()) return;
+    const steps = REC.steps, builder = REC.builder, pultEpoch = REC.pultEpoch || 0, on = REC.on;
+    const before = REC.draftOwner;
     const request = ++REC.editRequest;
     const serial = S.active, view = S.view, editor = REC.edit;
     const current = () => request === REC.editRequest && S.active === serial
-        && S.view === view && REC.edit === editor;
+        && S.view === view && REC.edit === editor && REC.steps === steps && REC.on === on
+        && REC.draftOwner === before && REC.builder === builder && (REC.pultEpoch || 0) === pultEpoch;
     let рецепт;
     try {
         рецепт = await api('/api/recorder/recipe/' + encodeURIComponent(key));
     } catch (e) {
+        if (current() && fromList && e.status === 404 && recDraftCurrent(fromList)) {
+            recNew(fromList.command, true);
+            if (REC.builder && !REC.edit && S.active === serial && S.view === 'device') recDraftApply(fromList, {}, true);
+            return;
+        }
         if (current()) toast(e.message, 'bad');
         return;
     }
-    if (!current()) return;
+    if (!current() || (fromList && !recDraftCurrent(fromList))) return;
     if (!S.active) {
         return pickPhone('На каком телефоне править?', serial => {
             if (!current()) return;
             openDevice(serial);
-            editScenario(key, recovery);
+            editScenario(key, recovery, fromList);
         });
     }
 
+    if (REC.on) recPause();
+    recDraftDetach();
+    REC.insertAfter = null;
+    REC.sel?.clear();
+    REC.fold?.clear();
+    REC.issues = new Map();
     REC.teach = null;
     REC.nextId = 1;
     REC.params = рецепт.params || {};
@@ -5554,7 +5864,9 @@ async function editScenario(key, recovery = null) {
     REC.steps = (рецепт.steps || []).map(шаг => recAdopt(шаг, рецепт.assets || {}));
     recBlocksFromSpan();
     REC.open = null;
-    REC.edit = {key: key, meta: рецепт.meta || {}};
+    REC.edit = {key, meta: рецепт.meta || {}};
+    if (рецепт.revision) REC.edit.revision = рецепт.revision;
+    Object.defineProperty(REC.edit, 'draftAssets', {value:рецепт.assets || {}});
     REC.command = !!(рецепт.meta && рецепт.meta.command);
     /* Ширина устройства записи: кропы приехали с него, и масштаб шаблона на
        прогоне считается от неё. Устройство, на котором правят, может быть
@@ -5565,8 +5877,9 @@ async function editScenario(key, recovery = null) {
     recOpen(true);
     recBanner('');
     recSync();
-    recEditRestore(key, рецепт.assets || {});
+    if (!fromList) recEditRestore(key);
     if (recovery && typeof jobFocusEditor === 'function') jobFocusEditor(recovery);
+    return REC.edit;
 }
 
 function recRecipeName(рецепт) {
@@ -5620,17 +5933,7 @@ function recAdopt(шаг, assets) {
     return out;
 }
 
-/* Черновик правки лежит под своим ключом: иначе сеанс правки затирал бы
-   незаконченную запись нового сценария. */
-function recDraftKey() {
-    return REC.edit ? REC_DRAFT_KEY + '.' + REC.edit.key : REC_DRAFT_KEY;
-}
-
-function recEditRestore(key, assets) {
-    /* Кропы в черновик не попали — возвращаем их по именам из файла. */
-    recDraftOffer(REC_DRAFT_KEY + '.' + key, t('draft.pravka_title'), () => {
-        REC.steps.forEach(шаг => {
-            if (шаг.cropName && assets[шаг.cropName]) шаг.crop = assets[шаг.cropName];
-        });
-    });
+function recEditRestore(key) {
+    const latest = recDraftList().find(d => d.editKey === key);
+    recDraftOffer(latest?.key || REC_DRAFT_KEY + '.' + key, t('draft.pravka_title'));
 }

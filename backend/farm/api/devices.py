@@ -16,6 +16,7 @@ from .. import ui as uitree
 from ..control import preparation, recording_check, run_inspection
 from ..devices.registry import DeviceUnavailable
 from ..devices import net, power, registry
+from .screen import lab_mutation
 
 router = APIRouter(prefix="/api/devices")
 tags_router = APIRouter(prefix="/api/tags")
@@ -136,6 +137,7 @@ def lab_tools(serial: str):
 
 @router.post("/{serial}/recover")
 def recover(serial: str):
+    # Offline recovery must remain possible without taking an online-only lease.
     control.forget_size(serial)
     streaming.drop(serial)
     return {"ok": True, "message": registry.recover(serial)}
@@ -211,6 +213,11 @@ def prepare(serial: str):
 
 @router.post("/{serial}/tcpip")
 def switch_to_tcpip(serial: str, port: int = Body(config.NETWORK_PORT, embed=True)):
+    with lab_mutation(serial):
+        return _tcpip(serial, port)
+
+
+def _tcpip(serial, port):
     """Перевести устройство с провода на TCP и поставить адрес под сторожа.
 
     После этого USB можно отсоединить: подключение держит сторож.
@@ -350,8 +357,18 @@ def logcat(serial: str, lines: int = 300):
     return control.logcat_tail(serial, lines)
 
 
+def scrcpy_active(serial):
+    old = _scrcpy_procs.get(serial)
+    return old is not None and old.poll() is None
+
+
 @router.post("/{serial}/scrcpy")
 def open_scrcpy(serial: str):
+    with lab_mutation(serial):
+        return _open_scrcpy(serial)
+
+
+def _open_scrcpy(serial):
     executable = shutil.which("scrcpy")
     if not executable:
         raise HTTPException(400, "scrcpy не установлен: brew install scrcpy")

@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from . import accounts, api, config, security, tls
 from .devices import net, registry
 from .lab_watch import watch
+from .root_lab.providers import start_monitor
 from .schedule import SaveError as ScheduleSaveError, scheduler
 from .limits import BodyLimits, TrafficLimits
 
@@ -39,6 +40,12 @@ async def lifespan(app: FastAPI):
         workers.callback(ollama.stop_server)
         workers.callback(registry.stop)
         registry.start()
+        workers.callback(api.root_lab.stop)
+        if (config.DATA_DIR / "root-lab" / "audit.sqlite3").exists():
+            try:
+                api.root_lab.get_service()
+            except api.root_lab.LabError:
+                log.exception("Root Lab: журнал недоступен")
         try:
             resume_service.recover_delivery(runner)
         except Exception:
@@ -51,6 +58,7 @@ async def lifespan(app: FastAPI):
         scheduler.start()
         workers.callback(watch.stop)
         watch.start()
+        workers.callback(start_monitor(watch, registry, api.root_lab.get_service))
         log.info("ADB: %s", registry.adb_version)
         log.info("API: %s/api", tls.browser_url())
         if config.SERVE_FRONTEND:

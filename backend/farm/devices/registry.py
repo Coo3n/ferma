@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 from .. import adb, config, health, streaming
+from ..root_lab.safety import fenced
 from . import pool, power
 from .network import net
 
@@ -318,6 +319,8 @@ class Registry:
                 raise KeyError(serial)
             if self._lab_state_error:
                 raise OSError("lab policy unreadable")
+            if not enabled and fenced(serial):
+                raise DeviceUnavailable("Root Lab: активен карантин. Требуется проверенный откат.")
             if d.busy_job is not None or d.busy_action or serial in self._actions:
                 raise DeviceUnavailable("Телефон занят. Дождитесь окончания задания или действия.")
             if enabled == d.lab_only:
@@ -361,7 +364,7 @@ class Registry:
 
     # ---------- занятость ----------
     @contextmanager
-    def idle_action(self, serial: str):
+    def idle_action(self, serial: str, *, root_recovery=False):
         """Reserve ownership under the same lock as acquire(), not across I/O.
 
         A scenario cannot start during an install or a delayed gesture. Manual
@@ -371,6 +374,8 @@ class Registry:
             dev = self.get(serial)
             if dev is None or not dev.online:
                 raise DeviceUnavailable("телефон не в сети")
+            if not root_recovery and fenced(serial):
+                raise DeviceUnavailable("Root Lab: активен карантин.")
             if getattr(dev, "busy_job", None) or serial in self._actions:
                 raise DeviceUnavailable("телефон занят сценарием или другим действием")
             self._actions.add(serial)
@@ -416,7 +421,7 @@ class Registry:
     def acquire(self, serial: str, job_id: str) -> bool:
         with self._lock:
             d = self._devices.get(serial)
-            if d is None or not d.online or d.start_block_reason or d.busy_job is not None or serial in self._actions:
+            if d is None or not d.online or d.start_block_reason or d.busy_job is not None or serial in self._actions or fenced(serial):
                 return False
             d.busy_job = job_id
             return True

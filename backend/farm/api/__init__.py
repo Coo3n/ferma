@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from . import lab_watch, lab_snapshots, rehearsal, backup, schedule, device_capabilities, task_packages, task_assets, failure_clusters, compatibility_matrix
 from . import vlm as vlm_api
 from . import device_diagnostics
+from . import root_lab
 from . import service_outcomes
 from . import fleet_diagnostics
 from . import scenario_comparison, queue_forecast, show_once, repair_rollout, diagnostic_followups
@@ -19,6 +20,7 @@ router.include_router(apks.router)
 router.include_router(devices.router)
 router.include_router(lab_watch.router)
 router.include_router(lab_snapshots.router)
+router.include_router(root_lab.router)
 router.include_router(rehearsal.router)
 router.include_router(device_capabilities.router)
 router.include_router(device_diagnostics.router)

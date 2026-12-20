@@ -1,0 +1,54 @@
+#rootLab {min-width:0;overflow-wrap:anywhere;container-type:inline-size}
+#rootLab [hidden] {display:none!important}
+#rootLab :is(p,pre) {margin:0}
+#rootLab :is(h3,legend) {margin:0;font-size:var(--fs-3);font-weight:600;color:var(--text)}
+#rootLab .root-panel>summary {display:flex;align-items:center;gap:var(--s2);padding-block:var(--s4);cursor:pointer;font-size:var(--fs-3);font-weight:600;list-style:none}
+#rootLab .root-panel>summary::-webkit-details-marker {display:none}
+#rootLab .root-panel>summary::before {content:'›';font-size:var(--fs-5);color:var(--dim)}
+#rootLab .root-panel[open]>summary::before {transform:rotate(90deg)}
+#rootLab .root-panel>summary>span:first-of-type {flex:1}
+#rootLab .root-health {flex-shrink:0;padding:var(--s1) var(--s2);border-radius:var(--pill);background:var(--panel2);color:var(--text2);font-size:var(--fs-1);font-weight:500}
+#rootLab [data-tone=bad] .root-health {color:var(--bad);background:var(--bad-dim)}
+#rootLab [data-tone=warn] .root-health {color:var(--warn);background:var(--warn-dim)}
+#rootLab [data-tone=busy] .root-health {color:var(--busy);background:var(--busy-dim)}
+#rootLab .root-content {gap:var(--s4)}
+#rootLab .root-overview {display:grid;gap:var(--s3)}
+#rootLab .root-section-head {display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+#rootLab .root-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
+#rootLab .root-metrics>div {display:grid;align-content:start;gap:var(--s2);background:var(--panel2);border-radius:var(--r1);padding:var(--s3);font-size:var(--fs-2);line-height:var(--lh)}
+#rootLab .root-metrics strong {font-weight:500;font-size:var(--fs-3)}
+#rootLab .root-label {color:var(--dim);font-size:var(--fs-1)}
+#rootLab .root-live {display:grid;gap:var(--s1);font-size:var(--fs-2);color:var(--text2)}
+#rootLab [data-paused] {color:var(--busy)}
+#rootLab [data-alert] {font-size:var(--fs-2);color:var(--text2);line-height:var(--lh)}
+#rootLab [data-tone=bad] [data-alert] {color:var(--bad);border-left:3px solid var(--bad);padding-left:var(--s3)}
+#rootLab [data-tone=warn] [data-alert] {color:var(--warn)}
+#rootLab :is(small,.root-details) {font-size:var(--fs-1);line-height:var(--lh);color:var(--text2)}
+#rootLab [data-job] {overflow-wrap:anywhere}
+#rootLab :is([data-job],[data-snapshots],[data-check],[data-provider],[data-log-error]):empty {display:none}
+#rootLab [data-good] {color:var(--accent)}
+#rootLab .root-section {display:grid;gap:var(--s3);padding-top:var(--s4);border-top:1px solid var(--line-soft)}
+#rootLab .root-action-row {display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}
+#rootLab .root-action-row>div:first-child {display:grid;gap:var(--s1);min-width:0;flex:1}
+#rootLab .root-action-row strong {font-size:var(--fs-2);font-weight:500}
+#rootLab .root-action-row>.root-buttons {flex-shrink:1;justify-content:flex-end;max-width:60%}
+#rootLab .root-confirm {display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r2);background:var(--accent-dim);border:1px solid var(--accent-line);font-size:var(--fs-2)}
+#rootLab .root-confirm .avd-consent {gap:var(--s2);line-height:var(--lh);align-items:flex-start}
+#rootLab .root-disclosure {border-top:1px solid var(--line-soft);padding-top:var(--s2)}
+#rootLab .root-disclosure>summary {padding-block:var(--s2);cursor:pointer;color:var(--text2);font-size:var(--fs-2)}
+#rootLab .root-details {display:grid;gap:var(--s2);padding-block:var(--s2)}
+#rootLab .root-log-error {color:var(--warn);font-size:var(--fs-2)}
+#rootLab pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;background:var(--well);padding:var(--s3);font-size:var(--fs-1);line-height:var(--lh);border-radius:var(--r1)}
+#rootLab select {width:100%;min-width:0;min-height:44px;background-color:var(--well)}
+#rootLab fieldset {border:0;min-width:0;padding:0;margin:0;display:grid;gap:var(--s2)}
+#rootLab fieldset legend {padding:var(--s3) 0}
+#rootLab fieldset label {font-size:var(--fs-2);display:grid;gap:var(--s2)}
+#rootLab .root-buttons {display:flex;flex-wrap:wrap;gap:var(--s2)}
+#rootLab button {min-height:44px}
+#rootLab :is(button,summary,select,input):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@container (max-width:420px) {
+    #rootLab .root-action-row {align-items:stretch;flex-direction:column;gap:var(--s2)}
+    #rootLab .root-action-row>.root-buttons {max-width:100%;justify-content:flex-start}
+    #rootLab .root-action-row>button {align-self:flex-start}
+    #rootLab .root-health {max-width:9em;white-space:normal;text-align:center}
+}

@@ -45,7 +45,7 @@ class Node:
 
     @property
     def keyboard(self) -> bool:
-        return bool(_IME_PACKAGE.search(self.package))
+        return self.package == "com.github.uiautomator" or bool(_IME_PACKAGE.search(self.package))
 
     @property
     def dismiss_control(self) -> bool:
@@ -177,14 +177,23 @@ def _has_label(node: Node) -> bool:
 def node_at(nodes: list[Node], x: float, y: float):
     """Самый маленький узел верхнего окна под точкой. Зеркало recHit."""
     modal = modal_root(nodes)
+    top = next((node for node in reversed(nodes)
+                if node.clickable and not node.keyboard and node.area <= .25
+                and (not modal or node.modal_root is not None)
+                and node.bounds[0] <= x < node.bounds[2] and node.bounds[1] <= y < node.bounds[3]), None)
+    front = {top.id} if top else set()
     best = None
     on_key = False
     for node in nodes:
+        if node.parent in front:
+            front.add(node.id)
         x1, y1, x2, y2 = node.bounds
         if not (x1 <= x < x2 and y1 <= y < y2):
             continue
         key = node.keyboard and node.area < .25 and (node.clickable or _has_label(node))
         nav = node.package == "com.android.systemui" and node.clickable
+        if top and not key and not nav and node.id not in front:
+            continue
         if modal and not key and not nav and (node.modal_root is None or
                 not (_has_label(node) or (node.clickable and node.area <= .25))):
             continue

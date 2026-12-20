@@ -84,6 +84,7 @@ function showView(name, replaceHistory = false) {
     if (window.syncDeviceNav) syncDeviceNav();
 
     if (name === 'start' && window.startRender) startRender();
+    if (name === 'scen') window.scDraftRefresh?.();
     if (name === 'fleet') renderFleet();
     if (name === 'accounts') loadAccounts();
     if (name === 'apps') apkShow();
@@ -341,3 +342,7 @@ pollDevices();
 loadScenarios();
 pollJobs();
 startPolling();
+
+window.addEventListener('storage', event => {
+    if (S.view === 'scen' && (!event.key || event.key.startsWith('farm.recorder.draft'))) window.scDraftRefresh?.();
+});

@@ -25,7 +25,9 @@ assert(html.includes('Признаки экрана · 2'));
 const form = html.split('<details class="rs-more">')[0];
 assert(form.includes('deliveryMap'));
 assert(!form.replace(/<details[\s\S]*?<\/details>/g, '').includes('deliveryMap'));
-assert(html.includes('recBranchRename(12,') && html.includes('rs-code'));
+assert(html.includes('recBranchRename(12,') && !html.includes('rs-code') && !html.includes('ctx.which_screen'));
+globalThis.ACT_DEBUG=true;
+assert(recStepBody(step, 0).includes('ctx.which_screen'));
 ''')
 
 

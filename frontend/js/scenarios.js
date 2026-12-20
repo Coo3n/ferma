@@ -9,7 +9,9 @@ function scenarioRecordNow(autoStart = true) {
         if (S.view !== view || REC.editRequest !== request || REC.steps !== steps || REC.edit !== edit
             || REC.situationSession || REC.situationRuleEdit || REC.on) return;
         const dirty = REC.edit ? !REC.savedSig || stCurSig() !== REC.savedSig : REC.steps.length > 0;
-        if (dirty || REC.teach || REC.runStarting || REC.run?.active || REC.runPending) {
+        if (REC.teach || REC.runStarting || REC.run?.active || REC.runPending || REC.submitting
+            || (dirty && !REC.draftOwner && (typeof recSave !== 'function' || !recSave()))
+            || (REC.draftError && !recDraftCanLeave())) {
             if (!S.active) setActive(serial);
             REC.builder = true;
             showView('device');
@@ -18,7 +20,7 @@ function scenarioRecordNow(autoStart = true) {
             return;
         }
         setActive(serial);
-        recNew(false);
+        recNew(false, true);
         if (autoStart && S.view === 'device' && S.active === serial && REC.builder && !REC.on && !REC.steps.length
             && !$('modal').classList.contains('on')) recStart();
     });
@@ -56,6 +58,92 @@ let scSig = '', scLoadSeq = 0, scRecipeSeq = 0;
 const scRecipeCache = new Map();
 const SC_DETAIL = {key: null, tab: 'content', mobileOpen: false};
 
+function scDraftSteps(count) {
+    return count + ' ' + declOfNum(count, [
+        t('draft.list_steps_one'), t('draft.list_steps_few'), t('draft.list_steps_many'),
+    ]);
+}
+
+// Черновики не участвуют в фильтрах, пагинации и запуске сохранённых сценариев.
+// Обновляем только строку входа. У открытого диалога свой снимок для проверки версии.
+function scDraftRefresh() {
+    const box = $('scList');
+    if (!box || typeof recDraftList !== 'function') return [];
+    const items = recDraftList();
+    let button = $('scDraftHome');
+    if (!items.length) {
+        button?.remove();
+        return items;
+    }
+    if (!button) {
+        box.insertAdjacentHTML('afterbegin',
+            '<button type="button" id="scDraftHome" aria-haspopup="dialog" onclick="scDraftOpen()"></button>');
+        button = $('scDraftHome');
+    }
+    const first = items[0], single = items.length === 1;
+    const label = single ? t('draft.list_one') : t('draft.list_many', {n: items.length});
+    const age = draftAgo(first.savedAt, Date.now()) || t('draft.list_undated');
+    const detail = (single ? scDraftSteps(first.count) : first.title) + ' · ' + age;
+    setHTML(button, `<svg class="ic" aria-hidden="true"><use href="#i-history"/></svg>
+        <span><b>${esc(label)}</b><small>${esc(detail)}</small></span>
+        <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>`);
+    return items;
+}
+
+function scDraftOpen() {
+    let items = scDraftRefresh();
+    if (!items.length) return;
+    modalSheet('sc-draft-sheet');
+    $('mTitle').textContent = t('draft.list_title');
+    $('mActs').innerHTML = '';
+    $('mBody').innerHTML = `${items.length > 6 ? `<input id="scDraftQuery" type="search" autocomplete="off"
+        placeholder="${esc(t('draft.list_search'))}" aria-label="${esc(t('draft.list_search'))}">` : ''}
+        <ul id="scDraftRows"></ul><p id="scDraftEmpty" role="status" hidden>${esc(t('draft.list_empty'))}</p>`;
+    const list = $('scDraftRows'), search = $('scDraftQuery');
+    function render() {
+        const query = search?.value.trim().toLocaleLowerCase() || '';
+        const visible = items.filter(d => !query || [d.title, d.phone, d.serial].some(
+            value => value?.toLocaleLowerCase().includes(query)));
+        $('scDraftEmpty').hidden = visible.length > 0;
+        // Ни сырой рецепт, ни текст первого шага не должны попасть в разметку.
+        list.innerHTML = visible.map(d => {
+            const phone = d.phone || d.serial || t('accounts.f_svobodnye');
+            const time = d.savedAt ? new Date(d.savedAt).toLocaleString('ru-RU', {
+                dateStyle:'short', timeStyle:'short',
+            }) : t('draft.list_undated');
+            const title = d.variant ? d.title + ' · ' + d.variant : d.title;
+            return `<li>
+                <button type="button" class="sc-draft-resume">
+                    <span><b>${esc(d.title)}</b>${d.variant ? `<small>${esc(d.variant)}</small>` : ''}<small>${esc(phone)}</small>
+                    <small>${esc(scDraftSteps(d.count))} · ${esc(time)}</small></span>
+                    <span class="sc-draft-go">${esc(t('draft.list_resume'))}
+                        <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+                    </span>
+                </button>
+                <button type="button" class="danger sm sc-draft-delete"
+                    title="${esc(t('draft.udalit'))}" aria-label="${esc(t('draft.udalit') + ' «' + title + '»')}">
+                    <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span></span>
+                </button></li>`;
+        }).join('');
+        visible.forEach((entry, index) => {
+            const row = list.children[index], remove = row.querySelector('.sc-draft-delete');
+            row.querySelector('.sc-draft-resume').onclick = () => recDraftResume(entry);
+            remove.onclick = () => {
+                if (!armConfirm(remove, t('draft.list_confirm'))) return;
+                recDraftDelete(entry);
+                items = scDraftRefresh();
+                if (!items.length) return closeModal();
+                render();
+                const next = list.children[Math.min(index, list.children.length - 1)];
+                (next?.querySelector('.sc-draft-resume') || search)?.focus();
+            };
+        });
+    }
+    if (search) search.oninput = render;
+    render();
+    openModal();
+}
+
 function scRenderTrialRecovery() {
     const box = $('scList');
     if (!box || typeof aiPendingTrials !== 'function') return;
@@ -88,6 +176,7 @@ async function loadScenarios(reload) {
         }));
         else if (reload) toast(e.message, 'bad');
         scRenderTrialRecovery();
+        scDraftRefresh();
         return;
     }
     if (request !== scLoadSeq) return;
@@ -95,6 +184,7 @@ async function loadScenarios(reload) {
     if (S.view === 'start' && window.startRender && S.scenariosLoaded) startRender();
     const sig = JSON.stringify(list);
     if (sig === scSig && !reload) {
+        if (S.view === 'scen') scDraftRefresh();
         if (S.view === 'fleet' && window.fleetFirstTaskRender) fleetFirstTaskRender();
         return;
     }
@@ -122,6 +212,7 @@ async function loadScenarios(reload) {
 
     if (!current) S.scenario = null;
     scRenderList(Boolean(active), true);
+    scDraftRefresh();
     if (inView && !active.isConnected) scRevealCard($('scCards')?.querySelector?.('.sc.on'));
 
     document.querySelectorAll('[data-count="scen"]').forEach(el => setText(el, S.scenarios.length ? String(S.scenarios.length) : ''));

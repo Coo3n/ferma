@@ -108,14 +108,14 @@ function pultResumeBuilder() {
    диалог (восстановить черновик, выбрать телефон) — запись не начинаем:
    кликать по экрану под диалогом нельзя, человек нажмёт «Запись» сам. */
 function recBegin(command) {
-    if (!command && (REC.edit || REC.teach || REC.steps.length)) {   // вернуться к начатой правке, а не начинать новую
+    if (!command && (REC.edit || REC.teach || REC.steps.length || REC.draftForm || REC.draftError)) {   // вернуться к начатой правке, а не начинать новую
         return pultResumeBuilder();
     }
     if (command) {
         if (REC.situationSession || REC.situationRuleEdit) return situationPending();
         const dirty = REC.edit ? !REC.savedSig || stCurSig() !== REC.savedSig
             : REC.steps.length || Object.keys(REC.params || {}).length || REC.situations?.length;
-        if (dirty || REC.teach || REC.on || REC.runStarting || REC.run?.active || REC.runPending) {
+        if (dirty || REC.draftForm || REC.draftError || REC.teach || REC.on || REC.runStarting || REC.run?.active || REC.runPending) {
             return confirmModal(t('cmd.draft_title'), `<p>${esc(t('cmd.draft_hint'))}</p>`,
                 t('cmd.draft_return'), pultResumeBuilder);
         }
@@ -131,6 +131,18 @@ function recBegin(command) {
 /* Из конструктора обратно к пульту. Шаги не теряются — остаются черновиком. */
 function pultBack() {
     if (window.situationActive && (situationActive() || SITUATION.editor)) return situationPending();
+    // Не меняем editRequest: к нему привязана кнопка «Вперёд» браузера.
+    REC.pultEpoch = (REC.pultEpoch || 0) + 1;
+    if (REC.on && REC.capture?.pending) {
+        const serial = S.active, edit = REC.edit, steps = REC.steps;
+        const request = REC.editRequest, epoch = REC.pultEpoch;
+        REC.capture.onDrained = () => {
+            if (!REC.on && REC.builder && S.view === 'device' && S.active === serial
+                && REC.edit === edit && REC.steps === steps && REC.editRequest === request
+                && REC.pultEpoch === epoch) pultBack();
+        };
+        return recStopAfterActions();
+    }
     if (REC.on) recPause();
     REC.builder = false;
     pultSync();

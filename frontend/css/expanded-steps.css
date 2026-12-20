@@ -1,0 +1,133 @@
+/* Содержимое открытого шага. Размер зависит от ширины колонки редактора. */
+#recSteps .rs.open .rs-label { font-weight:600; }
+#recSteps .rs.open .rs-body:not(:empty) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--s2);
+    align-items:start;
+    padding-block:var(--s1) var(--s2);
+    padding-inline-end:var(--s2);
+    font-size:var(--fs-2);
+}
+#recSteps .rs.open .rs-body > * { min-width:0; max-width:100%; }
+#recSteps .rs.open .rs-body > :is(.rec-command-repeat,.row,.rec-target-card,.rs-more,.rec-step-settings) {
+    width:100%;
+    max-width:680px;
+    margin-block:0;
+}
+#recSteps .rs.open .rs-body > .row { flex-wrap:wrap; gap:var(--s2); }
+#recSteps .rs.open .rs-body :is(input,textarea,select) { max-width:100%; min-width:0; }
+#recSteps .rs.open .rs-body > .rec-command-repeat { color:var(--text2); }
+#recSteps .rs.open .rs-body > .rec-target-card { padding:var(--s2); }
+#recSteps .rs.open .rs-body > .rec-step-settings { padding:0; border-top:none; }
+#recSteps .rs.open .rs-body > :is(.rs-more,.rec-step-settings) > summary {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:var(--s1) var(--s2);
+    cursor:pointer;
+    min-height:36px;
+    padding:var(--s2) var(--s3);
+    background:var(--panel2);
+    border-radius:var(--r2);
+    line-height:1.35;
+    color:var(--text);
+    font-size:var(--fs-2);
+}
+#recSteps .rs.open .rs-body > :is(.rs-more,.rec-step-settings) > summary::after {
+    flex:none;
+    margin-inline-start:auto;
+}
+#recSteps .rs.open .rs-body > :is(.rs-more,.rec-step-settings) > summary:hover { background:var(--panel3); }
+#recSteps .rs.open .rs-body > .rs-more[open] > summary { margin-bottom:var(--s2); }
+#recSteps .rs.open .rs-body :is(.rec-text-value,.rs-param,.blk-ed-hint) > button {
+    background:var(--panel2);
+    border:1px solid var(--line);
+    padding:var(--s1) var(--s2);
+    border-radius:var(--r1);
+    white-space:normal;
+}
+#recSteps .rs.open .rs-body :is(.rec-text-value,.rs-param,.blk-ed-hint) > button:hover { background:var(--panel3); }
+#recSteps .rs.open .rs-body .rec-text-value textarea { min-height:4.5em; height:5em; resize:vertical; }
+
+/* Снимок и параметры идут рядом. Размер обводки цели зависит от размера снимка. */
+#recSteps .rs.open .rs-body > .rs-thumb {
+    justify-self:start;
+    align-self:start;
+    margin:0;
+    width:fit-content;
+}
+#recSteps .rs.open .rs-body > .rs-thumb img { display:block; max-width:76px; max-height:88px; }
+@container build (min-width:540px) {
+    #recSteps .rs.open .rs-body:has(> .rs-thumb) { grid-template-columns:auto minmax(0,1fr); column-gap:var(--s3); }
+    #recSteps .rs.open .rs-body > .rs-thumb { grid-column:1; grid-row:1 / span 2; }
+    #recSteps .rs.open .rs-body:has(> .rs-thumb) > :not(.rs-thumb) { grid-column:2; }
+}
+@container build (max-width:600px) {
+    #recSteps .rs.open .rs-body:not(:empty) { padding-inline:var(--s1); }
+}
+@container build (max-width:420px) {
+    #recSteps .rs.open .rs-body .rec-target-card { grid-template-columns:minmax(0,1fr); }
+    #recSteps .rs.open .rs-body .rec-target-card > .rec-command-repeat { display:flex; }
+}
+
+/* Предпросмотр в библиотеке. Номера и длинные названия остаются читаемыми. */
+#scSteps .sc-steps > li {
+    min-height:42px;
+    padding:var(--s1) var(--s2);
+    gap:var(--s2);
+}
+#scSteps .sc-steps > li .sc-lbl { min-width:0; line-height:1.4; overflow-wrap:anywhere; }
+#scSteps .sc-steps > li:not(.blk,.wait,[aria-current=step]):not(:has(.sc-stage-name)) {
+    border-bottom-color:var(--line-soft);
+    border-radius:0;
+}
+@container build (min-width:540px) {
+    #recSteps .rs.open .rs-body > label.blk-ed-row:has(> select:only-child),
+    #recSteps .rs.open .rs-body > .blk-ed > label.blk-ed-row:has(> :is(select,input[type=text]):only-child) {
+        display:grid;
+        grid-template-columns:minmax(0, 152px) minmax(0,1fr);
+        max-width:680px;
+        color:var(--text2);
+    }
+}
+
+#recSteps .rs.open .rs-body > .rs-more > .rec-command-repeat { margin:var(--s2) 0; gap:var(--s2); }
+#recSteps .rs.open .rs-body input:is([type=checkbox],[type=radio]) {
+    flex:none;
+    width:16px;
+    height:16px;
+    margin:0;
+}
+#recSteps .rs.open .rs-body > .inline-check { align-items:flex-start; gap:var(--s2); }
+#recSteps .rs.open .rs-body > .inline-check input { margin-top:2px; }
+#recSteps .rs.open .rs-body .account-check-editor > button {
+    grid-column:1 / -1;
+    white-space:normal;
+    height:auto;
+    min-height:40px;
+}
+@container build (max-width:520px) {
+    #recSteps .rs.open .rs-body .account-check-editor { grid-template-columns:minmax(0,1fr); gap:var(--s2); }
+}
+#recSteps .rs.open .rs-body > .row > .apppick { flex:1 1 232px; min-width:0; }
+#recSteps .rs.open .rs-body > .row > .apppick select {
+    text-overflow:ellipsis;
+    padding-inline-end:calc(2 * var(--s4));
+}
+#recSteps .rs.open .rs-body > .row > input:first-child:has(+ button) { flex:1 1 170px; }
+#recSteps .rs.open .rs-body > .row > .apppick + button { align-self:start; }
+
+@media (pointer:coarse) {
+    #recSteps .rs.open .rs-body > :is(.rs-more,.rec-step-settings) > summary,
+    #recSteps .rs.open .rs-body :is(button,input:not([type=checkbox],[type=radio]),select) { min-height:44px; }
+}
+
+#recSteps .rs.open .rs-body > .rs-more > .row {
+    display:flex;
+    width:100%;
+    flex-wrap:wrap;
+    gap:var(--s2);
+}
+#recSteps .rs.open .rs-body > .rs-more > .row > input { flex:1 1 190px; }
+#recSteps .rs.open .rs-body > .rs-more > .row > button { flex:none; width:auto; max-width:100%; white-space:normal; }

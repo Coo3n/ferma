@@ -24,7 +24,7 @@ from starlette.background import BackgroundTask
 
 from .. import adb
 from .bulk import _discard, _upload, safe_name
-from .screen import _require_online
+from .screen import _require_online, lab_mutation
 
 router = APIRouter(prefix="/api/devices")
 
@@ -274,19 +274,24 @@ async def upload(serial: str, request: Request, path: str = Query(ROOT), name: s
     folder = _path(path)
     src = await _upload(request, name)
     try:
-        target = _free_name(serial, folder, src.name)
-        dest = posixpath.join(folder, target)
-        try:
-            adb.raw(["push", str(src), dest], serial=serial, timeout=PULL_TIMEOUT)
-        except adb.AdbError as e:
-            text = str(e)
-            if "No space" in text or "ENOSPC" in text:
-                raise HTTPException(507, "на телефоне не хватает места")
-            raise HTTPException(500, f"файл не загрузился: {text[-200:]}")
-        _scan(serial, dest)
-        return {"ok": True, "path": dest, "name": target}
+        with lab_mutation(serial):
+            return _push_file(serial, folder, src)
     finally:
         _discard(src)
+
+
+def _push_file(serial, folder, src):
+    target = _free_name(serial, folder, src.name)
+    dest = posixpath.join(folder, target)
+    try:
+        adb.raw(["push", str(src), dest], serial=serial, timeout=PULL_TIMEOUT)
+    except adb.AdbError as e:
+        text = str(e)
+        if "No space" in text or "ENOSPC" in text:
+            raise HTTPException(507, "на телефоне не хватает места")
+        raise HTTPException(500, f"файл не загрузился: {text[-200:]}")
+    _scan(serial, dest)
+    return {"ok": True, "path": dest, "name": target}
 
 
 @router.post("/{serial}/fs/mkdir")
@@ -296,7 +301,8 @@ def mkdir(serial: str, payload: dict = Body(...)):
     if folder == ROOT:
         raise HTTPException(400, "укажите имя папки")
     try:
-        adb.shell(serial, ["mkdir", "-p", _q(folder)], timeout=SHELL_TIMEOUT)
+        with lab_mutation(serial):
+            adb.shell(serial, ["mkdir", "-p", _q(folder)], timeout=SHELL_TIMEOUT)
     except adb.AdbError as e:
         raise HTTPException(500, f"папку не создать: {str(e)[-200:]}")
     return {"ok": True, "path": folder}
@@ -313,6 +319,11 @@ def delete(serial: str, payload: dict = Body(...)):
     for p in paths:
         if posixpath.dirname(p) == ROOT or p == ROOT:
             raise HTTPException(400, "верхние папки хранилища удалять нельзя")
+    with lab_mutation(serial):
+        return _delete_files(serial, paths)
+
+
+def _delete_files(serial, paths):
     done, failed = 0, []
     for p in paths:
         try:

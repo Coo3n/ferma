@@ -315,6 +315,7 @@ function switchPhone() {
             REC.dump = null;
         }
         setActive(serial);
+        if (window.REC?.builder && REC.draftOwner && typeof recSave === 'function') recSave();
         showView('device');
     }, true);
 }

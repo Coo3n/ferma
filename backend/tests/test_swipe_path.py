@@ -20,6 +20,7 @@ def phone(monkeypatch):
     monkeypatch.setattr(pool, "drop", lambda s: None)
     monkeypatch.setattr(geometry, "size", lambda serial: (400, 800))
     monkeypatch.setattr(screen.adb, "shell", lambda *a, **k: pytest.fail("unexpected adb fallback"))
+    monkeypatch.setattr(screen, "fenced", lambda s: False)
     monkeypatch.setattr(screen, "_require_online", lambda s: None)
     monkeypatch.setattr(screen.registry, "get", lambda s: None)
     monkeypatch.setattr(situation_teaching, "has_active_session", lambda s: False)

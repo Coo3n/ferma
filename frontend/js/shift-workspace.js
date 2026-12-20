@@ -118,7 +118,7 @@ function shiftWorkspace(view='lab',focusSerial=null,issuesOnly=false,returnToPre
             <button type="button" class="sm" id="zoneMeasure">${h(lock?t('zone.diagnose'):t('zone.measure'))}</button>
           </div></div>
           <div id="labImpact"></div>
-          ${lock?'':`<div id="labSnapshots"></div><div id="labBaseline"></div><div id="labHistory"></div>`}
+          ${lock?'':`<div id="rootLab"></div><div id="labSnapshots"></div><div id="labBaseline"></div><div id="labHistory"></div>`}
           <div id="labCatalog"></div>
           <div class="zone-transition">
             <small id="zoneProfiles">${h(t('zone.bound',{n:row.bound}))}</small>
@@ -138,6 +138,7 @@ function shiftWorkspace(view='lab',focusSerial=null,issuesOnly=false,returnToPre
         };
         if(!lock){
             labSnapshots.mount($('labSnapshots'),d,row.bound);
+            window.rootLab?.mount($('rootLab'),d);
             $('labSnapshots').addEventListener('avdrestored',()=>{
                 row.reading={status:'restored'};row.adb=t('zone.no_sample');row.tags=row.tags.filter(tag=>tag!=='flag');
                 row.baseWarn=false;updateFlags(row);paint();labCatalogMount($('labCatalog'),d);

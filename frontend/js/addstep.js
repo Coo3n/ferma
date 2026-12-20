@@ -44,14 +44,14 @@ function addStepPlan(c) {
 function addStepGroupName(key) {
     return key === 'action' ? t('rec.dob_deystvie') : key === 'mine' ? t('rec.dob_moi')
         : key === 'repeat' ? t('rec.dob_povtoryat')
-        : key === 'cond' ? t('rec.dob_usl') : t('rec.dob_drugoe');
+        : key === 'phone' ? addStepSubName('phone') : key === 'cond' ? t('rec.dob_usl') : t('rec.dob_drugoe');
 }
 
 function addStepSubName(key) {
     return key === 'seen' ? t('rec.dob_sub_screen') : key === 'phone' ? t('rec.dob_sub_phone') : t('rec.dob_sub_chance');
 }
 
-const ADD_STEP_GROUP_ICON = {action: 'pointer', mine: 'zap', repeat: 'repeat', cond: 'eye', other: 'layers'};
+const ADD_STEP_GROUP_ICON = {action: 'pointer', mine: 'zap', repeat: 'repeat', cond: 'eye', phone: 'phone', other: 'layers'};
 
 function addStepItemText(key) {
     switch (key) {
@@ -60,10 +60,10 @@ function addStepItemText(key) {
         case 'break': return {icon: 'stop', title: t('rec.vyyti_iz_povtora'), desc: t('rec.l_break_d')};
         case 'if_seen': return {icon: 'eye', title: t('rec.l_esli'), desc: t('rec.l_esli_d')};
         case 'if_not': return {icon: 'eye-off', title: t('rec.l_esli_net'), desc: t('rec.l_esli_net_d')};
-        case 'account_check': return {icon: 'shield', title: 'Проверить аккаунт на экране',
-            desc: 'Сверить логин собственного профиля с аккаунтом этого телефона. Не совпал или не прочитан — остановить запуск.'};
+        case 'account_check': return {icon: 'shield', title: t('rec.dob_profile'),
+            desc: t('rec.dob_profile_d')};
         case 'screen_branch': return {icon: 'branch', title: t('device.razvilka'), desc: t('device.esli_na_ekrane_to')};
-        case 'fork': return {icon: 'branch', title: 'Если … иначе', desc: 'Два набора действий в зависимости от того, найден ли элемент'};
+        case 'fork': return {icon: 'branch', title: t('rec.dob_fork'), desc: t('rec.dob_fork_d')};
         case 'anchor': return {icon: 'crosshair', title: t('device.proverka_ekrana'),
             desc: t('device.stsenariy_proverit_chto_doshel')};
         case 'chance': return {icon: 'dices', title: t('rec.dob_chance'), desc: t('rec.dob_chance_d')};
@@ -173,13 +173,13 @@ function addStepSectionName(key) {
 
 /* Слова для поиска: названия в интерфейсе одни, а ищут по-разному. */
 const ADD_STEP_KEYWORDS = {
-    loop: 'повторить повторять повтор цикл круг раз минут снова по кругу',
-    until: 'повторять пока не найдёшь цикл искать ждать появится крутить',
+    loop: 'повторить повторять повтор циклы круг раз минут снова по кругу',
+    until: 'повторять пока до элемента не найдёшь циклы искать ждать появится крутить',
     break: 'выйти из повтора прервать остановить цикл хватит',
-    if_seen: 'ветвление ветка иначе условный переход если есть видно виден на экране кнопка надпись условие',
-    if_not: 'ветвление ветка иначе условный переход если нет не видно пропало отсутствует на экране условие',
+    if_seen: 'ветвление ветка условный переход если есть видно виден на экране кнопка надпись условие',
+    if_not: 'ветвление ветка условный переход если нет не видно пропало отсутствует на экране условие',
     screen_branch: 'развилка ветка условие выбрать сценарий по экрану',
-    fork: 'развилка ветки если иначе элемент найден нет',
+    fork: 'развилка ветки если иначе элемент найден',
     anchor: 'проверка экрана убедиться тот экран якорь',
     chance: 'иногда шанс вероятность случайно процент не каждый раз',
     phone_app: 'если приложение есть установлено телефон',
@@ -275,7 +275,7 @@ function addStepBuildCards(plan, presets) {
             } else {
                 const text = addStepItemText(it.key);
                 const inWait = it.key === 'wait' || it.key === 'wait_gone';
-                out.push({key: it.key, group: inWait ? 'wait' : group.key, tab: group.key, title: text.title, desc: text.desc,
+                out.push({key: it.key, group: inWait ? 'wait' : group.key, tab: it.sub === 'phone' ? 'phone' : group.key, title: text.title, desc: text.desc,
                     words: ADD_STEP_KEYWORDS[it.key] || '', off: it.off,
                     sec: inWait ? addStepSectionName('wait') : it.sub ? addStepSubName(it.sub) : addStepGroupName(group.key),
                     sub: it.sub,
@@ -426,15 +426,6 @@ function addStepChipKey(ev) {
     next.focus();
 }
 
-/* Условия: подзаголовки «На экране», «На телефоне», «По шансу». */
-function addStepCondPane(cards) {
-    return ['seen', 'phone', 'chance'].map(sub => {
-        const list = cards.filter(c => c.tab === 'cond' && c.sub === sub);
-        return list.length ? `<h5 class="addpick-sub">${esc(addStepSubName(sub))}</h5>
-            <div class="addpick-grid">${list.map(c => c.html()).join('')}</div>` : '';
-    }).join('');
-}
-
 /* На телефоне один список вместо двух рядов навигации. Выбор сохраняется
    и при изменении ширины окна: карточки в обоих режимах общие. */
 function addStepCategories(groups, lists, active, category) {
@@ -456,22 +447,24 @@ function addStepCategory(value) {
 function addStepHtml(plan, presets) {
     const head = plan.wrap
         ? `<p class="addpick-note">${esc(t('rec.dob_vybrano', {n: REC.sel.size}))}</p>` : '';
-    const keys = plan.groups.map(g => g.key);
+    // Проверки телефона всегда доступны без прокрутки мимо веток и проверок экрана.
+    const groups = plan.groups.flatMap(g => g.key === 'cond' && g.items.some(i => i.sub === 'phone')
+        ? [g, {key:'phone'}] : [g]);
+    const keys = groups.map(g => g.key);
     const fresh = !plan.wrap && !REC.steps.length;
     const saved = window.store && !fresh ? store.get(ADD_STEP_TAB_KEY, '') : '';
     const active = keys.includes(saved) ? saved : keys[0];
     ADD_STEP_CARDS = addStepBuildCards(plan, presets);
     const lists = addStepActionLists(ADD_STEP_CARDS);
     const category = addStepActiveList(lists, fresh);
-    const nav = plan.groups.map(g => `<button type="button" role="tab" data-tab="${g.key}"
+    const nav = groups.map(g => `<button type="button" role="tab" data-tab="${g.key}"
         id="addTab-${g.key}" aria-controls="addPane-${g.key}" tabindex="${g.key === active ? 0 : -1}" aria-selected="${g.key === active}" onclick="addStepTab('${g.key}')">${recIcon(ADD_STEP_GROUP_ICON[g.key])}
         <span>${esc(addStepGroupName(g.key))}</span></button>`).join('');
-    const panes = plan.groups.map(group => {
+    const panes = groups.map(group => {
         const cards = ADD_STEP_CARDS.filter(c => c.tab === group.key);
         const hint = group.key === 'action' && S.active ? ` aria-description="${esc(t('rec.dob_deystvie_d'))}"` : '';
         const body = group.key === 'mine' ? addStepMineHtml()
             : group.key === 'action' ? addStepActionPane(ADD_STEP_CARDS, lists, category)
-            : group.key === 'cond' ? addStepCondPane(ADD_STEP_CARDS)
             : `<div class="addpick-grid">${cards.map(c => c.html()).join('')}</div>`;
         return `<section class="addpick-g" role="tabpanel" id="addPane-${group.key}" aria-labelledby="addTab-${group.key}" data-pane="${group.key}"${hint}${group.key === active ? '' : ' hidden'}>
         <h4>${esc(addStepGroupName(group.key))}</h4>${body}</section>`;
@@ -482,8 +475,8 @@ function addStepHtml(plan, presets) {
                oninput="addStepFind(this.value)" onkeydown="addStepSearchKey(event)">
         <button type="button" class="addpick-clear" id="addSearchClear" hidden
                 aria-label="${esc(t('rec.dob_poisk_clear'))}" onclick="addStepSearchReset()">${recIcon('x')}</button></div>`;
-    return `${head}${search}<div class="addpick" id="addMain">${addStepCategories(plan.groups, lists, active, category)}<nav class="addpick-nav" role="tablist" aria-orientation="vertical" onkeydown="addStepTabKey(event)">${nav}</nav>
-      <div class="addpick-pane">${panes}</div></div><div class="addpick-found" id="addFound" hidden></div>`;
+    return `${head}${search}<div class="addpick" id="addMain">${addStepCategories(groups, lists, active, category)}<nav class="addpick-nav" role="tablist" aria-orientation="vertical" onkeydown="addStepTabKey(event)">${nav}</nav>
+      <div class="addpick-pane">${panes}</div></div><div class="addpick-found" id="addFound" onkeydown="addStepResultKey(event)" hidden></div>`;
 }
 
 function addStepTab(key) {
@@ -547,8 +540,28 @@ function addStepSearchKey(ev) {
         ev.preventDefault();
         ev.stopPropagation();
         addStepSearchReset();
-    } else if (ev.key === 'Enter') {
+    } else if (ev.key === 'ArrowDown' && !ev.isComposing) {
         const first = document.querySelector('#addFound .addpick-card:not(:disabled)');
-        if (first && !ev.isComposing && !ev.repeat) { ev.preventDefault(); first.click(); }
+        if (first) { ev.preventDefault(); first.focus(); }
+    } else if (ev.key === 'Enter' && !ev.isComposing && !ev.repeat) {
+        // Если первое совпадение недоступно, Enter не должен выбирать другую команду.
+        const first = document.querySelector('#addFound .addpick-card');
+        if (first) { ev.preventDefault(); if (!first.disabled) first.click(); }
     }
+}
+
+function addStepResultKey(ev) {
+    if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return addStepSearchReset();
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(ev.key)) return;
+    const cards = [...ev.currentTarget.querySelectorAll('.addpick-card:not(:disabled)')];
+    const index = cards.indexOf(ev.target);
+    if (index < 0) return;
+    ev.preventDefault();
+    const next = index + (ev.key === 'ArrowDown' ? 1 : -1);
+    if (next < 0) document.getElementById('addSearch').focus();
+    else cards[next]?.focus();
 }

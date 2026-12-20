@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -23,6 +24,8 @@ from .. import adb, config, contacts, control, streaming
 from ..control import display
 from ..control.path import validate_swipe
 from ..devices import registry
+from ..devices.registry import DeviceUnavailable
+from ..root_lab.safety import fenced
 from ..text_methods import check_method
 
 router = APIRouter(prefix="/api/devices")
@@ -245,11 +248,28 @@ def _lane(serial: str) -> ThreadPoolExecutor:
         return lane
 
 
+@contextmanager
+def lab_mutation(serial):
+    """Keep normal controls usable during ordinary scenarios; isolate lab writes."""
+    device = registry.get(serial)
+    if fenced(serial):
+        raise HTTPException(409, "Root Lab: активен карантин.")
+    if not getattr(device, "lab_only", False):
+        yield
+        return
+    try:
+        with registry.idle_action(serial):
+            yield
+    except DeviceUnavailable as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 def _without_teaching_lease(handler, serial, payload):
     from ..situation_teaching import has_active_session
     if has_active_session(serial):
         raise ActionRejected("На этом телефоне начат показ. Используйте открытый сеанс обучения.")
-    return handler(serial, payload)
+    with lab_mutation(serial):
+        return handler(serial, payload)
 
 
 def _run_background(handler, serial, payload):
@@ -272,6 +292,8 @@ def action(serial: str, response: Response, payload: dict = Body(...)):
     if has_active_session(serial):
         raise HTTPException(409, "На этом телефоне идёт показ. Выполняйте действия в открытом сеансе обучения.")
     _require_online(serial)
+    if fenced(serial):
+        raise HTTPException(409, "Root Lab: активен карантин.")
     handler = ACTIONS.get(payload.get("type"))
     if handler is None:
         raise HTTPException(400, f"неизвестное действие: {payload.get('type')}")
@@ -289,6 +311,8 @@ def action(serial: str, response: Response, payload: dict = Body(...)):
             response.headers["Server-Timing"] = f"act;dur={(time.perf_counter() - t0) * 1000:.1f}"
             return {"ok": True, "queued": True}
         result = _lane(serial).submit(_without_teaching_lease, handler, serial, payload).result()
+    except HTTPException:
+        raise
     except KeyError as e:
         raise HTTPException(400, f"не хватает поля {e}")
     except (ValueError, TypeError) as e:
@@ -340,6 +364,11 @@ _records: dict[str, dict] = {}
 _records_lock = threading.Lock()
 
 
+def recording_active(serial):
+    with _records_lock:
+        return serial in _records
+
+
 def _safe(name: str) -> str:
     return re.sub(r"[^\w.-]+", "_", name or "phone")[:40]
 
@@ -357,7 +386,7 @@ def record_state(serial: str):
 @router.post("/{serial}/record")
 def record_start(serial: str):
     _require_online(serial)
-    with _records_lock:
+    with lab_mutation(serial), _records_lock:
         if serial in _records:
             raise HTTPException(409, "запись уже идёт")
         try:
@@ -373,6 +402,11 @@ def record_start(serial: str):
 
 @router.post("/{serial}/record/stop")
 def record_stop(serial: str):
+    with lab_mutation(serial):
+        return _record_stop(serial)
+
+
+def _record_stop(serial):
     with _records_lock:
         rec = _records.get(serial)
         if rec is None:

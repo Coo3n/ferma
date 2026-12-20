@@ -202,3 +202,16 @@ def test_правка_перезаписывает_тот_же_файл(scen_dir
     assert 'ctx.key("back")' in код
     assert "ctx.unlock()" not in код
     assert api_recorder.recipe("flow_edit")["steps"][0]["kind"] == "key"
+
+
+def test_saved_revision_guards_next_edit_in_another_tab(scen_dir):
+    payload = {"key": "guarded", "meta": META, "steps": STEPS}
+    first = api_recorder.save_scenario(payload)
+    assert first["revision"] == api_recorder.recipe("guarded")["revision"]
+    changed = dict(payload, overwrite=True, expected_revision=first["revision"],
+                   meta={**META, "name": "Новая версия"})
+    second = api_recorder.save_scenario(changed)
+    assert second["revision"] != first["revision"]
+    with pytest.raises(HTTPException) as exc:
+        api_recorder.save_scenario(changed)
+    assert exc.value.status_code == 409
