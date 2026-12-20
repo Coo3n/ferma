@@ -141,3 +141,15 @@
 @media (min-width:800px) {
     #dvnList .dvn-main:has(.issue-open) .dvn-acts { justify-self:end; }
 }
+
+#view-deviations #dvnList .dvn-group-toggle { width:100%; border:1px solid var(--line); }
+#view-deviations #dvnList .dvn-group-toggle:is(:focus-visible,:hover) {
+    background:var(--hover-surface); border-color:var(--hover-line); color:var(--text);
+}
+#view-deviations #dvnList .dvn-group.open > .dvn-group-more {
+    padding-inline-start:var(--s3); border-inline-start:2px solid var(--line);
+}
+#view-deviations #dvnList :is(.dvn-title,.dvn-meta,.issue-source,.issue-step) { min-width:0; overflow-wrap:anywhere; }
+#view-deviations #dvnList .dvn-acts { flex-wrap:wrap; row-gap:var(--s2); }
+#view-deviations #dvnList .issue-run:is(:hover,:focus-visible) .issue-action .ic { color:inherit; }
+#view-deviations #dvnList .issue-run:not(.single) .issue-action { white-space:normal; text-align:left; }

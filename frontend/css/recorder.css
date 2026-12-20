@@ -1195,7 +1195,20 @@ body.rec-picking .stage, body.rec-picking #recLayer { cursor: crosshair; }
     padding-bottom: var(--s2);
 }
 .rs.rs-empty.over-down { background: var(--panel2); }
-.rs.rs-empty { padding-left: var(--rs-lead, 92px); }
+#recSteps .rs.rs-empty {
+    padding-inline: min(var(--rs-lead, 92px), 10%) var(--s3);
+    display:flex; flex-wrap:wrap; gap:var(--s2); align-items:center;
+}
+#recSteps .rs.rs-empty > button { flex:none; white-space:normal; }
+#recSteps .blk-loop-pause input[type=number] { width:78px; min-width:0; }
+#recSteps .blk-ed-row :is(input[type=text],select) { min-width:0; max-width:100%; }
+#recSteps .blk-ed-k { min-width:120px; }
+@media (max-width:560px) {
+    #recSteps .rs.rs-empty { padding-inline:var(--s3); font-size:var(--fs-1); }
+    #recSteps .rs.rs-empty > button { padding-inline:var(--s2); }
+    #recSteps .blk-ed-k { flex-basis:100%; min-width:0; }
+    #recSteps .blk-loop-pause input[type=number] { width:68px; }
+}
 
 /* Выделение на схеме и в списке: рамкой или Shift/Ctrl-кликом. */
 .gr-node.sel { border-color: var(--accent); background: var(--accent-dim); }
@@ -1793,6 +1806,13 @@ button.rec-add-step:hover { background: color-mix(in srgb, var(--accent) 18%, va
 .pop-rules-visible .pop-where { grid-column: 2; grid-row: 2; justify-self: start; margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pop-rules-visible .pop-ic { grid-row: 1 / 3; }
 .pop-rules-visible .pop-edit { padding: var(--s3); }
+.pop-target-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s2); }
+.pop-target-head > button { color:var(--accent-hi); white-space:normal; }
+.pop-anchor { display:grid; gap:var(--s2); min-width:0; }
+.pop-anchor select { width:100%; min-width:0; text-overflow:ellipsis; }
+.pop-anchor-caption { color:var(--text2); white-space:normal; overflow-wrap:anywhere; font-size:var(--fs-2); }
+#popRuleHint { margin:0; color:var(--warn); font-size:var(--fs-2); line-height:1.45; }
+#popRuleHint:empty { display:none; }
 .pop-pick-guide { display: grid; align-content: start; justify-items: start; gap: var(--s3); padding-block: var(--s2); }
 .pop-guide-intro { display: flex; align-items: center; gap: var(--s3); width: 100%; }
 .pop-guide-art { width: 104px; height: 104px; flex: 0 0 104px; object-fit: contain; }
@@ -1856,22 +1876,18 @@ button.rec-add-step:hover { background: color-mix(in srgb, var(--accent) 18%, va
 /* Record preferences stay next to recording, device tools next to the device. */
 .rec-build-footer .rec-undo-actions { display: flex; align-items: center; gap: var(--s1); margin-right: auto; }
 .rec-build-footer .rec-undo-actions > button { min-width: 36px; min-height: 36px; }
-.rec-options > summary, .rec-phone-tools > summary { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; }
-.rec-options > .recmore-pop { left: 0; right: auto; width: min(320px, 100cqw); max-height: 50dvh; overflow-y: auto; }
-.rec-options .kb { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2); white-space: normal; line-height: var(--lh); }
-.rec-options .kb > input { flex: 0 0 auto; }
+.rec-phone-tools > summary { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; }
 .rec-phone-tools > .recmore-pop { left: auto; right: 0; max-height: 50dvh; overflow-y: auto; }
 @container build (max-width: 600px) {
-    .rec-options, .rec-phone-tools { position: static; }
-    .rec-options > .recmore-pop, .rec-phone-tools > .recmore-pop { left: 0; right: 0; width: auto; min-width: 0; }
+    .rec-phone-tools { position: static; }
+    .rec-phone-tools > .recmore-pop { left: 0; right: 0; width: auto; min-width: 0; }
 }
 @container build (max-width: 420px) {
-    .rec-options > .recmore-pop { left: 0; right: 0; width: auto; min-width: 0; }
     .rec-build-footer { gap: var(--s2); }
     .rec-build-footer .rec-undo-actions > button span { display: none; }
 }
 @media (pointer: coarse) {
-    .rec-build-footer .rec-undo-actions > button, .rec-options > summary, .rec-phone-tools > summary { min-height: 44px; min-width: 44px; }
+    .rec-build-footer .rec-undo-actions > button, .rec-phone-tools > summary { min-height: 44px; min-width: 44px; }
 }
 
 /* Let the title use its own row before the action groups become cramped. */
@@ -1907,10 +1923,28 @@ button.rec-add-step:hover { background: color-mix(in srgb, var(--accent) 18%, va
 #recMore { min-width:0; max-width:100%; }
 #recMore > .rec-title-menu { min-width:0; max-width:100%; background:transparent; padding-inline:var(--s1); }
 .rec-title-menu h2 { overflow:hidden; text-overflow:ellipsis; font-size:var(--fs-3); }
-#recMore > .recmore-pop { left:0; right:auto; width:320px; max-width:min(100%,calc(100vw - 32px)); }
-#recMore .rec-options { border-top:1px solid var(--line-soft); margin-top:var(--s2); }
-#recMore .rec-options > summary { width:100%; justify-content:flex-start; background:transparent; }
-#recMore .rec-options > .recmore-pop { position:static; width:100%; box-shadow:none; border:0; padding:var(--s1); }
+#recMore > .recmore-pop {
+    left:0; right:auto; width:340px; min-width:0; max-width:calc(100cqw - 24px);
+    overscroll-behavior:contain;
+}
+#recMore .recmore-pop > * { flex-shrink:0; }
+#recMore #recOptions { border-bottom:1px solid var(--line-soft); padding-bottom:var(--s1); }
+#recMore #recOptionsLabel { padding:var(--s1) var(--s2); color:var(--text2); font-size:var(--fs-1); font-weight:600; }
+#recMore #recWindowHint:not([hidden]) { display:block; padding:var(--s1) var(--s2); }
+#recMore :is(.kb, .recmore-pop > button) {
+    width:100%; min-height:40px; padding:var(--s2); gap:var(--s2);
+    white-space:normal; justify-content:flex-start; border-radius:var(--r1);
+}
+#recMore .kb { color:var(--text); line-height:1.35; }
+#recMore .kb:hover { background:var(--hover-surface); }
+#recMore .rec-inspect {
+    display:flex; flex-wrap:wrap; gap:var(--s1); border-top:1px solid var(--line-soft); padding-top:var(--s2);
+}
+#recMore .rec-inspect > button { flex:1 1 auto; min-height:40px; white-space:normal; }
+#recMore #btnRecCode:disabled, #recMore .rec-inspect:not(:has(button:not([hidden],:disabled))) { display:none; }
+@media (pointer:coarse) {
+    #recMore :is(.kb, .recmore-pop button) { min-height:44px; }
+}
 .rec-build-footer .rec-undo-actions[hidden] { display:none; }
 .rec-build-footer .rec-situations-open { margin-right:auto; }
 .rec-build-footer .rec-situations-open > .ic { color:var(--busy); }
@@ -2035,4 +2069,58 @@ button.rec-add-step:hover { background: color-mix(in srgb, var(--accent) 18%, va
     #recSide .pop:not(.has-situations) .pop-head.pop-empty-guide { grid-template-columns:1fr; text-align:center; justify-items:center; gap:var(--s3); }
     #recSide .pop-head.pop-empty-guide > button { grid-column:1/-1; justify-self:center; min-height:44px; }
     #recSide .pop-head.pop-empty-guide p { margin-top:var(--s1); }
+}
+
+/* Ручная запись и выбор цели на снимке */
+#recLayer .rb { border-color:color-mix(in srgb,var(--busy) 18%,transparent); border-radius:4px; }
+#recLayer .rb.hov { border:2px solid var(--accent); background:var(--accent-dim); }
+.rec-hover-tip {
+    position:absolute; inset-inline:3%; width:fit-content; max-width:94%; margin:auto;
+    padding:6px 10px; border-radius:var(--r2); background:var(--panel); color:var(--accent-hi);
+    border:1px solid currentColor; box-shadow:var(--e1); font-size:var(--fs-1);
+    white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+.rec-hover-tip.risky, .rec-methods .risky small { color:var(--warn); }
+.rec-just-picked {
+    display:inline-flex; gap:var(--s2); max-width:100%; min-height:34px;
+    background:transparent; color:var(--accent-hi); font-size:var(--fs-2);
+}
+.rec-just-picked span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text2); }
+.rec-methods { max-width:680px; min-width:0; border:0; margin:var(--s3) 0; padding:0;
+    display:grid; gap:var(--s2); grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.rec-target-copy > strong { overflow-wrap:anywhere; }
+.rec-methods legend { margin-bottom:var(--s2); padding:0; font-weight:600; color:var(--text2); }
+.rec-methods label {
+    display:flex; align-items:center; gap:var(--s2); cursor:pointer; padding:var(--s3);
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--r2);
+    min-height:48px; margin:0; font-size:var(--fs-2); overflow-wrap:anywhere;
+}
+.rec-methods label:has(:checked) { border-color:var(--accent); background:var(--accent-dim); }
+.rec-methods label:hover, .vp-opt:not(.off):hover { border-color:var(--accent-hi); }
+.rec-methods input { margin:0; accent-color:var(--accent); flex:none; }
+.rec-methods small { display:block; font-size:var(--fs-1); color:var(--text2); margin-top:3px; }
+.vp-source { display:flex; width:100%; gap:var(--s2); align-items:center; justify-content:space-between;
+    font-size:var(--fs-2); color:var(--text2); flex-wrap:wrap; }
+.vp-list { display:grid; min-width:0; gap:var(--s1); }
+.vp-list :is(select,input) { width:100%; min-height:40px; min-width:0; text-overflow:ellipsis; }
+.vp-picked { overflow-wrap:anywhere; }
+.vp-picked :is(img,.vp-noimg) { width:88px; height:48px; flex:none; object-fit:contain; }
+.vp-opt .vp-best { position:static; grid-column:4; grid-row:1; align-self:start; }
+.vp-opt .vp-opt-n { grid-column:3/-1; }
+.vp-opt:focus-within, .rec-methods label:focus-within { outline:2px solid var(--accent-hi); outline-offset:2px; }
+.vp-shot:has(.vp-source) .rp-shot { max-height:52dvh; }
+@media (max-width:760px) {
+    .vp-shot:has(.vp-source) .rp-shot { max-height:32dvh; }
+    .vp-opt .vp-best { grid-row:2; grid-column:4; }
+    .vp-opt .vp-opt-tx { grid-column:3/-1; }
+    .vp-opt .vp-opt-n { grid-column:3; }
+    .vp-opt { min-height:44px; padding:var(--s2); row-gap:2px; }
+    .vp-side { gap:var(--s2); }
+    .vp-picked { padding:var(--s2); }
+    .vp-picked :is(img,.vp-noimg) { width:68px; height:38px; }
+    .vp-shot:has(.vp-source) + .vp-side .vp-opt > .ic { display:none; }
+    .vp-shot:has(.vp-source) + .vp-side .vp-opt { grid-template-columns:auto minmax(0,1fr) auto; }
+    .vp-shot:has(.vp-source) + .vp-side .vp-opt-tx { grid-column:2/-1; }
+    .vp-shot:has(.vp-source) + .vp-side .vp-opt-n { grid-column:2; }
+    .vp-shot:has(.vp-source) + .vp-side .vp-best { grid-column:3; }
 }

@@ -27,6 +27,12 @@ _TELEGRAM = {
         "Проверьте экран Telegram и переход в нужный канал. Прокрутка не начата."),
 }
 
+# DeviceContext._wait_target inserts arbitrary, possibly multiline screen text.
+# Only the final verb and elapsed limit are safe to expose in the summary.
+_WAIT_EXPIRED = re.compile(
+    r"(?:StepFailed: )?не дождался: «.*» не (появится|исчезнет) за "
+    r"([0-9]{1,6}(?:\.[0-9]{1,9})?(?:e[+-][0-9]{2,3})?) с", re.DOTALL)
+
 _RULES = [
     (re.compile(r"не найден элемент (.+?) за ([\d.]+) с"), TIMEOUT,
      "Элемент не появился за {1} с",
@@ -75,6 +81,25 @@ def explain(message: str, *, kind: str = "") -> dict:
                          if kind == "operation_uncertain" else
                          "Проверьте идентификатор операции, данные и версию сценария, а также доступность журнала операций.")}
     text = str(message or "")
+    wait = _WAIT_EXPIRED.fullmatch(text)
+    if wait:
+        verb, seconds = wait.groups()
+        gone = verb == "исчезнет"
+        return {"kind": TIMEOUT, "timeout": True, "wait_kind": "wait_gone" if gone else "wait",
+                "title": f"Элемент не {'исчез' if gone else 'появился'} за {seconds} с",
+                "hint": ("Сверьте экран с предыдущим шагом. Проверьте, что окно закрывается и условие не совпадает с другим элементом."
+                         if gone else
+                         "Сверьте экран с предыдущим шагом. Если элемент уже виден, уточните условие поиска. Если экран ещё загружается, увеличьте время ожидания.")}
+    if text.startswith(("StepFailed: не дождался:", "не дождался:")):
+        # A truncated condition must not fall through to a rule matching its contents.
+        return {"kind": OTHER, "timeout": False, "title": "Условие шага не подтверждено",
+                "hint": "Сверьте экран с условием ожидания в сценарии."}
+    if text.startswith(("AdbError: adb таймаут:", "adb таймаут:")):
+        return {"kind": DEVICE, "timeout": False, "title": "Телефон не ответил на команду ADB",
+                "hint": "Проверьте подключение телефона и результат последней команды перед повтором."}
+    if text.startswith(("TimeoutExpired:", "TimeoutError:", "ReadTimeout:", "ConnectTimeout:")):
+        return {"kind": OTHER, "timeout": False, "title": "Ответ не получен вовремя",
+                "hint": "Проверьте соединение и результат последнего действия перед повтором."}
     for pattern, kind, title, hint in _RULES:
         m = pattern.search(text)
         if m:

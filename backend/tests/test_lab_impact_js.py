@@ -15,7 +15,7 @@ const task=(kind,value,scenario_name,enabled=true)=>({enabled,scenario_name,targ
 const schedules=[task('group','studio','Группа'), task('all',null,'Общий <img>'),
     task('tag','review','Тег'), task('serials',['two','one'],'Телефон'), task('all',null,'лишний',false),
     task('group','Studio','лишний'),task('tag','view','лишний'),task('serials',['one1'],'лишний')];
-const ctx={esc:s=>s.replaceAll('<','&lt;'),api:async path=>{calls.push(path);return schedules}};
+const ctx={t:key=>key,esc:s=>s.replaceAll('<','&lt;'),api:async path=>{calls.push(path);return schedules}};
 vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 const mount=(d=device)=>ctx.labImpactMount(cell,d);
 (async()=>{
@@ -39,7 +39,7 @@ const mount=(d=device)=>ctx.labImpactMount(cell,d);
     ctx.api=async()=>[];
     await mount();
     const latest=cell.innerHTML;
-    assert.match(latest,/расписаний — 0/);
+    assert.match(latest,/center.no_schedule/);
     resolve(schedules);
     await stale;
     assert.equal(cell.innerHTML,latest);

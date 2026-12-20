@@ -9,6 +9,7 @@ window.labBaseline = (() => {
     const fields = [
         ['root','Root в ADB shell',bool],
         ['su','su в PATH',bool],
+        ['locked','Загрузчик заблокирован',bool],
         ['android','Android',v => typeof v === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,3}$/.test(v)],
         ['patch','Патч Android',v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)],
         ['temperature','Температура',v => Number.isFinite(v) && v >= -80 && v <= 150,(a,b) => b-a >= 5,' °C'],
@@ -20,7 +21,7 @@ window.labBaseline = (() => {
         if (!d.online) return {};
         const r = ['measured','partial'].includes(reading?.status) ? reading.report : null;
         const values = {
-            root:r?.adb_shell_root, su:r?.su_present, android:r?.os?.release, patch:r?.os?.security_patch,
+            root:r?.adb_shell_root, su:r?.su_present, locked:r?.boot?.bootloader_locked ?? r?.bootloader_locked, android:r?.os?.release, patch:r?.os?.security_patch,
             temperature:!d.power_observation_error ? d.temperature : undefined,
             battery:!d.power_observation_error ? d.battery : undefined, ram:d.ram_free,
             disk:percent(d.rom_used) ? 100-d.rom_used : undefined

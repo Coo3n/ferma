@@ -129,3 +129,12 @@ details > summary:has(.chev)::after { display: none; }
 details > summary .ic.chev,
 summary.btn.sm .ic.chev { flex: 0 0 14px; width: 14px; height: 14px; stroke-width: 1.8; transform: rotate(0); transition: transform var(--fast) var(--ease); }
 details[open] > summary .ic.chev { transform: rotate(180deg); }
+
+#view-scen.sc-empty #btnScenQuickRecord { display:none; }
+#scCards .sc:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (max-width:640px) {
+    #view-scen #scenActions :is(#btnScenQuickRecord, #btnScenRecord) {
+        flex:1 1 0; min-height:44px; min-width:0; justify-content:center;
+        padding-inline:var(--s2); white-space:normal;
+    }
+}

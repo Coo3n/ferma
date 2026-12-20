@@ -158,3 +158,45 @@
     .rd-flow .rd-pick-tools:not(:has(button:enabled)) { display:none; }
     .rd-flow .rd-pick-tools button { min-width:0; }
 }
+#modal .rd-flow .prep-context { margin:var(--s3) 0 0; flex-wrap:wrap; line-height:var(--lh); }
+#modal #rdBuildResult { color:var(--accent-hi); margin-left:auto; }
+#modal #rdPrepNote { display:block; margin-top:var(--s2); color:var(--warn); }
+#modal #rdPrepNote[hidden] { display:none; }
+.rd-scenario-choice #rdQuery { width:100%; min-width:0; }
+.rd-flow .rd-phone-scenario {
+    display:flex; align-items:center; gap:var(--s2); margin-bottom:var(--s3);
+    padding:var(--s3); background:var(--accent-dim); border-radius:var(--r2);
+}
+.rd-flow .rd-scenario-title {
+    display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--s1) var(--s2);
+    min-width:0; max-width:100%; overflow-wrap:anywhere; line-height:1.4; font-weight:600;
+}
+.rd-flow .rd-step-count { font-size:var(--fs-2); color:var(--text2); white-space:nowrap; font-weight:400; }
+#rdScenarioResults:not([hidden]) { display:grid; gap:var(--s1); max-height:clamp(150px,34dvh,320px); overflow:auto; }
+#rdScenarioResults button {
+    justify-content:flex-start; text-align:start; white-space:normal; min-height:40px;
+    height:auto; min-width:0; padding:var(--s2) var(--s3);
+}
+#rdScenarioResults button[aria-pressed=true] { color:var(--accent-hi); background:var(--accent-dim); }
+#rdScenarioResults button:focus-visible { outline-offset:-3px; }
+#rdScenarioResults small[role=status] { padding-block:var(--s2); color:var(--text2); }
+.rd-flow:has(#rdScenarioResults:not([hidden])) :is(#rdParameters,#rdFlowPanel1) { display:none; }
+.rd-flow .rd-step-shots {
+    display:flex; align-items:flex-start; gap:var(--s2); min-width:0; cursor:pointer;
+    margin-block:var(--s2); padding-block:var(--s2); color:var(--text); line-height:1.4;
+}
+.rd-flow .rd-step-shots input { flex:none; width:17px; height:17px; margin:2px 0 0; }
+.rd-flow .rd-step-shots small { display:block; margin-top:var(--s1); color:var(--text2); font-size:var(--fs-2); }
+.rd-flow .rd-step-shots:has(input:disabled) { color:var(--text2); cursor:default; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .rd-flow:not(:has(:focus-visible)) .rd-flow-progress li {
+        transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+    }
+    .rd-flow-panel:not([hidden]):not(:has(:focus-visible)) {
+        transition: opacity 135ms var(--ease-out);
+    }
+    @starting-style {
+        .rd-flow-panel:not([hidden]) { opacity: .78; }
+    }
+}

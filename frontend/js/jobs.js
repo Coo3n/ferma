@@ -60,6 +60,10 @@ function jobReplayReset() {
     jobReplayState = {job: null, seq: jobReplayState.seq + 1, busy: false, data: null, error: ''};
 }
 
+function jobCaption(label) {
+    return typeof jobLabelWords === 'function' ? jobLabelWords(label) : label;
+}
+
 function jobReplayHtml(id) {
     const state = jobReplayState.job === id ? jobReplayState : {};
     if (state.busy) return `<p role="status">${esc(t('jobs.replay_loading'))}</p>`;
@@ -74,7 +78,7 @@ function jobReplayHtml(id) {
     const rows = data.checks.slice(0, 16).map(check => `<li><code>${esc(check.label)}</code>
       <p>${esc(t('jobs.replay_counts', {matches:count(check.matches), visible:count(check.visible_matches), enabled:count(check.enabled_matches)}))}</p></li>`).join('');
     const step = data.step && Number.isInteger(data.step.index)
-        ? `<p class="job-replay-step">${esc(t('jobs.replay_step', {n:data.step.index + 1, label:data.step.label || ''}))}</p>` : '';
+        ? `<p class="job-replay-step">${esc(t('jobs.replay_step', {n:data.step.index + 1, label:jobCaption(data.step.label) || ''}))}</p>` : '';
     const meaning = data.step && data.step.kind === 'wait_gone' ? t('jobs.replay_disappearance')
         : data.step && ['wait', 'expect'].includes(data.step.kind) ? t('jobs.replay_presence') : '';
     return `<section class="job-replay-result" aria-live="polite"><p class="job-replay-title"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> ${esc(title)}</p>
@@ -305,7 +309,7 @@ function jobComparisonHtml(id) {
       <div class="job-comparison-body">
       ${c.path && c.path.first < c.step.index ? `<p>Успешный запуск от ${esc(date)}</p>` : ''}
       ${jobComparisonPath(id, c, layers)}
-      <p class="job-comparison-step">Шаг ${n} · ${esc(c.step.label)}</p>
+      <p class="job-comparison-step">Шаг ${n} · ${esc(jobCaption(c.step.label))}</p>
       ${unknowns.length ? `<p class="job-comparison-unknown">${unknowns.slice(0, 2).map(esc).join(' · ')}</p>` : ''}
       ${c.detail_state === 'limited' ? '<p>Подходящий запуск найден, но подробности этого шага не сохранены.</p>' : `<ul class="job-comparison-facts">${facts.slice(0, 3).map(f => `<li>${esc(f)}</li>`).join('')}</ul>`}
       ${c.current.shot || c.baseline_step.shot ? `<div class="job-comparison-frames">${image(id, c.current, 'При сбое')}${image(c.baseline.job_id, c.baseline_step, 'После успешного шага')}</div>` : ''}
@@ -441,14 +445,19 @@ function runMoreHtml(content, label, popup = false) {
 }
 
 /* Keep whole batches: filtering their children would falsify totals and retries. */
+function jobSearchText(value) {
+    return String(value || '').toLocaleLowerCase().replaceAll('ё', 'е');
+}
 function jobSearchTerms(value) {
-    return String(value || '').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return jobSearchText(value).split(/\s+/).filter(Boolean);
 }
 function jobMatches(job, terms, status) {
     if (status && job.status !== status) return false;
     if (!terms.length) return true;
-    const haystack = [job.scenario_name, job.scenario_key, job.device_name, job.serial, job.batch,
-        job.id, job.step_label, job.held_reason, job.error_info?.title, job.error_info?.hint].join(' ').toLocaleLowerCase();
+    const haystack = jobSearchText([job.scenario_name, job.scenario_key, job.device_name, job.serial, job.batch,
+        job.id, job.step_label, jobCaption(job.step_label), job.held_reason, job.error_info?.title, job.error_info?.hint, job.error,
+        typeof jobStatusWord === 'function' ? jobStatusWord(job.status) : job.status,
+        job.status === 'passed' ? jobResultWord(job) : ''].join(' '));
     return terms.every(term => haystack.includes(term));
 }
 function filteredJobs(jobs, direct = false) {
@@ -519,10 +528,89 @@ function runRowsPaint(box, rows) {
     box._runRows = retained;
 }
 
+function savedJobReportsHTML(reports, dialog = false) {
+    if (!Array.isArray(reports)) throw new Error(t('common.load_error'));
+    if (!reports.length) return dialog ? `<p>${esc(t('jobs.saved_empty'))}</p>` : '';
+    const groups = new Map();
+    for (const report of reports) {
+        if (!groups.has(report.scenario)) groups.set(report.scenario, []);
+        groups.get(report.scenario).push(report);
+    }
+    const dates = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+    const link = (report, latest) => {
+        const failed = report.status==='failed' && Number.isSafeInteger(report.failed_index) && report.failed_index>=0;
+        const status = failed ? t('jobs.history_step',{n:report.failed_index+1}) : jobStatusWord(report.status);
+        return `<a class="saved-job-link" data-state="${esc(report.status)}"
+            href="/api/jobs/${encodeURIComponent(report.id)}/report.html${failed?'#step-'+report.failed_index:''}" target="_blank" rel="noopener"
+            title="${esc(failed?t('jobs.history_open_error'):t('jobs.saved_open'))}">
+            <span>${latest ? `<strong>${esc(report.scenario)}</strong>` : ''}
+                <span>${esc(dates.format(report.finished_at * 1000))} · ${esc(t('jobs.saved_steps',{n:report.step_count}))}</span></span>
+            <b>${esc(status)}</b>
+            <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg>
+        </a>`;
+    };
+    const stats=t('jobs.history_stats',{ok:reports.filter(r=>r.status==='passed').length,total:reports.length});
+    return `<section class="job-reports"><header><h3>${esc(dialog?t('jobs.history_recent'):t('jobs.saved_title'))}</h3>
+        <span>${esc(stats)}</span></header>
+        ${groups.size>5?`<input type="search" placeholder="${esc(t('jobs.history_search'))}" aria-label="${esc(t('jobs.history_search'))}" oninput="savedReportsFilter(this)">
+          <p role="status" hidden>${esc(t('jobs.history_none'))}</p>`:''}
+        ${Array.from(groups.values(), ([current,...older]) => `<div class="job-report-group">
+            ${link(current,true)}
+            ${older.length ? `<details><summary>${esc(t('jobs.saved_older',{n:older.length}))}
+                <span class="saved-trend" aria-hidden="true">${older.slice(0,12).reverse().map(r=>`<i data-state="${esc(r.status)}"></i>`).join('')}</span>
+                </summary>${older.map(r=>link(r,false)).join('')}</details>` : ''}
+        </div>`).join('')}</section>`;
+}
+function savedReportsFilter(input) {
+    const root=input.closest('.job-reports');
+    const terms=input.value.toLowerCase().trim().split(/\s+/);
+    let count=0;
+    for(const group of root.querySelectorAll('.job-report-group')){
+        const name=group.querySelector('strong').textContent.toLowerCase();
+        group.hidden=!terms.every(term=>name.includes(term));
+        if(!group.hidden)count++;
+    }
+    root.querySelector('p[role=status]').hidden=!!count;
+}
+
+async function savedJobReportsLoad(dialog) {
+    try {
+        return savedJobReportsHTML(await api('/api/jobs/reports', {cache:'no-store'}),dialog);
+    } catch {
+        return `<div class="job-reports" role="status"><p>${esc(t('common.load_error'))}</p>
+            <button type="button" class="sm" onclick="${dialog ? 'savedJobReportsOpen()' : 'jobArchive=null;renderJobs()'}">${esc(t('common.retry'))}</button></div>`;
+    }
+}
+
+// Read once when the live journal becomes empty. Polling must preserve open groups.
+let jobArchive = null;
+function savedJobReportsPanel() {
+    if (!jobArchive) {
+        const archive = jobArchive = {html:`<p role="status">${esc(t('common.loading'))}</p>`};
+        savedJobReportsLoad(false).then(html => {
+            archive.html = html;
+            if (jobArchive === archive && S.view === 'jobs' && !S.jobs?.length) renderJobs();
+        });
+    }
+    return jobArchive.html;
+}
+
+async function savedJobReportsOpen() {
+    $('mTitle').textContent = t('jobs.saved_title');
+    $('mBody').innerHTML = `<p role="status" id="jobArchiveLoading">${esc(t('common.loading'))}</p>`;
+    $('mActs').innerHTML = '';
+    const loading = $('jobArchiveLoading');
+    openModal();
+    const html = await savedJobReportsLoad(true);
+    if (loading === $('jobArchiveLoading')) $('mBody').innerHTML = html;
+}
+
 function jobFiltersEnsure() {
     if ($('jobFilters')) return;
+    document.querySelector?.('#view-jobs .dl-menu .runs-more-body')?.insertAdjacentHTML('afterbegin',
+        `<button type="button" class="sm" aria-haspopup="dialog" onclick="this.closest('details').open=false;savedJobReportsOpen()"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>${esc(t('jobs.saved_title'))}</button>`);
     if (typeof stepMetricsOpen === 'function') {
-        document.querySelector('#view-jobs .dl-menu .runs-more-body')?.insertAdjacentHTML('afterbegin',
+        document.querySelector?.('#view-jobs .dl-menu .runs-more-body')?.insertAdjacentHTML('afterbegin',
             '<button type="button" class="sm" aria-haspopup="dialog" onclick="stepMetricsOpen()"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Успешность шагов</button>');
     }
     const bar = $('jobBatch');
@@ -551,6 +639,7 @@ function setJobFilter(key, value) {
 function resetJobFilters() {
     JOB_FILTER.direct = false;
     JOB_FILTER.query = JOB_FILTER.status = '';
+    if ($('jobList')) $('jobList').scrollTop = 0;
     if ($('jobSearch')) $('jobSearch').value = '';
     if ($('jobStatusFilter')) $('jobStatusFilter').value = '';
     renderJobs();
@@ -560,7 +649,7 @@ function resetJobFilters() {
 function jobAttentionRows(jobs, fromProblems = false) {
     return jobs.map(j => {
         const step = Number.isInteger(j.step_index) && j.step_index >= 0 ? t('held.shag_n', {n:j.step_index + 1}) : '';
-        const detail = [j.device_name || j.serial, jobStatusWord(j.status), step, j.error_info?.title || j.step_label].filter(Boolean).join(' · ');
+        const detail = [j.device_name || j.serial, jobStatusWord(j.status), step, j.status === 'failed' ? jobFailureInfo(j).title : j.error_info?.title || jobCaption(j.step_label)].filter(Boolean).join(' · ');
         return `<button type="button" class="job-report-link part-${j.status}" data-id="${esc(j.id)}" onclick="${fromProblems ? 'inboxOpenRun' : 'pickJob'}(this.dataset.id)">
             <svg class="ic" aria-hidden="true"><use href="#i-${j.status === 'held' ? 'pause' : 'alert-circle'}"/></svg>
             <span><b>${esc(j.scenario_name || j.scenario_key)}</b><small>${esc(detail)}</small></span>
@@ -569,26 +658,60 @@ function jobAttentionRows(jobs, fromProblems = false) {
     }).join('');
 }
 
+const JOB_STATUS_LABELS = {
+    held:()=>t('jobs.held_count'), failed:()=>t('jobs.fail_count'), running:()=>t('jobs.overview_running'),
+    queued:()=>t('jobs.overview_queued'), parked:()=>t('jobs.overview_parked'), cancelling:()=>t('jobs.overview_stopping'),
+    passed:()=>t('jobs.complete_count'), cancelled:()=>t('jobs.overview_cancelled'),
+};
+
+function jobStatusCounts(jobs) {
+    const counts = Object.create(null);
+    for (const {status} of jobs) {
+        const key = Object.hasOwn(JOB_STATUS_LABELS,status) ? status : 'other';
+        counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+}
+
+function jobOverviewFilter(status) {
+    const next = JOB_FILTER.status === status ? '' : status;
+    const select = $('jobStatusFilter');
+    if (select) select.value = next;
+    setJobFilter('status',next);
+    // The summary is repainted when the filter changes. Keep keyboard focus here.
+    const toggle = document.querySelector('#view-jobs .job-status-hit[data-status="' + status + '"]');
+    (toggle || select)?.focus({preventScroll:true});
+}
+
 function jobOverviewHtml(jobs) {
     if (!jobs.length) return '';
-    const counts = {passed:0, held:0, failed:0, other:0};
-    for (const job of jobs) {
-        const key = ['passed','held','failed'].includes(job.status) ? job.status : 'other';
-        counts[key]++;
-    }
-    const stats = [['passed', t('jobs.complete_count')], ['held', t('jobs.held_count')],
-        ['failed', t('jobs.fail_count')], ['other', t('jobs.rest_count')]];
+    const counts = jobStatusCounts(jobs);
+    const stats = [...Object.keys(JOB_STATUS_LABELS),'other'].filter(key=>counts[key]);
+    // Whole-group totals include phones that do not match the query. They are
+    // informative only: clicking that count could otherwise yield zero hits.
+    const inContext = !JOB_FILTER.direct && (JOB_FILTER.status || JOB_FILTER.query.trim());
+    const counters = stats.map(key => {
+        const label = JOB_STATUS_LABELS[key]?.() || t('jobs.rest_count');
+        const selected = JOB_FILTER.status === key;
+        const filterable = !inContext && key !== 'other' && (stats.length > 1 || selected);
+        const title = selected ? t('jobs.clear_status') : t('jobs.only_status',{label});
+        return `<div class="part-${key}"><dt>${filterable ?
+            `<button type="button" class="job-status-hit" data-status="${key}" aria-pressed="${selected}"
+                title="${esc(title)}" aria-label="${esc(label)} · ${counts[key]}" onclick="jobOverviewFilter(this.dataset.status)">
+                ${esc(label)}<svg class="ic" aria-hidden="true"><use href="#i-${selected ? 'x' : 'filter'}"/></svg>
+            </button>` : esc(label)}</dt><dd>${counts[key]}</dd></div>`;
+    }).join('');
     const terms = jobSearchTerms(JOB_FILTER.query);
     const attention = ['held','failed'].flatMap(status => jobs.filter(j => j.status === status
         && jobMatches(j,terms,JOB_FILTER.status)).sort((a,b) => status === 'held'
             ? (a.created_at || 0) - (b.created_at || 0)
             : (b.finished_at || b.created_at || 0) - (a.finished_at || a.created_at || 0))).slice(0, 4);
     return `<section class="job-overview">
-        <div class="job-overview-head"><h3>${esc(!JOB_FILTER.direct && (JOB_FILTER.status || JOB_FILTER.query.trim()) ? t('jobs.filtered_overview') : t('jobs.overview'))}</h3>
+        <div class="job-overview-head"><h3>${esc(inContext ? t('jobs.filtered_overview') : t('jobs.overview'))}</h3>
         <div class="job-overview-total">${esc(t('jobs.total_tasks'))} <strong>${jobs.length}</strong></div></div>
-        <div class="job-distribution" aria-hidden="true">${stats.filter(([key]) => counts[key]).map(([key]) =>
+        <div class="job-distribution" aria-hidden="true">${stats.map(key =>
             `<i class="part-${key}" style="flex:${counts[key]}"></i>`).join('')}</div>
-        <dl>${stats.map(([key,label]) => `<div class="part-${key}"><dt>${esc(label)}</dt><dd>${counts[key]}</dd></div>`).join('')}</dl>
+        <dl>${counters}</dl>
         <p>${esc(t('jobs.overview_note'))}</p>
         ${S.runBatch && typeof stepMetricsOpen === 'function' && (counts.failed || counts.passed) ? '<button class="sm step-metrics-open" type="button" aria-haspopup="dialog" onclick="stepMetricsOpen()"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Успешность шагов</button>' : ''}
         ${attention.length ? `<h4>${esc(t('jobs.attention_title'))}</h4>
@@ -697,12 +820,102 @@ function jobDetailAction(job) {
           onclick="deleteJob(this.dataset.id)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></span>`;
 }
 
+// The API returns one job per phone per repetition, newest first. Number only
+// the retained rows, before search/pagination. Never mix table rows or resumes.
+const jobRepeatCache = new WeakMap();
+function jobRepeatIndex(jobs) {
+    if (jobRepeatCache.has(jobs)) return jobRepeatCache.get(jobs);
+    const groups = new Map(), index = new Map(), phone = new Map();
+    for (const row of jobs) {
+        if (!phone.has(row.batch)) phone.set(row.batch,row.serial);
+        if (row.serial !== phone.get(row.batch) || row.trial || row.task_package_id || row.resume?.enabled) {
+            phone.set(row.batch,null);
+        }
+    }
+    const revision = value => typeof value === 'string' && value.trim().length > 0;
+    for (const job of jobs) {
+        if (!job.id || !job.scenario_key || !job.serial || !job.batch || job.task_package_id
+            || job.resume?.enabled || !Number.isFinite(job.created_at)) continue;
+        // Across launches, require a single phone per batch and immutable code
+        // and dependency revisions. Equal names or empty revision strings are not evidence.
+        const params = job.params && typeof job.params === 'object' && !Array.isArray(job.params)
+            ? Object.entries(job.params).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0) : null;
+        const comparable = phone.get(job.batch) === job.serial && params
+            && revision(job.execution_revision) && revision(job.execution_bundle_revision);
+        const key = JSON.stringify([comparable ? null : job.batch, job.origin, job.serial, job.scenario_key,
+            job.execution_revision, job.execution_bundle_revision, job.start_step, job.stop_step,
+            job.speed, params, job.account_bindings]);
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(job);
+    }
+    for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        group.reverse().sort((a,b)=>a.created_at-b.created_at);
+        const comparable = group.some(job=>job.batch !== group[0].batch);
+        group.forEach((job,i)=>index.set(job.id,{group,n:i+1,comparable}));
+    }
+    jobRepeatCache.set(jobs,index);
+    return index;
+}
+
+function jobRepeatLabel(job, plain = false) {
+    const repeat = S.jobs && jobRepeatIndex(S.jobs).get(job.id);
+    if (!repeat) return '';
+    const scope = job.origin === 'recorder_draft' ? t('jobs.repeat_draft_scope')
+        : repeat.comparable ? t('jobs.repeat_comparable_scope') : t('jobs.repeat_scope');
+    const label = t('jobs.repeat_position',{n:repeat.n,total:repeat.group.length});
+    return plain ? label : `<span class="job-repeat" title="${esc(scope)}">${esc(label)}</span>`;
+}
+
+function jobRepeatSummary(job) {
+    const repeat = S.jobs && jobRepeatIndex(S.jobs).get(job.id);
+    if (!repeat) return '';
+    const {group} = repeat;
+    const latest = [...group].reverse().filter(row=>row.id !== job.id);
+    let html = repeat.comparable ? `<span class="job-repeat" title="${esc(t('jobs.repeat_comparable_scope'))}">${esc(t('jobs.repeat_comparable'))} · ${repeat.n}/${group.length}</span>`
+        : jobRepeatLabel(job);
+    if (job.status === 'failed' && Number.isInteger(job.step_index) && job.step_index >= 0) {
+        const same = latest.filter(row=>row.status === 'failed' && row.step_index === job.step_index);
+        if (same.length) html += `<span class="job-repeat-issue">${esc(t('jobs.repeat_same_step',
+            {step:job.step_index+1,n:same.length+1}))}</span>`;
+    }
+    // Never open a row hidden by the operator's filter.
+    const candidates = filteredJobs(group,JOB_FILTER.direct).filter(row=>row.id !== job.id).reverse();
+    const other = (job.status === 'failed' && candidates.find(row=>row.status === 'passed'))
+        || candidates.find(row=>row.status === 'failed'
+            && (job.status !== 'failed' || row.step_index !== job.step_index))
+        || (repeat.comparable && job.status === 'passed' && (
+            candidates.find(row=>row.status === 'passed' && row.created_at < job.created_at)
+            || candidates.find(row=>row.status === 'passed')));
+    if (!other) return html;
+    const n = group.indexOf(other)+1;
+    const result = other.status === 'failed' && Number.isInteger(other.step_index) && other.step_index >= 0
+        ? t('jobs.history_step',{n:other.step_index+1})
+        : other.status === 'passed' && job.status === 'passed' && Number.isFinite(other.duration) && other.duration > 0
+            ? jobDurationText(other.duration) : jobResultWord(other);
+    return html + `<button type="button" class="sm ghost job-repeat-target" data-id="${esc(other.id)}"
+        data-status="${esc(other.status)}" title="${esc(t('jobs.repeat_open',{n}))}"
+        onclick="jobRepeatOpen(this.dataset.id)">${esc(t('jobs.repeat_target',{n,result}))}
+        <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>`;
+}
+
+function jobRepeatOpen(id) {
+    const group = S.jobs && jobRepeatIndex(S.jobs).get(S.job)?.group;
+    const target = group && filteredJobs(group,JOB_FILTER.direct).find(row=>row.id === id);
+    if (!target || target.id === S.job) return;
+    if (S.runBatch && target.batch !== S.runBatch) S.runBatch = target.batch || '';
+    pickJob(target.id,true);
+}
+
 function jobCard(job, grouped = false) {
     const remove = jobCardAction(job);
-    return `<div class="job ${S.job === job.id ? 'on' : ''}" data-kbd tabindex="0" role="button"
-         aria-label="${esc(job.device_name + ' · ' + job.scenario_name + ' · ' + jobResultWord(job))}"
+    const repeat = jobRepeatLabel(job);
+    const device = job.device_name || job.serial || '';
+    const scenario = job.scenario_name || job.scenario_key || '';
+    return `<div class="job ${S.job === job.id ? 'on' : ''}" data-state="${esc(job.status)}" aria-current="${S.job === job.id}" data-kbd tabindex="0" role="button"
+         aria-label="${esc([device,scenario,repeat && jobRepeatLabel(job,true),jobResultWord(job)].filter(Boolean).join(' · '))}"
          onclick="pickJob('${job.id}')">
-    <span class="nm" title="${esc(job.device_name + ' · ' + job.scenario_name)}"><span class="job-name">${esc(grouped ? (job.device_name || job.serial) : job.scenario_name)}</span>${grouped ? '' : `<span class="job-device">${esc(job.device_name || job.serial)}</span>`}</span>
+    <span class="nm" title="${esc(device + ' · ' + scenario)}"><span class="job-name">${esc(grouped ? device : scenario)}${repeat}</span>${grouped ? '' : `<span class="job-device">${esc(job.device_name || job.serial)}</span>`}</span>
     <span class="job-state">${jobResultBadge(job)}${jobDegradedBadge(job)}${window.jobProgressHtml ? jobProgressHtml(job) : ''}</span>
     <span class="jdur" data-job="${esc(job.id)}" style="color:var(--dim)"></span>
     ${remove}${jobWhyHtml(job)}
@@ -752,6 +965,14 @@ function jobWhyHtml(job) {
 function jobFailureInfo(job) {
     const info = job.error_info || {};
     const kind = info.kind && info.kind !== 'other' ? info.kind : job.failure_kind;
+    if (info.wait_kind === 'wait' || info.wait_kind === 'wait_gone') return info;
+    // Older reports stored failed waits as generic exceptions. Only extract
+    // direction and duration, never echo arbitrary selector text.
+    const wait = (!kind || kind === 'other' || kind === 'timeout')
+        && /^(?:StepFailed: )?не дождался: «[\s\S]*» не (появится|исчезнет) за (\d+(?:\.\d+)?) с$/.exec(job.error || '');
+    if (wait) return {timeout:true, wait_kind:wait[1] === 'появится' ? 'wait' : 'wait_gone',
+        title:wait[1] === 'появится' ? t('jobs.wait_missing',{n:wait[2]}) : t('jobs.wait_still',{n:wait[2]}),
+        hint:t('jobs.wait_hint')};
     if (['not_found', 'target_missing'].includes(kind)
         || ((!kind || kind === 'other' || kind === 'timeout')
             && /цель не найдена ни одним слоем|нужный элемент не появился|кнопка «[^»]+» не найдена/i.test(job.error || ''))) {
@@ -893,6 +1114,7 @@ async function pollJobs() {
     }
     if (request !== jobsRequest || batch !== S.runBatch) return;
     S.jobs = list;
+    if (list.length) jobArchive = null;
     S.jobsLoaded = true;
     S.jobsRefreshFailed = false;
     if (typeof syncAlertBadge === 'function') syncAlertBadge();
@@ -914,7 +1136,7 @@ function jobHelpOpen() {
         <p id="jobHelpEmpty" role="status" hidden>${esc(t('held.nothing'))}</p>` : ''}<div class="job-help-list">${held.map(job =>
         `<button type="button" data-id="${esc(job.id)}" onclick="closeModal();pickJob(this.dataset.id, true)">
           <strong>${esc(job.device_name || job.serial)} · ${esc(job.scenario_name || job.scenario_key)}</strong>
-          <span>${Number.isInteger(job.step_index) && job.step_index >= 0 ? 'Шаг ' + (job.step_index + 1) + ' · ' : ''}${esc(job.step_label || 'Открыть отчёт')}</span>
+          <span>${Number.isInteger(job.step_index) && job.step_index >= 0 ? 'Шаг ' + (job.step_index + 1) + ' · ' : ''}${esc(jobCaption(job.step_label) || 'Открыть отчёт')}</span>
         </button>`).join('')}</div>`;
     $('mActs').innerHTML = '<button onclick="closeModal()">Закрыть</button>';
     openModal();
@@ -937,6 +1159,21 @@ function renderJobs() {
     jobFiltersEnsure();
     const help = $('jobHelp');
     const batchJobs = S.runBatch ? list.filter(j => j.batch === S.runBatch) : list;
+    const statusSelect = $('jobStatusFilter');
+    if (statusSelect?.options) {
+        const totals = new Map(), terms = jobSearchTerms(JOB_FILTER.query);
+        for (const job of batchJobs) {
+            if (!jobMatches(job, terms, '')) continue;
+            totals.set('', (totals.get('') || 0) + 1);
+            totals.set(job.status, (totals.get(job.status) || 0) + 1);
+        }
+        for (const option of statusSelect.options) {
+            const label = option.value ? jobStatusWord(option.value) : t('jobs.all_statuses');
+            const total = totals.get(option.value) || 0;
+            setText(option, `${label} · ${total}`);
+            option.hidden = !!option.value && !total && option.value !== JOB_FILTER.status;
+        }
+    }
     const pending = jobWaitingInView(batchJobs);
     const waiting = pending.length;
     if (help) {
@@ -979,14 +1216,17 @@ function renderJobs() {
         runRowsPaint(box,rows);
     } else {
         box._runRows = null;
-        setHTML(box, filtered ? emptyBig({
+        const archive = !filtered && !list.length && !S.job && !S.runBatch && S.view === 'jobs' && S.jobsLoaded
+            ? savedJobReportsPanel() : '';
+        setHTML(box, archive || (filtered ? emptyBig({
             image: 'assets/illustrations/farm-phone-search-empty.png', title: t('jobs.no_matches'), text: t('jobs.no_matches_hint'),
+            action: {label:t('jobs.reset_filters'), icon:'refresh', onClick:'resetJobFilters()'},
         }) : emptyBig({
             intro: true, image: 'assets/illustrations/farm-ready.png',
             title: t('jobs.first_title'), text: t('jobs.first_text'),
             action: {label: S.scenarios?.length ? t('start.existing_task') : t('welcome.prepare'),
                 icon: 'scroll', onClick: "showView('scen')"},
-        }));
+        })));
     }
     refreshJobDurations(shown);
     refreshWaitAges(document);
@@ -1094,6 +1334,7 @@ function showRuns(batch, focusJob) {
     S.runBatch = batch || '';
     JOB_FILTER.direct = false;
     JOB_FILTER.query = JOB_FILTER.status = '';
+    if ($('jobList')) $('jobList').scrollTop = 0;
     if ($('jobSearch')) $('jobSearch').value = '';
     if ($('jobStatusFilter')) $('jobStatusFilter').value = '';
     // Accepted receipts own this selection. Explicit null means the batch
@@ -1123,10 +1364,9 @@ function renderBatchBar(jobs) {
         return;
     }
     const mixed = new Set(jobs.map(j => j.scenario_key || j.scenario_name)).size > 1;
-    const done = jobs.filter(j => j.status === 'passed').length;
-    const fail = jobs.filter(j => j.status === 'failed').length;
-    const parked = jobs.filter(j => j.status === 'parked').length;
-    const live = jobs.filter(j => isActive(j.status) && j.status !== 'parked').length;
+    const counts = jobStatusCounts(jobs);
+    const {passed:done,failed:fail,parked,held,cancelling,cancelled} = counts;
+    const live = (counts.running || 0) + (counts.queued || 0);
     const trial = jobs[0].trial;
     const phones = Math.max(new Set(jobs.map(j => j.serial)).size, trial ? trial.rest + 1 : 0);
     bar.hidden = false;
@@ -1134,7 +1374,10 @@ function renderBatchBar(jobs) {
       ${done ? `<span class="bb-n ok"><b>${done}</b> готово</span>` : ''}
       ${fail ? `<span class="bb-n bad"><b>${fail}</b> сбой</span>` : ''}
       ${live ? `<span class="bb-n busy"><b>${live}</b> в работе</span>` : ''}
+      ${held ? `<span class="bb-n warn">${esc(t('jobs.batch_waiting'))} · <b>${held}</b></span>` : ''}
       ${parked ? `<span class="bb-n"><b>${parked}</b> на паузе</span>` : ''}
+      ${cancelling ? `<span class="bb-n">${esc(t('jobs.batch_stopping'))} · <b>${cancelling}</b></span>` : ''}
+      ${cancelled ? `<span class="bb-n">${esc(t('jobs.batch_cancelled'))} · <b>${cancelled}</b></span>` : ''}
       <span class="sp"></span>
       ${rerunFailedButton(S.runBatch, jobs)}
       <button class="sm" onclick="showRuns(null,null)">Показать все запуски</button>
@@ -1208,10 +1451,12 @@ function jobRepairHtml(job) {
         || ['operation_uncertain', 'operation_unavailable'].includes(job.error_info?.kind)) return '';
     /* A JPEG alone cannot repair a target: the picker also needs the tree
        and original screen size. Old/cleaned runs used to offer a dead end. */
-    if (Array.isArray(job.artifacts) && !['99_failure.jpg', 'failure_hierarchy.xml', 'failure_size.json']
-        .every(name => job.artifacts.includes(name))) {
+    const waiting = !!jobFailureInfo(job).wait_kind;
+    if (waiting || (Array.isArray(job.artifacts) && !['99_failure.jpg', 'failure_hierarchy.xml', 'failure_size.json']
+        .every(name => job.artifacts.includes(name)))) {
         const ctx = jobRepairContext(job);
-        const label = Number.isInteger(ctx.index) && ctx.index >= 0 ? 'Исправить шаг ' + (ctx.index + 1) : t('repair.open_editor');
+        const label = Number.isInteger(ctx.index) && ctx.index >= 0
+            ? (waiting ? 'Открыть шаг ' : 'Исправить шаг ') + (ctx.index + 1) : t('repair.open_editor');
         const phone = jobRepairPhone(ctx.serial);
         return job.scenario_key ? `<div class="job-repair-unavailable">
           <button type="button" class="sm" data-job="${esc(job.id)}" onclick="editScenarioFromJob(this.dataset.job)">
@@ -1496,6 +1741,31 @@ function jobStepStatus(job, step) {
     return [statuses[step.status] ? step.status : 'unknown', statuses[step.status] || 'Статус не указан'];
 }
 
+// A later declared selector is still a normal selector. Only degraded
+// evidence needs manual review. Do not copy raw selectors or OCR into the UI.
+function jobSearchMethod(step) {
+    if (step.private_screen) return '';
+    if (step.degraded === true) {
+        const label = step.layer === 'tree-text' ? t('jobs.search_tree')
+            : step.layer === 'ocr' ? t('jobs.search_ocr')
+            : step.layer === 'template' ? t('jobs.search_template')
+            : step.layer === 'point' ? t('jobs.search_point')
+            : step.layer === 'vlm' ? t('jobs.search_vlm') : t('jobs.search_fallback');
+        return `<span class="job-step-fallback">${esc(label)}</span>`;
+    }
+    if (step.layer === 'selector' && Number.isSafeInteger(step.selector_rank) && step.selector_rank > 1)
+        return `<span>${esc(t('jobs.search_selector_alt',{n:step.selector_rank}))}</span>`;
+    return '';
+}
+
+function jobFallbackHint(job) {
+    const step = Array.isArray(job.timeline) && job.timeline.find(s=>s?.degraded === true);
+    if (!step && !job.degraded && !job.review_flags?.includes('fallback')) return '';
+    const hint = step && !step.private_screen && Number.isSafeInteger(step.i) && step.i >= 0
+        ? t('jobs.check_fallback_step',{n:step.i+1}) : t('jobs.check_fallback');
+    return `<small class="job-step-fallback">${esc(hint)}</small>`;
+}
+
 function jobStepIcon(label) {
     if (/нажа|тап|клик/i.test(label)) return 'pointer';
     if (/ввод|ввести|текст/i.test(label)) return 'text-input';
@@ -1522,15 +1792,51 @@ function jobStepHasEvidence(step, job) {
     return !!(saved(step.shot) || saved(step.expected) || Array.isArray(step.account_checks) && step.account_checks.length);
 }
 
+// A saved "before" is the previous step's post-action frame, never a live
+// screen. The runner collapses repeated indices and sorts its final timeline,
+// so adjacent display rows alone are not evidence of adjacent execution.
+function jobPreviousFrame(job, step) {
+    if (job.status !== 'passed' || !job.step_shots || job.resume?.enabled || job.operator_actions?.length
+        || !Array.isArray(job.artifacts) || !Array.isArray(job.timeline) || step.i < 1) return null;
+    const rows = job.timeline;
+    const at = rows.indexOf(step);
+    if (at < 1) return null;
+    const prev = rows[at-1];
+    const start = job.start_step || 0;
+    for (let i=0; i<=at; i++) {
+        const row = rows[i];
+        if (!row || row.i !== start+i || row.status !== 'ok' || 'open' in row || (row.n ?? 1) !== 1
+            || row.degraded || row.private_screen || row.account_checks?.length || row.expected
+            || !Number.isFinite(row.t0) || !Number.isFinite(row.secs) || row.secs < 0
+            || (i && rows[i-1].t0 >= row.t0)
+            || !/^(?:Нажать «[^»]+»|Клавиша: [a-z_]+|Свайп|Ввод текста(?:: .*)?|Скриншот|Запуск приложения: .+)$/i.test(row.label)) return null;
+    }
+    const gap = step.t0 - prev.t0 - prev.secs;
+    // Allow hundredth-second rounding and normal capture latency only.
+    if (gap < -0.01 || gap > 3) return null;
+    for (const row of [prev,step]) {
+        if (row.shot !== `step_${String(row.i+1).padStart(2,'0')}.jpg` || !job.artifacts.includes(row.shot)
+            || rows.some(other=>other !== row && (other.i === row.i || other.shot === row.shot
+                || (row.uid && row.uid === other.uid)))) return null;
+    }
+    return prev;
+}
+
 function jobStepEvidenceHtml(job, step, label) {
     if (!jobStepHasEvidence(step, job)) return '';
     const url = name => `/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(name)}`;
-    const image = (name, caption, failure = false) => {
+    const image = (name, caption, failure = false, hint = '') => {
         if (Array.isArray(job.artifacts) && !job.artifacts.includes(name)) return '';
-        const tap = failure && Array.isArray(step.tap) && step.tap.length === 2 && step.tap.every(Number.isFinite)
+        const tap = failure && !jobFailureInfo(job).wait_kind && Array.isArray(step.tap) && step.tap.length === 2 && step.tap.every(Number.isFinite)
             ? `<i class="jtap" style="left:${Math.min(1, Math.max(0, step.tap[0])) * 100}%;top:${Math.min(1, Math.max(0, step.tap[1])) * 100}%" aria-hidden="true"></i>` : '';
-        return `<figure><figcaption>${caption}</figcaption><a class="job-step-image jimg" href="${esc(url(name))}" target="_blank" aria-label="Открыть снимок: ${esc(label)}"><img src="${esc(url(name))}" alt="${esc(caption + ': ' + label)}" loading="lazy">${tap}</a>${tap ? '<span class="jlegend"><i></i>Место нажатия</span>' : ''}</figure>`;
+        return `<figure><figcaption>${esc(caption)}${hint ? `<small>${esc(hint)}</small>` : ''}</figcaption><a class="job-step-image jimg" href="${esc(url(name))}" target="_blank" rel="noopener" aria-label="${esc(t('jobs.open_frame',{label:hint || caption}))}"><img src="${esc(url(name))}" alt="${esc(hint || caption + ': ' + label)}" loading="lazy">${tap}</a>${tap ? '<span class="jlegend"><i></i>Место нажатия</span>' : ''}</figure>`;
     };
+    const previous = jobPreviousFrame(job,step);
+    if (previous) {
+        const before = image(previous.shot,t('jobs.before_step',{n:step.i+1}),false,t('jobs.after_step',{n:previous.i+1}));
+        const after = image(step.shot,t('jobs.after_step',{n:step.i+1}));
+        return `<div class="job-step-evidence job-step-pair" id="job-step-evidence-${step.i}">${before}${after}</div>`;
+    }
     const shots = (step.shot ? image(step.shot, step.status === 'failed' ? 'Экран при сбое' : 'Сохранённый экран шага', step.status === 'failed') : '')
         + (step.expected ? image(step.expected, 'Ожидаемый элемент') : '');
     return `<div class="job-step-evidence" id="job-step-evidence-${step.i}">${jobAccountChecksHtml(step)}${shots}</div>`;
@@ -1552,6 +1858,13 @@ function jobOperationsHtml(job) {
       <p>${summary}</p><details><summary>Квитанции и статусы</summary><ul>${rows}</ul>
       <p>Квитанции проверяет адаптер собственной платформы. Выполнение шагов само по себе не подтверждает внешний результат.</p>
       ${unknown ? '<p>Повторная отправка заблокирована. Для неизвестного результата нужна сверка с платформой.</p>' : ''}</details></section>`;
+}
+
+// A loop header is visited again to check for exit. Its visit count
+// cannot tell us how often the body ran (early exit and nested loops).
+function jobLoopHeader(step) {
+    if (step.kind) return ['loop','until','while'].includes(step.kind);
+    return /^(?:Повтор(?:: \d+(?:[.,]\d+)? (?:раз[а]?|мин))?|Пока не найд[ёе]шь(?:: [^\n]*)?)(?: — .*)?$/i.test(step.label || '');
 }
 
 function jobVisualStepsHtml(job) {
@@ -1576,7 +1889,7 @@ function jobVisualStepsHtml(job) {
     const resume = typeof jobResumeButton === 'function' ? jobResumeButton(job) : '';
     const repair = jobRepairHtml(job);
     const secondaryRepair = resume ? repair : '';
-    const err = info ? `<div class="jerr job-failure-summary ${info.timeout ? 'timeout' : ''}"><b>${info.timeout ? 'Не дождались' : 'Сбой'}: ${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}${resume ? '' : repair}</div>` : '';
+    const err = info ? `<div class="jerr job-failure-summary ${info.timeout ? 'timeout' : ''}"><b>${info.wait_kind ? '' : info.timeout ? 'Не дождались: ' : 'Сбой: '}${esc(info.title)}</b>${info.hint ? `<p>${esc(info.hint)}</p>` : ''}${resume ? '' : repair}</div>` : '';
     const failureStep = job.status === 'failed' ? timeline.find(step => step.status === 'failed')
         || timeline.find(step => step.i === job.step_index) : null;
     const selectedStep = job.status === 'failed' ? timeline.find(step => step.i === jobStepView.index) : null;
@@ -1607,12 +1920,16 @@ function jobVisualStepsHtml(job) {
         const selected = selectable && step.i === jobStepView.index;
         const shotAvailable = !!step.shot && (!Array.isArray(job.artifacts) || job.artifacts.includes(step.shot));
         const preview = shotAvailable ? `<img src="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(step.shot)}" alt="" loading="lazy" onerror="this.remove()">` : '';
-        const time = step.secs != null ? `${step.secs} с` : '';
+        const rule = step.situation_verified === true
+            ? `<span class="job-step-rule" title="${esc(t('jobs.rule_helped_hint'))}"><svg class="ic" aria-hidden="true"><use href="#i-wrench"/></svg>${esc(t('jobs.rule_helped'))}</span>` : '';
+        const header = jobLoopHeader(step);
+        const passes = !header && Number.isSafeInteger(step.n) && step.n > 1;
+        const time = step.secs != null && (!header || step.secs > 0) ? `${step.secs} с` : '';
         return `<li class="job-visual-step ${status}${selected ? ' selected' : ''}${shotAvailable ? '' : ' without-shot'}">
-          ${selectable ? `<button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i})">` : '<div class="job-step-static">'}
+          ${selectable ? `<button type="button" class="job-step-select" data-job-step="${step.i}" aria-pressed="${selected}"${selected ? ` aria-controls="job-step-evidence-${step.i}"` : ''} onclick="jobStepSelect('${esc(job.id)}',${step.i},event.detail)">` : '<div class="job-step-static">'}
             <span class="job-step-preview" aria-hidden="true"><svg class="ic"><use href="#i-${jobStepIcon(label)}"/></svg>${preview}</span>
             <span class="job-step-copy"><span class="job-step-label"><span class="job-step-number">${step.i + 1}.</span> ${esc(label)}</span>
-              <span class="job-step-meta"><span class="job-step-status">${word}</span>${time ? `<span>${esc(time)}</span>` : ''}${step.n > 1 ? `<span>Проходов: ${step.n}</span>` : ''}${step.i === job.step_index ? jobRetryHtml(job) : ''}</span></span>
+              <span class="job-step-meta"><span class="job-step-status">${word}</span>${rule}${jobSearchMethod(step)}${time ? `<span>${esc(time)}</span>` : ''}${passes ? `<span>Проходов: ${step.n}</span>` : ''}${step.i === job.step_index ? jobRetryHtml(job) : ''}</span></span>
             ${selectable ? `<svg class="ic job-step-chevron" aria-hidden="true"><use href="#i-${selected ? 'check' : 'right'}"/></svg></button>` : '</div>'}${selected && !selectedStep ? jobStepEvidenceHtml(job, step, label) : ''}</li>`;
     }).join('');
     const retry = jobRetryProgress(job) && !timeline.some(step => step.i === job.step_index)
@@ -1628,15 +1945,23 @@ function jobVisualStepsHtml(job) {
       ${retry}${rows ? `<ol class="job-step-flow">${rows}</ol>` : ''}${diagnostics}</div>`;
 }
 
-function jobStepSelect(id, index) {
+function jobStepSelect(id, index, clicks = 0) {
     if (S.job !== id || jobStepView.job !== id || !jobStepView.data
         || !jobStepHasEvidence((jobStepView.data.timeline || []).find(step => step.i === index), jobStepView.data)) return;
+    const changed = jobStepView.index !== index;
     jobStepView.index = index;
     jobStepView.manual = true;
     paintJobSteps(jobStepView.data);
     const evidence = $('jobSteps')?.querySelector?.(`#job-step-evidence-${index}`);
     const group = evidence?.closest?.('.job-failure-diagnostics');
     if (group) group.open = true;
+    // Only the explicit step choice owns the transition, never a polling repaint.
+    if (changed && clicks > 0 && evidence?.querySelector?.('.job-step-image img')
+        && !evidence.closest?.('.job-failure-frame')
+        && window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches) {
+        evidence.animate?.([{opacity:0.55, transform:'translateY(-3px)'}, {opacity:1,transform:'none'}],
+            {duration:140,easing:'cubic-bezier(.16,1,.3,1)'});
+    }
 }
 
 // Park the original log outside the changing step HTML: selection and scroll survive.
@@ -1755,6 +2080,7 @@ function jobExpectedOutcomeHtml(job) {
         const state = Object.hasOwn(labels, outcome.state) ? outcome.state : 'unknown';
         const details = outcome.text ? `Ожидалось на экране: «${outcome.text}» · ${outcome.package || ''}` : '';
         const criterion = (outcome.text ? `<small>Ожидалось на экране: «${esc(outcome.text)}»</small>` : '')
+            + (state === 'not_confirmed' && !isActive(job.status) ? jobFallbackHint(job) : '')
             + (state === 'confirmed' && !operations.length ? `<small>${esc(t('jobs.proof_screen_only'))}</small>` : '');
         screen = `<p class="job-screen-outcome"${details ? ` title="${esc(details)}"` : ''}><svg class="ic" aria-hidden="true"><use href="#i-${state === 'confirmed' ? 'check' : 'search'}"/></svg><span>${esc(labels[state])}${criterion}</span></p>`;
     }
@@ -1788,7 +2114,7 @@ async function refreshJobLog() {
     const summary = $('jobSummary');
     if (summary) {
         summary.hidden = false;
-        setHTML(summary, `<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${jobDetailAction(job)}</div><p>${esc(job.device_name || job.serial)} ${jobResultBadge(job)}</p>${jobExpectedOutcomeHtml(job)}`);
+        setHTML(summary, `${typeof stTrialReturnLink === 'function' ? stTrialReturnLink(job) : ''}<div class="job-summary-title"><h3>${esc(job.scenario_name || job.scenario_key)}</h3>${jobDetailAction(job)}</div><p>${esc(job.device_name || job.serial)} ${jobResultBadge(job)}${jobRepeatSummary(job)}</p>${jobExpectedOutcomeHtml(job)}`);
     }
     syncJobLive(job);
 
@@ -1939,7 +2265,7 @@ function cancelAll(ev) {
 function deleteJob(id) {
     const job = (S.jobs || []).find(item => item.id === id);
     const label = job ? [job.scenario_name || job.scenario_key, job.device_name || job.serial].filter(Boolean).join(' · ') : id;
-    confirmModal('Удалить запуск из журнала?', `<p>${esc(label)}</p>`, 'Удалить', () =>
+    confirmModal('Удалить запуск из журнала?', `<p>${esc(label)}</p><p>${esc(t('jobs.saved_retained'))}</p>`, 'Удалить', () =>
         api('/api/jobs/' + encodeURIComponent(id), {method: 'DELETE'})
         .then(() => {
             if (S.job === id) resetJobView();
@@ -1950,7 +2276,7 @@ function deleteJob(id) {
 
 function clearJobs() {
     confirmModal('Очистить завершённые запуски?',
-        '<p>Из журнала исчезнут все завершённые запуски, в том числе скрытые фильтрами.</p>', 'Очистить', () =>
+        `<p>Из журнала исчезнут все завершённые запуски, в том числе скрытые фильтрами. ${esc(t('jobs.saved_retained'))}</p>`, 'Очистить', () =>
         post('/api/jobs/clear')
         .then(result => {
             toast(`удалено запусков: ${result.removed}`, 'ok');

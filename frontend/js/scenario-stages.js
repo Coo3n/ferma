@@ -97,42 +97,114 @@ function stageFold(index) {
     }
     recRender();
 }
-function stageGroup(index) {
-    const group = stageUnits()[index];
-    const steps = group?.steps || REC.steps.filter(s => REC.sel.has(s.id));
-    if (!steps.length) return;
-    const at = REC.steps.indexOf(steps[0]);
-    const ids = new Set(steps.map(s => s.id));
-    if (steps.some((s,k) => REC.steps[at+k] !== s || (s.parent != null && !ids.has(s.parent))
-        || (s.args?.pair_id ? blockPairGroup(s) : blockOf(s)).some(c => !ids.has(c.id)))) {
-        return toast(t('stage.selections'), 'bad');
+// Перемещение внутри списка наследует этап внешнего блока назначения.
+// Применяем только после проверки вложенности и пар «Если / иначе».
+function stageAdopt(steps, target) {
+    const root = blockChain(target).at(-1);
+    const meta = (root == null ? target : recFind(root))?.stage;
+    for (const step of steps) {
+        if (meta) step.stage = {...meta};
+        else delete step.stage;
     }
-    $('mTitle').textContent = group ? t('capture.rename') : t('stage.group');
-    const range=steps.length===1?t('stage.pick',{n:at+1}):t('stage.count',{a:at+1,b:at+steps.length});
-    $('mBody').innerHTML = `<label>${esc(range)}
-      <input id="stageTitle" maxlength="100" required placeholder="${esc(t('stage.example'))}" value="${esc(group?.meta?.title || '')}"></label>`;
-    $('mActs').innerHTML = `<button onclick="closeModal()">${esc(t('stage.cancel'))}</button><button class="primary" id="stageApply">${esc(t('stage.apply'))}</button>`;
-    $('stageTitle').onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();$('stageApply').click();}};
-    $('stageApply').onclick = () => {
-        const title = $('stageTitle').value.trim();
-        if (!title) {
-            $('stageTitle').focus();
-            return toast(t('stage.empty'),'bad');
+}
+
+function stageSelection(ids) {
+    const selected = new Set(ids);
+    for (const step of REC.steps) {
+        if (selected.has(step.id) && blockIsHead(step))
+            recWhole(step).forEach(item => selected.add(item.id));
+    }
+    const steps = REC.steps.filter(item => selected.has(item.id));
+    if (steps.some(item => item.parent != null && !selected.has(item.parent))) return [];
+    return steps;
+}
+
+// В отличие от броска под заголовком блока, перенос в конец этапа всегда
+// сохраняет верхний уровень, даже когда его последний шаг внутри цикла.
+function stageTransfer(steps, group, first) {
+    const moved = new Set(steps);
+    const stay = group.steps.filter(item => !moved.has(item));
+    if (!stay.length) return false;
+    const rest = REC.steps.filter(item => !moved.has(item));
+    const at = first ? rest.indexOf(stay[0]) : rest.indexOf(stay.at(-1)) + 1;
+    rest.splice(at,0,...steps);
+    stageAdopt(steps,stay[0]);
+    REC.steps = rest;
+    return true;
+}
+
+function stageGroup(index, stepId) {
+    const groups = stageUnits(), group = groups[index];
+    const ids = stepId == null ? REC.sel : [stepId];
+    const steps = group?.steps || stageSelection(ids);
+    if (!steps.length) return toast(t('stage.selections'),'bad');
+    const at = REC.steps.indexOf(steps[0]);
+    const moved = new Set(steps);
+    const adjacent = steps.every((s,k) => REC.steps[at+k] === s);
+    const choices = group || groups.length < 2 ? [] : groups.flatMap((part,i) =>
+        part.steps.some(s => moved.has(s)) ? [] :
+        [`<option value="${i}">${i+1}. ${esc(stageDisplayName(part,true))}</option>`]);
+    if (!adjacent && !choices.length) return toast(t('stage.selections'),'bad');
+    const serial = S.active;
+    const before = REC.steps.slice();
+    const signature = () => JSON.stringify(REC.steps.map(s => [s.parent,s.args?.pair_id,s.stage]));
+    const revision = signature();
+    const range = !adjacent ? recStepsCount(steps.length) : steps.length===1 ? t('stage.pick',{n:at+1})
+        : t('stage.count',{a:at+1,b:at+steps.length});
+    $('mTitle').textContent = group ? t('capture.rename') : t('stage.group') + ' · ' + range;
+    $('mBody').innerHTML = `<div class="stage-transfer">
+        ${choices.length ? `<label>Куда перенести<select id="stageTarget">
+            ${choices.join('')}${adjacent ? '<option value="new">Новый этап</option>' : ''}</select></label>
+            <label id="stagePlace">Позиция<select id="stagePosition">
+                <option value="end">В конец этапа</option><option value="start">В начало этапа</option>
+            </select></label>` : ''}
+        <label id="stageTitleBox">${group ? esc(range) : 'Название нового этапа'}
+            <input id="stageTitle" maxlength="100" placeholder="${esc(t('stage.example'))}" value="${esc(group?.meta?.title || '')}"></label>
+        ${!group && steps.some(blockIsHead) ? `<small>${esc(t('stage.block'))}</small>` : ''}
+        </div>`;
+    $('mActs').innerHTML = `<button onclick="closeModal()">${esc(t('stage.cancel'))}</button><button class="primary" id="stageApply"></button>`;
+    const select = choices.length ? $('stageTarget') : null, apply = $('stageApply');
+    const input = $('stageTitle');
+    const isMove = () => !!select && select.value !== 'new';
+    function update() {
+        $('stageTitleBox').hidden = isMove();
+        if (select) $('stagePlace').hidden = !isMove();
+        apply.textContent = isMove() ? 'Перенести' : t('stage.apply');
+    }
+    if (select) select.onchange=()=>{update();if (!isMove()) input.focus();};
+    update();
+    input.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();apply.click();}};
+    apply.onclick = () => {
+        if (apply !== $('stageApply') || apply.disabled) return;
+        if (serial !== S.active || REC.steps.length !== before.length
+            || before.some((s,i) => REC.steps[i] !== s) || signature() !== revision)
+            return toast(t('stage.changed'), 'bad');
+        if (isMove()) {
+            const dest = groups[Number(select.value)];
+            if (!dest || !stageTransfer(steps,dest,$('stagePosition').value === 'start')) return;
+        } else {
+            const title = input.value.trim();
+            if (!title) {
+                input.focus();
+                return toast(t('stage.empty'),'bad');
+            }
+            const id = group?.meta?.id || recStepUid();
+            steps.forEach(s => s.stage = {id, title});
+            const used = new Set();
+            for (const part of stageUnits()) {
+                if (!part.meta) continue;
+                const key = used.has(part.meta.id) ? recStepUid() : part.meta.id;
+                used.add(key);
+                part.steps.forEach(s => s.stage = {id:key, title:part.meta.title});
+            }
         }
-        if (steps.some((s,k) => REC.steps[at+k] !== s)) return toast(t('stage.changed'), 'bad');
-        const id = group?.meta?.id || recStepUid();
-        steps.forEach(s => s.stage = {id, title});
-        const used = new Set();
-        for (const part of stageUnits()) {
-            if (!part.meta) continue;
-            const key = used.has(part.meta.id) ? recStepUid() : part.meta.id;
-            used.add(key);
-            part.steps.forEach(s => s.stage = {id:key, title:part.meta.title});
-        }
+        apply.disabled = true;
         stageFinish();
+        if (typeof stepReveal === 'function') stepReveal(steps[0],true,true);
     };
     openModal();
-    $('stageTitle').select();
+    if (select) select.focus();
+    else input.select();
 }
 function stageMove(index, delta) {
     const groups = stageUnits(), other = index + delta;

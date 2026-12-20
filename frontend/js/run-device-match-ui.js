@@ -1,10 +1,12 @@
 'use strict';
 /* Owner-bound, explicit read-only proposal flow. Integration calls reset/render/change. */
 let RD_MATCH = null;
-function rdMatchReset(owner) {
+function rdMatchReset(owner, preparedApp) {
     const scope = rdMatchScope({...RD, devices: S.devices, hidden: S.hidden});
-    RD_MATCH = {owner, seq: 0, open: false, count: String(Math.max(1, Math.min(3, scope.serials.length))),
-        requirementsDraft: {min_api: '', package: '', version_code: ''}, busy: false, error: '', warning: '',
+    const prepared = preparedApp?.package ? rdMatchCopy(preparedApp) : null;
+    const required = prepared ? rdMatchRequirements({package: prepared.package, version_code: prepared.version}).value : null;
+    RD_MATCH = {owner, prepared, required, seq: 0, open: false, count: String(Math.max(1, Math.min(3, scope.serials.length))),
+        requirementsDraft: {min_api: '', package: preparedApp?.version?preparedApp.package:'', version_code: preparedApp?.version || ''}, busy: false, error: '', warning: '',
         proposal: null, context: null, facts: null, accepted: null};
 }
 function rdMatchOwn(state = RD_MATCH) {
@@ -179,10 +181,39 @@ function rdMatchAccepted() {
     if (JSON.stringify(serials) !== JSON.stringify([...accepted.serials].sort())) return null;
     return rdMatchCopy(accepted);
 }
-function rdMatchAcceptedRequirements() { return rdMatchAccepted()?.requirements || null; }
+// The selected app is an operator requirement, independent of scenario metadata.
+// Never reuse the inventory from preparation as evidence for dispatch.
+function rdPreparedNote(targets) {
+    const note = $('rdPrepNote');
+    if (!note || !rdMatchOwn() || !RD_MATCH.prepared) return;
+    const original = new Set(RD_MATCH.prepared.serials);
+    const changed = original.size !== targets.length || targets.some(serial => !original.has(serial));
+    note.textContent = !RD_MATCH.required ? t('runflow.version_missing') : changed ? t('runflow.changed') : '';
+    note.hidden = !note.textContent;
+}
+function rdMatchAcceptedRequirements() {
+    const rules = rdMatchAccepted()?.requirements || null;
+    if (!rdMatchOwn() || !RD_MATCH.required || rules?.apps?.length) return rules;
+    return rdMatchCopy({...RD_MATCH.required, ...(rules?.min_api ? {min_api:rules.min_api} : {})});
+}
+function rdPreparedConflict() {
+    if (!rdMatchOwn() || !RD_MATCH.prepared) return '';
+    if (!RD_MATCH.required) return t('runflow.version_missing');
+    const app = rdMatchAccepted()?.requirements?.apps?.[0], wanted = RD_MATCH.required.apps[0];
+    return app && (app.package !== wanted.package || app.version_code !== wanted.version_code)
+        ? t('runflow.version_conflict') : '';
+}
 /* Integration passes the current exact readiness response, never proposal evidence. */
 function rdMatchAcceptedIssue(readiness) {
+    const conflict = rdPreparedConflict();
+    if (conflict) return conflict;
     const accepted = rdMatchAccepted();
+    if (rdMatchOwn() && RD_MATCH.required) {
+        const rules = rdMatchAcceptedRequirements();
+        const checks = (accepted?.serials || rdTargets()).map(serial => rdMatchEvidence(serial, rules, readiness, Date.now()));
+        if (checks.some(check => check.status === 'mismatch')) return t('runflow.version_mismatch');
+        if (!checks.length || checks.some(check => check.status !== 'matched')) return t('runflow.version_unknown');
+    }
     if (!accepted) return '';
     const unavailable = accepted.serials.filter(serial => {
         const device = S.devices.find(row => row.serial === serial);
@@ -196,7 +227,7 @@ function rdMatchAcceptedIssue(readiness) {
         if (accepted.serials.some(serial => !['ready', 'busy', 'login'].includes(RD.check?.devices?.[serial]?.status)))
             return 'Не все телефоны принятого состава могут запуститься. Проверьте причины и измените состав явно.';
     }
-    if (!accepted.requirements) return '';
+    if (!accepted.requirements || RD_MATCH.required) return '';
     const checks = accepted.serials.map(serial => rdMatchEvidence(serial, accepted.requirements, readiness, Date.now()));
     return checks.some(check => check.status === 'mismatch') ? 'Выбранные телефоны не соответствуют условиям подбора. Измените выбор и проверьте снова.'
         : checks.some(check => check.status !== 'matched') ? 'Соответствие условиям подбора не подтверждено. Повторите проверку выбранных телефонов.' : '';

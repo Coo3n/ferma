@@ -54,9 +54,9 @@ function modalActions(device) {
     <details class="recmore device-info-more"><summary class="btn sm" aria-label="Другие действия с телефоном">Имя и видимость</summary><div class="recmore-pop">
       <button type="button" class="sm ghost" onclick="closeModal();renameDevice(${serial})">
         <svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Переименовать</button>
-      <button type="button" class="sm ghost" onclick="shiftWorkspace('lab',${serial})">${esc(t('zone.lab'))}</button>
       ${visibility}
     </div></details>
+    <button type="button" class="sm" onclick="phoneCenterOpen('prepare',[${serial}])">${esc(t('fleet.diagnostics'))}</button>
     ${device.online
         ? `<button type="button" class="primary" onclick="closeModal();openDevice(${serial})">Открыть телефон</button>`
         : ''}`;

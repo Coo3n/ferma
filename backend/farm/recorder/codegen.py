@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date
 
 from .. import phrases
+from ..text_methods import check_method
 
 INDENT = "    "
 
@@ -46,6 +47,13 @@ def _comment(text) -> str:
 def _num(value) -> str:
     """Число без хвостовых нулей: 1.0 → 1, 0.4200 → 0.42."""
     return f"{round(float(value), 3):g}"
+
+
+def _coordinates(x, y) -> str:
+    """У границы экрана 0.0 и 1.0 остаются долями, а не целыми пикселями."""
+    if 0 <= x <= 1 and 0 <= y <= 1:
+        return f"{round(float(x), 6)}, {round(float(y), 6)}"
+    return f"{_num(x)}, {_num(y)}"
 
 
 def _default(value) -> str:
@@ -229,21 +237,26 @@ def _call(step: dict):
             return "ctx.proxy_off()"
         return f'ctx.use_proxy({literal(args["account"])})'
     if kind == "double_tap":
-        return f'ctx.double_tap({_num(args["x"])}, {_num(args["y"])})'
+        return f'ctx.double_tap({_coordinates(args["x"], args["y"])})'
     if kind == "expect":
         chain = ", ".join(f"dict({a})" for a in step["any"])
         return f'ctx.expect_screen({literal(args["name"])}, any=[{chain}])'
     if kind == "tap":
-        return f'ctx.tap({_num(args["x"])}, {_num(args["y"])})'
+        return f'ctx.tap({_coordinates(args["x"], args["y"])})'
     if kind == "long_tap":
-        return (f'ctx.long_tap({_num(args["x"])}, {_num(args["y"])}, '
+        return (f'ctx.long_tap({_coordinates(args["x"], args["y"])}, '
                 f'{_num(args.get("duration", 0.8))})')
     if kind == "swipe":
-        return (f'ctx.swipe({_num(args["x1"])}, {_num(args["y1"])}, '
-                f'{_num(args["x2"])}, {_num(args["y2"])}, '
-                f'{_num(args.get("duration", 0.25))})')
+        path = f', path={args["path"]!r}' if "path" in args else ""
+        return (f'ctx.swipe({_coordinates(args["x1"], args["y1"])}, '
+                f'{_coordinates(args["x2"], args["y2"])}, '
+                f'{_num(args.get("duration", 0.25))}{path})')
     if kind == "type":
         tail = ", clear=True" if args.get("clear") else ""
+        method = check_method(args.get("method", "auto"), account=args.get("account") or args.get("field"),
+                              password=args.get("password"))
+        if method != "auto":
+            tail += f", method={literal(method)}"
         if args.get("account"):
             # Пароль через ctx.phrase не идёт: фигурная скобка в пароле —
             # это знак пароля, а не вариант текста.

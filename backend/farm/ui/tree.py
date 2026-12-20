@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+_IME_PACKAGE = re.compile(r"(?:^|\.)(?:inputmethod|latinime|honeyboard|swiftkey|gboard|keyboard)(?:\.|$)", re.I)
 
 
 class InspectError(RuntimeError):
@@ -39,6 +40,18 @@ class Node:
     # Переключатель/галочка: тап по нему меняет только своё состояние, и «ничего
     # не изменилось» для такого узла не повод повторять нажатие.
     checkable: bool = False
+    # У корня и потомков верхнего модального окна — его id. У фона — None.
+    modal_root: int | None = None
+
+    @property
+    def keyboard(self) -> bool:
+        return bool(_IME_PACKAGE.search(self.package))
+
+    @property
+    def dismiss_control(self) -> bool:
+        return (self.clickable and not self.children
+                and (self.description.casefold() in _DISMISS
+                     or self.resource_id.rsplit("/", 1)[-1] in {"touch_outside", "scrim"}))
 
     @property
     def area(self) -> float:
@@ -105,20 +118,81 @@ def parse(xml: str, width: int, height: int) -> list[Node]:
             walk(child, own_id)
 
     walk(root, None)
+    _mark_modal(nodes)
     return nodes
 
 
+def modal_root(nodes: list[Node]) -> Node | None:
+    """Верхнее распознанное окно. Фоновая ветка в дампе сохраняется для проверок."""
+    return next((n for n in nodes if n.modal_root == n.id), None)
+
+
+_DIALOG_CLASSES = frozenset({"Dialog", "AlertDialog", "AlertDialogLayout", "DialogLayout",
+                             "BottomSheetDialog", "PopupWindow", "PopupDecorView"})
+_DISMISS = frozenset({"закрыть лист", "закрыть диалог", "закрыть окно", "dismiss sheet",
+                      "close sheet", "dismiss dialog", "close dialog", "dismiss popup"})
+
+
+def _mark_modal(nodes: list[Node]) -> None:
+    """Ищем явные диалоги и пару «маска + панель» в Compose.
+
+    Вторая большая рамка сама по себе ничего не доказывает. Маска должна
+    закрывать экран либо иметь роль закрытия и примыкать к краю панели.
+    """
+    top = None
+    previous = {}
+    for node in nodes:
+        mask = previous.get(node.parent)
+        previous[node.parent] = node
+        if not node.children or not node.area or node.keyboard:
+            continue
+        if (node.cls.rsplit(".", 1)[-1] in _DIALOG_CLASSES
+                or node.resource_id.rsplit("/", 1)[-1] in {"design_bottom_sheet", "parentPanel"}):
+            top = node
+            continue
+        if not mask or not mask.clickable or mask.children or mask.keyboard or mask.package != node.package:
+            continue
+        left, upper, right, bottom = mask.bounds
+        x1, y1, x2, y2 = node.bounds
+        if not (left <= x1 < x2 <= right and upper < y1 and node.area >= .05):
+            continue
+        dismiss = mask.dismiss_control
+        if not ((dismiss and abs(bottom - y1) < .01) or
+                (mask.area >= .85 and bottom >= y2 and (dismiss or not _has_label(mask)))):
+            continue
+        parent = nodes[node.parent] if node.parent is not None else None
+        top = parent if parent and len(parent.children) == 2 else node
+    if top:
+        pending = [top.id]
+        while pending:
+            n = nodes[pending.pop()]
+            n.modal_root = top.id
+            pending.extend(n.children)
+
+
+def _has_label(node: Node) -> bool:
+    return bool(node.text or node.description)
+
+
 def node_at(nodes: list[Node], x: float, y: float):
-    """Наименьший по площади узел, накрывающий точку. Координаты в долях."""
+    """Самый маленький узел верхнего окна под точкой. Зеркало recHit."""
+    modal = modal_root(nodes)
     best = None
+    on_key = False
     for node in nodes:
         x1, y1, x2, y2 = node.bounds
-        if x < x1 or x > x2 or y < y1 or y > y2:
+        if not (x1 <= x < x2 and y1 <= y < y2):
+            continue
+        key = node.keyboard and node.area < .25 and (node.clickable or _has_label(node))
+        nav = node.package == "com.android.systemui" and node.clickable
+        if modal and not key and not nav and (node.modal_root is None or
+                not (_has_label(node) or (node.clickable and node.area <= .25))):
             continue
         # <=: при равной площади — более поздний в дампе (вложенный с теми же
         # рамками или нарисованный поверх), как recHit в recorder.js.
-        if best is None or node.area <= best.area:
+        if best is None or (key and not on_key) or (key == on_key and node.area <= best.area):
             best = node
+            on_key = key
     return best
 
 

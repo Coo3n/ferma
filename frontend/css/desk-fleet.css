@@ -12,6 +12,7 @@
     #fleet .tile:not(.sel):hover :is(.shot,.cap) { background:var(--hover-surface); }
 }
 #fleet .tile .shot .noshot span { text-align:center; max-width:100%; overflow-wrap:anywhere; }
+#fleet[data-density="s"] .tile .pick { width:28px; height:28px; }
 @media (hover:hover) and (pointer:fine) {
     /* После первого выбора все флажки остаются видимыми. */
     #fleet:not(:has(.sel)) .tile:not(:hover,:focus-within) .pick { opacity:0; }
@@ -20,7 +21,6 @@
     #fleet[data-density="s"] .tile:is(:hover,:focus-within) .acts {
         display:flex; top:var(--s1); right:var(--s1);
     }
-    #fleet[data-density="s"] .tile .pick { width:28px; height:28px; }
     #fleet[data-density="s"] .tile .pick:not(:disabled) + .acts { top:36px; }
 }
 @media (max-width:620px) {
@@ -51,3 +51,53 @@
 }
 #pult #pultCmds:has(input), #pult #pultApps:has(.pult-app-q:not([hidden])) { max-height:clamp(170px,28vh,300px); }
 #pult #pultCmds, #pult #pultApps { scroll-padding-top:48px; }
+
+/* Телефоны. Состояние фильтра остаётся видимым и после закрытия панели. */
+#fleetStats .hs-legend {
+    padding:var(--s1);
+    border-radius:var(--r3);
+    background:var(--panel);
+    border:1px solid var(--line-soft);
+    max-width:100%;
+}
+#fleetStats .hs-f { min-height:36px; font-variant-numeric:tabular-nums; }
+#fleetStats .hs-f b {
+    min-width:1.55em; padding:0 var(--s1); border-radius:var(--r1);
+    line-height:1.6; text-align:center; background:var(--panel2);
+}
+#fleetStats .hs-f.on { border-color:var(--accent-line); }
+#fleetStats .hs-f.on b { color:var(--accent-ink); background:var(--accent-fill); }
+#view-fleet .fleet-search-control:has(#fleetViewCount:not([hidden])) > .fleet-more > summary {
+    color:var(--accent-hi); background:var(--accent-dim);
+}
+#view-fleet #fleetViewCount { color:inherit; font-weight:600; }
+#view-fleet #devSearch { min-width:0; }
+#view-fleet #devSearch::-webkit-search-cancel-button { cursor:pointer; }
+#fleetShown {
+    min-width:0; max-width:min(38ch,100%); overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#view-fleet #fleetClearScope { min-height:36px; color:var(--text2); }
+#view-fleet #fleetClearScope:hover { color:var(--text); background:var(--hover-surface); }
+#fleetEmpty .emptywrap h3 { max-width:36ch; overflow-wrap:anywhere; text-wrap:balance; }
+#fleetEmpty .emptywrap button { min-height:40px; }
+#fleet .tile.sel :is(.shot,.cap) { background:var(--accent-dim); }
+#fleet .tile .flag { max-width:calc(100% - 48px); line-height:1.25; overflow-wrap:anywhere; }
+#fleet .tile .health { min-width:0; }
+#fleet .tile .state .dot { flex:none; }
+#fleet .tile .cap .nm { letter-spacing:-.012em; }
+#fleet .tile .alert { padding-block:var(--s1); }
+@media (hover:hover) and (pointer:fine) {
+    #fleet .tile:not(.sel):is(:hover,:focus-visible) :is(.shot,.cap) {
+        background:var(--hover-surface);
+    }
+    #fleet .tile .pick[aria-pressed="true"]:hover { background:var(--accent-fill-hi); }
+    #fleet .tile .pick[aria-pressed="false"]:not(:disabled):hover,
+    #fleet .tile .acts button:hover { border-color:var(--accent-line); color:var(--accent-hi); }
+}
+@media (max-width:600px) {
+    #fleetStats .hs-legend { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+    #fleetStats .hs-f { min-height:42px; min-width:0; gap:var(--s1); padding-inline:var(--s1); }
+    #view-fleet .fleet-listbar > .sect:not(:has(> :not([hidden],:empty,.sect-keys))) { display:none; }
+    #fleetShown { max-width:100%; flex:1 1 11ch; }
+    #view-fleet .fleet-listbar > .sect { gap:var(--s1); }
+}

@@ -34,6 +34,8 @@ def observe(ctx) -> dict:
 def _observation(package, width, height, xml, origin=''):
     from .ui import tree
     nodes = tree.parse(xml, width, height)
+    if tree.modal_root(nodes) is not None:
+        nodes = [n for n in nodes if n.modal_root is not None]
     return {'package': package, 'origin_package': origin or package,
             'width': width, 'height': height,
             'nodes': [{'text': n.text if not n.password else '', 'resourceId': n.resource_id,

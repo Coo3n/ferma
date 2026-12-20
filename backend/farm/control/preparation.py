@@ -13,6 +13,8 @@ from .provisioning import FARM_SETTINGS, _same_value
 
 PROFILES = {'shoot': FARM_SETTINGS[3:], 'run': FARM_SETTINGS,
             'record': [('system', 'show_touches', '1')]}
+# Android can omit these overrides. Preserve that state on undo.
+_ANIMATION_KEYS = frozenset({'animator_duration_scale', 'window_animation_scale', 'transition_animation_scale'})
 _secret = secrets.token_bytes(32)
 _sessions = {}
 
@@ -59,7 +61,7 @@ def read(serial, scope, key):
 
 
 def write(serial, scope, key, value):
-    if key == 'show_touches' and value == 'null':
+    if value == 'null' and (key == 'show_touches' or (scope == 'global' and key in _ANIMATION_KEYS)):
         # The device originally had no explicit setting. Only remove our own override.
         args = _settings(scope, key, 'delete')
     else:
@@ -76,6 +78,8 @@ def _observe(serial, scope, key):
         value = read(serial, scope, key)
     except adb.AdbError:
         return None
+    if scope == 'global' and key in _ANIMATION_KEYS and value == 'null':
+        return 'null'
     if key == 'show_touches':
         return value if value in ('0', '1', 'null') else None
     pattern = r'[0-9]{1,10}' if key in ('stay_on_while_plugged_in', 'screen_off_timeout') else r'[0-9]{1,3}(?:\.[0-9]{1,12})?'

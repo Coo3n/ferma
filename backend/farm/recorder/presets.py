@@ -34,6 +34,47 @@ _SCROLL_COUNT = {"name": "count", "label": "Сколько раз", "number": Tr
 
 PRESETS = [
     {
+        "key": "back", "title": "Вернуться назад",
+        "desc": "Системная кнопка «Назад» на один экран",
+        "inputs": [], "steps": [{"kind": "key", "args": {"name": "back"}}],
+    },
+    {
+        "key": "recent_apps", "title": "Недавние приложения",
+        "desc": "Открыть список последних приложений",
+        "inputs": [], "steps": [{"kind": "key", "args": {"name": "recents"}}],
+    },
+    {
+        "key": "next_field", "title": "Перейти к следующему полю",
+        "desc": "Перенести фокус клавишей Tab",
+        "inputs": [], "steps": [{"kind": "key", "args": {"name": "tab"}}],
+    },
+    {
+        "key": "enter", "title": "Нажать Enter",
+        "desc": "Подтвердить ввод в текущем поле",
+        "inputs": [], "steps": [{"kind": "key", "args": {"name": "enter"}}],
+    },
+    {
+        "key": "fill_two_fields", "title": "Заполнить два поля",
+        "desc": "Заменить текст в активном поле, перейти по Tab и заполнить следующее",
+        "inputs": [{"name": "first", "label": "Первое поле", "hint": "Город"},
+                   {"name": "second", "label": "Второе поле", "hint": "Улица"}],
+        "steps": [{"kind": "type", "args": {"value": "{first}", "clear": True}},
+                  {"kind": "key", "args": {"name": "tab"}},
+                  {"kind": "type", "args": {"value": "{second}", "clear": True}}],
+    },
+    {
+        "key": "snapshot_back", "title": "Снимок и назад",
+        "desc": "Сохранить текущий экран в отчёт и вернуться назад",
+        "inputs": [], "steps": [{"kind": "screenshot", "args": {}},
+                                {"kind": "key", "args": {"name": "back"}}],
+    },
+    {
+        "key": "check_installed", "title": "Проверить наличие приложения",
+        "desc": "Остановить сценарий, если приложение не установлено",
+        "inputs": [_PACKAGE],
+        "steps": [{"kind": "ensure_app", "args": {"package": "{package}", "install": False}}],
+    },
+    {
         "key": "launch_app",
         "title": "Открыть приложение",
         "desc": "Запустить установленное приложение",
@@ -108,7 +149,7 @@ PRESETS = [
     {
         "key": "screenshot",
         "title": "Скриншот",
-        "desc": "Снимок экрана в артефакты задачи",
+        "desc": "Сохранить экран в отчёт о запуске",
         "inputs": [{"name": "name", "label": "Имя файла", "hint": "итог",
                     "optional": True}],
         "steps": [{"kind": "screenshot", "args": {"name": "{name}"}}],
@@ -142,8 +183,8 @@ PRESETS = [
     },
     {
         "key": "search_enter",
-        "title": "Поиск: ввести и нажать Enter",
-        "desc": "Печатает запрос в поле, которое сейчас в фокусе, и отправляет",
+        "title": "Найти по запросу",
+        "desc": "Заменить текст в поле поиска и нажать Enter",
         "inputs": [{"name": "query", "label": "Запрос", "hint": "кроссовки"}],
         "steps": [
             {"kind": "type", "args": {"value": "{query}", "clear": True}},
@@ -326,6 +367,13 @@ PRESETS = [
 # group и keywords всех пресетов — одной таблицей: так видно раскладку по
 # разделам целиком и нельзя забыть поле у нового пресета (проверяет тест).
 _META = {
+    "back": ("gestures", ["назад", "отменить", "предыдущий экран", "back"]),
+    "recent_apps": ("apps", ["переключить", "недавние", "recents"]),
+    "next_field": ("input", ["фокус", "табуляция", "tab", "форма"]),
+    "enter": ("input", ["ввод", "подтвердить", "энтер", "enter"]),
+    "fill_two_fields": ("input", ["форма", "анкета", "tab", "поля", "текст"]),
+    "snapshot_back": ("system", ["скриншот", "назад", "карточка", "отчет", "снимок"]),
+    "check_installed": ("apps", ["установлено", "проверка", "наличие", "пакет"]),
     "launch_app": ("apps", ["запустить", "открыть", "app", "launch", "start"]),
     "stop_app": ("apps", ["закрыть", "остановить", "kill", "force stop"]),
     "restart_app": ("apps", ["перезапуск", "заново", "restart", "reopen"]),

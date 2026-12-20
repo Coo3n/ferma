@@ -15,6 +15,45 @@ const VIEWS = ['start', 'fleet', 'device', 'scen', 'apps', 'gallery', 'jobs', 'd
 
 /* ------------------------------------------------------------- навигация */
 
+/* В истории остаётся только непрозрачный номер перехода, без данных шагов.
+   recOpen/recDone меняют editRequest, даже если открыли тот же файл заново.
+   Сами шаги могут менять массив при отмене правки — это тот же черновик. */
+let builderEntry = null;
+
+function currentBuilderEntry(serial) {
+    return !!(window.REC && builderEntry && builderEntry.id === history.state?.builder
+        && builderEntry.serial === serial && S.active === serial
+        && builderEntry.request === REC.editRequest
+        && builderEntry.session === REC.situationSession
+        && builderEntry.rule === REC.situationRuleEdit);
+}
+
+function syncViewHistory(name, replaceHistory = false) {
+    const phone = name === 'device' ? '#device/' + encodeURIComponent(S.active) : '';
+    const builder = phone && window.REC?.builder;
+    const hash = builder ? phone + '/builder' : phone || '#' + name;
+    const same = location.hash === hash;
+    if (same && (!builder || currentBuilderEntry(S.active))) return;
+    let state = null;
+    if (builder) {
+        builderEntry = {
+            id: recStepUid(), serial: S.active, request: REC.editRequest,
+            session: REC.situationSession, rule: REC.situationRuleEdit,
+            fromPhone: location.hash === phone || (same && !!builderEntry?.fromPhone),
+        };
+        state = {builder: builderEntry.id};
+    }
+    // Нормализация маршрута при «Назад» не должна создавать новый переход.
+    if (!same && location.hash && !replaceHistory) history.pushState(state, '', hash);
+    else history.replaceState(state, '', hash);
+}
+
+function returnToPhoneHistory() {
+    // Возврат на уже открытый пульт не добавляет в историю петлю.
+    if (currentBuilderEntry(S.active) && builderEntry.fromPhone) history.back();
+    else syncViewHistory('device', true);
+}
+
 /* Верхний уровень: Задача / Результаты / Телефоны.
 
    Уход с устройства ставит запись на паузу: она держит экран замороженным,
@@ -37,15 +76,7 @@ function showView(name, replaceHistory = false) {
         view.classList.toggle('on', view.id === 'view-' + name));
     syncAreaNav(name);
 
-    const hash = name === 'device' ? `#device/${S.active}` : '#' + name;
-    /* pushState, а не replace: кнопка «Назад» браузера возвращает на прошлый
-       раздел (с телефона — на ферму), а не уводит с сайта. Переход по «Назад»
-       сам меняет hash. applyHash заменяет текущую запись при нормализации
-       адреса, иначе «Назад» снова попадёт на адрес до нормализации. */
-    if (location.hash !== hash) {
-        if (location.hash && !replaceHistory) history.pushState(null, '', hash);
-        else history.replaceState(null, '', hash);
-    }
+    syncViewHistory(name, replaceHistory);
 
     /* Чип устройства в шапке зависит от текущего раздела (на самом
        устройстве он прячется), а не только от того, что устройство
@@ -76,11 +107,11 @@ function showView(name, replaceHistory = false) {
 function applyHash() {
     if ($('modal')?.classList.contains('on')) closeModal();
     const raw = location.hash.replace(/^#/, '');
-    const [name, serial] = raw.split('/');
+    const [name, serial, mode] = raw.split('/');
     if (name === 'shift' || name === 'lab') {
         const lab = name === 'lab' || serial === 'lab';
         showView(lab ? 'fleet' : 'accounts', true);
-        if (lab) shiftWorkspace('lab');
+        if (lab) phoneCenterOpen('lab',[]);
         else accountShiftOpen();
         return;
     }
@@ -95,6 +126,20 @@ function applyHash() {
         } catch (e) {
             showView('fleet', true);
             return;
+        }
+        const builder = mode === 'builder' && currentBuilderEntry(decoded);
+        if (mode === 'builder' && !builder && decoded !== S.active) {
+            showView('fleet', true);
+            return;
+        }
+        if (window.REC) {
+            if (REC.on) recPause();
+            if (!builder && REC.builder && window.situationActive && (situationActive() || SITUATION.editor)) {
+                showView('fleet', true);
+                situationPending();
+                return;
+            }
+            REC.builder = builder;
         }
         setActive(decoded);
         showView('device', true);
@@ -143,7 +188,18 @@ document.addEventListener('keydown', ev => {
             $('devSearch').focus();
         }
     }
-    if (ev.key === 'Escape' && S.view === 'device') showView('fleet');
+    if (ev.key === 'Escape' && S.view === 'device') {
+        if (window.REC?.builder && REC.runOpen) {
+            if ($('runSettings')?.open) {
+                $('runSettings').open = false;
+                $('runSettings').querySelector('summary').focus();
+            } else {
+                recRunClose();
+                $('btnRecRun')?.focus();
+            }
+        } else if (window.REC?.builder) pultBack();
+        else showView('fleet');
+    }
 });
 
 /* ------------------------------------------------------------ состояние */

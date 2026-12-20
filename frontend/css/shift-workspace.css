@@ -94,3 +94,33 @@
         max-height:none; overflow:visible; flex:none;
     }
 }
+
+/* Режим и последний замер видны до раскрытия инструментов. */
+#zonePanel #shiftRows:empty, #zonePanel #shiftInfo:empty { display:none; }
+#zonePanel #shiftInfo { overflow-wrap:anywhere; }
+#zonePanel .zone-glance {
+    display:grid; gap:var(--s2); background:var(--panel);
+    padding:var(--s3); border-radius:var(--r2); font-size:var(--fs-2);
+}
+#zonePanel .zone-mode {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+    align-items:center; gap:var(--s2); color:var(--text2);
+}
+#zonePanel .zone-mode strong { font-size:var(--fs-3); font-weight:600; color:var(--text); }
+#zonePanel .zone-mode .ic { color:var(--accent-hi); }
+#zonePanel .zone-glance[data-lab=true] .zone-mode .ic { color:var(--warn); }
+#zonePanel .zone-glance .zone-sample { border-top:1px solid var(--line); padding:var(--s2) 0 0; }
+#zonePanel .zone-sample > div { flex:1 1 152px; min-width:0; }
+#zonePanel #zoneSignal { color:var(--warn); }
+#zonePanel #zoneSignal:empty { display:none; }
+#zonePanel #zoneMeasure { min-height:40px; }
+#zonePanel .zone-transition { display:grid; gap:var(--s2); padding:var(--s2) var(--s3) 0; }
+#zonePanel .zone-transition small { margin:0; }
+#zonePanel .zone-transition .zone-confirm { min-height:44px; padding-top:var(--s3); font-size:var(--fs-2); }
+@container shift (max-width:380px) {
+    #zonePanel .zone-glance { padding:var(--s2); }
+    #zonePanel .zone-mode { grid-template-columns:auto minmax(0,1fr); gap:var(--s1) var(--s2); }
+    #zonePanel .zone-mode > span { grid-column:2; }
+    #zonePanel #zoneMeasure { width:100%; min-height:44px; }
+    #zonePanel .zone-transition { padding-inline:var(--s2); }
+}

@@ -125,6 +125,19 @@
 #modal .add-text-sheet #addTextValue { display:block; width:100%; min-width:0; resize:vertical; margin-top:var(--s2); line-height:1.55; }
 #modal .add-text-sheet #addTextHint { margin:var(--s2) 0 0; color:var(--text2); line-height:1.5; font-size:var(--fs-2); }
 #modal .add-text-sheet #mActs { justify-content:space-between; }
+.rec-text-choices {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));
+    gap:var(--s2) var(--s3);
+    width:100%;
+    min-width:0;
+    margin-block:var(--s3);
+    color:var(--text2);
+    font-size:var(--fs-2);
+}
+.rec-text-choices > label { display:grid; gap:var(--s1); min-width:0; margin:0; }
+.rec-text-choices > label > select { width:100%; min-width:0; min-height:var(--ctl); }
+.rec-text-choices > small { grid-column:1 / -1; line-height:1.45; color:var(--text2); }
 @media (max-width:540px) {
     #modal .addpick-sheet #addMain .addpick-card,
     #modal .addpick-sheet #addFound .addpick-card {
@@ -138,4 +151,75 @@
     #modal .addpick-sheet #addSearch::placeholder { font-size:var(--fs-2); }
     #modal .addpick-sheet #addMain .addpick-pane { scrollbar-width:thin; }
     #modal .add-text-sheet #mActs button { padding-inline:var(--s2); }
+}
+
+/* Показываем объект действия и вторую строку длинной подписи до раскрытия. */
+@container build (min-width:561px) {
+    #recSteps .rs:not(.open) .rs-text > .rs-label {
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+        white-space:normal; overflow-wrap:anywhere; line-height:1.4;
+    }
+}
+#recSteps .rs.find-current .rs-text > .rs-label { display:block; white-space:normal; overflow-wrap:anywhere; }
+#recSteps .stage-heading .stage-fold { height:auto; min-height:40px; }
+#recSteps .stage-heading .stage-fold b {
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    white-space:normal; overflow-wrap:anywhere; text-align:left; line-height:1.35;
+}
+.col.build .recbar-top #recMore > .rec-title-menu { height:auto; min-height:40px; text-align:left; }
+.col.build .recbar-top #recMore .rec-title-menu #recTitle {
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    white-space:normal; overflow-wrap:anywhere; line-height:1.3;
+}
+
+/* Развилка. Ширину меняет и открытый рядом пульт, поэтому меряем сам список. */
+#recSteps .rs-branch-form { max-width:680px; min-width:0; color:var(--text2); font-size:var(--fs-2); }
+#recSteps .rs-branch-matrix { display:flex; align-items:flex-start; gap:var(--s3); }
+#recSteps .rs-branch-preview {
+    width:auto; height:auto; max-width:clamp(36px,12%,64px); max-height:96px;
+    object-fit:contain; border-radius:var(--r1); border:1px solid var(--line-soft);
+}
+#recSteps .rs-branch-routes { min-width:0; flex:1; container:branch / inline-size; }
+#recSteps .rs-branch-route {
+    display:grid; grid-template-columns:minmax(0,1fr) 16px minmax(0,1.15fr) auto;
+    align-items:end; column-gap:var(--s2); row-gap:var(--s1);
+}
+#recSteps .rs-branch-route + .rs-branch-route {
+    margin-top:var(--s1); padding-top:var(--s2); border-top:1px solid var(--line-soft);
+}
+#recSteps .rs-branch-route label { display:grid; min-width:0; gap:var(--s1); }
+#recSteps .rs-branch-route > .ic { color:var(--accent); width:16px; height:16px; margin-bottom:10px; }
+#recSteps .rs-branch-form :is(select,input[type="text"]) {
+    width:100%; min-width:0; max-width:100%; min-height:36px; text-overflow:ellipsis;
+}
+#recSteps .rs-branch-drop { width:36px; min-height:36px; padding:0; }
+#recSteps .rs-branch-drop:hover { color:var(--bad); }
+#recSteps .rs-branch-route > :is(details,.rs-warn) { grid-column:1 / -1; min-width:0; }
+#recSteps .rs-branch-features ul {
+    display:grid; gap:var(--s1); margin:0; padding:var(--s1) 0 var(--s2) var(--s4);
+    overflow-wrap:anywhere; font-size:var(--fs-1);
+}
+#recSteps .rs-branch-form summary {
+    display:flex; align-items:center; gap:var(--s2); min-height:34px;
+    padding:var(--s1) var(--s2); border-radius:var(--r1); cursor:pointer;
+}
+#recSteps .rs-branch-form summary:hover { background:var(--panel3); color:var(--text); }
+#recSteps .rs-branch-tools, #recSteps .rs-branch-policy {
+    display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); margin-top:var(--s2);
+}
+#recSteps .rs-branch-tools > button { color:var(--accent); max-width:100%; white-space:normal; height:auto; min-height:36px; }
+#recSteps .rs-branch-tools details { min-width:0; }
+#recSteps .rs-branch-tools details[open] { flex:1 1 200px; }
+#recSteps .rs-branch-policy { padding-top:var(--s2); border-top:1px solid var(--line-soft); }
+#recSteps .rs-branch-policy select { flex:1 1 190px; }
+#recSteps .rs-branch-report { display:flex; align-items:center; gap:var(--s2); min-height:36px; cursor:pointer; }
+#recSteps .rs-branch-report input { accent-color:var(--accent); }
+#recSteps .rs-branch-form:not([data-policy="continue"]) .rs-branch-report { display:none; }
+#recSteps .rs-body:has(> .rs-branch-form) > .rs-more { margin-top:var(--s1); }
+#recSteps .rs-body:has(> .rs-branch-form) > .rs-more > summary { min-height:34px; padding:var(--s2); }
+@container branch (max-width:410px) {
+    #recSteps .rs-branch-route { grid-template-columns:minmax(0,1fr) auto; }
+    #recSteps .rs-branch-route > .ic { display:none; }
+    #recSteps .rs-branch-route label:last-of-type { grid-column:1 / -1; grid-row:2; }
+    #recSteps .rs-branch-drop { grid-column:2; grid-row:1; }
 }

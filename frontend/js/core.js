@@ -222,7 +222,18 @@ function setText(node, value) {
 
 /* Слова для человека — одни на весь сайт. Раньше названия соцсетей жили
    в пяти файлах, а статус задачи показывался как есть: PASSED/FAILED. */
-const PLATFORM_NAMES = window.PLATFORM_NAMES = {vk: 'VK', inst: 'Instagram', tiktok: 'TikTok', tg: 'Telegram'};
+const PLATFORM_NAMES = window.PLATFORM_NAMES = {
+    vk: 'VK', inst: 'Instagram', tiktok: 'TikTok', tg: 'Telegram', youtube: 'YouTube',
+    wb: 'Wildberries (WB)', ozon: 'Ozon', avito: t('accounts.platform_avito'),
+    ok: t('accounts.platform_ok'), dzen: t('accounts.platform_dzen'), rutube: 'RUTUBE',
+    max: 'MAX', likee: 'Likee', yappy: 'Yappy', pikabu: t('accounts.platform_pikabu'),
+    vc: 'vc.ru', habr: t('accounts.platform_habr'),
+    bluesky: 'Bluesky', discord: 'Discord', facebook: 'Facebook', line: 'LINE',
+    linkedin: 'LinkedIn', mastodon: 'Mastodon', medium: 'Medium', pinterest: 'Pinterest',
+    reddit: 'Reddit', signal: 'Signal', snapchat: 'Snapchat', threads: 'Threads',
+    tumblr: 'Tumblr', twitch: 'Twitch', viber: 'Viber', wechat: 'WeChat', weibo: 'Weibo',
+    whatsapp: 'WhatsApp', x: 'X (Twitter)',
+};
 
 const JOB_STATUS_WORDS = {
     queued: 'в очереди', running: 'идёт', held: 'ждёт', parked: 'на паузе', cancelling: 'отменяется',

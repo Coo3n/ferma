@@ -1,16 +1,47 @@
-/* Список сценариев. Название, шаги и дата читаются без повторной строки. */
-#scCards > .sc .sc-facts {
-    display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--s1) var(--s2);
-    color:var(--dim); font-size:var(--fs-2); overflow-wrap:anywhere;
+/* Compact scenario list. The entire row is a single keyboard target. */
+#scList #scTools .sc-search { display:flex; align-items:center; gap:var(--s2); min-width:0;
+    border:1px solid var(--line); border-radius:var(--r2); padding-left:var(--s2); background:var(--well); }
+#scList #scTools .sc-search .ic { flex:none; color:var(--dim); }
+#scList #scTools .sc-search:focus-within { border-color:var(--accent); outline:2px solid var(--accent-dim); }
+#scList #scTools #scQ { min-height:36px; padding:0 var(--s1) 0 0; border:0; outline:0; background:none; box-shadow:none; }
+#scList #scTools .sc-ranges:not(:empty):not(:has(select)) { min-height:0; }
+#scList #scCards { padding:var(--s1) 0; }
+#scList #scCards > .sc {
+    display:grid; grid-template-columns:32px minmax(0,1fr) var(--icon-md); gap:var(--s3);
+    align-items:center; margin:var(--s1) var(--s2); padding:var(--s3);
+    background:transparent; color:var(--text); border:1px solid transparent; border-radius:var(--r2);
 }
-#scCards > .sc .sc-facts:empty { display:none; }
-#scCards > .sc .sc-facts .meta + span::before { content:"·"; margin-right:var(--s2); }
-@media (min-width:640px) and (max-width:900px) {
-    #scCards > .sc .sc-facts { grid-column:2; grid-row:1; justify-self:end; }
+#scList #scCards > .sc.on { background:var(--accent-dim); border-color:var(--accent-line); }
+#scList #scCards > .sc:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#scList .sc-type { display:grid; place-items:center; width:32px; height:32px; color:var(--text2); background:var(--panel2); border-radius:var(--r2); }
+#scList .sc-arrow { color:var(--dim); width:var(--icon-md); }
+#scList .sc.on :is(.sc-type,.sc-arrow) { color:var(--accent-hi); }
+#scList .sc.on .sc-type { background:var(--accent-dim); }
+#scList .sc[data-tone=warn] .sc-type { color:var(--warn); }
+#scList .sc[data-tone=bad] .sc-type { color:var(--bad); }
+#scList .sc-summary { min-width:0; display:grid; gap:var(--s1); align-content:center; }
+#scList #scCards .sc .nm > span {
+    display:-webkit-box; min-width:0; overflow:hidden; line-height:1.35; overflow-wrap:anywhere;
+    -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical;
 }
-@media (min-width:901px) {
-    #scCards > .sc .nm:has(.rec-mark) ~ :is(.sc-facts,.health,.ds) { margin-left:calc(var(--icon-md) + var(--s2)); }
-    #scCards > .sc .sc-facts .meta { font-size:inherit; }
+#scList #scCards .sc .sc-facts { display:flex; gap:var(--s1) var(--s2); flex-wrap:wrap; align-items:baseline; }
+#scList #scCards .sc .sc-facts:empty { display:none; }
+#scList #scCards .sc .sc-facts > span { color:var(--dim); font-size:var(--fs-1); }
+#scList #scCards .sc :is(.health,.meta,.ds,.er,.sc-hit) {
+    grid-area:auto; justify-self:stretch; justify-content:start; text-align:left; margin:0;
+    color:var(--text2); font:inherit; font-size:var(--fs-2); line-height:1.4; min-width:0;
+}
+#scList #scCards .sc .er { color:var(--bad); }
+#scList #scCards .sc .ds { white-space:nowrap; display:block; text-overflow:ellipsis; overflow:hidden; }
+#scList #scCards .sc .sc-hit { overflow-wrap:anywhere; }
+#scList .sc-hit b { color:var(--accent-hi); font-weight:600; }
+@media (hover:hover) {
+    #scList #scCards > .sc:not(.on):hover { background:var(--hover-surface); border-color:var(--hover-line); }
+    #scList .sc:hover .sc-arrow { color:var(--accent-hi); }
+}
+@media (max-width:480px) {
+    #scList #scCards > .sc { gap:var(--s2); padding-inline:var(--s2); }
+    #scList #scTools :is(#scQ,#scKind) { min-height:42px; }
 }
 #galList .gal-card .gal-chevron { color:var(--dim); flex:none; }
 #galList .gal-card:is(:hover,:focus-visible) .gal-chevron { color:var(--accent-hi); }
@@ -21,3 +52,17 @@
 #galPreview .gal-preview-hero > div { flex:1; }
 #galPreview .gal-preview-row { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s3); margin-bottom:var(--s2); }
 #galPreview .gal-preview-row .gal-save { margin-left:auto; white-space:normal; }
+
+/* Заголовку нужен запас даже на ноутбуке, где рядом открыт список. */
+#scParams .sc-detail-head { flex-wrap:wrap; gap:var(--s3); }
+#scParams .sc-detail-head > div:first-child { flex:1 1 240px; }
+#scParams .sc-detail-head .sc-heading h3 { line-height:1.3; margin-bottom:var(--s1); text-wrap:pretty; }
+#scParams .sc-detail-head .sc-meta { overflow-wrap:anywhere; }
+#scParams .sc-acts > button, #scParams .sc-extra > summary { min-height:40px; }
+#scParams .sc-detail-nav { gap:var(--s1); margin-top:var(--s3); }
+#scParams .sc-detail-nav button { padding-inline:clamp(var(--s1),1vw,var(--s3)); }
+@media (max-width:480px) {
+    #scParams .sc-detail-nav button { flex:1 1 auto; height:auto; white-space:normal; flex-wrap:wrap; }
+    #scParams .sc-detail-head .sc-acts > button { height:auto; white-space:normal; min-height:44px; }
+    #scParams .sc-extra > summary { min-height:44px; }
+}

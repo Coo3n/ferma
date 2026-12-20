@@ -64,6 +64,13 @@ def _decode_step(item):
         step["args"]["seconds"] = _number(item.get("seconds"), 0, 60)
     elif kind == "swipe":
         fields.update(_SWIPE)
+        if "path" in item:
+            from .control.path import validate_path
+            fields.add("path")
+            try:
+                step["args"]["path"] = validate_path(item["path"])
+            except ValueError as exc:
+                raise ShareError(str(exc)) from None
         for key in _SWIPE:
             bounds = (0.05, 2) if key == "duration" else (0, 1)
             step["args"][key] = _number(item.get(key), *bounds)
@@ -115,6 +122,8 @@ def preview(story):
                 text += f" · до {item['timeout']} с"
         if item["kind"] == "swipe":
             text += f" · {item['duration']} с"
+            if "path" in item:
+                text += " · по траектории"
         texts.append((item["stage"] + " · " if "stage" in item else "") + text)
     return {"name": story["name"], "story": story, "steps_text": texts, "warnings": []}
 
@@ -149,6 +158,8 @@ def _encode_step(step):
         item["seconds"] = args["seconds"]
     elif kind == "swipe":
         item.update({k: args.get(k, 0.25) for k in _SWIPE})
+        if "path" in args:
+            item["path"] = args["path"]
     return item
 
 

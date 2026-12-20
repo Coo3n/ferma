@@ -179,7 +179,7 @@ const nav={dataset:{area:'start'},classList:{toggle(){}},hidden:false};
 const make=()=>({classList:{add(){},toggle(){}},prepend(){}});
 const ctx={location:{hash:'#scen'},document:{
   getElementById:id=>make(),querySelectorAll:selector=>selector==='.area-nav'?[nav]:
-    selector==='[data-section]'?links:selector==='.navbtn'?[]:[],
+    selector==='.area-nav a[data-section]'?links:selector==='.navbtn'?[]:[],
   querySelector:()=>make()}};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(0,'utf8'),ctx);
 for(const view of ['scen','gallery','schedule']){

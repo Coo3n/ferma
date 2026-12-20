@@ -28,6 +28,13 @@ assert.ok(nodes.rdFlowSummary.innerHTML.includes('Результат новог�
 owner._rdTested=null;c.rdFlowSummary();
 assert.ok(!nodes.rdFlowSummary.innerHTML.includes('Итоговый результат не проверен'));
 c.rdFlowShow(0);assert.strictEqual(nodes.rdScen._rdOnAccepted,owner._rdOnAccepted);
+c.window.RD.combined=true;
+let returned=0;owner._rdOnPrepare=()=>returned++;c.closeModal=()=>{};c.clearTimeout=()=>{};
+c.rdFlowShow(0);assert(!nodes.rdFlowPanel0.hidden && !nodes.rdFlowPanel1.hidden);
+assert.equal(nodes.rdFlowNext.textContent,'runflow.to_review');
+c.rdFlowNext();assert(!nodes.rdFlowPanel2.hidden && nodes.rdFlowPanel1.hidden);
+c.rdFlowBack();assert.equal(c.window.RD.flowStep,0);assert.equal(returned,0);
+c.rdFlowBack();assert.equal(returned,1);assert.equal(sent,0);
 c.window.RD.submitting=true;c.rdFlowShow(2);assert.equal(c.window.RD.flowStep,0);c.window.RD.submitting=false;
 c.rdUnconfirmedCommand=()=>({command_id:'pending'});c.rdFlowShow(0);assert.equal(c.window.RD.flowStep,2,'recovery must stay visible');
 c.window.RD.flow=false;c.rdFlowShow(0);assert.equal(c.window.RD.flowStep,2);assert.equal(sent,0);

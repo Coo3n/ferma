@@ -129,3 +129,47 @@ def test_incomplete_measurement_cannot_be_applied(lab):
     values['screen_off_timeout'] = 'null'
     rejected(change, check()['token'])
     assert not writes
+
+
+def test_unset_animation_is_restored_to_system_default(lab, monkeypatch):
+    _, values, writes = lab
+    values['animator_duration_scale'] = 'null'
+    initial = values.copy()
+    result = change(check('run')['token'], profile='run')
+    assert result['restore'] and values['animator_duration_scale'] == '0'
+    change(result['restore'], 'restore', profile='run')
+    assert values == initial
+
+
+def test_preparation_inspection_is_opt_in_and_bound_to_connection(lab, monkeypatch):
+    d, _, writes = lab
+
+    def inspect(serial):
+        assert serial == 'a' and d.busy_action
+        d._connection_token = 'other'
+        return {'current': 'example.app'}
+
+    monkeypatch.setattr(devices.run_inspection, 'read', inspect)
+    assert 'inspection' not in check('run')
+    rejected(devices.preview_preparation, 'a', 'run', True)
+    assert not writes and not d.busy_action
+
+
+def test_preparation_inventory_distinguishes_incomplete_scan():
+    sample = ('topResumedActivity=ActivityRecord{abc u0 org.sample.app/.Main}\r\n'
+              '__launcher__\n  org.sample.app/.Main\n__installed__\n'
+              'package:android versionCode:34\npackage:org.sample.app versionCode:432\n')
+    scan = devices.run_inspection.inventory
+    assert not scan(sample)['complete']
+    completed = scan(sample + '__end__\n')
+    assert completed['complete'] and completed['versions'][completed['current']] == '432'
+    assert completed['visible'] == ['org.sample.app']
+    assert scan('') == {}
+    assert not scan(sample + 'error\n__end__\n')['complete']
+
+
+def test_restoring_default_removes_only_known_animation_override(monkeypatch):
+    commands = []
+    monkeypatch.setattr(prep.adb, 'shell', lambda serial, args, timeout: commands.append(args))
+    prep.write('a', 'global', 'animator_duration_scale', 'null')
+    assert commands == [['settings', 'delete', 'global', 'animator_duration_scale']]

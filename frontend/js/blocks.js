@@ -365,7 +365,7 @@ function blockRowClass(step) {
    шаг, который хочется крутить или делать иногда. */
 function recBlockEditor(step) {
     if (!blockIsHead(step)) return '';   // «в блок» — в меню «⋯» строки (REC_ROW_MENU)
-    if (step.args.otherwise) return '<p class="blk-ed-hint">Эти шаги выполнятся, только если первое условие не выполнено. Повторной проверки экрана нет.</p>';
+    if (step.args.otherwise) return '<p class="blk-ed-hint">Эти шаги выполнятся, если условие выше не сработало.</p>';
     const body = step.kind === 'loop' ? blockLoopEditor(step)
         : step.kind === 'chance' ? blockChanceEditor(step)
         : step.kind === 'if_seen' ? blockIfSeenEditor(step)
@@ -373,7 +373,7 @@ function recBlockEditor(step) {
     return `<div class="blk-ed">${body}
       <div class="blk-ed-row">
         <span class="sp"></span>
-        ${step.args.pair_id ? '<span>Выполнится только одна ветка.</span>' : `<button class="sm ghost" onclick="recBlockUnwrap(${step.id})">${esc(t('rec.ubrat_ramku'))}</button>`}
+        ${step.args.pair_id ? '<span class="dim">Сработает одна из двух веток</span>' : `<button class="sm ghost" onclick="recBlockUnwrap(${step.id})">${esc(t('rec.ubrat_ramku'))}</button>`}
       </div>
     </div>`;
 }
@@ -383,7 +383,8 @@ function blockLoopEditor(step) {
     const byTime = a.minutes != null;
     return `<div class="blk-ed-row">
         <span class="blk-ed-k">${esc(t('rec.skolko'))}</span>
-        <input type="number" class="blk-ed-n" min="1" step="1" aria-label="${esc(t('rec.skolko'))}"
+        <input type="number" class="blk-ed-n" min="${byTime ? '0.001' : '1'}" step="${byTime ? 'any' : '1'}"
+               max="${byTime ? 1440 : 10000}" aria-label="${esc(t('rec.skolko'))}"
                value="${byTime ? recNum(a.minutes) : a.times}"
                onchange="recBlockSet(${step.id}, 'amount', this.value)">
         <div class="chips" role="group">
@@ -393,12 +394,12 @@ function blockLoopEditor(step) {
                   onclick="recBlockSet(${step.id}, 'unit', 'minutes')">${esc(t('rec.minut'))}</button>
         </div>
       </div>
-      <div class="blk-ed-row">
+      <div class="blk-ed-row blk-loop-pause">
         <span class="blk-ed-k">${esc(t('rec.pauza_mezhdu_krugami'))}</span>
-        <input type="number" min="0" step="0.5" value="${recNum(a.pause_min ?? 0)}" aria-label="${esc(t('rec.ot'))}"
+        <input type="number" min="0" max="600" step="0.5" value="${recNum(a.pause_min ?? 0)}" aria-label="${esc(t('rec.ot'))}"
                onchange="recBlockSet(${step.id}, 'pause_min', this.value)">
         <span>–</span>
-        <input type="number" min="0" step="0.5" value="${recNum(a.pause_max ?? 0)}" aria-label="${esc(t('rec.do'))}"
+        <input type="number" min="0" max="600" step="0.5" value="${recNum(a.pause_max ?? 0)}" aria-label="${esc(t('rec.do'))}"
                onchange="recBlockSet(${step.id}, 'pause_max', this.value)">
         <span class="dim">${esc(t('rec.sek_sluchayno'))}</span>
       </div>
@@ -433,7 +434,7 @@ function blockFeatsEditor(step, after) {
         <span class="blk-target" title="${esc(recFeatText(args))}">${esc(blockTargetName(args))}
         <button class="feat-x" aria-label="${esc(t('rec.ubrat'))}" onclick="recUntilDrop(${step.id}, ${i})">×</button></span>`).join('');
     const picking = REC.blockPick === step.id;
-    const typing = !any.length || REC.blockTyping === step.id;
+    const typing = !any.length || (any.length < 3 && REC.blockTyping === step.id);
     return `<div class="blk-ed-row">
         <span class="blk-ed-k">${esc(t('rec.chto_ischem'))}</span>
         ${feats || `<span class="warn-text">${esc(t('rec.ne_zadano'))}</span>`}
@@ -441,14 +442,14 @@ function blockFeatsEditor(step, after) {
                 title="${esc(t('rec.ukazat_na_ekrane_podskazka'))}">${recIcon('crosshair')}${esc(picking ? t('rec.otmena') : t('rec.ukazat_na_ekrane'))}</button>
         ${after && !any.length ? `<button class="sm ghost" onclick="recUntilFromStep(${step.id}, ${after.id})"
             title="${esc(recLabel(after))}">${esc(t('rec.vzyat_iz_shaga', {n: REC.steps.indexOf(after) + 1}))}</button>` : ''}
-        ${typing ? '' : `<button class="sm ghost" onclick="REC.blockTyping=${step.id};recRender()">${esc(t('rec.vvesti_tekstom'))}</button>`}
+        ${typing || any.length >= 3 ? '' : `<button class="sm ghost" onclick="REC.blockTyping=${step.id};recRender()">${esc(t('rec.vvesti_tekstom'))}</button>`}
       </div>
       ${typing ? `<div class="blk-ed-row">
         <span class="blk-ed-k dim">${esc(t('rec.ili_tekstom'))}</span>
         <select id="untilKind${step.id}" aria-label="${esc(t('rec.kak_iskat'))}">${UNTIL_FEATS.map(k =>
             `<option value="${k}">${esc(untilFeatName(k))}</option>`).join('')}</select>
-        <input type="text" id="untilVal${step.id}" placeholder="${esc(t('rec.naprimer_podpisatsya'))}"
-               onkeydown="if(event.key==='Enter')recUntilAdd(${step.id})">
+        <input type="text" id="untilVal${step.id}" aria-label="Что искать на экране" placeholder="${esc(t('rec.naprimer_podpisatsya'))}"
+               onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();recUntilAdd(${step.id})}">
         <button class="sm ghost" onclick="recUntilAdd(${step.id})">${esc(t('rec.dobavit'))}</button>
       </div>` : ''}`;
 }
@@ -459,39 +460,63 @@ function blockFeatsEditor(step, after) {
    нажатие кнопки или Esc — отмена. */
 function recBlockPickToggle(id) {
     REC.blockPick = REC.blockPick === id ? null : id;
+    REC.pickOwner = REC.blockPick == null ? null : {
+        serial: S.active, head: recFind(id), edit: REC.edit, request: REC.editRequest, pending: false,
+    };
     document.body.classList.toggle('rec-picking', REC.blockPick != null);
-    if (REC.blockPick != null) toast(t('rec.nazhmite_na_ekrane_tsel'));
+    if (REC.blockPick != null) {
+        window.mirrorShow?.();
+        toast(t('rec.nazhmite_na_ekrane_tsel'));
+    }
     recRender();
 }
 
-/* Признаки элемента для поиска: текст, подпись, id — без требования
-   единственности (блоку важно «есть ли такое на экране», а не «какое из»).
-   Меняющийся текст (счётчики, время) не годится: на прогоне он другой. */
+/* Признаки условия соединены через ИЛИ. Общий id карточки рядом с названием
+   товара делал условие истинным для любого товара. Выбираем один признак. */
 function blockNodeFeatures(nodes, hit) {
-    const out = [];
-    for (const n of [hit, nodes[hit.target]]) {
-        if (!n) continue;
-        if (n.text && !n.textDynamic) out.push('text=' + JSON.stringify(n.text));
-        if (n.description && !n.descriptionDynamic) out.push('description=' + JSON.stringify(n.description));
-        if (n.resourceId) out.push('resourceId=' + JSON.stringify(n.resourceId));
+    if (hit.password || hit.keyboard) return [];
+    const candidates = [hit, nodes[hit.target]].filter(n => n && n.modalRoot === hit.modalRoot
+        && !n.password && !n.keyboard && n.package !== 'com.android.systemui');
+    for (const n of candidates) {
+        if (n.text?.trim() && !n.textDynamic) return ['text=' + JSON.stringify(n.text)];
+        if (n.description?.trim() && !n.descriptionDynamic) return ['description=' + JSON.stringify(n.description)];
     }
-    return [...new Set(out)];
+    for (const n of candidates) {
+        if (n.resourceId && !n.idObfuscated && recCount(nodes,'resourceId',n.resourceId) === 1)
+            return ['resourceId=' + JSON.stringify(n.resourceId)];
+    }
+    return [];
 }
 
 /* Перехват нажатия по зеркалу (screen.js, act). true — нажатие забрано. */
 async function recBlockPickTap(payload) {
-    if (REC.blockPick == null || !payload || payload.type !== 'tap') return false;
-    const head = recFind(REC.blockPick);
-    recBlockPickToggle(REC.blockPick);   // выбор одноразовый
-    if (!head) return true;
-    let dump = REC.dump;
-    try {
-        dump = await api(`/api/devices/${S.active}/inspect`);
-    } catch (e) {
-        if (!dump) {
-            toast(t('rec.ekran_ne_razobran'), 'bad');
-            return true;
-        }
+    const id = REC.blockPick, owner = REC.pickOwner;
+    if (id == null) return false;
+    const current = () => owner?.head && owner.serial === S.active && owner.request === REC.editRequest
+        && owner.edit === REC.edit && recFind(id) === owner.head && S.view === 'device';
+    if (!current()) {
+        recBlockPickToggle(id);
+        return true;
+    }
+    // Пока ищем выбранный элемент, повторный клик и длинное нажатие не
+    // должны уйти в приложение. Esc и новый выбор отзывают старый ответ.
+    if (owner.pending) return true;
+    if (payload?.type !== 'tap') {
+        toast(t('rec.nazhmite_na_ekrane_tsel'));
+        return true;
+    }
+    owner.pending = true;
+    const head = owner.head, before = JSON.stringify(head.any);
+    let dump;
+    try { dump = await api(`/api/devices/${owner.serial}/inspect`); }
+    catch { dump = null; }
+    if (REC.pickOwner !== owner || REC.blockPick !== id) return true;
+    const valid = current() && JSON.stringify(head.any) === before;
+    recBlockPickToggle(id);
+    if (!valid) return true;
+    if (!Array.isArray(dump?.nodes)) {
+        toast(t('rec.ekran_ne_razobran'), 'bad');
+        return true;
     }
     const hit = recHit(payload.x, payload.y, dump);
     const feats = hit ? blockNodeFeatures(dump.nodes || [], hit) : [];
@@ -500,7 +525,8 @@ async function recBlockPickTap(payload) {
         return true;
     }
     /* Указали на экране — это новая цель целиком, а не добавка к старой. */
-    head.any = feats.slice(0, 3);
+    head.any = feats;
+    REC.blockTyping = null;
     REC.open = head.id;
     recRender();
     recSave();
@@ -576,7 +602,7 @@ function blockIfPhoneEditor(step) {
         + (fields.includes('gb') ? row(t('rec.tel_mesto'), `<input type="number" class="blk-ed-n" min="0.1" max="256" step="0.5"
             aria-label="${esc(t('rec.tel_mesto'))}" value="${a.gb ?? 1}"
             onchange="recBlockSet(${step.id}, 'gb', this.value)"><span>${esc(t('rec.tel_gb'))}</span>`) : '')
-        + (fields.includes('platform') ? row(t('rec.tel_akkaunt'), `<select aria-label="${esc(t('rec.tel_akkaunt'))}"
+        + (fields.includes('platform') ? row(t('rec.tel_akkaunt'), `<select data-platform-picker aria-label="${esc(t('rec.tel_akkaunt'))}"
             onchange="recBlockSet(${step.id}, 'platform', this.value)">${platforms}</select>`) : '')
         + `<div class="blk-ed-row"><span class="sp"></span>
             ${blockElseButton(step)}</div>`;
@@ -680,7 +706,10 @@ function recUntilAdd(id) {
     const kind = ($('untilKind' + id) || {}).value;
     const value = String(($('untilVal' + id) || {}).value || '').trim();
     if (!head || !value || !UNTIL_FEATS.includes(kind)) return;
-    head.any = [...(head.any || []), `${kind}=${JSON.stringify(value)}`].slice(0, 3);
+    const feature = `${kind}=${JSON.stringify(value)}`;
+    if (head.any?.includes(feature)) return toast('Такой признак уже добавлен.');
+    if (head.any?.length >= 3) return toast('Удалите один из трёх признаков.', 'bad');
+    head.any = [...(head.any || []), feature];
     REC.blockTyping = null;
     recRender();
     recSave();
@@ -700,16 +729,26 @@ function recBlockSet(id, field, value, typing) {
     const a = step.args;
     if (field === 'unit') {
         if (value === 'minutes' && a.minutes == null) {
-            a.minutes = 10;
+            if (a.times > 1440) {
+                toast('Сначала уменьшите число повторов. Максимум — 1440 минут.', 'bad');
+                return;
+            }
+            a.minutes = a.times;
             delete a.times;
         } else if (value === 'times' && a.times == null) {
-            a.times = 10;
+            a.times = Math.max(1, Math.round(a.minutes));
             delete a.minutes;
         }
     } else if (field === 'amount') {
-        const n = Math.max(1, Number(value) || 1);
+        const n = Number(value);
+        if (a.minutes != null ? !(n >= .001 && n <= 1440)
+            : !Number.isInteger(n) || n < 1 || n > 10000) {
+            toast(a.minutes != null ? 'Введите от 0,001 до 1440 минут.' : 'Введите целое число от 1 до 10 000.', 'bad');
+            recRender();
+            return;
+        }
         if (a.minutes != null) a.minutes = n;
-        else a.times = Math.round(n);
+        else a.times = n;
     } else if (field === 'watch') {
         a.watch = !!value;
     } else if (field === 'negate') {
@@ -728,9 +767,18 @@ function recBlockSet(id, field, value, typing) {
         a.percent = Math.min(100, Math.max(1, Number(value) || 1));
     } else if (field === 'tries') {
         a.tries = Math.min(200, Math.max(1, Math.round(Number(value) || 1)));
+    } else if (field === 'pause_min' || field === 'pause_max') {
+        const n = Number(value);
+        if (!(n >= 0 && n <= 600)) {
+            toast('Между повторами можно ждать до 600 секунд.', 'bad');
+            recRender();
+            return;
+        }
+        a[field] = n;
+        a.pause_min = Math.min(a.pause_min ?? 0, n);
+        a.pause_max = Math.max(a.pause_max ?? 0, n);
     } else {
         a[field] = Math.max(0, Number(value) || 0);
-        if (a.pause_min > (a.pause_max ?? 0)) a.pause_max = a.pause_min;
     }
     /* Набор текста: перерисовка убрала бы поле из-под курсора. */
     if (!typing) recRender();

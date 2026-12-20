@@ -114,25 +114,32 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: var(--s3) var(--s3) 0;
+    --shot-gap: var(--s3);
+    --shot-tools: calc(var(--s2) + var(--s6) + var(--s1));
+    padding: var(--shot-gap);
     overflow: hidden;
     background: var(--well);
     border-bottom: 1px solid var(--line-soft);
 }
 
-/* Корпус телефона. Толщина рамки постоянная, размер задаёт сетка: экран
-   внутри держит свои 9:16 сам, поэтому широкие колонки не растягивают
-   аппарат в планшет. */
+.tiles[data-density="s"] .tile .shot {
+    --shot-gap: var(--s2);
+    --shot-tools: calc(var(--s6) + var(--s1));
+}
 /* Пропорция корпуса берётся у самого устройства (--ar ставит tileUpdate).
    Иначе кадр 1080×2340 внутри рамки 9/19 ложился с чёрными полями по бокам,
    и телефон читался как телефон в телефоне. */
 .tile .phone {
     position: relative;
     height: 100%;
-    max-width: 100%;
+    /* Держим телефон по центру. Сдвигаем только при нехватке места
+       под кнопки, независимо от наведения, фокуса и выбора. */
+    min-width: 0;
+    max-width: calc(100% - var(--shot-tools) + var(--shot-gap));
+    translate: min(0px, 50cqi - 50% - var(--shot-tools));
     display: flex;
-    border-radius: 13px 13px 0 0;
-    padding: 5px 5px 0;
+    border-radius: 13px;
+    padding: 5px;
     background: var(--panel3);
     box-shadow: inset 0 0 0 1px var(--line-hover);
 }
@@ -144,7 +151,8 @@
     height: 100%;
     aspect-ratio: var(--ar, 9 / 19);
     max-width: 100%;
-    border-radius: 9px 9px 0 0;
+    min-width: 0;
+    border-radius: 9px;
     overflow: hidden;
     background: var(--glass);
     display: flex;
@@ -317,6 +325,8 @@
     border-color: var(--line-hover);
 }
 .tile .pick {
+    /* Плашка и галочка меняют контраст одновременно. */
+    transition: border-color var(--fast) var(--ease);
     position: absolute;
     top: var(--s2);
     right: var(--s2);
@@ -326,6 +336,7 @@
     width: var(--icon-md);
     height: var(--icon-md);
 }
+.tile .pick .ic { stroke-width: 3; }
 .tile .pick[aria-pressed="false"] .ic { visibility: hidden; }
 .tile .pick[aria-pressed="true"] {
     background: var(--accent-fill);

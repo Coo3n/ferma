@@ -22,10 +22,6 @@ TAP_HOLD = (0.04, 0.13)
 CHAR_DELAY = (0.06, 0.22)
 # Сколько промежуточных точек у кривого свайпа.
 SWIPE_POINTS = (8, 14)
-# Вероятность промаха при первом клике (требуется второй).
-MISS_CHANCE = 0.04
-# Задержка между первым промахом и вторым кликом, секунды.
-MISS_DELAY = (0.25, 0.6)
 # Максимальный бенд свайпа (было 12%, теперь 18% для живее движений).
 SWIPE_BEND = 0.18
 
@@ -90,36 +86,19 @@ def pause_time(lo: float, hi: float, rng=None) -> float:
 # ------------------------------------------------------------------ жесты
 
 def tap(serial: str, x: float, y: float, rng=None) -> None:
-    """Тап с настоящей длительностью касания. Иногда промахивается и требуется второй клик."""
-    rng = rng or _rng
+    """Ровно одно касание цели. Не повторять жест после потери подтверждения."""
     ax, ay = to_pixels(serial, x, y)
-    hold = rng.uniform(*TAP_HOLD)
+    hold = (rng or _rng).uniform(*TAP_HOLD)
 
-    # Редкий промах: первый клик чуть в стороне, второй точный
-    is_miss = rng.random() < MISS_CHANCE
-    if is_miss:
-        miss_x = ax + rng.randint(-20, 20)
-        miss_y = ay + rng.randint(-20, 20)
-
-        def gesture(d):
-            # Первый промах
-            d.touch.down(miss_x, miss_y)
+    def gesture(d):
+        d.touch.down(ax, ay)
+        try:
             time.sleep(hold)
-            d.touch.up(miss_x, miss_y)
-            # Пауза и второй (правильный) клик
-            time.sleep(rng.uniform(*MISS_DELAY))
-            d.touch.down(ax, ay)
-            time.sleep(hold)
-            d.touch.up(ax, ay)
-    else:
-        def gesture(d):
-            d.touch.down(ax, ay)
-            time.sleep(hold)
+        finally:
             d.touch.up(ax, ay)
 
-    if via_u2(serial, gesture):
-        return
-    raw_input.tap(serial, x, y)
+    if not raw_input._send_once(serial, gesture, "Проверьте результат касания на телефоне."):
+        raw_input.tap(serial, x, y)
 
 
 def swipe(serial: str, x1: float, y1: float, x2: float, y2: float,
@@ -160,16 +139,16 @@ def swipe(serial: str, x1: float, y1: float, x2: float, y2: float,
 def send_text(serial: str, value: str, clear: bool = False, rng=None) -> None:
     """Печать по символу с человеческими задержками.
 
+    В стандартном EditText ввод идёт одним действием, чтобы не потерять фокус.
     Кириллицу умеет u2. Между словами иногда более длинная пауза.
     Редко добавляет микропаузу в середине слова (человек обдумывает).
     """
     rng = rng or _rng
 
     def typing(d):
-        if clear:
-            d.clear_text()
         for i, ch in enumerate(value):
-            d.send_keys(ch, clear=False)
+            if d.send_keys(ch, clear=False) is False:
+                raise raw_input.InputRejected("Телефон прервал ввод текста. Проверьте поле.")
 
             # Между словами (пробел) — чуть дольше пауза
             if ch == ' ':
@@ -183,6 +162,4 @@ def send_text(serial: str, value: str, clear: bool = False, rng=None) -> None:
 
             time.sleep(delay)
 
-    if via_u2(serial, typing):
-        return
-    raw_input.text(serial, value, clear=clear)
+    raw_input.text(serial, value, clear=clear, _typing=typing)

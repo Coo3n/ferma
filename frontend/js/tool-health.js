@@ -21,12 +21,12 @@ function healthRows(devices) {
 
 function healthFilter() {
     const table = $('healthTable');
-    const words = $('healthSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const words = $('healthSearch').value.toLowerCase().replaceAll('ё','е').trim().split(/\s+/).filter(Boolean);
     const alerts = $('healthAlerts')?.checked;
     const rows = table.querySelectorAll('tbody tr');
     let n = 0;
     for (const row of rows) {
-        row.hidden = (alerts && !row.hasAttribute('data-alert')) || !words.every(word => row.dataset.search.includes(word));
+        row.hidden = (alerts && !row.hasAttribute('data-alert')) || !words.every(word => row.dataset.search.replaceAll('ё','е').includes(word));
         if (!row.hidden) n++;
     }
     table.hidden = n === 0;

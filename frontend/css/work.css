@@ -1281,7 +1281,6 @@ button.held-shot:hover {
     #view-scen #btnScenRecord { flex:1; justify-content:center; min-height:38px; }
     #view-scen.sc-detail-open #scenActions { display:none; }
     #scSteps .sc-steps li { gap:var(--s2); padding:var(--s2); }
-    #scSteps .sc-steps li:has(.sc-saved-copy) .sc-vis { display:none; }
     .sc-detail-nav { gap:var(--s1); margin-top:var(--s3); }
     .sc-detail-nav button { padding-inline:var(--s2); }
 }
@@ -1345,4 +1344,52 @@ button.held-shot:hover {
     #scCards > .sc .meta { grid-row:1; }
     #scCards > .sc .health { grid-row:2; justify-content:flex-end; }
     #scCards > .sc :is(.ds,.er) { margin-top:0; }
+}
+
+/* Search the saved recording without flattening its loops or hiding earlier steps. */
+.sc-detail > #scSteps { container:sc-preview / inline-size; padding-top:var(--s2); }
+#scSteps .sc-step-nav {
+    display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center;
+    position:sticky; top:0; z-index:2; gap:var(--s1); padding-block:var(--s2);
+    background:var(--bg); border-bottom:1px solid var(--line-soft);
+}
+#scSteps .sc-step-nav input { min-width:0; width:100%; min-height:40px; }
+#scSteps .sc-step-nav [role=status] {
+    padding-inline:var(--s2); font-size:var(--fs-2); color:var(--text2); font-variant-numeric:tabular-nums;
+}
+#scSteps .sc-step-nav button { width:40px; min-height:40px; padding:0; justify-content:center; }
+#scSteps .sc-step-nav [data-jump="-1"] .ic { transform:rotate(180deg); }
+#scSteps .sc-steps { gap:var(--s1); }
+#scSteps .sc-steps > li {
+    min-height:48px; padding:var(--s2) var(--s3); background:transparent;
+    border-color:transparent; gap:var(--s2);
+}
+#scSteps .sc-steps > li:has(.sc-stage-name) {
+    background:var(--panel); border-color:var(--line-soft); margin-top:var(--s2);
+}
+#scSteps .sc-steps > li:first-child { margin-top:0; }
+#scSteps .sc-steps > li[aria-current=step] {
+    background:var(--accent-dim); border-color:var(--accent-line); box-shadow:inset 3px 0 var(--accent);
+}
+#scSteps .sc-steps .sc-vis {
+    flex:0 0 32px; width:32px; height:32px; display:grid;
+    place-items:center; background:var(--panel2);
+}
+#scSteps .sc-vis .sc-crop {
+    display:block; max-width:28px; max-height:28px; object-fit:contain;
+    outline-width:1px; outline-offset:1px;
+}
+#scSteps .sc-steps .sc-lbl { font-size:var(--fs-2); }
+#scSteps .sc-stage-name { font-size:var(--fs-3); }
+@container sc-preview (max-width:430px) {
+    #scSteps .sc-step-nav { grid-template-columns:minmax(0,1fr) auto 44px 44px; padding-block:var(--s1); }
+    #scSteps .sc-step-nav input { min-height:44px; padding-inline:var(--s2); text-overflow:ellipsis; }
+    #scSteps .sc-step-nav [role=status] {
+        max-width:12ch; padding-inline:var(--s1); line-height:1.2;
+        font-size:var(--fs-1); text-align:center;
+    }
+    #scSteps .sc-step-nav button { width:44px; min-height:44px; }
+    #scSteps .sc-steps > li { padding:var(--s2); }
+    #scSteps .sc-saved-copy { padding:var(--s2); align-items:center; }
+    #scSteps .sc-saved-copy > span { min-width:0; }
 }

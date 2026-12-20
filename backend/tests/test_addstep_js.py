@@ -31,6 +31,14 @@ assert.deepStrictEqual(items(p, 'mine').map(i => i.key), ['mine']);
 assert.deepStrictEqual(items(p, 'action').map(i => i.key), ['presets', 'wait', 'wait_gone']);
 assert.ok(p.groups.flatMap(g => g.items).every(i => i.off === null));
 
+// Создание веток доступно в «Условиях», но не при оборачивании выделенных шагов.
+const branchOptions = {sel: 0, depth: 0, phone: true, branchAllowed: true, forkAllowed: true};
+p = plan(branchOptions);
+assert.deepStrictEqual(sub(p, 'seen').slice(2, 4), ['screen_branch', 'fork']);
+assert.strictEqual(item(plan({...branchOptions, phone:false}), 'screen_branch').off, 'phone');
+assert.strictEqual(item(plan({...branchOptions, forkAllowed:false}), 'fork'), undefined);
+for (const k of ['screen_branch', 'fork']) assert.strictEqual(item(plan({...branchOptions, sel:2}), k), undefined);
+
 // Внутри повтора — появляется «выйти из повтора».
 p = plan({sel: 0, depth: 1, inLoop: true, phone: true});
 assert.deepStrictEqual(items(p, 'repeat').map(i => i.key), ['loop', 'until', 'break']);

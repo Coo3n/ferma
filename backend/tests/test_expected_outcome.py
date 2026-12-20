@@ -124,3 +124,32 @@ def test_report_escapes_expected_screen_text():
     html = render_html({'expected_outcome': {'state': 'not_confirmed', 'text': '<script>alert(1)</script>',
                                           'package': 'com.example.app'}}, {})
     assert '<script>' not in html and '&lt;script&gt;' in html
+
+
+@pytest.mark.parametrize('failure', ['wait', 'before_tap', 'during_tap'])
+def test_failure_coordinate_belongs_only_to_current_tap(accepted, monkeypatch, failure):
+    first = {'kind': 'tap', 'args': {'x': 0.425, 'y': 0.2113}}
+    second = {'kind': 'tap', 'args': {'x': 0.6, 'y': 0.7}}
+    job = accepted([first, EXPECTED if failure == 'wait' else second])
+
+    def tap(ctx, x, y):
+        if x == 0.6 and failure == 'before_tap':
+            raise R.StepFailed('failed before a tap')
+        ctx.last_tap = (x, y)
+        if x == 0.6:
+            raise R.StepFailed('failed while tapping')
+
+    def wait(ctx, features, timeout):
+        raise R.StepFailed('expected screen absent')
+
+    monkeypatch.setattr(R.DeviceContext, 'tap', tap)
+    monkeypatch.setattr(R.DeviceContext, '_wait_features', wait)
+    R._execute(job)
+    assert job.status == R.FAILED
+    report = json.loads((config.ARTIFACTS_DIR / job.id / 'report.json').read_text())
+    for entry in (job.timeline[-1], report['steps'][-1]):
+        assert entry['i'] == 1 and entry['status'] == 'failed'
+        if failure == 'during_tap':
+            assert entry['tap'] == [0.6, 0.7]
+        else:
+            assert 'tap' not in entry

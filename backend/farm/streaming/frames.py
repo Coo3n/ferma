@@ -186,6 +186,10 @@ def mjpeg(serial: str, live: bool = False, viewer: str = "", retry: bool = False
     src.add_viewer(live)
     src.touch()
     first = True
+    # Chrome показывает кадр только после пустой строки за заголовками
+    # следующей части. Отправляем их сразу: на неподвижном экране нового
+    # JPEG может больше не быть. Длину задаёт граница multipart.
+    part = b"--" + BOUNDARY.encode() + b"\r\nContent-Type: image/jpeg\r\n\r\n"
     last_seq = src.seq if src.alive_at < started else 0
     idle_since = time.time()
     try:
@@ -203,14 +207,10 @@ def mjpeg(serial: str, live: bool = False, viewer: str = "", retry: bool = False
                     break  # устройство молчит полминуты — закрыть поток
                 continue
             idle_since = time.time()
+            prefix = part if first else b""
             first = False
             last_seq = seq
-            yield (
-                    b"--" + BOUNDARY.encode() + b"\r\n"
-                                                b"Content-Type: image/jpeg\r\n"
-                                                b"Content-Length: " + str(len(frame)).encode() + b"\r\n\r\n"
-                    + frame + b"\r\n"
-            )
+            yield b"".join((prefix, frame, b"\r\n", part))
     finally:
         with src._cond:
             if src.generation == gen:

@@ -283,3 +283,55 @@ def test_root_drift_unknown_gap_disconnect_and_confirmation(lab,monkeypatch):
     assert back["issues"]==["back_online"]
     assert back["confirmed"]==["adb_shell_root","su_present"]
     assert not read(True,True).get("confirmed")
+
+
+@pytest.mark.parametrize("before,after,expected", [
+    (True, True, "unchanged"), (False, False, "unchanged"),
+    (True, False, "changed"), (False, True, "changed"), (None, True, None)
+])
+def test_access_across_boot(lab, before, after, expected):
+    obj, _ = lab
+    def read(_):
+        return {"adb_shell_root": before, "su_present": True, "boot": {"bootloader_locked": True},
+                "runtime": {"boot_count": 1}}
+    obj.probe = read
+    obj.configure(WatchSettings(minutes=5), 0)
+    obj.tick()
+    before = after
+    obj.probe = lambda _: {**read(_), "boot": {"bootloader_locked": False}, "runtime": {"boot_count": 2}}
+    obj.next_at = 0
+    obj.tick()
+    row = obj.history[0]["devices"]["test"]
+    assert row.get("adb_after_reboot") == expected
+    assert "bootloader_locked" in row["issues"]
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("live", 404), ("pending", "pending"), ("offline", "offline"),
+    ("fresh", "adb_unprivileged"), ("expired", "stale"), ("disabled", "stale"),
+    ("unknown", "unknown"), ("root", "adb_root")
+])
+def test_read_only_access_status(lab, monkeypatch, case, expected):
+    from farm.api import lab_watch as api
+    from fastapi import HTTPException
+    obj, calls = lab
+    monkeypatch.setattr(api, "watch", obj)
+    if case == "live":
+        with pytest.raises(HTTPException) as exc:
+            api.root_status("live")
+        assert exc.value.status_code == expected
+        return
+    if case != "pending":
+        obj.configure(WatchSettings(minutes=5), 0)
+        obj.tick()
+        row = obj.history[0]["devices"]["test"]
+        if case == "expired":
+            row["at"] -= 500
+        if case == "disabled":
+            obj.configure(WatchSettings(), 1)
+        if case in ("unknown", "root"):
+            row["report"].update(su_present=True, adb_shell_root=True if case == "root" else None)
+    count = len(calls)
+    result = api.root_status("off" if case == "offline" else "test")
+    assert result["status"] == expected
+    assert result["application_root"] == "unknown" and len(calls) == count

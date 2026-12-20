@@ -89,3 +89,52 @@ assert.ok(nodes.mBody.innerHTML.includes('data-phone-search='));
 """
     subprocess.run([require_node(), "-e", script, str(JS)], check=True,
                    capture_output=True, text=True)
+
+
+def test_phone_picker_prioritizes_ready_devices_searches_all_and_rechecks_conflicts():
+    script = r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const nodes=new Proxy({}, {get:(o,k)=>o[k] ||= {innerHTML:'',textContent:''}});
+const phones=Array.from({length:120},(_,i)=>({serial:'adb-'+i,online:true,name:'Тест',model:'Pixel'}));
+phones[0].busy_job='x';phones[1].lab_only=true;phones[2].online=false;phones[3].enabled=false;
+phones[4].lab_state_error=true;phones[119].tags=['утро'];phones[119].group='центр';
+const profile={id:'a',login:'alice',platform:'vk',serial:''};
+let buttons=[],focus=-1,armed=false;
+const writes=[];
+const ctx={window:{addEventListener(){}},document:{addEventListener(){},querySelectorAll(){return buttons}},
+ setInterval(){},setTimeout(){},t:(k,p)=>p?.n ?? k,esc:s=>String(s??''),PLATFORM_NAMES:{vk:'VK'},
+ $:id=>nodes[id],openModal(){},closeModal(){},armConfirm:()=>armed,
+ S:{devices:phones,hidden:new Set(['adb-5'])}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+'\nthis.A=ACC;',ctx);
+ctx.accBind=(id,s)=>writes.push([id,s]);
+ctx.A.items=[profile,{id:'b',platform:'vk',serial:'adb-6'},{id:'c',platform:'wb',serial:'adb-7'}];
+ctx.accPickPhone('a');
+const html=nodes.mBody.innerHTML;
+assert.ok(html.includes('id="accPhoneMore" data-limit="5"'));
+nodes.accPhoneMore.dataset={limit:5};
+buttons=[...html.matchAll(/<button[^>]*data-phone-search="([^"]*)" data-serial="([^"]+)"[^>]*>/g)]
+ .map(([tag,phoneSearch,serial],i)=>({dataset:{phoneSearch,serial},hidden:tag.includes('hidden'),focus(){focus=i}}));
+assert.equal(buttons.length,119);
+assert.equal(buttons.filter(b=>!b.hidden).length,5);
+assert.equal(buttons[0].dataset.serial,'adb-7');
+assert.ok(html.includes('· adb-7</span>'),'same model needs visible serial');
+assert.equal(ctx.accPhoneInfo({serial:'adb-1'},phones[1]).label,'zone.isolated');
+assert.equal(ctx.accPhoneInfo({serial:'adb-3'},phones[3]).label,'accounts.phone_blocked');
+ctx.accFilterPhones('цЕНтр утро pixEL');
+assert.deepEqual(buttons.filter(b=>!b.hidden).map(b=>b.dataset.serial),['adb-119']);
+assert.equal(nodes.accPhoneMore.hidden,true);
+ctx.accFilterPhones('missing');assert.equal(nodes.accPhoneEmpty.hidden,false);
+ctx.accFilterPhones('');assert.equal(nodes.accPhoneMore.hidden,false);
+ctx.accFilterPhones('',true);assert.equal(buttons.filter(b=>!b.hidden).length,119);
+assert.equal(focus,5);assert.equal(nodes.accPhoneMore.hidden,true);
+ctx.A.items.push({id:'d',platform:'vk',serial:'adb-7'});
+const btn={querySelector(){return nodes.hint}};
+ctx.accPickGo(btn,'a','adb-7');
+assert.deepEqual(writes,[],'newly taken device requires explicit confirmation');
+armed=true;ctx.accPickGo(btn,'a','adb-7');assert.deepEqual(writes,[['a','adb-7']]);
+profile.serial='adb-1';
+assert.equal(ctx.accPhoneChoices(profile)[0].d.serial,'adb-1');
+ctx.accPickGo(btn,'a','adb-1');assert.equal(writes.length,1,'no redundant assignment');
+"""
+    result = subprocess.run([require_node(), "-e", script, str(JS)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

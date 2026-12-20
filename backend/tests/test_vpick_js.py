@@ -61,3 +61,32 @@ def test_vpick_helpers():
     r = subprocess.run([require_node(), "-e", SCRIPT, str(ROOT / "js" / "vpick.js"),
                         str(ROOT / "strings" / "ru.json")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_list_selection_clears_old_tap_and_never_chooses_an_existing_fallback():
+    js = r"""
+const vm = require('vm'), fs = require('fs'), assert = require('node:assert/strict');
+const context = {assert, $:()=>null};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + `
+vpRender=()=>{};
+const text='text="Купить"', id='resourceId="buy"';
+const nodes=[{text:'Назад',selectors:[]},{text:'Купить',resourceId:'buy',
+ selectors:[{call:'click',args:text},{call:'click',args:id}]}];
+VP.dump={nodes}; VP.opts={have:[text],noCrop:true};
+vpPick(nodes[0],[.1,.2]);
+vpPick(nodes[1]);
+assert.equal(VP.at,null);
+assert.equal(VP.choice,id);
+VP.opts.have.push(id); vpPick(nodes[1]);
+assert.equal(VP.choice,null);
+assert.equal(vpMatches(nodes,'text="Купить", instance=9').length,0);
+const both=[{text:'Да'},{text:'Да'}];
+const methods=vpOptions({selectors:[{call:'click',args:'text="Да"'},
+ {call:'click',args:'text="Да", instance=1',fragile:true}]},both);
+assert.equal(methods[0].args,'text="Да", instance=1');
+`,context);
+"""
+    result = subprocess.run([require_node(), "-e", js, str(ROOT / "js" / "vpick.js")],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

@@ -140,3 +140,32 @@ catalog={blocks:[scenario]};await c.rdMatchPropose();let finish;c.api=()=>new Pr
 const acceptance=c.rdMatchApply();c.rdMatchInput('count','1');finish(catalog);await acceptance;
 assert.equal(c.RD.picked.size,0,'late catalog acceptance overwrote an explicit proposal edit');
 ''')
+
+
+def test_prepared_build_checked_again_on_every_current_target():
+    run_js(r"""
+c.t=k=>k;
+const app={package:'example.dev',version:'102',serials:['a']};
+c.rdMatchReset(nodes.rdScen,app);
+let targets=['a'];c.rdTargets=()=>targets;
+const rules=c.rdMatchAcceptedRequirements();
+assert.equal(rules.apps[0].version_code,'102');
+const sample=observation();
+const detail=sample.requirements_check.checks[0];
+Object.assign(detail,{id:'app:example.dev',expected:'102',observed:'102'});
+const current={receivedAt:now,data:{requirements:rules,requirements_revision:revision,devices:{a:sample}}};
+assert.equal(c.rdMatchAcceptedIssue(current),'');
+c.rdMatchChanged('scenario');
+targets=['a','b'];node('rdPrepNote');c.rdPreparedNote(targets);
+assert.equal(nodes.rdPrepNote.textContent,'runflow.changed');
+assert.equal(c.rdMatchAcceptedIssue(current),'runflow.version_unknown');
+targets=['a'];detail.observed='103';detail.status='mismatch';
+assert.equal(c.rdMatchAcceptedIssue(current),'runflow.version_mismatch');
+detail.observed='102';detail.status='matched';now+=30001;
+assert.equal(c.rdMatchAcceptedIssue(current),'runflow.version_unknown');
+c.rdMatchReset(nodes.rdScen,{...app,version:null});
+assert.equal(c.rdMatchAcceptedIssue(current),'runflow.version_missing');
+c.rdMatchReset(nodes.rdScen);
+assert.equal(c.rdMatchAcceptedRequirements(),null);
+assert.equal(c.rdMatchAcceptedIssue(current),'');
+""")

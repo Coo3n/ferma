@@ -10,8 +10,9 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const scenario=process.argv[1],requests=[],actions=[],timers=new Set();let timer=0,clipResolve;
 const span={textContent:''},classes=new Set();
 const btn={disabled:false,classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)},querySelector:()=>span};
-const c={console,Date,Set,Map,S:{active:'a',view:'device'},window:{},
- $:id=>id==='btnPultRec'?btn:null,document:{querySelector:()=>null},
+const draft={value:'',selectionStart:0,selectionEnd:0,focus(){},setRangeText(text){this.value=text}};
+const c={textSendPending:false,syncTextControls(){},console,Date,Set,Map,S:{active:'a',view:'device'},window:{},
+ $:id=>id==='btnPultRec'?btn:id==='textInput'?draft:null,document:{querySelector:()=>null},
  navigator:{clipboard:{readText:()=>new Promise(r=>clipResolve=r)}},
  act:async p=>{actions.push({serial:c.S.active,...p});return {};},
  api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject})),
@@ -24,10 +25,10 @@ c.pultDownload=()=>{};
 (async()=>{
  if(scenario==='paste-switch'){
    const p=c.pultPaste();c.S.active='b';clipResolve('private text');await p;
-   assert.equal(actions.length,0,'clipboard sent to a different phone');
+   assert.equal(draft.value,'');assert.equal(actions.length,0,'clipboard sent to a different phone');
  }else if(scenario==='paste-normal'){
    const p=c.pultPaste();clipResolve('hello');await p;
-   assert.deepEqual(actions,[{serial:'a',type:'text',value:'hello'}]);
+   assert.equal(draft.value,'hello');assert.deepEqual(actions,[],'must preview before sending');
  }else if(scenario==='recents-close-switch'){
    const box={innerHTML:'',querySelector:()=>null},messages=[];let finishClose;
    c.$=id=>id==='pultRecents'?box:null;c.esc=String;c.appLabel=p=>p;

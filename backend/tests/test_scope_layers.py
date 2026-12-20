@@ -34,10 +34,17 @@ def test_текст_внутри_контейнера():
     assert ctx.taps == [STORIES_LIKE]
 
 
-def test_текст_без_места_как_раньше():
+def test_одинаковые_подписи_без_ориентира_не_нажимают_первую():
     ctx = U2Ctx()
-    ctx.click_target(sel=MISS, text=["Нравится"], timeout=0)
-    assert ctx.taps == [(0.07, 0.27)]   # первый лайк — под постом Анны
+    with pytest.raises(StepFailed, match="несколько"):
+        ctx.click_target(sel=MISS, text=["Нравится"], timeout=0)
+    assert not ctx.taps
+
+
+def test_уникальный_текст_без_ориентира_по_прежнему_нажимается():
+    ctx = U2Ctx()
+    ctx.click_target(sel=MISS, text=["Иван Петров"], timeout=0)
+    assert ctx.taps == [tuple(round(x, 3) for x in IVAN)]
 
 
 def test_текст_вне_контейнера_не_нажимается():
@@ -78,11 +85,18 @@ def test_ocr_рядом_с_ориентиром(fake_ocr):
     assert ctx.taps == [LIKE2]
 
 
-def test_ocr_рядом_с_без_смещения_ближайший_к_ориентиру(fake_ocr):
+def test_ocr_без_смещения_внутри_карточки_ориентира(fake_ocr):
     ctx = Ctx()
-    # Без смещения — просто ближе по экрану к имени Олега (это лайк выше).
-    ctx.click_target(sel=MISS, text=["Лайк"], near={"text": "Олег"}, timeout=0)
+    # К имени Ивана геометрически ближе лайк Анны.
+    ctx.click_target(sel=MISS, text=["Лайк"], near={"text": "Иван Петров"}, timeout=0)
     assert ctx.taps == [LIKE2]
+
+
+def test_ocr_не_нажимает_лайк_из_соседней_карточки(fake_ocr):
+    ctx = Ctx()
+    with pytest.raises(StepFailed):
+        ctx.click_target(sel=MISS, text=["Лайк"], near={"text": "Олег"}, timeout=0)
+    assert ctx.taps == []
 
 
 def test_ocr_внутри_контейнера(fake_ocr):
@@ -121,7 +135,7 @@ def test_картинка_рядом_с_берёт_ближайшую_к_ори�
     ctx = Ctx()
     ctx.click_target(sel=MISS, img="01_click.png", near={"text": "Иван Петров"}, timeout=0)
     assert fake_tpl[0]["near"] == pytest.approx(IVAN)
-    assert fake_tpl[0]["region"] is None
+    assert fake_tpl[0]["region"] == (0., .35, 1., .60)
 
 
 def test_картинка_рядом_с_и_смещение_точки(fake_tpl):
@@ -267,3 +281,82 @@ def test_патч_цели_несёт_смещение():
     assert normalize_target({"sel": [{"text": "x"}], "at_rel": [0.1, -0.2]})["at_rel"] == [0.1, -0.2]
     with pytest.raises(ValueError):
         normalize_target({"sel": [{"text": "x"}], "at_rel": [3, 0]})
+
+
+def _missing_action():
+    from test_scope import FEED
+    # Убираем кнопку во второй карточке, сохранив саму карточку и автора.
+    button = ('<node class="android.widget.ImageView" content-desc="Нравится" '
+              'resource-id="app:id/like" clickable="true" bounds="[20,1100][120,1180]"/>')
+    assert FEED.count(button) == 1
+    return FEED.replace(button, '')
+
+
+def test_missing_action_in_one_card_never_targets_a_sibling():
+    ctx = Ctx(xml=_missing_action())
+    with pytest.raises(StepFailed):
+        ctx.click_any({"resourceId": "app:id/like"}, {"description": "Нравится"},
+                      near={"text": "Иван Петров"}, timeout=0)
+    assert ctx.taps == []
+
+
+@pytest.mark.parametrize('target', [
+    {'sel': [{"resourceId": "app:id/like"}], 'at_rel': REL},
+    {'text': ["Нравится"]},
+    {'text': ["Нравится"], 'at_rel': REL},
+    {'img': "01_click.png"},
+    {'at_rel': (-.19, -.10)},
+    {'at_rel': (-.19, .60 - IVAN[1])},
+])
+def test_other_card_is_excluded_across_all_fallback_layers(target, monkeypatch):
+    ctx = Ctx(xml=_missing_action())
+    monkeypatch.setattr(ocr_mod, "backend", lambda: None)
+    monkeypatch.setattr(resolve, "_by_template",
+                        lambda *a, **k: resolve.Hit(.07, .27, "template"))
+    with pytest.raises(StepFailed):
+        ctx.click_target(near={"text": "Иван Петров"}, timeout=0, **target)
+    assert ctx.taps == []
+
+
+def test_missing_primary_still_permits_a_local_fallback():
+    ctx = Ctx(xml=_missing_action())
+    ctx.click_target(sel=[{"resourceId": "app:id/like"}, {"text": "4 ч"}],
+                     near={"text": "Иван Петров"}, timeout=0)
+    assert ctx.taps == [(.61, round(.3675, 3))]
+
+
+def test_repeated_rows_without_ids_need_a_list_parent():
+    from farm.ui import scope, tree
+    xml = _missing_action().replace('resource-id="app:id/post"', '')
+    for parent, restricted in [('androidx.recyclerview.widget.RecyclerView', True),
+                               ('android.widget.ScrollView', False)]:
+        ns = tree.parse(xml.replace('android.widget.ScrollView', parent), 1000, 2000)
+        picked, _ = scope.pick(ns, {"resourceId": "app:id/like"}, near={"text": "Иван Петров"})
+        assert (picked is None) is restricted
+
+
+def test_recovered_tree_with_one_wrong_card_is_not_a_match():
+    from farm.ui import tree
+    xml = _missing_action().replace('app:id/like', 'app:id/hidden', 2)
+    ns = tree.parse(xml, 1000, 2000)
+    hit = resolve._recovered_hit(Ctx(xml=xml), ns, "stamp", [{"resourceId": "app:id/like"}],
+                                 [], near={"text": "Иван Петров"})
+    assert hit is None
+
+
+def test_unrelated_containers_dont_disable_nearest_matching():
+    from test_scope import FEED
+    from farm.ui import scope, tree
+    xml = FEED.replace('app:id/post', 'app:id/other', 1).replace('app:id/like', 'app:id/hidden', 1)
+    ns = tree.parse(xml, 1000, 2000)
+    picked, _ = scope.pick(ns, {"resourceId": "app:id/like"}, near={"text": "Анна"})
+    assert picked.bounds[1] == .55
+
+
+def test_explicit_direction_preserves_intended_cross_row_selection():
+    from test_scope import FEED
+    from farm.ui import scope, tree
+    ns = tree.parse(FEED, 1000, 2000)
+    picked, _ = scope.pick(ns, {"resourceId": "app:id/author"},
+                           near={"text": "Анна", "dir": "below"})
+    assert picked.text == "Иван Петров"

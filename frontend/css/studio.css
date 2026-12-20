@@ -58,18 +58,33 @@ body > header .navbtn:not(.on):hover, body > header .farm-tools .recmore-pop > b
 #modal .scenario-create button > .ic { color:var(--accent-hi); margin:0; }
 #modal .scenario-create button > span { gap:var(--s1); }
 
-/* Instant switches. Keep progress indicators and interaction feedback on the remote screen. */
-:where(body) :is(button,summary.btn,a.btn,.area-nav a,[role="tab"],.seg > *),
-body > header .navbtn, .section-head .area-nav a, .modal .sheet :is(button,summary) {
+/* Keep page and disclosure switches instant. Feedback belongs to the control, not the view. */
+:where(body) :is(summary.btn,.area-nav a,[role="tab"]),
+body > header .navbtn, .section-head .area-nav a, .modal .sheet summary {
     transition-duration:0s;
-    -webkit-tap-highlight-color:transparent;
 }
-/* Press feedback belongs to the whole control and must not move its label. */
 :where(button, summary, a.btn, [role=button], .area-nav a, label:has(input)) {
     -webkit-tap-highlight-color:transparent;
 }
-:is(button,summary,a.btn,[role=button],.area-nav a):active:not(:disabled,[aria-disabled=true]) {
+:is(summary,.area-nav a,.navbtn,[role=tab]):active:not(:disabled,[aria-disabled=true]) {
     filter:brightness(.91);
+}
+:is(button,a.btn,[role=button]):active:not(:disabled,[aria-disabled=true],.navbtn,[role=tab],:focus-visible) {
+    opacity:.92;
+}
+@media (prefers-reduced-motion:no-preference) {
+    :where([role=button],[role=option],.chip,.seg > label,.acc-item,.files-row,.gal-card,.job-live),
+    .tile > :is(.shot,.cap), .tile .pick {
+        transition:var(--control-feedback);
+    }
+    :where(.files-name,.sc,.gal-card) > :is(.ic,.sc-arrow,.gal-chevron) {
+        transition:color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+    }
+    /* Show the keyboard target immediately, including the control's check mark. */
+    :is(button,a.btn,[role=button],[role=option],input[type=radio],input[type=checkbox]):focus-visible,
+    :is(.kb,.rs-alts) input:is([type=checkbox],[type=radio]):focus-visible::before {
+        transition-duration:0s;
+    }
 }
 #modal .sheet .mhead { background:color-mix(in srgb,var(--busy) 6%,var(--panel)); }
 #modal .sheet .mhead > button[onclick="closeModal()"] { background:transparent; }

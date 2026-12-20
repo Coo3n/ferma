@@ -89,7 +89,7 @@ const COACH_TOURS = {
         {sel:'#scList .welcome-formats',title:t('welcome.create'),text:t('welcome.social')},
         {sel: '#scList .sc', part: true, title: t('coach.scen_list_t'), text: t('coach.scen_list')},
         {sel:'#storyImportEmpty',title:t('share.from_file'),text:t('coach.import_file')},
-        {sel: '#btnScenRecord', title: t('coach.scen_new_t'), text: t('coach.scen_new')},
+        {sel: '#btnScenQuickRecord', title: t('coach.scen_new_t'), text: t('coach.scen_new')},
         {sel: '.sc-acts .sc-extra summary',title:t('share.export'),text:t('coach.export_file')},
         {sel: ['#scContent .sc-what', '#scSteps'], part: true, title: t('coach.scen_steps_t'), text: t('coach.scen_steps')},
     ],

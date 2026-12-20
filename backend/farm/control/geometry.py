@@ -30,5 +30,5 @@ def to_pixels(serial: str, x: float, y: float) -> tuple[int, int]:
     """Доли 0..1 переводит в пиксели, целые координаты пропускает как есть."""
     if 0 <= x <= 1 and 0 <= y <= 1 and isinstance(x, float) and isinstance(y, float):
         w, h = size(serial)
-        return int(round(x * w)), int(round(y * h))
+        return min(w - 1, round(x * w)), min(h - 1, round(y * h))
     return int(x), int(y)

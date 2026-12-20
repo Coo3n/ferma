@@ -59,6 +59,8 @@ def capture(xml: str, width: int, height: int, package: str = "") -> dict:
     except Exception:  # noqa: BLE001 — дамп битый, слепок всё равно полезен пакетом
         nodes = []
 
+    if tree.modal_root(nodes) is not None:
+        nodes = [node for node in nodes if node.modal_root is not None]
     texts, by_id, by_text, by_desc, by_frame = [], [], [], [], []
     by_obf = []   # обфусцированные id: меняются с релизом — после устойчивых текстов
     for node in nodes:
@@ -127,7 +129,11 @@ def uncovered(преграды: list, rules: list) -> list:
     того же слепка, так что расхождение означает другую преграду.
     """
     закрыты = set()
+    с_признаком = []
     for rule in rules or []:
+        if rule.get("anchor"):
+            с_признаком.append(rule)
+            continue
         for sel in (rule.get("when") or {}).get("any") or []:
             закрыты.add(str(sorted(sel.items())))
 
@@ -151,6 +157,15 @@ def uncovered(преграды: list, rules: list) -> list:
         if any(str(sorted(c["selector"].items())) in закрыты
                for c in преграда.get("candidates") or []):
             continue
+        if с_признаком:
+            # «ОК» в другом окне остаётся нерешённой проблемой.
+            признаки = [{"text": t} for t in преграда.get("texts") or []]
+            for candidate in преграда.get("candidates") or []:
+                sel = candidate["selector"]
+                признаки.append({k.removesuffix("Contains"): v for k, v in sel.items()})
+            if any(rule["anchor"] in признаки and any(
+                    sel in признаки for sel in rule["when"]["any"]) for rule in с_признаком):
+                continue
         обойдена = bool(преграда.get("escaped"))
         if ключ in собрано:
             собрано[ключ]["hits"] += 1

@@ -2,7 +2,7 @@
 
 Оператор нажал лайк, а лайков в ленте три одинаковых. Панель сама предлагает
 «рядом с: «Иван Петров»» вместо хрупкого «2-й из 3», показывает
-«✓ один на экране» и даёт указать ориентир пальцем на зеркале. Выбор в
+«✓ один на экране» и даёт указать ориентир на снимке телефона. Выбор в
 браузере обязан совпадать с тем, что farm/ui/scope.py нажмёт на прогоне.
 """
 import json
@@ -21,7 +21,10 @@ PRELUDE = r"""
 const vm = require('vm'), fs = require('fs');
 const noop = () => {};
 const STR = JSON.parse(fs.readFileSync(process.argv[1] + '/../strings/ru.json', 'utf8'));
-const ctx = {console, localStorage: {getItem: () => null, setItem: noop, removeItem: noop},
+const ctx = {console, S:{active:'one'}, closeModal:noop,
+    vpOpen:opts=>{ctx.VP={opts, serial:opts.serial, dump:ctx.DUMP};},
+    act:()=>{throw Error('Live input during scope selection');},
+    localStorage: {getItem: () => null, setItem: noop, removeItem: noop},
     document: {querySelector: () => null, addEventListener: noop, getElementById: () => null,
                readyState: 'complete'},
     setTimeout, clearTimeout, Image: function () {},
@@ -138,41 +141,55 @@ def test_выбор_везде_и_обратно():
     assert near == 'text="Иван Петров"' and warn == ""
 
 
-def test_указать_на_экране_ориентир_пальцем():
+def test_ориентир_на_снимке_без_записи_и_жеста():
     dump = payload()
     likes = like_ids(dump)
-    oleg = next(n for n in dump["nodes"] if n["text"] == "Олег")
-    b = oleg["bounds"]
     got = node(f"""
-    const s = recBuildClickStep(DUMP.nodes[{likes[2]}], DUMP);
-    s.id = 9; REC.steps = [s]; REC.dump = DUMP; REC.on = true;
+    const s = recBuildClickStep(DUMP.nodes[{likes[1]}], DUMP);
+    s.id = 9; REC.steps = [s]; REC.dump = null; REC.on = false;
     recRender = () => {{}}; recSave = () => {{}};
-    recPickScope(9, -1);
     recScopeOnScreen(9);
-    const waiting = REC.scopePick;
-    const handled = recScopeTap({{type: 'tap', x: {(b[0] + b[2]) / 2}, y: {(b[1] + b[3]) / 2}}});
-    console.log(JSON.stringify([waiting, handled, REC.scopePick || null, s.near, s.warn,
-        recSelScopeMark(s), toasts]));""", dump)
-    waiting, handled, after, near, warn, mark, toasts = got
-    assert waiting == 9 and handled is True and after is None
+    const disabled = VP.opts.acts(VP).includes('disabled');
+    VP.node = DUMP.nodes.find(n => n.text === 'Олег');
+    const before = [s.near, VP.opts.side(VP), VP.opts.acts(VP).includes('disabled')];
+    VP.opts.applyScope(VP);
+    console.log(JSON.stringify([disabled, before, s.near, s.warn, recSelScopeMark(s), REC.on]));""", dump)
+    disabled, before, near, warn, mark, recording = got
+    assert disabled and not recording
+    assert before[0] == 'text="Иван Петров"' and "Олег" in before[1] and not before[2]
     assert near == 'text="Олег"' and warn == ""
     assert mark == "✓ один на экране"
+
+
+def test_смена_телефона_и_шага_отменяет_выбор_ориентира():
+    dump = payload()
+    got = node(f"""
+    const s = recBuildClickStep(DUMP.nodes[{like_ids(dump)[1]}], DUMP);
+    s.id = 9; REC.steps = [s];
+    recSave = () => {{throw Error('stale selection was saved')}};
+    recScopeOnScreen(9);
+    VP.node = DUMP.nodes.find(n => n.text === 'Олег');
+    S.active = 'other';
+    VP.opts.applyScope(VP);
+    S.active = 'one'; REC.steps = [{{...s}}];
+    VP.opts.applyScope(VP);
+    console.log(JSON.stringify([s.near, REC.steps[0].near, toasts.length]));""", dump)
+    assert got == ['text="Иван Петров"', 'text="Иван Петров"', 2]
 
 
 def test_указать_на_меняющуюся_надпись_нельзя():
     dump = payload()
     likes = like_ids(dump)
-    hours = next(n for n in dump["nodes"] if n["text"] == "4 ч")
-    b = hours["bounds"]
     got = node(f"""
     const s = recBuildClickStep(DUMP.nodes[{likes[1]}], DUMP);
-    s.id = 9; REC.steps = [s]; REC.dump = DUMP; REC.on = true;
+    s.id = 9; REC.steps = [s]; REC.on = true;
     recRender = () => {{}}; recSave = () => {{}};
     recScopeOnScreen(9);
-    recScopeTap({{type: 'tap', x: {(b[0] + b[2]) / 2}, y: {(b[1] + b[3]) / 2}}});
-    console.log(JSON.stringify([s.near, toasts.length, toasts[toasts.length - 1][1]]));""", dump)
-    # ориентир остался прежним, человеку сказали почему
-    assert got[0] == 'text="Иван Петров"' and got[1] >= 1 and got[2] == "bad"
+    VP.node = DUMP.nodes.find(n => n.text === '4 ч');
+    const disabled = VP.opts.acts(VP).includes('disabled');
+    VP.opts.applyScope(VP);
+    console.log(JSON.stringify([s.near, disabled, toasts[toasts.length - 1][1]]));""", dump)
+    assert got == ['text="Иван Петров"', True, "bad"]
 
 
 def test_выбор_совпадает_с_прогоном_для_любого_ориентира():
@@ -268,8 +285,6 @@ def test_везде_снимает_смещение_а_ориентир_паль
     from test_scope import Ctx
     dump = payload()
     likes = like_ids(dump)
-    oleg = next(n for n in dump["nodes"] if n["text"] == "Олег")
-    b = oleg["bounds"]
     got = node(f"""
     const s = recBuildClickStep(DUMP.nodes[{likes[2]}], DUMP);
     s.id = 9; REC.steps = [s]; REC.dump = DUMP; REC.on = true;
@@ -277,7 +292,8 @@ def test_везде_снимает_смещение_а_ориентир_паль
     recPickScope(9, -1);
     const off = s.point_rel || null;
     recScopeOnScreen(9);
-    recScopeTap({{type: 'tap', x: {(b[0] + b[2]) / 2}, y: {(b[1] + b[3]) / 2}}});
+    VP.node = DUMP.nodes.find(n => n.text === 'Олег');
+    VP.opts.applyScope(VP);
     console.log(JSON.stringify([off, s.near, s.point_rel]));""", dump)
     off, near, rel = got
     assert off is None and near == 'text="Олег"' and rel is not None

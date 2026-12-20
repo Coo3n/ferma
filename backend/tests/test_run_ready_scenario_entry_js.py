@@ -53,3 +53,70 @@ assert.equal(c.window.RD.flowStep,0,'verified handoff with explicit params retai
 assert.equal(requests.length,0);
 console.log('DONE');
 ''')
+
+
+def test_scenario_identity_survives_phone_editing_and_search():
+    run_js(r'''
+const {c,nodes}=make(),rd=c.window.RD;
+nodes.rdWho.querySelector=()=>null;
+for(const id of ['rdPhoneScenario','rdFlowBack','rdFlowNext','rdFlowSummary','rdFlowProgress','rdQuery','rdScenarioResults',
+    ...[0,1,2].flatMap(i=>['rdFlowPanel'+i,'rdFlowTitle'+i,'rdFlowMark'+i])]) {
+ nodes[id]={...nodes.rdGo,id,dataset:{},hidden:false};
+}
+c.recStepsCount=n=>n+' шагов';
+const stories=[
+ {key:'wb_termos_i_galereya_hitt',name:'WB · Термос и галерея HITT',steps:11},
+ {key:'wb_ryukzak_po_reytingu_i_dvoynaya_prokrutka',name:'WB · Рюкзак по рейтингу и двойная прокрутка',steps:10},
+ {key:'wb_krossovki_i_proverka_ceny',name:'WB · Кроссовки и проверка цены',steps:8}
+];
+c.S.scenarios.push(...stories,...Array.from({length:5},(_,i)=>({key:'s'+i,name:'story '+i})));
+for(const sc of stories){
+ c.openRunDialog({scenario:sc.key});
+ assert.equal(rd.flowStep,1);
+ assert.equal(rd.recipientEditor,false);
+ for(const open of [false,true,false]){
+   if(open!==rd.recipientEditor)c.rdToggleRecipients();
+   assert.equal(rd.recipientEditor,open);
+   assert(nodes.rdPhoneScenario.innerHTML.includes(sc.name));
+   assert(nodes.rdPhoneScenario.innerHTML.includes(c.recStepsCount(sc.steps)));
+   assert(nodes.rdWho.innerHTML.includes('a'));
+ }
+ c.rdFlowNext();assert.equal(rd.flowStep,2);
+ assert(nodes.rdFlowSummary.innerHTML.includes(sc.name));
+ assert(nodes.rdFlowSummary.innerHTML.includes(c.recStepsCount(sc.steps)));
+ c.rdFlowBack();assert.equal(rd.flowStep,1);
+}
+c.S.scenarios[0].params={text:{type:'str'}};
+c.S.scenario='demo';storage.clear();
+c.openRunDialog({});
+assert(nodes.mBody.innerHTML.includes('id="rdQuery"'));
+const {rdScen:owner,rdQuery:q,rdScenarioResults:results}=nodes;
+owner.options=c.S.scenarios.map(sc=>({value:sc.key}));
+results.contains=b=>b===hit;
+const hit={dataset:{key:'demo'}};
+nodes.rdParams.innerHTML='unsaved';rd.parameterSet='draft';
+const check=rd.check;
+for(const term of ['WB','WB   ТЕрмос','no-match','']){
+ q.value=term;c.rdFilterScenarios(q);
+ assert.equal(owner.value,'demo');
+ assert.equal(nodes.rdParams.innerHTML,'unsaved');
+ assert.equal(rd.parameterSet,'draft');assert.strictEqual(rd.check,check);
+ assert.equal(nodes.rdFlowNext.disabled,!!term);
+ assert.equal(c.store.get('farm.run.last'),'demo');
+ if(term){c.rdFlowNext();assert.equal(rd.flowStep,0);}
+ if(term==='WB   ТЕрмос'){assert(results.innerHTML.includes(stories[0].name));assert(!results.innerHTML.includes(stories[1].name));}
+ if(term==='no-match')assert(results.innerHTML.includes('center.none'));
+}
+q.value='WB';c.rdFilterScenarios(q);
+let stopped=0;
+const escape={key:'Escape',preventDefault(){},stopPropagation(){stopped++}};
+c.rdScenarioSearchKey(escape);c.rdScenarioSearchKey(escape);
+assert.equal(stopped,1);assert.equal(q.value,'');assert(!nodes.rdFlowNext.disabled);
+assert.equal(nodes.rdParams.innerHTML,'unsaved');assert.strictEqual(rd.check,check);
+q.value='demo';c.rdFilterScenarios(q);c.rdChooseScenario(hit);
+assert.equal(nodes.rdParams.innerHTML,'unsaved');assert.strictEqual(rd.check,check);
+q.value='цены';c.rdFilterScenarios(q);hit.dataset.key=stories[2].key;c.rdChooseScenario(hit);
+assert.equal(owner.value,stories[2].key);assert.equal(q.value,'');assert(!nodes.rdFlowNext.disabled);
+assert.strictEqual(owner,nodes.rdScen);assert.deepEqual([...rd.picked],['a']);
+assert.equal(requests.length,0);console.log('DONE');
+''')

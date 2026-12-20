@@ -85,17 +85,19 @@ assert(paramField('other',{type:'text'},'Одна строка').includes('type=
 """)
 
 
-def test_editor_empty_video_shortcut_and_stage_views():
+def test_editor_empty_shows_only_first_step_guidance_and_stage_views():
     run(r"""
 emptyBig=opts=>opts;
-captureAvailable=()=>true;
-REC.on=false;
-assert.equal(recEmptySteps().action.onClick,"captureOpen(null,'video')");
-REC.on=true;
-assert.equal(recEmptySteps().action,null);
-REC.on=false;
-captureAvailable=()=>false;
-assert.equal(recEmptySteps().action,null);
+for (const available of [true,false]) {
+    captureAvailable=()=>available;
+    for (const recording of [true,false]) {
+        REC.on=recording;
+        const empty=recEmptySteps();
+        assert.equal(empty.title,'rec.pusto_title');
+        assert.equal(empty.text,recording?'rec.pusto_text_idet':'rec.pusto_text');
+        assert(!empty.action,'Video import belongs in the step menu');
+    }
+}
 recRow=(step,index)=>'STEP'+index;
 recIcon=()=>'';esc=String;
 REC.steps=[{id:1,kind:'key',args:{name:'home'},stage:{id:'s',title:'Начало'}}];

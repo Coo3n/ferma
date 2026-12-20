@@ -45,7 +45,7 @@ window.labAlerts = (() => {
     }
     function open(serial) {
         closeModal();
-        shiftWorkspace('lab',serial||null,!serial);
+        phoneCenterOpen('lab',serial?[serial]:[],!serial);
     }
     return {refresh,html,open,count:()=>rows().length};
 })();

@@ -501,10 +501,13 @@ function pendingIssues(history) {
     const {held, failed} = inboxItems();
     const waiting = new Map(), failures = new Set();
     for (const item of history) {
-        if (item.kind === 'hold') waiting.set(item.job_id, item.held_at);
+        if (item.kind === 'hold') {
+            if (!waiting.has(item.job_id)) waiting.set(item.job_id, new Set());
+            waiting.get(item.job_id).add(item.held_at);
+        }
         if (item.kind === 'fail') failures.add(item.job_id);
     }
-    const jobs = [...held.filter(j => !waiting.has(j.id) || waiting.get(j.id) !== j.held_at),
+    const jobs = [...held.filter(j => !waiting.get(j.id)?.has(j.held_at)),
                   ...failed.filter(j => !failures.has(j.id))];
     return jobs.map(job => {
         const stopped = job.status === 'held';
@@ -554,7 +557,8 @@ function renderDeviations() {
     const filtered = [...current, ...all].filter(item => {
         if (DVN.unseenOnly && item.seen) return false;
         if (!terms.length) return true;
-        const text = [item.title,item.detail,item.scenario_name,item.scenario_key,item.job_id,item.liveJob?.step_label,
+        const text = [item.title,item.detail,item.scenario_name,item.scenario_key,item.job_id,item.liveJob?.step_label,item.liveJob?.error_info?.hint,
+            DEVIATION_KIND[deviationDisplayKind(item)]?.label,
             ...(item.devices || [])].join(' ').toLocaleLowerCase();
         return terms.every(term=>text.includes(term));
     });
@@ -668,6 +672,15 @@ function deviationSeen(id) {
 }
 
 function deviationsSeenAll() {
+    if (DVN.kind || DVN.query.trim()) {
+        confirmModal(t('problems.mark_everything'), '<p>' + esc(t('problems.mark_hidden')) + '</p>',
+            t('problems.otmetit_vse_prochitannym'), markAllDeviations);
+        return;
+    }
+    return markAllDeviations();
+}
+
+function markAllDeviations() {
     return post('/api/deviations/seen')
         .then(result => {
             toast(`отмечено прочитанными: ${result.marked}`);

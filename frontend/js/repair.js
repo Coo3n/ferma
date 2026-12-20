@@ -281,9 +281,12 @@ function repairNodes(dump) {
     /* Как мышь (repairPointer): берём узел-цель, а не сам узел, и без дублей —
        иначе кнопка и её вложенная подпись дают два разных шага. */
     const seen = new Set();
+    const modal = all.some(n => n.modalRoot != null);
     return all
         .filter(n => n.clickable || n.text || n.resourceId || n.description)
         .map(n => (n.target !== undefined && all[n.target]) || n)
+        .filter(n => !modal || n.modalRoot != null || n.keyboard ||
+            (n.package === 'com.android.systemui' && n.clickable))
         .filter(n => !seen.has(n) && seen.add(n))
         .sort((a, b) => (a.bounds[1] - b.bounds[1]) || (a.bounds[0] - b.bounds[0]));
 }

@@ -119,7 +119,7 @@
     font-weight: 400;
 }
 #view-accounts .acc-item-open:hover { background: transparent; }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social {
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social {
     --social: var(--text2);
     display: inline-grid;
     place-items: center;
@@ -130,12 +130,12 @@
     background: var(--social);
     color: var(--text);
 }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social > span { width: 22px; height: 22px; background: currentColor; mask: var(--social-icon) center / contain no-repeat; }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--vk { --social: var(--social-vk); --social-icon: url('../icons/social-vk.svg'); }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--inst { background: var(--social-inst-gradient); --social-icon: url('../icons/social-inst.svg'); }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--tiktok { background: var(--well); --social-icon: url('../icons/social-tiktok.svg'); }
-:is(#view-accounts, #accPlatformMark, #shiftRows) :is(.acc-social--inst, .acc-social--tiktok) > span { mask: none; background: var(--social-icon) center / contain no-repeat; }
-:is(#view-accounts, #accPlatformMark, #shiftRows) .acc-social--tg { --social: var(--social-tg); --social-icon: url('../icons/social-tg.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social > span { width: 22px; height: 22px; background: currentColor; mask: var(--social-icon) center / contain no-repeat; }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social--vk { --social: var(--social-vk); --social-icon: url('../icons/social-vk.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social--inst { background: var(--social-inst-gradient); --social-icon: url('../icons/social-inst.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social--tiktok { background: var(--well); --social-icon: url('../icons/social-tiktok.svg'); }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) :is(.acc-social--inst, .acc-social--tiktok) > span { mask: none; background: var(--social-icon) center / contain no-repeat; }
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social--tg { --social: var(--social-tg); --social-icon: url('../icons/social-tg.svg'); }
 #view-accounts .acc-identity,
 #view-accounts .acc-row-facts { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 #view-accounts .acc-identity { flex: 1; }
@@ -278,6 +278,8 @@
 .acc-phone-context b { color: var(--text); font-weight: 500; }
 .acc-phone-context button { flex: 0 0 auto; min-height: 36px; }
 .acc-phone-search { display: grid; gap: var(--s1); margin: 0; color: var(--text2); font-size: var(--fs-2); }
+.acc-phone-search[hidden], #accPhoneMore[hidden] { display: none; }
+#accPhoneMore { justify-self: center; min-height: 40px; }
 .acc-phone-search input { width: 100%; min-width: 0; }
 .acc-phone-dialog #accPhoneEmpty { margin: 0; color: var(--text2); }
 .acc-phone-pick { display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--s1); max-height: 42vh; overflow-y: auto; padding: var(--s1); margin: 0; }
@@ -513,3 +515,97 @@
 @media (max-width:640px) {
     #accImpPreview .acc-line-number { width:100%; min-width:0; padding-inline:var(--s1); font-variant-numeric:tabular-nums; }
 }
+
+/* Фотография профиля заменяет значок, название площадки остаётся в строке. */
+:is(#view-accounts, #accPlatformMark, #shiftRows, .acc-net-btn, .acc-net-panel) .acc-social.acc-monogram {
+    background: var(--accent-dim); color: var(--accent-hi); font-weight: 650;
+    font-size: var(--fs-1); letter-spacing: -.025em;
+}
+#view-accounts .acc-platform-label { overflow:hidden; text-overflow:ellipsis; }
+#view-accounts .acc-row-meta { overflow:hidden; }
+#view-accounts .acc-social.acc-photo, #accNewPicker .acc-photo {
+    border-radius: var(--pill); object-fit: cover; background: var(--well);
+}
+#view-accounts #accEditCustom[hidden], #modal .bulk-row[hidden]:has([id$="PlatformName"]),
+#modal #accNewFile[hidden], #view-accounts #accEditFile[hidden] { display:none; }
+.acc-photo-picker { display:flex; align-items:center; gap:var(--s1); flex:none; }
+.acc-photo-picker .acc-photo-edit {
+    padding:0; border:0; position:relative; border-radius:var(--r3); display:inline-flex;
+    align-items:center; gap:var(--s3); font-size:var(--fs-3); font-weight:550;
+    color:var(--text); white-space:nowrap;
+}
+.acc-photo-picker .acc-photo-edit:hover { color:var(--accent-hi); }
+.acc-photo-picker .acc-photo-delete { min-width:32px; min-height:36px; width:32px; padding:0; }
+#view-accounts .acc-photo-picker .acc-camera {
+    position:absolute; bottom:-3px; right:-3px; display:grid; place-items:center;
+    width:23px; height:23px; border-radius:var(--pill); background:var(--panel3);
+    color:var(--text); border:2px solid var(--panel);
+}
+#view-accounts .acc-camera .ic { width:13px; height:13px; }
+#view-accounts .acc-photo-edit:hover .acc-camera { background:var(--accent); color:var(--accent-ink); }
+#accNewForm .acc-profile-intro { display:flex; gap:var(--s4); align-items:center; }
+#accNewForm .acc-profile-intro small { color:var(--text2); font-size:var(--fs-2); line-height:var(--lh); }
+#accNewPicker .acc-photo, #accNewPicker .acc-photo-empty { width:52px; height:52px; }
+#accNewPicker .acc-photo-empty {
+    display:grid; place-items:center; border-radius:var(--pill);
+    background:var(--accent-dim); color:var(--accent-hi); border:1px dashed var(--accent-line);
+}
+#accNewPicker .acc-photo-empty .ic { width:22px; height:22px; }
+@media (max-width:640px) {
+    #accNewForm .acc-profile-intro { flex-direction:column; gap:var(--s2); align-items:start; }
+    #view-accounts .acc-detail-head:has(.acc-photo-delete) { grid-template-columns:72px minmax(0,1fr); }
+}
+
+.acc-social.acc-platform-mark {overflow:hidden;isolation:isolate}
+.acc-platform-mark > svg {display:block;width:100%;height:100%;max-width:none;flex:none}
+:is(.acc-net-btn, .acc-net-panel) .acc-social {width:24px;height:24px;border-radius:var(--r1)}
+:is(.acc-net-btn, .acc-net-panel) .acc-social > span {width:16px;height:16px}
+
+/* Searchable platform field. Native select remains the fallback on older browsers. */
+select.acc-net-native[hidden], .acc-platform-choice:has(.acc-net-btn) #accPlatformMark { display:none !important; }
+button.acc-net-btn {
+    display:flex; align-items:center; justify-content:start; width:100%; min-width:0;
+    min-height:40px; padding:var(--s1) var(--s3); gap:var(--s2); background:var(--well);
+    border:1px solid var(--line-hover); border-radius:var(--r2); color:var(--text);
+    font-size:var(--fs-3); font-weight:400; text-align:left;
+}
+button.acc-net-btn:hover { background:var(--panel2); }
+button.acc-net-btn[aria-expanded=true] { border-color:var(--accent); }
+button.acc-net-btn > .ic:last-child { margin-left:auto; color:var(--text2); flex:none; }
+.acc-net-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#view-accounts .acc-filter-fields .acc-net-btn {
+    background:transparent; min-height:36px; border:0; outline-offset:-2px; font-size:var(--fs-2);
+}
+.acc-net-panel {
+    position:fixed; inset:auto; margin:0; padding:var(--s2); box-sizing:border-box;
+    background:var(--panel); color:var(--text); border-radius:var(--r3); border:1px solid var(--line-hover);
+    box-shadow:0 12px 32px color-mix(in srgb,var(--well) 65%,transparent);
+    overflow:hidden; font:inherit; text-align:left;
+}
+.acc-net-panel:popover-open { display:flex; flex-direction:column; gap:var(--s2); }
+.acc-net-panel input[role="combobox"] { width:100%; min-width:0; flex:none; }
+.acc-net-list { overflow:auto; position:relative; overscroll-behavior:contain; min-height:0; }
+.acc-net-list [role="option"] {
+    padding:var(--s1) var(--s2); min-height:42px; display:flex; align-items:center; gap:var(--s3);
+    font-size:var(--fs-3); font-weight:400; color:var(--text); border-radius:var(--r2); cursor:pointer;
+}
+.acc-net-list [role="option"].current { background:var(--accent-dim); }
+.acc-net-list [role="option"]:hover { background:var(--hover-surface); }
+.acc-net-list [role="option"] > .ic { margin-left:auto; color:var(--accent-hi); }
+.acc-net-empty { padding:var(--s3); color:var(--text2); font-size:var(--fs-2); }
+:is(#view-accounts, #modal, body) :is(.acc-net-btn,.acc-net-panel) .acc-social { width:26px; height:26px; }
+:is(#view-accounts, #modal, body) :is(.acc-net-btn,.acc-net-panel) .acc-social > span { width:18px; height:18px; }
+@media (max-width:640px) {
+    button.acc-net-btn, #view-accounts .acc-filter-fields .acc-net-btn,
+    .acc-net-list [role="option"] { min-height:44px; }
+}
+.acc-net-panel.net-wide .acc-net-list:not([hidden],.net-query) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s1)
+}
+.acc-net-panel .acc-net-list [role="option"] {min-width:0;gap:var(--s2);line-height:1.35}
+.acc-net-panel .acc-net-list [role="option"].net-more {grid-column:1/-1;justify-content:center;color:var(--accent-hi);min-height:36px}
+.acc-net-panel.net-wide .acc-net-list:not(.net-query) .acc-net-name {
+    white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:var(--fs-2)
+}
+.acc-net-panel .acc-net-list [role="option"]:active {background:var(--accent-dim)}
+.acc-net-panel .acc-net-list .ic {flex:none}

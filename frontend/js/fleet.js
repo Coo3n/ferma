@@ -278,7 +278,8 @@ function tileName(node, name) {
     const text = String(name ?? '');
     if (node._name === text) return;
     node._name = text;
-    const parts = text.match(/^(.*?)(\s*\d+)$/u);
+    // Короткий индекс модели (arm64, A52) сохраняем целиком.
+    const parts = text.match(/^(.*?)(\s+\p{L}{1,6}\d+|\s*\d+)$/u);
     const numbered = !!parts && !!parts[1].trim();
     node.classList.toggle('numbered', numbered);
     node.innerHTML = numbered
@@ -545,6 +546,39 @@ function setFleetFilter(name) {
     if (focused && !focused.isConnected) $('fleetStats')?.querySelector('.hs-f.on')?.focus({preventScroll:true});
 }
 
+function fleetSearchKey(event) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape' && event.target.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.target.value = '';
+        filterDevices('');
+    } else if (event.key === 'ArrowDown' || (event.key === 'Enter' && S.query)) {
+        const first = $('fleet')?.querySelector('.tile');
+        if (!first) return;
+        event.preventDefault();
+        if (event.key === 'Enter' && FLEET.tiles.size === 1) openDevice(first.dataset.serial);
+        else first.focus();
+    }
+}
+
+function fleetSelectableRows() {
+    return S.devices.filter(d => d.online && !S.hidden.has(d.serial) && FLEET.tiles.has(d.serial));
+}
+
+// Действие верхней панели меняет только видимые строки. Глобальный сброс остаётся внизу.
+function fleetToggleVisible() {
+    const rows = fleetSelectableRows();
+    const add = rows.some(d => !S.selected.has(d.serial));
+    for (const {serial} of rows) {
+        if (add) S.selected.add(serial);
+        else S.selected.delete(serial);
+    }
+    FLEET.anchor = null;
+    S.devSig = '';
+    renderFleet();
+}
+
 function renderFleet() {
     if (window.syncScreenSleep) syncScreenSleep();
     const box = $('fleet');
@@ -569,6 +603,9 @@ function renderFleet() {
        со стрелками терял место каждые 2.5 с. */
     const hadFocus = box.contains(document.activeElement) ? document.activeElement : null;
 
+    // Снятый с последнего устройства тег сбрасывается до построения списка.
+    renderGroupFilter();
+    renderTagFilter();
     const scope = JSON.stringify([S.query,FLEET.filter,FLEET.group,FLEET.tag]);
     const resetScroll = box._scope !== scope;
     box._scope = scope;
@@ -610,21 +647,22 @@ function renderFleet() {
     // applied by search, group and tag filters.
     const filtered = S.query || FLEET.group || FLEET.tag;
     const scopeLabel = [FLEET.group, FLEET.tag && '#' + FLEET.tag].filter(Boolean).join(' · ');
-    setText($('fleetShown'), filtered ? `${scopeLabel || 'Найдено'} · ${shown.length}` : '');
+    setText($('fleetShown'), filtered ? (scopeLabel ? `${scopeLabel} · ${shown.length}` :
+        t('fleet.matches', {n:shown.length})) : '');
+    const clear = $('fleetClearScope');
+    if (clear) clear.hidden = !shown.length || !scopeLabel;
     const selectAllButton = $('selAllLabel')?.closest('button');
-    if (selectAllButton) selectAllButton.hidden = !S.selected.size && !visible.some(d => d.online);
+    if (selectAllButton) selectAllButton.hidden = !visible.some(d => d.online);
     const viewCount = $('fleetViewCount');
     if (viewCount) {
         const count = Number(!!FLEET.group) + Number(!!FLEET.tag);
         viewCount.hidden = !count;
         setText(viewCount, String(count));
     }
-    renderFleetEmpty(box, shown.length);
-    renderHiddenBar(hidden.length);
+    renderFleetEmpty(box, shown.length, hidden.length);
+    renderHiddenBar(shown.length ? hidden.length : 0);
     if (resetScroll && $('fleetScroll')) $('fleetScroll').scrollTop = 0;
     renderRunbar();
-    renderGroupFilter();
-    renderTagFilter();
     applyDensity();
     renderSyncBar();
 }
@@ -731,7 +769,7 @@ function fleetJump(serial) {
     el.focus({preventScroll: true});
 }
 
-function renderFleetEmpty(box, count) {
+function renderFleetEmpty(box, count, hiddenCount = 0) {
     let empty = $('fleetEmpty');
     if (count) {
         if (empty) empty.remove();
@@ -749,10 +787,10 @@ function renderFleetEmpty(box, count) {
     // Перерисовываем только при смене текста: блок живёт под курсором, а
     // renderFleet зовут каждые 2.5 с.
     const html = S.devicesError && !S.devices.length ? emptyBig({
-        art: 'device', title: 'Не удалось загрузить телефоны',
-        text: 'Проверьте связь с фермой и попробуйте ещё раз.',
+        art: 'device', title: t('fleet.load_failed'),
+        text: t('fleet.load_failed_hint'),
         action: {label: t('common.retry'), icon: 'refresh', onClick: 'pollDevices(true)'},
-    }) : S.devices.length ? emptyFiltered() : emptyNoDevices();
+    }) : S.devices.length ? emptyFiltered(hiddenCount) : emptyNoDevices();
     if (empty._html === html) return;
     empty._html = html;
     empty.innerHTML = html;
@@ -812,16 +850,21 @@ function emptyNoDevices() {
 }
 
 
-function emptyFiltered() {
-    const hiddenOnly = !S.query && FLEET.filter === 'all' && !FLEET.group && !FLEET.tag;
+function emptyFiltered(hiddenCount = 0) {
+    const filtered = FLEET.filter !== 'all' || FLEET.group || FLEET.tag;
+    const query = S.query || '';
+    const title = hiddenCount ? (query || filtered ? t('fleet.hidden_results') : t('fleet.hidden_all'))
+        : query ? esc(t('fleet.search_empty', {query:query.length > 64 ? query.slice(0,63) + '…' : query}))
+        : t('fleet.no_matches');
+    const hint = hiddenCount ? t('fleet.hidden_results_hint') : filtered ? t('fleet.filter_empty') : t('fleet.search_example');
+    const action = hiddenCount ? 'toggleHidden()' : 'resetFleetFilters()';
+    const label = hiddenCount ? t('fleet.reveal_results', {n:hiddenCount})
+        : filtered ? t('jobs.reset_filters') : t('fleet.clear_query');
     return `<div class="emptywrap"><div class="emptybig">
   <img class="empty-image" src="assets/illustrations/farm-phone-search-empty.png" alt="" width="160" height="160">
-  <h3>${hiddenOnly ? t('fleet.hidden_all') : t('fleet.no_matches')}</h3>
-  <p>${hiddenOnly
-        ? t('fleet.hidden_hint')
-        : t('fleet.no_matches_hint')}</p>
-  ${hiddenOnly ? '' : `<button class="sm" onclick="resetFleetFilters()">
-    <svg class="ic"><use href="#i-x"/></svg>${t('jobs.reset_filters')}</button>`}</div></div>`;
+  <h3>${title}</h3><p>${hint}</p>
+  <button class="sm" onclick="${action};$('devSearch').focus()">
+    <svg class="ic" aria-hidden="true"><use href="#i-${hiddenCount ? 'down' : 'x'}"/></svg>${label}</button></div></div>`;
 }
 
 function resetFleetFilters(filter='all') {
@@ -926,7 +969,12 @@ function renderRunbar() {
     const bar = $('runbar');
     if (!bar) return;
     const count = S.selected.size;
-    setText($('selAllLabel'), count ? 'Снять со всех' : 'Выбрать все');
+    const visible = fleetSelectableRows();
+    const left = visible.filter(d => !S.selected.has(d.serial)).length;
+    const outsideCount = count - (visible.length - left);
+    setText($('selAllLabel'), left
+        ? (count ? t('fleet.select_more', {n:left}) : t('fleet.vybrat_vse'))
+        : (outsideCount ? t('fleet.deselect_scope', {n:visible.length}) : t('fleet.deselect_visible')));
     bar.hidden = !count;
     if (typeof bulkSelectionUpdate === 'function') bulkSelectionUpdate();
     if (!count) return;

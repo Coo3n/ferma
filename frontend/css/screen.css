@@ -376,9 +376,39 @@
     color: var(--text2);
 }
 
-.pult-paste {
-    margin-left: auto;
-    font-weight: 400;
+#padText .text-route, .rec-type-method {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    align-items: center;
+    gap: 6px;
+}
+#padText .text-route select, .rec-type-method select {
+    flex: 1 1 124px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: var(--fs-2);
+}
+#padText .text-route button {
+    flex: 1 0 auto;
+    justify-content: center;
+    font-size: var(--fs-2);
+    padding-inline: 8px;
+}
+#padText #textRouteHint, .rec-type-method small {
+    flex: 1 0 100%;
+    font-size: var(--fs-1);
+    line-height: 1.4;
+    color: var(--dim);
+}
+.rec-type-method {
+    margin: 8px 0;
+    color: var(--text2);
+    font-size: var(--fs-2);
+}
+#padText > button {
+    min-width: fit-content;
+    padding-inline: 8px;
 }
 
 .pult-apps {
@@ -633,8 +663,15 @@ button.pult-tag-add {
 }
 
 /* Тап: мгновенный отклик на экране, пока кадр с телефона в пути. */
+.tap-clip {
+    position:absolute;
+    overflow:hidden;
+    pointer-events:none;
+    z-index:6;
+}
 .tap-ripple {
     position: absolute;
+    box-sizing:border-box;
     z-index:6;
     width: 28px;
     height: 28px;

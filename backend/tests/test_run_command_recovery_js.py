@@ -232,3 +232,39 @@ def test_revision_rejection_receipt_can_be_cleared_without_enqueuing():
  assert.equal(a.c.rdPendingCommand(),null);assert.equal(requests.length,1);
  console.log('DONE');})().catch(e=>{console.error(e);process.exitCode=1});
 ''')
+
+
+def test_step_shots_opt_in_preserves_request_fingerprint_on_recovery():
+    run_js(r'''
+(async()=>{
+ for(const wanted of [false,true]){
+   storage.clear();
+   const a=make(),shots=a.nodes.rdStepShots={checked:wanted,focus(){}};
+   a.open();const html=a.nodes.mBody.innerHTML;
+   assert(html.indexOf('id="rdStepShots"')>html.indexOf('id="rdFlowPanel2"'));
+   assert(!html.match(/<input[^>]*id="rdStepShots"[^>]*checked/));
+   const run=a.c.rdGo();await tick();
+   const original=requests.at(-1),id=original.data.command_id;
+   assert.equal(original.url,'/api/run');
+   assert.equal(original.data.step_shots,wanted?true:undefined);
+   assert(shots.disabled);
+   original.reject(Error('lost'));await run;
+   assert.equal(a.c.rdPendingCommand().step_shots,wanted?true:undefined);
+   assert(shots.disabled);
+   const b=make();b.nodes.rdStepShots={checked:!wanted,focus(){}};b.open();
+   assert(b.nodes.rdStepShots.disabled);
+   const check=b.c.rdGo();await tick();gets.at(-1).reject(fail(404));await check;
+   assert(!b.nodes.rdStepShots.disabled);
+   await b.c.rdGo();assert.strictEqual(requests.at(-1),original,'changed capture flag must block retry');
+   b.nodes.rdStepShots.checked=wanted;
+   const retry=b.c.rdGo();await tick();const request=requests.at(-1);
+   assert.notStrictEqual(request,original);assert.deepEqual(request.data,original.data);
+   request.resolve(receipt(id));await retry;
+ }
+ const a=make();a.open();const input=a.nodes.rdStepShots={checked:true};
+ a.nodes.rdTrialRow.hidden=false;a.nodes.rdTrial.checked=true;
+ a.c.rdRenderShots();assert(input.disabled);assert(!input.checked);
+ a.nodes.rdTrial.checked=false;a.c.rdRenderShots();assert(!input.disabled);assert(!input.checked);
+ console.log('DONE');
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')

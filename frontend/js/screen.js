@@ -6,6 +6,7 @@ const LONG_TAP_MS = 600;
 const LONG_TAP_DURATION = 0.8;
 const SWIPE_MIN_DURATION = 0.1;
 const SWIPE_MAX_DURATION = 0.8;
+const RECORD_SWIPE_MAX_DURATION = 5;  // как у жестов из видео (captureGesture)
 
 /* ------------------------------------------------------------------ просмотр
 
@@ -164,7 +165,9 @@ function mirrorCheck() {
     const m = mirrorSession;
     if (!m || !m.current() || !m.live || !mirrorVisible() || activeOffline()) return;
     if (m.resume) return m.resume();
-    if (m.failed || !m.ready || Date.now() - m.born < 3500) return;
+    if (m.failed) return;
+    if (!m.ready) return m.firstFrame();
+    if (Date.now() - m.born < 3500) return;
     const d = S.devices.find(d=>d.serial===m.serial);
     if (!d || !Object.hasOwn(d,'mirror')) return; // Compatible with older servers.
     const stream = d.mirror;
@@ -208,12 +211,16 @@ function startStream(retry = null) {
         img.onload = img.onerror = null;
         img.removeAttribute('src');
     }
-    const m = mirrorSession = {serial, live, viewer, attempts, born:Date.now(), current, fail, dispose};
+    const m = mirrorSession = {serial, live, viewer, attempts, born:Date.now(), current, firstFrame, fail, dispose};
     const caption = load.querySelector('[data-t="screen.loading"]');
     setText(caption, resume ? t('mirror.reconnecting',{n:attempts.length}) : t('screen.loading'));
     empty.style.display = 'none';
     img.style.display = 'block';
-    img.style.visibility = 'hidden';
+    // Keep the decoder eligible to paint. Block gestures, not rendering, until frame one.
+    img.loading = 'eager';
+    img.fetchPriority = 'high';
+    img.style.pointerEvents = 'none';
+    img.style.boxShadow = 'none';
     load.hidden = false;
     load.classList.remove('slow');
 
@@ -221,7 +228,9 @@ function startStream(retry = null) {
         if (!current() || m.failed || m.ready || !img.naturalWidth || !img.naturalHeight) return;
         clearInterval(watch);
         m.ready = true;
-        img.style.visibility = '';
+        img.alt = t('device.ekran_telefona');
+        img.style.pointerEvents = '';
+        img.style.boxShadow = '';
         load.hidden = true;
     }
     function fail(other) {
@@ -232,7 +241,9 @@ function startStream(retry = null) {
         mirrorReset();
         dispose();
         const now = Date.now();
-        while (attempts.length && now - attempts[0] > 60000) attempts.shift();
+        // A slow / background tab can spend over a minute waiting for its first
+        // frame. Only a stream that actually displayed a frame renews the budget.
+        if (m.ready) while (attempts.length && now - attempts[0] > 60000) attempts.shift();
         if (live && !other && !activeOffline() && attempts.length < mirrorDelays.length) {
             load.hidden = false;
             load.classList.remove('slow');
@@ -260,14 +271,27 @@ function startStream(retry = null) {
     }
     img.onload = loaded;
     img.onerror = () => fail(false);
-    // Chrome may decode MJPEG without delivering an initial load event.
-    watch = setInterval(() => {
+    // Multipart images may never fire load or settle decode(). Never await it.
+    function firstFrame() {
         if (!current()) return dispose();
+        if (m.failed || m.ready) return;
         if (img.naturalWidth && img.naturalHeight) return loaded();
         const age = Date.now() - m.born;
-        if (age > 15000) fail(false);
-        else if (age > 8000) load.classList.add('slow');
-    }, 180);
+        if (age > 15000) return fail(false);
+        if (age > 8000) load.classList.add('slow');
+        if (!live || !mirrorVisible()) return;
+        if (age > 1200 && !m.decodeRequested && img.decode) {
+            m.decodeRequested = true;
+            img.decode().then(loaded, () => {});
+        }
+        // Only shorten the first wait if our own viewer is already live.
+        // An older device poll may still describe a previous connection.
+        if (age > 5500 && !attempts.length) {
+            const stream = S.devices.find(d => d.serial === serial)?.mirror;
+            if (stream?.viewer === viewer && stream.state === 'live') fail(false);
+        }
+    }
+    watch = setInterval(firstFrame, 180);
     img.src = streamUrl() + (live ? '&viewer='+viewer+(resume?'&retry=1':'') : '');
     syncInteractive();
 }
@@ -305,18 +329,21 @@ async function act(payload) {
         return;
     }
     const serial = S.active;
-    const recording = window.REC && REC.on ? {steps: REC.steps, edit: REC.edit} : null;
-    /* «Указать на экране» в конструкторе: нажатие выбирает ориентир шага и
-       на телефон не уходит. */
-    if (window.REC && REC.on && REC.scopePick && window.recScopeTap && recScopeTap(payload)) return;
-    /* То же для цели блока «пока не найдёшь» / «если на экране» — и без записи. */
+    const recording = window.REC && REC.on ? {steps: REC.steps, edit: REC.edit, capture:REC.capture} : null;
+    const capture = recording?.capture;
+    if (capture?.stopping) return;
+    /* Выбор цели блока на зеркале не отправляет жест даже без записи. */
     if (window.REC && REC.blockPick != null && window.recBlockPickTap && await recBlockPickTap(payload)) return;
+    if (capture) capture.pending++;
     try {
         const teaching = window.situationActionRoute ? situationActionRoute(serial, payload) : null;
-        const result = await (teaching || syncRoute(payload) || actSend(serial, payload));
+        // В сценарий попадает только подтверждённый свайп. Флаг нужен HTTP,
+        // в шаге оставляем исходный жест без транспортных параметров.
+        const direct = recording && ['swipe','long_tap'].includes(payload.type) ? {...payload, wait_for_completion: true} : payload;
+        const result = await (teaching || syncRoute(payload) || actSend(serial, direct, recording));
         /* Единственная точка перехвата: через act() идут не только жесты,
            но и launch/stop/url со вкладки «Устройство». */
-        if (recording && window.REC && REC.on && S.active === serial
+        if (recording && result?.ok !== false && window.REC && REC.on && REC.capture === capture && S.active === serial
             && REC.steps === recording.steps && REC.edit === recording.edit) {
             if (!result?.situation_recorded) recNote(payload);
             if (teaching && window.situationRemember) { situationRemember(); situationPanel(); }
@@ -325,6 +352,8 @@ async function act(payload) {
     } catch (e) {
         toast(e.message, 'bad');
         throw e;
+    } finally {
+        if (capture && --capture.pending === 0 && capture.stopping && REC.capture === capture) recPause();
     }
 }
 
@@ -335,12 +364,21 @@ async function act(payload) {
 let actChain = Promise.resolve();
 const ACT_DEBUG = /[?&]debug\b/.test(location.search);
 
-function actSend(serial, payload) {
+function actSend(serial, payload, recording = null) {
     const contact = ['tap','long_tap','swipe'].includes(payload.type) && serial === S.active ? $('screen') : null;
-    const run = () => {
+    const assertCurrent = () => {
+        if (recording && (!REC.on || REC.capture !== recording.capture || REC.steps !== recording.steps
+                || REC.edit !== recording.edit || S.active !== serial)) throw new Error(t('mirror.cancelled'));
         if (contact && (contact !== $('screen') || contact.classList.contains('dead') || S.active !== serial ||
             S.view !== 'device' || document.hidden || !canInteract() || activeOffline())) {
             throw new Error(t('mirror.cancelled'));
+        }
+    };
+    const run = async () => {
+        assertCurrent();
+        if (recording?.capture && payload.type === 'tap' && recNeedsFrame(payload)) {
+            await recRefreshBeforeTap();
+            assertCurrent();
         }
         const t0 = performance.now();
         return fetch(`/api/devices/${serial}/action`, {
@@ -394,6 +432,22 @@ function syncTextControls(live = canInteract()) {
     const reason = textSendPending ? 'Ожидаем ответ фермы'
         : !online ? 'Подключите телефон для ввода текста'
         : !live ? 'Включите «Управлять телефоном» над экраном' : 'Введите текст в поле выше';
+    const method = $('textMethod'), hint = $('textRouteHint');
+    if (method) {
+        method.disabled = textSendPending || !online || !live;
+        if (hint) {
+            const message = method.value === 'clipboard'
+                ? 'Текст заменит буфер телефона. Android может показать уведомление о вставке.'
+                : method.value === 'keyboard' ? 'Через клавиатуру фермы, без буфера.' : '';
+            if (hint.textContent !== message) hint.textContent = message;
+            hint.hidden = !message;
+        }
+    }
+    const paste = $('btnDraftPaste');
+    if (paste) disableWithReason(paste, textSendPending || !online || !live, reason);
+    const enter = $('btnDeviceEnter');
+    if (enter) disableWithReason(enter, textSendPending || !online || !live || !empty,
+        !empty && !textSendPending ? 'Сначала введите или замените текст на телефоне' : reason);
     disableWithReason(send, textSendPending || !online || !live || empty, reason);
     disableWithReason(replace, textSendPending || !online || !live || empty, reason);
     if (replace) {
@@ -411,10 +465,16 @@ async function sendText(clear) {
     textSendPending = true;
     syncTextControls();
     try {
-        const result = await act({type: 'text', value, clear: !!clear});
+        const payload = {type: 'text', value, clear: !!clear};
+        const method = $('textMethod')?.value;
+        if (method && method !== 'auto') payload.method = method;
+        const result = await act(payload);
         // Ответ относится к исходному полю и телефону, не к новому черновику.
-        if (result?.ok === true && S.active === serial && $('textInput') === field && field.value === value)
+        if (result?.ok === true && S.active === serial && $('textInput') === field && field.value === value) {
             field.value = '';
+            // Разовая системная вставка не меняет режим следующего ввода.
+            if (method === 'clipboard' && $('textMethod')?.value === method) $('textMethod').value = 'auto';
+        }
     } catch (_) {
         // act уже показал ошибку. Текст остаётся; автоматического повтора нет.
     } finally {
@@ -438,14 +498,25 @@ function gestureTrailStart(stage, from) {
     return el;
 }
 
-function gestureTrailMove(el, from, to) {
+function gestureTrailMove(el, from, to, bends = []) {
     if (!el) return;
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const dist = Math.hypot(dx, dy);
-    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-    const line = el.querySelector('.gesture-line');
-    line.style.cssText = `left:${from.x}px;top:${from.y}px;width:${dist}px;`
-        + `transform:rotate(${angle}deg)`;
+    const lines = el._segments ||= [el.querySelector('.gesture-line')];
+    let a = from;
+    for (let i=0; i<=bends.length; i++) {
+        const b = bends[i] || to;
+        if (!lines[i]) {
+            const segment = document.createElement('i');
+            segment.className = 'gesture-line';
+            el.appendChild(segment);
+            lines.push(segment);
+        }
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+        lines[i].style.cssText = `left:${a.x}px;top:${a.y}px;width:${Math.hypot(dx,dy)}px;`
+            + `transform:rotate(${angle}deg)`;
+        a = b;
+    }
+    for (let i=bends.length+1; i<lines.length; i++) lines[i].style.display = 'none';
     const start = el.querySelector('.gesture-from');
     start.style.left = from.x + 'px';
     start.style.top = from.y + 'px';
@@ -463,19 +534,63 @@ function gestureTrailEnd(el) {
 /* Тап виден сразу, не дожидаясь кадра с телефона: без отклика экран
    казался зависшим на те десятые секунды, пока едет ответ. */
 function tapRipple(stage, at) {
-    if (!at) return;
+    const image = $('screen');
+    if (!at || !image || !stage.contains(image) || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const frame = image.getBoundingClientRect(), parent = stage.getBoundingClientRect();
+    const x = frame.left - parent.left, y = frame.top - parent.top;
+    const clip = document.createElement('span');
+    clip.className = 'tap-clip';
+    clip.setAttribute('aria-hidden','true');
+    Object.assign(clip.style, {
+        left:(x - stage.clientLeft + stage.scrollLeft)+'px', top:(y - stage.clientTop + stage.scrollTop)+'px',
+        width:frame.width+'px', height:frame.height+'px', borderRadius:getComputedStyle(image).borderRadius
+    });
     const el = document.createElement('i');
     el.className = 'tap-ripple';
-    el.style.left = at.x + 'px';
-    el.style.top = at.y + 'px';
-    stage.appendChild(el);
-    setTimeout(() => el.remove(), 450);
+    el.style.left = (at.x-x)+'px';
+    el.style.top = (at.y-y)+'px';
+    clip.appendChild(el);
+    stage.appendChild(clip);
+    el.addEventListener('animationend',()=>clip.remove(),{once:true});
+    setTimeout(() => clip.remove(), 450);
 }
 
 /* Слушаем .stage, а не сам <img>: startStream() пересоздаёт узел #screen. */
 (function initGestures() {
     const stage = document.querySelector('.stage');
     let down = null, timer = null, longFired = false, trail = null, downPx = null, downPx0 = null;
+    let samples = [];
+    // Вариант Дугласа — Пекера с лимитом точек. Сначала сохраняем самые
+    // заметные изгибы. Расстояния считаем в пикселях, а не в долях сторон.
+    function bends(points, w, h, limit, tolerance) {
+        const keep = [0, points.length - 1];
+        while (keep.length < limit + 2) {
+            let best = tolerance ** 2, at = -1, segment;
+            for (let k = 1; k < keep.length; k++) {
+                const lo = keep[k - 1], hi = keep[k];
+                const [x,y] = points[lo];
+                const dx = (points[hi][0] - x) * w, dy = (points[hi][1] - y) * h;
+                const len2 = dx*dx + dy*dy;
+                for (let i = lo + 1; i < hi; i++) {
+                    const px = (points[i][0] - x) * w, py = (points[i][1] - y) * h;
+                    const t = len2 ? Math.min(1, Math.max(0, (px*dx + py*dy) / len2)) : 0;
+                    const error = (px - t*dx) ** 2 + (py - t*dy) ** 2;
+                    if (error > best) { best = error; at = i; segment = k; }
+                }
+            }
+            if (at < 0) break;
+            keep.splice(segment, 0, at);
+        }
+        return keep.slice(1,-1).map(i => points[i]);
+    }
+    // Вход включает начало и конец, результат — только внутренние точки.
+    window.simplifySwipePath = (points, width, height) => {
+        if (!Array.isArray(points) || !(width > 0 && height > 0)) return [];
+        const valid = points.filter(p => Array.isArray(p) && p.length === 2 &&
+            p.every(v => Number.isFinite(v) && v >= 0 && v <= 1));
+        if (valid.length < 3) return [];
+        return bends(valid, width, height, 16, Math.max(2, Math.min(width,height) * .006));
+    };
     const pointers = new Set();
     let pointerId = null, screen = null, serial = null, bounds, moved, threshold;
     const stableGeometry = () => {
@@ -485,6 +600,7 @@ function tapRipple(stage, at) {
     };
     const cancel = () => {
         clearTimeout(timer);
+        samples = [];
         trail?.remove();
         trail = down = downPx = downPx0 = null;
         const id = pointerId;
@@ -503,6 +619,20 @@ function tapRipple(stage, at) {
             x: Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
             y: Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height)),
         };
+    };
+    const sample = ev => {
+        if (!Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return;
+        const {x,y} = normalize(ev);
+        const last = samples[samples.length - 1];
+        if (last && last[0] === x && last[1] === y) return;
+        samples.push([x,y]);
+        if (samples.length >= 1024) {
+            samples = [samples[0], ...bends(samples, bounds.width, bounds.height, 64, .75), [x,y]];
+        }
+    };
+    const preview = path => {
+        const point = ([x,y]) => ({x:downPx.x+(x-down.x)*bounds.width, y:downPx.y+(y-down.y)*bounds.height});
+        gestureTrailMove(trail, downPx, point(samples[samples.length-1]), path.map(point));
     };
     /* Тот же клик, но в пикселях самой .stage — трек ведём по ней, а не
        по нормализованным долям экрана, иначе линия рисовалась бы криво на
@@ -529,13 +659,14 @@ function tapRipple(stage, at) {
         screen = $('screen');
         serial = S.active;
         bounds = screen.getBoundingClientRect();
-        if (!stableGeometry()) return cancel();
+        if (!stableGeometry() || !Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return cancel();
         // Compare both axes in CSS pixels. A portrait display should not turn
         // a short vertical scroll into a click just because it is tall.
         threshold = Math.min(ev.pointerType === 'touch' ? 9 : 5, Math.max(3, Math.min(bounds.width,bounds.height)*.05));
         moved = false;
         stage.setPointerCapture(pointerId);
         down = {...normalize(ev), t: Date.now()};
+        sample(ev);
         longFired = false;
         downPx = stagePoint(ev);
         downPx0 = downPx;
@@ -551,12 +682,15 @@ function tapRipple(stage, at) {
         if (ev.pointerId !== pointerId) return;
         if (!current()) return cancel();
         if (!down || !trail || longFired) return;
-        gestureTrailMove(trail, downPx, stagePoint(ev));
         /* Палец поехал — это прокрутка, а не долгое нажатие: без этого
            медленный скролл дольше 600 мс срабатывал как long_tap. */
         const crossed = p => Math.hypot(p.clientX-bounds.left-down.x*bounds.width,
             p.clientY-bounds.top-down.y*bounds.height) > threshold;
-        if (!moved && (crossed(ev) || ev.getCoalescedEvents?.().some(crossed))) {
+        const coalesced = ev.getCoalescedEvents?.() || [];
+        for (const p of coalesced) sample(p);
+        sample(ev);
+        preview(window.simplifySwipePath(samples, bounds.width, bounds.height));
+        if (!moved && (crossed(ev) || coalesced.some(crossed))) {
             moved = true;
             clearTimeout(timer);
         }
@@ -568,18 +702,33 @@ function tapRipple(stage, at) {
         if (!current()) return cancel();
         if (!down) return;
         clearTimeout(timer);
+        if (!Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return cancel();
+        const up = normalize(ev);
+        sample(ev);
+        const path = window.simplifySwipePath(samples, bounds.width, bounds.height);
+        preview(path);
         gestureTrailEnd(trail);
         trail = null;
         downPx = null;
-        const up = normalize(ev);
         const distance = Math.hypot((up.x - down.x)*bounds.width, (up.y - down.y)*bounds.height);
         const elapsed = (Date.now() - down.t) / 1000;
 
         if (!longFired) {
-            if (distance > threshold) {
+            // Dragging out and back along the same line cancels a tap. A
+            // drawn loop must also depart from that line by a visible amount.
+            let loop = false;
+            if (moved && distance <= threshold && path.length >= 2) {
+                const offsets = path.map(([x,y])=>[(x-down.x)*bounds.width,(y-down.y)*bounds.height]);
+                const [dx,dy] = offsets.reduce((a,b)=>Math.hypot(...a)>Math.hypot(...b)?a:b);
+                const radius = Math.hypot(dx,dy);
+                loop = radius > 2*threshold && offsets.some(([x,y])=>Math.abs(x*dy-y*dx)>threshold*radius);
+            }
+            if (distance > threshold || loop) {
                 send({
                     type: 'swipe', x1: down.x, y1: down.y, x2: up.x, y2: up.y,
-                    duration: Math.min(SWIPE_MAX_DURATION, Math.max(SWIPE_MIN_DURATION, elapsed))
+                    ...(path.length ? {path} : {}),
+                    duration: Math.min(window.REC?.on ? RECORD_SWIPE_MAX_DURATION : SWIPE_MAX_DURATION,
+                        Math.max(SWIPE_MIN_DURATION, elapsed))
                 });
             } else if (!moved) {
                 tapRipple(stage, downPx0);
@@ -610,7 +759,11 @@ function liveKeysOn() {
 
 function liveKeysPush(op) {
     if (!op) return;
-    liveKeyMerge(LIVE_KEYS.queue, op);
+    // Буфер Android используется только по явной команде из панели.
+    // Ctrl/Cmd+V и настоящие нажатия не должны менять буфер телефона.
+    const action = {...op, serial: S.active};
+    if (op.k === 'text' && $('textMethod')?.value === 'keyboard') action.method = 'keyboard';
+    liveKeyMerge(LIVE_KEYS.queue, action);
     if (!LIVE_KEYS.timer) LIVE_KEYS.timer = setTimeout(liveKeysFlush, LIVE_KEYS_DELAY_MS);
 }
 
@@ -622,10 +775,12 @@ async function liveKeysFlush() {
     const queue = LIVE_KEYS.queue;
     LIVE_KEYS.queue = [];
     try {
-        for (const payload of liveKeyActions(queue)) {
+        const payloads = liveKeyActions(queue);
+        for (const [index, payload] of payloads.entries()) {
             /* Запись шагов знает только одиночные нажатия. */
             const times = payload.count && window.REC && REC.on ? payload.count : 1;
             for (let i = 0; i < times; i++) {
+                if (queue[index].serial !== S.active || !liveKeysOn()) break;
                 await act(times > 1 ? {type: 'key', name: payload.name} : payload);
             }
         }

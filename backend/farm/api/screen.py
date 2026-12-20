@@ -21,7 +21,9 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .. import adb, config, contacts, control, streaming
 from ..control import display
+from ..control.path import validate_swipe
 from ..devices import registry
+from ..text_methods import check_method
 
 router = APIRouter(prefix="/api/devices")
 log = logging.getLogger("farm.screen")
@@ -85,6 +87,11 @@ def _long_tap(serial, p):
 
 
 def _swipe(serial, p):
+    if "path" in p:
+        duration = p.get("duration", 0.25)
+        points = validate_swipe(p["x1"], p["y1"], p["x2"], p["y2"], duration, p["path"])
+        control.swipe(serial, *points[0], *points[-1], duration, path=points[1:-1])
+        return
     control.swipe(serial,
                   float(p["x1"]), float(p["y1"]),
                   float(p["x2"]), float(p["y2"]),
@@ -92,7 +99,10 @@ def _swipe(serial, p):
 
 
 def _text(serial, p):
-    control.text(serial, p.get("value", ""), clear=bool(p.get("clear")))
+    method = check_method(p.get("method", "auto"), account=p.get("account") or p.get("field"),
+                          password=p.get("password"))
+    options = {} if method == "auto" else {"method": method}
+    control.text(serial, p.get("value", ""), clear=bool(p.get("clear")), **options)
 
 
 def _key(serial, p):
@@ -268,7 +278,12 @@ def action(serial: str, response: Response, payload: dict = Body(...)):
     try:
         # Долгий жест подтверждаем сразу: человек уже видит результат на
         # экране, а ждать конца 0,8-секундного нажатия незачем.
-        if payload.get("type") in BACKGROUND_TYPES and float(payload.get("duration", 0.25)) >= BACKGROUND_MIN_SECONDS:
+        # При записи снимок следующего экрана нужен только после завершения
+        # жеста. Ошибку ввода возвращаем записывающему клиенту.
+        if (payload.get("type") in BACKGROUND_TYPES
+                and "path" not in payload
+                and payload.get("wait_for_completion") is not True
+                and float(payload.get("duration", 0.25)) >= BACKGROUND_MIN_SECONDS):
             _lane(serial).submit(_run_background, lambda serial, p: _without_teaching_lease(handler, serial, p), serial, payload)
             streaming.note_action(serial)
             response.headers["Server-Timing"] = f"act;dur={(time.perf_counter() - t0) * 1000:.1f}"

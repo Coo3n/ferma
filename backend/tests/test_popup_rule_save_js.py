@@ -3,14 +3,16 @@ from test_mode_regressions_js import run_js
 
 
 SETUP = r'''
-VP={};REC={edit:{key:'scenario-a'}};
+REC={edit:{key:'scenario-a'}};
 const crops=[],writes=[],notices=[];let closes=0,repaints=0,opened=false;
 node('modal').classList.contains=()=>opened;
 recIcon=()=>'';recNodeLabel=n=>n.text;repairParseSel=()=>({text:VP.node.text});
 vpOpen=opts=>{
   const previous=nodes.get('vpSide');if(previous)previous.isConnected=false;
   nodes.set('vpSide',{isConnected:true});opened=true;
+  const anchor={text:'Новое сообщение'};
   Object.assign(VP,{opts,token:(VP.token||0)+1,serial:opts.serial,
+    popupAnchor:anchor,popupAnchors:[anchor],options:[{args:'text="Закрыть"',n:1}],
     node:{text:'Закрыть',package:'com.first'},choice:'text="Закрыть"'});
   vpRender();
 };
@@ -25,7 +27,7 @@ popNew('com.first','phone-original');
 
 
 def run_popup(body):
-    output = run_js(['popups.js'], SETUP + body + "\nconsole.log('popup test completed');")
+    output = run_js(['vpick.js', 'popups.js'], SETUP + body + "\nconsole.log('popup test completed');")
     assert output.strip().endswith('popup test completed'), 'async test did not finish'
 
 
@@ -53,7 +55,7 @@ POP.act='back';POP.scope='all';POP.pkg='com.changed';
 VP.serial='changed-serial';S.active='changed-phone';REC.edit={key:'scenario-b'};
 crops[0].resolve('original crop');await Promise.resolve();
 assert.deepEqual(writes[0].payload,{package:'com.first',name:'Закрыть',
-  when:[{text:'Закрыть'}],action:{click:{text:'Закрыть'}},img:'original crop'});
+  when:[{text:'Закрыть'}],anchor:{text:'Новое сообщение'},action:{click:{text:'Закрыть'}},img:'original crop'});
 writes[0].resolve({name:'Закрыть'});await saving;
 assert.deepEqual(POP.context,{serial:'phone-original',scenario:'scenario-a',package:'com.first'});
 ''')

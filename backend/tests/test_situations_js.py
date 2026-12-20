@@ -86,6 +86,62 @@ assert.equal(restored,1);assert.equal(REC.steps[0].uid,'original');assert.equal(
 ''')
 
 
+def test_cancel_teaching_returns_to_exact_job_after_reload():
+    run_situation(r'''
+S.view='jobs';S.runBatch='batch-a';S.job='job-a';
+recOpen=()=>{S.view='device'};
+const returns=[];showRuns=(batch,id)=>returns.push([batch,id,REC.steps[0]?.uid]);
+await situationTeach('job-a',12);
+assert.equal(JSON.parse(storage.get(SITUATION_KEY)).returnBatch,'batch-a');
+SITUATION.session=null;SITUATION.returnBatch=null;REC.stash=null;REC.steps=[];
+api=async()=>structured(session);await situationRestore();
+post=async url=>{calls.push({url});return {state:'cancelled'}};
+await situationCancel();
+assert.equal(calls.at(-1).url,'/api/situations/teaching/teach-a/cancel');
+assert.deepEqual(returns,[['batch-a','job-a','original']]);
+assert.equal(SITUATION.returnBatch,null);
+''')
+
+
+def test_cancel_teaching_from_pending_modal_returns_to_unfiltered_job():
+    run_situation(r'''
+S.view='jobs';recOpen=()=>{S.view='device'};
+const events=[];let modal=false;
+openModal=()=>{modal=true};closeModal=()=>{modal=false;events.push('closed')};
+node('modal').classList.contains=()=>modal;
+showRuns=(batch,id)=>events.push([batch,id]);
+await situationTeach('job-a',12);
+situationPending();post=async()=>({state:'cancelled'});
+await situationPendingAction('cancel');
+assert.deepEqual(events,['closed',['','job-a']]);
+''')
+
+
+def test_late_cancel_never_leaves_new_phone_or_closes_another_dialog():
+    run_situation(r'''
+S.view='jobs';recOpen=()=>{S.view='device'};
+const events=[];showRuns=()=>events.push('jump');closeModal=()=>events.push('close');
+await situationTeach('job-a',12);situationPending();
+let complete;post=()=>new Promise(resolve=>complete=resolve);
+const pending=situationPendingAction('cancel');
+nodes.set('situationPending',{other:true});S.active='phone-b';
+complete({state:'cancelled'});await pending;
+assert.deepEqual(events,[]);assert.equal(restored,1);
+''')
+
+
+def test_late_begin_response_never_leaves_another_job_in_the_same_view():
+    run_situation(r'''
+S.view='jobs';S.runBatch='batch-a';S.job='job-a';
+let complete;post=url=>{calls.push({url});return url.endsWith('/cancel')
+  ? Promise.resolve({state:'cancelled'}) : new Promise(resolve=>complete=resolve)};
+const pending=situationTeach('job-a',12);
+S.job='job-b';complete(session);await pending;
+assert.equal(SITUATION.session,null);assert.equal(REC.steps[0].uid,'original');
+assert.equal(calls.at(-1).url,'/api/situations/teaching/teach-a/cancel');
+''')
+
+
 def test_late_begin_response_never_replaces_new_phone_or_draft():
     run_situation(r'''
 let complete;post=(url,payload)=>{calls.push({url,payload});if(url.endsWith('/cancel'))return Promise.resolve({state:'cancelled'});return new Promise(resolve=>complete=resolve)};

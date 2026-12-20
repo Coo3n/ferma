@@ -1,5 +1,5 @@
 """Кандидаты селекторов: textContains, спуск к потомку, запасной instance."""
-from farm.ui.selectors import build_selectors, text_stem, to_payload
+from farm.ui.selectors import build_selectors, is_dynamic, text_stem, to_payload
 from farm.ui.tree import Node
 
 
@@ -18,6 +18,16 @@ def test_stem_срезает_счётчик_и_пунктуацию():
     assert text_stem("Скидка 50%") == "Скидка"
     assert text_stem("Войти") == "Войти"
     assert text_stem("12+") == ""
+
+
+def test_padded_item_code_is_an_exact_label_not_a_counter():
+    for label in ('QA003', 'АК0105'):
+        target = node(0, text=label)
+        assert not is_dynamic(label)
+        assert text_stem(label) == label
+        assert not any('textContains' in a for a in args_of(build_selectors([target], target)))
+    for label in ('OTP0123', 'SMS0011', 'QA 003', 'ЧАТ (003)', '003', '2 ч'):
+        assert is_dynamic(label)
 
 
 def test_текст_с_хвостом_даёт_вариант_textContains():
@@ -128,3 +138,18 @@ def test_подпись_одолженная_у_мелкого_потомка_н
     assert по_описанию, "кандидат остаётся — в инспекторе он может пригодиться"
     assert по_описанию[0]["oversized"], "но помечен: цель размером с экран"
     assert кандидаты[0]["call"] == "tap", "наверху должны быть координаты"
+
+
+def test_accessibility_description_with_changing_count_keeps_stable_stem():
+    from farm.ui import scope
+
+    target = node(0, desc="Комментарии (3)")
+    first = build_selectors([target], target)[0]
+    assert first['args'] == 'descriptionContains="Комментарии"' and not first["dynamic"]
+    changed = node(0, desc="Комментарии (502)")
+    picked, reason = scope.pick([changed], scope.parse_args(first["args"]))
+    assert not reason and picked is changed
+    other = node(1, desc="Комментарии к записи")
+    candidates = build_selectors([target, other], target)
+    stem = next(s for s in candidates if s["args"] == first["args"])
+    assert stem["matches"] == 2

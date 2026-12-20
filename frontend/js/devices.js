@@ -78,18 +78,21 @@ async function pollDevices(report = false) {
 }
 
 function matchesQuery(device) {
-    return !S.query
-        || device.name.toLowerCase().includes(S.query)
-        || device.serial.toLowerCase().includes(S.query)
-        || (device.group || '').toLowerCase().includes(S.query)
-        || (device.tags || []).some(tg => tg.toLowerCase().includes(S.query));
+    if (!S.query) return true;
+    const normalize = s => String(s || '').toLowerCase().replace(/ё/g, 'е');
+    const tags = (device.tags || []).map(normalize);
+    const fields = [device.name, device.serial, device.brand, device.model, device.group,
+        device.android && 'Android ' + device.android].map(normalize).concat(tags);
+    return normalize(S.query).trim().split(/\s+/).every(word =>
+        fields.some(field => field.includes(word)) ||
+        (word.startsWith('#') && word.length > 1 && tags.some(tag => tag.includes(word.slice(1)))));
 }
 
 function deviceSignature(list) {
     return JSON.stringify([
         S.active, [...S.selected].sort(), [...S.hidden].sort(),
         S.showHidden, S.query, FLEET.filter, FLEET.group, FLEET.tag,
-        list.map(d => [d.serial, d.name, d.state, d.busy_job, d.lab_only, d.lab_state_error,
+        list.map(d => [d.serial, d.name, d.brand, d.model, d.online, d.enabled, d.state, d.busy_job, d.lab_only, d.lab_state_error,
             d.battery, d.temperature, d.android, d.warnings,
             d.screen && [d.screen.on, d.screen.locked], d.charging, d.width, d.height,
             d.power && [d.power.state, d.power.acked, Math.ceil((d.power.grace_left || 0) / 60)], d.group, d.tags,
@@ -271,6 +274,14 @@ function pickPhone(title, then, force) {
 function pickPhoneFilter(query) {
     const value = String(query || '').trim().toLocaleLowerCase();
     const buttons = [...document.querySelectorAll('.phone-pick-cards > button[data-phone-search]')];
+    // Закрепляем текущую высоту только на время поиска. Без запроса
+    // список занимает ровно столько места, сколько нужно карточкам.
+    const list = buttons[0]?.parentElement;
+    if (list) {
+        if (!value) list.style.height = '';
+        else if (!list.style.height) list.style.height = list.offsetHeight + 'px';
+        list.scrollTop = 0;
+    }
     let shown = 0;
     buttons.forEach(button => {
         button.hidden = !button.dataset.phoneSearch.includes(value);
@@ -351,7 +362,7 @@ function deviceLabel(serial) {
 
 function prepareSelected() {
     if (!S.selected.size) return toast('Сначала выберите телефоны.', 'bad');
-    prepareSession([...S.selected], {handoff:true});
+    phoneCenterOpen('prepare',[...S.selected]);
 }
 
 async function recoverDevice() {

@@ -85,7 +85,7 @@ async (browserPage) => {
       await page.locator('.navbtn[data-view="scen"]').click();
       await page.evaluate(()=>{Object.assign(W,{dirty:false,saved:true,key:'mode_fixture',steps:[{kind:'sleep',args:{seconds:1}}],stage:2,run:{run_id:'mode-run',status:'running'}});aiOpen();aiPollStart();});
       await page.locator('#aiWiz [data-act="close"]').click();
-      await page.locator('#view-scen button[onclick="scenarioCreateOpen()"]:visible').first().click();
+      await page.locator('#btnScenRecord:visible').first().click();
       await page.locator('#mBody button[onclick="scenarioCreateChoose(\'ai\')"]').click();
       record('reopened active AI polling',await page.evaluate(()=>({open:W.open,poll:!!W.poll,run:W.run.status,stage:W.stage})));
       // Empty-but-dirty drafts must be protected just like nonempty drafts.

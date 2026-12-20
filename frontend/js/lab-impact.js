@@ -25,6 +25,10 @@ async function labImpactMount(container, d) {
     } catch { /* Keep the missing-data state distinct from no matches. */ }
     if (!container.isConnected || labImpactRequests.get(container) !== request) return;
 
+    if(schedules?.length===0){
+        container.innerHTML='<small class="lab-no-plans">'+esc(t('center.no_schedule'))+'</small>';
+        return;
+    }
     const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
     const list = rows => rows.length ? '<ul>' + rows.map(row => '<li>' + esc(row) + '</li>').join('') + '</ul>' : '';
     const impact = d.lab_only ? 'После возврата возможны запуски по расписанию.' :

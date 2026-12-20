@@ -51,8 +51,9 @@ def test_failure_cluster_uses_actual_run_navigation():
     frontend = Path(__file__).resolve().parents[2] / 'frontend/js'
     script = r'''
 const assert=require('assert'),vm=require('vm'),fs=require('fs');
-const nodes={};
-nodes.modal={classList:{contains:()=>true}};
+const nodes={}, navigation=[];
+let modalOpen=true;
+nodes.modal={classList:{contains:()=>modalOpen}};
 for(const id of ['failureClustersBody','failureClustersTitle','jobLogEmpty','jobReplay','jobSearch','jobStatusFilter','view-jobs','view-deviations']) {
  const classes=new Set(id==='view-deviations'?['on']:[]);
  nodes[id]={id,innerHTML:'',textContent:'',classList:{contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)}};
@@ -64,14 +65,20 @@ const group={id:'family',count:2,remaining_count:1,scenario_key:job.scenario_key
  representative:{job_id:job.id,device_name:'Phone',error:'Failure'}};
 const ctx={window:{},S:{view:'deviations',job:null},Date,encodeURIComponent,
  $:id=>nodes[id],document:{querySelectorAll:selector=>selector==='.view'?[nodes['view-jobs'],nodes['view-deviations']]:[]},
- location:{hash:'#deviations'},history:{pushState:()=>{},replaceState:()=>{}},
+ location:{hash:'#deviations'},history:{
+  pushState:(state,title,hash)=>{navigation.push(['push',hash]);ctx.location.hash=hash;},
+  replaceState:(state,title,hash)=>{navigation.push(['replace',hash]);ctx.location.hash=hash;}},
+ closeModal:()=>{modalOpen=false;},
  esc:v=>String(v??''),setHTML:(n,h)=>{if(n)n.innerHTML=h;},setText:(n,h)=>{if(n)n.textContent=h;},t:key=>key,
  syncAreaNav:()=>{},
  toast:message=>{throw Error(message)},api:async url=>{requests.push(url);return url.endsWith('/failure-analysis')?{basis:'saved_snapshot',checks:[],state:'unknown'}:job;}};
 ctx.window=ctx;vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1]+'/jobs.js','utf8'),ctx);
 const app=fs.readFileSync(process.argv[1]+'/app.js','utf8');
-vm.runInContext("const VIEWS=['jobs','deviations'];const JOBS_LIVE_VIEWS=new Set(['jobs','deviations']);"+app.slice(app.indexOf('function showView('),app.indexOf('/* Адрес страницы')),ctx);
+// Include the real router and its URL helpers. An exception after changing
+// the view would otherwise leave the user in Jobs without the failed run.
+vm.runInContext(app.slice(0,app.indexOf('function applyHash('))+
+ '\nconst JOBS_LIVE_VIEWS=new Set(["jobs","deviations"]);',ctx);
 vm.runInContext("pollJobs=()=>{};refreshJobLog=()=>{};resetJobView=()=>{S.job=null;};",ctx);
 vm.runInContext(fs.readFileSync(process.argv[1]+'/failure-clusters.js','utf8'),ctx);
 ctx.fixture=group;vm.runInContext("FAILURE_CLUSTERS.data={groups:[fixture],scanned:2,failed_count:2};failureClustersPaint();",ctx);
@@ -79,6 +86,9 @@ ctx.fixture=group;vm.runInContext("FAILURE_CLUSTERS.data={groups:[fixture],scann
  const handler=nodes.failureClustersBody.innerHTML.match(/onclick="(failureClusterOpen\('[^']+'\))"/)[1];
  await vm.runInContext(handler,ctx);
  assert.equal(ctx.S.view,'jobs');assert.equal(ctx.S.job,job.id);
+ assert(!modalOpen,'the failure cluster dialog must close before opening the run');
+ assert.equal(ctx.location.hash,'#jobs');
+ assert.deepEqual(navigation,[['push','#jobs']],'Back must return to Problems in one step');
  assert(nodes['view-jobs'].classList.contains('on'));
  assert(!nodes['view-deviations'].classList.contains('on'));
  assert.deepEqual(requests,['/api/jobs/'+job.id], 'navigation waits for the finished report');

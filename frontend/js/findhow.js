@@ -117,49 +117,81 @@ function howMode(id, mode) {
 
 /* mode: 'or' — ещё один способ найти кнопку шага; 'button' — тап становится
    нажатием по кнопке; 'point' — точка для «В точку». */
-function howPick(id, mode) {
-    const step = recFind(id) || {};
+function howPick(id, mode, preview = false, correcting = false) {
+    const step = recFind(id);
+    if (!step) return;
+    const serial = S.active, request = REC.editRequest;
+    const frame = typeof recTargetFrame === 'function' && recTargetFrame(step);
     vpOpen({
-        title: mode === 'point' ? t('how.ukazat_tochku') : t('how.ukazat_knopku'),
+        pickStep:true, previewStep:preview ? step : null, snapshot:preview ? null : frame || null,
+        initialPoint:mode === 'button' ? step.point || (step.bounds ? recPoint(step.bounds) :
+            step.kind === 'tap' ? [step.args.x, step.args.y] : null) : mode === 'point' ? [step.args.x, step.args.y] : null,
+        initialSelector:step.selector?.args,
+        current:() => S.active === serial && REC.editRequest === request && recFind(id) === step
+            && (!correcting || (REC.on && REC.steps.at(-1) === step)),
+        title: correcting ? 'Исправить нажатие' : preview ? t('trial.preview', {n:REC.steps.indexOf(step)+1}) : mode === 'point' ? t('how.ukazat_tochku') : t('how.ukazat_knopku'),
         mode: mode === 'point' ? 'point' : 'element',
         have: mode === 'or' ? [step.selector && step.selector.args, ...recFallbacks(step)].filter(Boolean) : [],
-        side: v => mode === 'point'
+        side: v => v.previewing ? vpPreviewHtml(step, v.node) : mode === 'point'
             ? (v.point ? `<p class="vp-h">${esc(t('how.zhmet_v', {where: recWhere({x: v.point[0], y: v.point[1]}),
                 x: recNum(v.point[0]), y: recNum(v.point[1])}))}</p>` : `<div class="vp-empty">${recIcon('target')}<p>${esc(t('how.klik_tochka'))}</p></div>`)
-            : vpChoiceHtml(mode === 'button' ? t('how.vyberite_kak') : t('how.chem_uznat')),
-        acts: v => `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>
+            : (correcting ? '<p class="vp-h">Выберите другую кнопку на снимке. Изменится только шаг сценария.</p>' : '') +
+                vpChoiceHtml(mode === 'button' ? t('how.vyberite_kak') : t('how.chem_uznat')),
+        acts: v => v.previewing ? `<button class="primary" onclick="closeModal()">${esc(t('trial.return'))}</button>`
+            : `${correcting ? `<button class="sm ghost" onclick="howDiscardTap(${id})">Убрать шаг</button>` : ''}
+            <span class="sp"></span><button class="sm" onclick="closeModal()">${esc((preview ? t('trial.return') : t('rec.otmena')))}</button>
             <button class="primary" id="vpGo" onclick="howApply(${id}, '${mode}')"
-              ${(mode === 'point' ? v.point : v.choice) ? '' : 'disabled'}>${esc(mode === 'or' ? t('how.dobavit') : t('how.gotovo'))}</button>`,
+              ${(mode === 'point' ? v.point : v.choice) ? '' : 'disabled'}>${esc(mode === 'or' ? t('how.dobavit') : (preview ? t('trial.replace') : t('how.gotovo')))}</button>`,
     });
+}
+
+function howDiscardTap(id) {
+    if (!VP.opts?.current?.() || recFind(id) !== REC.steps.at(-1)) return closeModal();
+    closeModal();
+    recDelete(id);
 }
 
 function howApply(id, mode) {
     const step = recFind(id);
-    if (!step) return closeModal();
+    if (!step || (VP.opts?.current && !VP.opts.current())) {
+        closeModal();
+        return toast('Телефон или шаг изменился. Откройте выбор заново.', 'bad');
+    }
     if (mode === 'point') {
         if (!VP.point) return;
         if (step.kind === 'click') howMode(id, 'point');
-        step.args = {x: VP.point[0], y: VP.point[1]};
+        step.args = {...(step.kind === 'long_tap' ? step.args : {}), x: VP.point[0], y: VP.point[1]};
     } else if (mode === 'button') {
         if (!VP.node || !VP.choice) return;
+        if (VP.opts?.snapshot && VP.at === VP.opts.initialPoint && step.kind === 'click') {
+            const index = step.alts?.findIndex(alt => alt.call === 'click' && alt.args === VP.choice);
+            if (index >= 0) {
+                if (VP.choice !== step.selector?.args) recPickSelector(id, index);
+                return closeModal();
+            }
+        }
         const built = recBuildClickStep(VP.node, VP.dump, VP.at);
         /* Replacing a target must not leave the old button's fallback image,
            selector or region behind. Execution policy and the repeat parent
            belong to the command and remain unchanged. */
         ['selector', 'or', 'alts', 'texts', 'crop', 'cropName', 'point', 'point_rel',
             'within', 'near', 'scopes', 'scopeMatches', 'bounds', 'shot', 'warn', 'note',
-            'adopted', '_click'].forEach(key => delete step[key]);
+            'adopted', 'cardOnly', 'skipCrop', '_click'].forEach(key => delete step[key]);
         // The user may choose a different selector than the builder's default;
         // an automatically suggested region is only valid for that default.
         if (built.selector?.args !== VP.choice) {
             ['within', 'near', 'point_rel', 'scopes', 'scopeMatches'].forEach(key => delete built[key]);
+            built.warn = recSelWarn(built.alts?.find(a => a.args === VP.choice));
         }
         Object.assign(step, built, {kind: 'click', args: {}, selector: {call: 'click', args: VP.choice}});
+        recRememberFrame(step, VP.dump);
+        if (VP.opts?.pickStep) recCropStep(step);
         /* VP.crop is a JPEG data URL for the picker's display, not a recorder
            PNG asset. Keep the fresh screenshot/bounds as the preview; never
            put a display data URL into step.crop (raw PNG base64 on the wire). */
     } else {
-        if (!VP.choice || (step.selector && step.selector.args === VP.choice)) return;
+        if (!VP.choice || step.selector?.args === VP.choice || recFallbacks(step).includes(VP.choice)
+            || recFallbacks(step).length >= REC_OR_MAX) return;
         step.or = [...recFallbacks(step).filter(a => a !== VP.choice), VP.choice].slice(0, REC_OR_MAX);
     }
     closeModal();

@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import base64
+import io
 import json
 import logging
 import os
@@ -15,6 +17,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from PIL import Image
+
 from . import config
 
 log = logging.getLogger("farm.accounts")
@@ -23,9 +27,20 @@ ACCOUNTS_FILE = config.DATA_DIR / "accounts.json"
 
 # Статусы понятны без расшифровки: живой, нужен вход, заблокирован.
 STATUSES = ("new", "active", "login", "banned")
-# Ферма работает с четырьмя соцсетями; ключ — то, что пишут в ctx.account("vk").
-PLATFORMS = ("vk", "inst", "tiktok", "tg")
-FIELDS = ("platform", "login", "password", "phone", "proxy", "note", "serial", "status")
+# Встроенные ключи для ctx.account("vk"). У произвольной площадки нет
+# однозначного ключа для сценария, поэтому other доступен лишь в каталоге.
+PLATFORMS = (
+    "vk", "inst", "tiktok", "tg", "youtube", "facebook", "threads", "x", "whatsapp",
+    "pinterest", "snapchat", "linkedin", "reddit", "discord", "twitch", "bluesky",
+    "mastodon", "tumblr", "medium", "wechat", "weibo", "line", "viber", "signal",
+    "ok", "dzen", "rutube", "max", "likee", "yappy", "pikabu", "vc", "habr",
+    "wb", "ozon", "avito",
+)
+FIELDS = ("platform", "login", "password", "phone", "proxy", "note", "serial", "status",
+          "platform_name", "avatar")
+AVATAR_PREFIX = "data:image/jpeg;base64,"
+AVATAR_BYTES = 24 * 1024
+AVATAR_SIDE = 128
 
 _lock = threading.RLock()
 _items: list[dict] | None = None
@@ -118,13 +133,53 @@ def _save() -> None:
         raise SaveError("Не удалось сохранить аккаунты. Проверьте свободное место и права на папку данных.") from None
 
 
-def _clean(data: dict) -> dict:
-    out = {k: str(data.get(k) or "") for k in FIELDS if k in data}
+def _clean_avatar(value: str) -> str:
+    """Сохраняем только пиксели миниатюры, без EXIF и вложенных данных."""
+    if value == "":
+        return ""
+    error = "Выберите миниатюру JPEG до 128 × 128 пикселей и 24 КБ."
+    if (not isinstance(value, str) or not value.startswith(AVATAR_PREFIX)
+            or len(value) > len(AVATAR_PREFIX) + 4 * (AVATAR_BYTES // 3)):
+        raise ValueError(error)
+    try:
+        raw = base64.b64decode(value[len(AVATAR_PREFIX):], validate=True)
+        with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
+            if max(image.size) > AVATAR_SIDE or image.format != "JPEG":
+                raise ValueError(error)
+            rgb = image.convert("RGB")
+            rgb.info.clear()
+            buffer = io.BytesIO()
+            rgb.save(buffer, format="JPEG", quality=88)
+    except (ValueError, OSError, Image.DecompressionBombError, SyntaxError) as exc:
+        raise ValueError(error) from exc
+    if buffer.tell() > AVATAR_BYTES:
+        raise ValueError(error)
+    return AVATAR_PREFIX + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _platform_name(platform: str, name: str) -> str:
+    if platform in PLATFORMS:
+        return ""
+    if platform != "other":
+        raise ValueError("Выберите платформу из списка или укажите свою.")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64 or not name.strip().isprintable():
+        raise ValueError("Укажите название платформы до 64 символов.")
+    return name.strip()
+
+
+def _clean(data: dict, previous: dict | None = None) -> dict:
+    previous = previous or {}
+    out = {k: str(data.get(k) or "") for k in FIELDS if k in data and k != "avatar"}
     out = {k: v if k == "password" else v.strip() for k, v in out.items()}
+    if "avatar" in data:
+        out["avatar"] = _clean_avatar(data["avatar"])
     if "platform" in out:
         out["platform"] = out["platform"].lower()
-        if out["platform"] not in PLATFORMS:
-            raise ValueError(f"платформа должна быть одной из: {', '.join(PLATFORMS)}")
+    if not previous or "platform" in data or "platform_name" in data:
+        out["platform_name"] = _platform_name(
+            out.get("platform", previous.get("platform", "")),
+            data.get("platform_name", previous.get("platform_name", "")),
+        )
     if out.get("status") and out["status"] not in STATUSES:
         out["status"] = "new"
     return out
@@ -161,8 +216,9 @@ def update(account_id: str, data: dict) -> dict | None:
     with _edit() as items:
         for a in items:
             if a["id"] == account_id:
-                cleaned = _clean(data)
-                if 'login' in cleaned and cleaned['login'] != a.get('login', ''):
+                cleaned = _clean(data, a)
+                if any(k in cleaned and cleaned[k] != a.get(k, "")
+                       for k in ("login", "platform", "platform_name")):
                     # Same record ID must not silently become another user for
                     # already accepted jobs. Random token contains no credentials;
                     # changing the login back must not revive old acceptance.
@@ -243,7 +299,7 @@ def import_lines(text: str, platform: str) -> list[dict]:
     return import_report(text, platform)["created"]
 
 
-def import_report(text: str, platform: str) -> dict:
+def import_report(text: str, platform: str, platform_name: str = "") -> dict:
     """Импорт списка без дублей и мусора.
 
     Тот же логин той же платформы второй раз не заводится (повторная вставка
@@ -251,6 +307,7 @@ def import_report(text: str, platform: str) -> dict:
     = бан). Строка без пароля не импортируется, а называется номером: иначе
     в базе оставался аккаунт, которым не войти."""
     platform_key = platform.strip().lower()
+    name = _platform_name(platform_key, platform_name)
     created, duplicates, bad = [], 0, []
     pending = []
     for lineno, raw in enumerate((text or "").splitlines(), 1):
@@ -263,11 +320,12 @@ def import_report(text: str, platform: str) -> dict:
         if not row.get("login", "").strip() or not row.get("password"):
             bad.append(lineno)
             continue
-        pending.append(_new_item(row))
+        pending.append(_new_item(dict(row, platform_name=name)))
     # Проверка дублей и публикация всего импорта — одна транзакция.
     # Парсинг вне замка: он не читает хранилище и не блокирует другие запросы.
     with _edit() as items:
-        known = {a["login"].lower() for a in items if a["platform"] == platform_key}
+        known = {a["login"].lower() for a in items if a["platform"] == platform_key
+                 and a.get("platform_name", "").lower() == name.lower()}
         for item in pending:
             key = item["login"].lower()
             if key in known:
@@ -281,13 +339,15 @@ def import_report(text: str, platform: str) -> dict:
     return {"created": created, "duplicates": duplicates, "bad_lines": bad}
 
 
-def auto_bind(platform: str, serials: list[str]) -> int:
+def auto_bind(platform: str, serials: list[str], platform_name: str = "") -> int:
     """Раздать свободные аккаунты платформы телефонам, у которых такого ещё нет."""
-    platform = platform.lower()
+    platform = platform.strip().lower()
+    name = _platform_name(platform, platform_name).lower()
     with _edit() as items:
-        taken = {a["serial"] for a in items if a["platform"] == platform and a["serial"]}
-        free = [a for a in items if a["platform"] == platform and not a["serial"]
-                and a["status"] != "banned"]
+        matching = [a for a in items if a["platform"] == platform
+                    and a.get("platform_name", "").lower() == name]
+        taken = {a["serial"] for a in matching if a["serial"]}
+        free = [a for a in matching if not a["serial"] and a["status"] != "banned"]
         bound = 0
         for serial in serials:
             if serial in taken or not free:

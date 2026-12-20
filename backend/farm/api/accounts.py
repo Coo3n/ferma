@@ -1,8 +1,12 @@
 """Аккаунты: список, правка, импорт пачкой, раздача по телефонам."""
 from __future__ import annotations
 
+import base64
+import hashlib
+from typing import Annotated
+
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .. import accounts
 from ..devices import registry
@@ -10,9 +14,16 @@ from ..devices import registry
 router = APIRouter(prefix="/api/accounts")
 
 
+def _avatar_version(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
 def _public(item: dict) -> dict:
     """Секреты получают отдельно: список целиком хранится в браузере."""
     out = {k: v for k, v in item.items() if k not in {"password", "proxy"}}
+    # Список загружается целиком. Миниатюры браузер запрашивает по мере прокрутки.
+    if item.get("avatar"):
+        out["avatar"] = f"/api/accounts/{item['id']}/avatar?v={_avatar_version(item['avatar'])}"
     out["has_password"] = bool(item.get("password"))
     out["has_proxy"] = bool(item.get("proxy"))
     return out
@@ -21,6 +32,19 @@ def _public(item: dict) -> dict:
 @router.get("")
 def list_accounts():
     return [_public(a) for a in accounts.all_accounts()]
+
+
+@router.get("/{account_id}/avatar")
+def account_avatar(account_id: str, v: str):
+    item = accounts.get(account_id)
+    value = item.get("avatar", "") if item else ""
+    if not value.startswith(accounts.AVATAR_PREFIX) or _avatar_version(value) != v:
+        raise HTTPException(404, "Фото не найдено.")
+    try:
+        raw = base64.b64decode(value[len(accounts.AVATAR_PREFIX):], validate=True)
+    except ValueError:
+        raise HTTPException(404, "Фото не найдено.") from None
+    return Response(raw, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{account_id}/password")
@@ -53,11 +77,12 @@ def create_account(payload: dict = Body(...)):
 
 
 @router.post("/import")
-def import_accounts(text: str = Body(...), platform: str = Body(...)):
+def import_accounts(text: str = Body(...), platform: str = Body(...),
+                    platform_name: Annotated[str, Body()] = ""):
     if not platform.strip():
         raise HTTPException(400, "укажите платформу")
     try:
-        report = accounts.import_report(text, platform.strip())
+        report = accounts.import_report(text, platform.strip(), platform_name)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "count": len(report["created"]),
@@ -94,14 +119,18 @@ def unbind_accounts(ids: list = Body(..., embed=True)):
 
 
 @router.post("/autobind")
-def autobind(platform: str = Body(...), serials: list[str] | None = Body(None)):
+def autobind(platform: str = Body(...), serials: list[str] | None = Body(None),
+             platform_name: Annotated[str, Body()] = ""):
     """Preserve explicit order, excluding unknown and laboratory devices."""
     # Keep the lab designation stable until bindings are committed.
     with registry._lock:
         eligible = {d.serial: d for d in registry.all()
                     if not getattr(d, "lab_only", False) and not getattr(d, "lab_state_error", False)}
         targets = list(eligible) if serials is None else [s for s in serials if s in eligible]
-        return {"ok": True, "count": accounts.auto_bind(platform, targets)}
+        try:
+            return {"ok": True, "count": accounts.auto_bind(platform, targets, platform_name)}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
 
 @router.patch("/{account_id}")

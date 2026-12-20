@@ -181,3 +181,16 @@ def test_rejected_receipt_does_not_store_reflected_input(run):
         assert recovered.value.detail['message']
         assert 'SECRET-' not in str(recovered.value.detail)
     assert not run.jobs
+
+
+def test_ordinary_step_shots_apply_to_repeats_and_are_part_of_the_command(run):
+    payload = command(serials=['A'], trial_serial=None, repeat=2, step_shots=True)
+    first = api.run_scenario(payload)
+    assert len(first['jobs']) == 2
+    assert all(run.get(row['id']).step_shots for row in first['jobs'])
+    assert api.run_scenario(payload)['batch'] == first['batch']
+    with pytest.raises(HTTPException) as exc:
+        api.run_scenario({**payload, 'step_shots': False})
+    assert exc.value.status_code == 409
+    assert exc.value.detail['code'] == 'run_command_conflict'
+    assert len(run.jobs) == 2

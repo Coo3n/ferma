@@ -142,16 +142,16 @@ body > header:has(#navDeviations:not([hidden])) .farm-tools button[onclick*="inb
 }
 
 /* Аккаунты. Привязка и доступность телефона живут отдельно от статуса входа. */
-#view-accounts .acc-filter-fields label:has(#accReviewCount) { position:relative; }
 #view-accounts #accReviewCount { display:none; }
-@container account-list (min-width:510px) {
-    #view-accounts #accReviewCount:not([hidden]) {
-        display:block; pointer-events:none; position:absolute; top:50%; right:var(--s6);
-        transform:translateY(-50%); color:var(--warn); font-size:var(--fs-1);
-        background:var(--warn-dim); padding:var(--s1) var(--s2); border-radius:var(--r1);
+@container account-list (min-width:390px) {
+    #view-accounts:not(:has(#accSearch:focus)) #accReviewCount:not([hidden]) {
+        display:block; flex:none; margin-inline-end:var(--s2); color:var(--warn);
+        font-size:var(--fs-1); line-height:var(--lh); padding:var(--s1) var(--s2);
+        background:var(--warn-dim); border-radius:var(--r1);
     }
 }
-#view-accounts .acc-filter-fields label:has(#accStatusFilter:focus) #accReviewCount { visibility:hidden; }
+#view-accounts .acc-item:has(.acc-item-open:active) { background-color:var(--panel3); }
+#view-accounts .acc-item .acc-item-open:active { background:transparent; transform:none; }
 #view-accounts .acc-binding {
     --link-tone:var(--busy);
     background:color-mix(in srgb,var(--link-tone) 7%,var(--well));
@@ -207,4 +207,28 @@ body > header:has(#navDeviations:not([hidden])) .farm-tools button[onclick*="inb
 }
 @media(min-width:1024px) and (hover:hover) and (pointer:fine) {
     #view-accounts:not(:has(.acc-check input:checked)) .acc-item:not(:hover,:focus-within) .acc-check input { opacity:0; }
+}
+
+/* Равная ширина подписей при выборе. Панели переключаются сразу, без
+   повторного появления при обновлении данных. */
+#main .area-nav a, #main .area-nav a[aria-current="page"] { font-weight: 550; }
+@media (prefers-reduced-motion: no-preference) {
+    body > header .navbtn:not(:focus-visible),
+    #main .area-nav a:not(:focus-visible),
+    #main .section-head .runs-seg button:not(:focus-visible) {
+        transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease),
+                    border-color var(--fast) var(--ease);
+    }
+    @media (min-width: 1024px) {
+        #main .area-nav a[aria-current="page"]:not(:focus-visible)::before {
+            transition: transform 165ms var(--ease-out), opacity var(--fast) var(--ease);
+            transform-origin: center;
+        }
+        @starting-style {
+            #main .area-nav a[aria-current="page"]::before {
+                opacity: .45;
+                transform: scaleX(.55);
+            }
+        }
+    }
 }

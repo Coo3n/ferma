@@ -104,23 +104,29 @@ function schFiltered() {
     const words = schWords(SCH.query);
     const phones = words.length && new Map((S.devices || []).map(d => [d.serial, {d, text: schPhoneText(d)}]));
     const counts = {all:0, active:0, paused:0, issues:0};
+    // The week graph and the day filters count the same schedules.
+    const weekState = SCH.items.every(s => schState(s) === 'paused') ? 'paused' : 'active';
+    const weekdays = Array(7).fill(0);
     const items = SCH.items.filter(s => {
         if (!schMatches(s, words, phones)) return false;
         const state = schState(s);
         counts.all++;
         counts[state]++;
+        if (state === weekState) for (const day of s.days || []) weekdays[day]++;
+        if (SCH.filter.startsWith('day')) return state === weekState && s.days?.includes(Number(SCH.filter.slice(3)));
         return SCH.filter === 'all' || SCH.filter === state;
     });
-    return {items, counts};
+    return {items, counts, weekdays};
 }
 
-function schToolsRender(counts, n) {
+function schToolsRender(counts, n, weekdays) {
     const tools = $('schTools');
     if (!tools) return;
     tools.hidden = SCH.items.length <= 6 && !SCH.query && SCH.filter === 'all';
     if (tools.hidden) return;
     const labels = {all:t('schedule.filter_all'),active:t('schedule.filter_active'),
         paused:t('schedule.filter_paused'),issues:t('schedule.filter_issues')};
+    SCH_DAYS.forEach((day,i) => { labels['day'+i] = day; });
     if (!$('schFind')) setHTML(tools, `<div class="sch-tools">
       <label class="sch-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="schFind" autocomplete="off" spellcheck="false" type="search" aria-label="${esc(t('schedule.search'))}"
@@ -134,7 +140,7 @@ function schToolsRender(counts, n) {
       </div></div>`);
     if ($('schFind').value !== SCH.query) $('schFind').value = SCH.query;
     for (const o of $('schFilter').options)
-        setText(o, `${labels[o.value]} · ${counts[o.value]}`);
+        setText(o, `${labels[o.value]} · ${o.value.startsWith('day') ? weekdays[Number(o.value.slice(3))] : counts[o.value]}`);
     $('schFilter').value = SCH.filter;
     const first = SCH.page * SCH_PAGE + 1, last = Math.min(n, first + SCH_PAGE - 1);
     setText($('schCount'), n > SCH_PAGE ? t('schedule.range', {first,last,total:n}) : t('schedule.results',{n}));
@@ -158,10 +164,10 @@ function schPage(delta) {
 }
 
 function schCurrentPage() {
-    const {items, counts} = schFiltered();
+    const {items, counts, weekdays} = schFiltered();
     SCH.page = Math.max(0, Math.min(SCH.page, Math.ceil(items.length / SCH_PAGE) - 1));
     const page = items.slice(SCH.page * SCH_PAGE, (SCH.page + 1) * SCH_PAGE);
-    return {page, counts, total:items.length};
+    return {page, counts, weekdays, total:items.length};
 }
 
 function schShowPage(refresh = false) {
@@ -175,7 +181,7 @@ function schShowPage(refresh = false) {
     }
 }
 
-function renderSchedules({page, counts, total} = schCurrentPage()) {
+function renderSchedules({page, counts, weekdays, total} = schCurrentPage()) {
     const box = $('schList');
     /* Пустой экран уже предлагает «Новая смена» по центру: вторая такая же
        кнопка в углу — просто повтор. */
@@ -195,7 +201,7 @@ function renderSchedules({page, counts, total} = schCurrentPage()) {
         }));
         return;
     }
-    schToolsRender(counts, total);
+    schToolsRender(counts, total, weekdays);
     if (!page.length) {
         setHTML(box, `<div class="sch-no-results"><p>${esc(t('schedule.no_matches'))}</p>
           <button type="button" class="sm" onclick="schSetFilter(); $('schFind').focus()">${esc(t('schedule.reset'))}</button></div>`);
@@ -220,7 +226,7 @@ function schOverviewHtml(items) {
     if (!items.length) return '';
     const enabled = items.filter(s => s.enabled);
     const upcoming = enabled.filter(s => !s.scenario_missing && Number.isFinite(s.next_at) && s.next_at > 0)
-        .sort((a, b) => a.next_at - b.next_at).slice(0, 4);
+        .sort((a, b) => a.next_at - b.next_at).slice(0, 1);
     const attention = items.filter(s=>schState(s)==='issues');
     const paused = !enabled.length && !attention.length;
     const title = paused ? 'Все расписания выключены' : upcoming.length ? `Включено ${enabled.length} из ${items.length}` : 'Ближайших запусков пока нет';
@@ -231,13 +237,15 @@ function schOverviewHtml(items) {
             : `<p>${paused ? 'Откройте расписание, проверьте телефоны и включите запуск.' : 'Проверьте сценарий и телефоны.'}</p>`}
       </div>
       ${schWeek(paused ? items : enabled.filter(s=>schState(s)==='active'),paused)}
-      ${upcoming.length ? `<ol class="sch-upcoming">${upcoming.slice(0, 1).map(s => `<li>
+      ${upcoming.length ? `<ol class="sch-upcoming">${upcoming.map(s => `<li>
         <button class="sch-upcoming-row" onclick="schViewPlan('${esc(s.id)}')">
           <span class="sch-upcoming-time">${esc(t('schedule.next_run'))} · ${s.next_label ? `<time datetime="${new Date(s.next_at * 1000).toISOString()}">${esc(s.next_label)}</time>` : `<span class="sch-when" data-at="${s.next_at}" data-label=""></span>`}</span>
           <b>${esc(s.name)}</b>
         </button></li>`).join('')}</ol>`
         : paused ? '' : `<div class="sch-overview-recovery"><span>${esc(recovery.name)}</span><button class="sm" onclick="schEdit('${esc(recovery.id)}')"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>${esc(t('schedule.edit_short'))}</button></div>`}
-      ${upcoming.length && attention.length ? `<div class="sch-overview-attention"><p>Требуют настройки: ${attention.length}</p><button class="sm" onclick="schEdit('${esc(attention[0].id)}')">Проверить расписание</button></div>` : ''}
+      ${upcoming.length && attention.length ? `<div class="sch-overview-attention"><svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg>
+        <p>${esc(t('schedule.need_review',{n:attention.length}))}</p>
+        <button class="sm" onclick="schSetFilter('', 'issues'); $('schFilter').focus()">${esc(t('schedule.review_list'))}</button></div>` : ''}
     </aside>`;
 }
 
@@ -277,7 +285,9 @@ function schWeek(items,paused){
     const max=Math.max(...counts);
     return `<div class="sch-week">
         <span>${esc(paused?t('schedule.week_config'):t('schedule.week_active'))}</span>
-        <ol>${counts.map((n,i)=>`<li><b>${n}</b><i aria-hidden="true" style="--load:${Math.round(100*n/max)}%"></i>${SCH_DAYS[i]}</li>`).join('')}</ol>
+        <ol>${counts.map((n,i)=>`<li><button type="button" class="sch-day-filter" aria-label="${esc(t('schedule.filter_day',{day:SCH_DAYS[i],n}))}"
+          ${n ? `onclick="schSetFilter('', 'day${i}'); $('schFilter').focus()"` : 'disabled'}>
+          <b>${n}</b><i aria-hidden="true" style="--load:${Math.round(100*n/max)}%"></i>${SCH_DAYS[i]}</button></li>`).join('')}</ol>
     </div>`;
 }
 

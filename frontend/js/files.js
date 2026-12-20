@@ -3,7 +3,8 @@
    общую память телефона. */
 
 const FILES = {serial: '', path: '', places: [], items: [], sel: new Set(), shown: 0, root: '/sdcard', busy: false};
-const FILES_PAGE = 200;
+const FILES_PAGE = 50;
+const filesNameOrder = new Intl.Collator('ru', {numeric:true, sensitivity:'base'});
 let filesRequest = 0;
 let filesDeletePrompt = null;
 const FILES_PLACE_ICON = {camera: 'camera', screenshots: 'image', downloads: 'download',
@@ -19,6 +20,7 @@ function filesUrl(tail, query, serial = FILES.serial) {
 }
 
 function filesSize(n) {
+    if (!Number.isFinite(n) || n < 0) return '—';
     if (n < 1024) return n + ' Б';
     if (n < 1048576) return Math.round(n / 1024) + ' КБ';
     if (n < 1073741824) return (n / 1048576).toFixed(1).replace('.0', '') + ' МБ';
@@ -31,6 +33,7 @@ function filesOpen() {
     const keep = FILES.serial === device.serial ? FILES.path : '';
     FILES.serial = device.serial;
     FILES.path = keep;
+    FILES.parent = null;
     FILES.places = [];
     FILES.root = '/sdcard';
     FILES.sel.clear();
@@ -38,7 +41,7 @@ function filesOpen() {
     modalSheet('wide', 'files-sheet');
     $('mBody').innerHTML = '<div class="files" id="files"></div>';
     $('mActs').innerHTML = `
-      <button class="sm" id="filesNewFolder" onclick="filesMkdir()"><svg class="ic"><use href="#i-plus"/></svg>${esc(t('files.novaya_papka'))}</button>
+      <button class="sm ghost" id="filesNewFolder" onclick="filesMkdir()"><svg class="ic"><use href="#i-plus"/></svg>${esc(t('files.novaya_papka'))}</button>
       <label class="sm btn-like" role="button" tabindex="0"
         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();$('filesUploadInput').click()}"><svg class="ic"><use href="#i-upload"/></svg>${esc(t('files.zagruzit'))}
         <input type="file" id="filesUploadInput" multiple hidden onchange="filesUpload(this.files);this.value=''"></label>
@@ -69,6 +72,9 @@ async function filesGo(path) {
     FILES.items = [];
     FILES.total = 0;
     FILES.shown = 0;
+    FILES.query = '';
+    FILES.order = /\/Downloads?$/i.test(path) ? 'recent' : 'name';
+    FILES.destination = path;
     FILES.error = '';
     // Remove the old folder's rows before yielding to the network.
     filesRender();
@@ -92,41 +98,114 @@ async function filesGo(path) {
     filesRender();
 }
 
-function filesCrumbs() {
-    const rel = FILES.path.slice(FILES.root.length).split('/').filter(Boolean);
+function filesCrumbs(path = FILES.path) {
+    const rel = path.slice(FILES.root.length).split('/').filter(Boolean);
     let acc = FILES.root;
     const parts = [`<button class="sm ghost" onclick="filesGo()">${esc(t('files.m_root'))}</button>`];
     rel.forEach((name, i) => {
         acc += '/' + name;
+        const place = FILES.places.find(p=>p.path===acc);
         parts.push(`<span class="files-sep">/</span><button class="sm ghost" data-p="${esc(acc)}"
-            onclick="filesGo(this.dataset.p)" ${i === rel.length - 1 ? 'aria-current="true"' : ''}>${esc(name)}</button>`);
+            onclick="filesGo(this.dataset.p)" ${i === rel.length - 1 ? 'aria-current="true"' : ''}>${esc(place ? filesPlaceName(place.id) : name)}</button>`);
     });
     return parts.join('');
+}
+
+// Sorting changes the presentation only. Row actions always use the source listing index.
+function filesMatch(item) {
+    if (!FILES.query) return true;
+    const name = String(item.name || '').toLowerCase();
+    return FILES.query.split(/\s+/).every(word => name.includes(word));
+}
+
+function filesIndices() {
+    return FILES.items.map((_,i) => i).filter(i => filesMatch(FILES.items[i])).sort((i,j) => {
+        const a = FILES.items[i], b = FILES.items[j];
+        if (FILES.order === 'recent') return String(b.mtime || '').localeCompare(a.mtime || '') || i-j;
+        if (!!a.dir !== !!b.dir) {
+            const folderFirst = a.dir ? -1 : 1;
+            return FILES.order === 'size' ? -folderFirst : folderFirst;
+        }
+        if (FILES.order === 'size' && !a.dir && a.size !== b.size) return b.size-a.size;
+        return filesNameOrder.compare(a.name,b.name);
+    });
+}
+
+function filesFind(query, order = FILES.order) {
+    if (FILES.busy || !$('filesList')) return;
+    FILES.query = query.trim().toLowerCase();
+    FILES.order = order;
+    FILES.shown = FILES_PAGE;
+    filesDeleteDisarm();
+    FILES.sel = new Set(filesSelectedPaths());
+    $('filesList').innerHTML = filesRows();
+    $('filesList').scrollTop = 0;
+    filesSelSync();
+}
+
+function filesClearSearch() {
+    const input = $('filesFind');
+    if (!input) return;
+    input.value = '';
+    filesFind('');
+    input.focus();
 }
 
 function filesRender() {
     const box = $('files');
     if (!box) return;
-    const places = FILES.places.map(p => `<button class="files-place${FILES.path === p.path ? ' on' : ''}"
-        data-p="${esc(p.path)}" onclick="filesGo(this.dataset.p)">
-        <svg class="ic"><use href="#i-${FILES_PLACE_ICON[p.id] || 'image'}"/></svg>${esc(filesPlaceName(p.id))}</button>`).join('');
-    const root = `<button class="files-place${FILES.path === FILES.root ? ' on' : ''}" onclick="filesGo()">
-        <svg class="ic"><use href="#i-phone"/></svg>${esc(t('files.m_root'))}</button>`;
+    const path = FILES.busy && FILES.destination || FILES.path;
+    const locations = [...FILES.places, {id:'root', path:FILES.root}];
+    const label = p => p.id==='root' ? t('files.m_root') : filesPlaceName(p.id);
+    const places = locations.map(p => `<button class="files-place${path === p.path ? ' on' : ''}"
+        data-p="${esc(p.path)}" aria-pressed="${path===p.path}" onclick="filesGo(this.dataset.p)">
+        <svg class="ic" aria-hidden="true"><use href="#i-${FILES_PLACE_ICON[p.id] || 'phone'}"/></svg>${esc(label(p))}</button>`).join('');
+    const options = locations.map(p => `<option value="${esc(p.path)}" ${p.path===path?'selected':''}>${esc(label(p))}</option>`).join('');
+    const current = locations.some(p=>p.path===path) ? '' : `<option selected value="${esc(path)}">${esc(path.split('/').pop())}</option>`;
+    const available = !FILES.busy && !FILES.error && FILES.items.length;
+    const orders = {recent:t('files.order_recent'),size:t('files.order_size'),name:t('files.order_name')};
+    const search = $('filesFind');
+    const restore = search && document.activeElement===search && !FILES.busy;
+    const offset = $('filesList')?.scrollTop || 0;
     box.innerHTML = `
-      <nav class="files-side" aria-label="${esc(t('files.razdel'))}" ${!places && !FILES.parent ? 'hidden' : ''}>${places}${root}</nav>
-      <div class="files-main">
+      <nav class="files-side" aria-label="${esc(t('files.razdel'))}" ${!FILES.places.length && !FILES.parent ? 'hidden' : ''}>${places}</nav>
+      <div class="files-main" ${!FILES.busy && FILES.items.length <= 2 ? 'data-compact' : ''}>
         <div class="files-bar">
-          <button class="sm" ${FILES.parent ? '' : 'disabled hidden'} onclick="filesGo(FILES.parent)" title="${esc(t('files.naverh'))}"
+          <button class="sm ghost" ${FILES.parent && !FILES.busy ? '' : 'disabled hidden'} onclick="filesGo(FILES.parent)" title="${esc(t('files.naverh'))}"
               aria-label="${esc(t('files.naverh'))}"><svg class="ic"><use href="#i-up"/></svg></button>
-          <div class="files-crumbs">${filesCrumbs()}</div>
-          <button id="filesAllButton" class="sm ghost" onclick="filesAll()" ${FILES.busy || !FILES.items.length ? 'disabled hidden' : ''}>${esc(t('files.vybrat_vse'))}</button>
+          <div class="files-crumbs">${filesCrumbs(path)}</div>
+          <div class="files-compact-location"><select class="files-where" aria-label="${esc(t('files.location'))}" onchange="filesGo(this.value)">${current}${options}</select></div>
+          <button type="button" class="sm ghost" ${FILES.busy ? 'disabled' : ''} onclick="filesGo(FILES.path)"
+            title="${esc(t('files.refresh'))}" aria-label="${esc(t('files.refresh'))}"><svg class="ic"><use href="#i-refresh"/></svg></button>
         </div>
+        ${available ? `<div class="files-tools">
+          <input type="search" id="filesFind" autocomplete="off" placeholder="${esc(t('files.search'))}" aria-label="${esc(t('files.search'))}"
+            value="${esc(FILES.query || '')}" oninput="filesFind(this.value)">
+          <select aria-label="${esc(t('files.sort'))}" onchange="filesFind($('filesFind').value,this.value)">
+          ${Object.keys(orders).map(k=>`<option value="${k}" ${k===FILES.order?'selected':''}>${esc(orders[k])}</option>`).join('')}</select>
+        </div>
+        <div class="files-meta">
+          <label><input id="filesAllButton" type="checkbox" onchange="filesAll()"><span id="filesAllLabel"></span></label>
+          <span id="filesStats" role="status"></span>
+        </div>
+        ${FILES.total>FILES.items.length?`<small class="files-limit">${esc(t('files.limit',{n:FILES.items.length,total:FILES.total}))}</small>`:''}` : ''}
         <div class="files-list scroll" id="filesList">${filesRows()}</div>
         <div class="files-drop" aria-hidden="true">${esc(t('files.peretaschite'))}</div>
       </div>`;
     filesSelSync();
     const crumbs = box.querySelector?.('.files-crumbs');
     if (crumbs) crumbs.scrollLeft = crumbs.scrollWidth;
+    if (available && $('filesList')) $('filesList').scrollTop = offset;
+    if (restore) $('filesFind')?.focus({preventScroll:true});
+}
+
+function filesIcon(it) {
+    if (it.dir) return 'layers';
+    if (FILES_IMG.test(it.name)) return 'image';
+    if (/\.(mp4|mov|webm|mkv|avi)$/i.test(it.name)) return 'video';
+    if (/\.(mp3|wav|aac|ogg|flac)$/i.test(it.name)) return 'music';
+    if (/\.(apk|apks|xapk)$/i.test(it.name)) return 'app';
+    return 'clipboard';
 }
 
 function filesRows() {
@@ -136,24 +215,33 @@ function filesRows() {
     if (FILES.error) return emptyBig({art: 'device', title: esc(t('files.net_papki')), text: esc(FILES.error),
         action: {label: 'Повторить загрузку', icon: 'refresh', onClick: 'filesGo(FILES.path)'}});
     if (!FILES.items.length) return emptyBig({image:'assets/illustrations/farm-phone-search-empty.png', title: esc(t('files.pusto')), text: esc(t('files.pusto_text'))});
-    const rows = FILES.items.slice(0, FILES.shown).map((it, i) => `
+    const indices = filesIndices();
+    if (!indices.length) return emptyBig({image:'assets/illustrations/farm-phone-search-empty.png',
+        title:esc(t('files.no_match')),action:{label:esc(t('rec.dob_poisk_clear')),onClick:'filesClearSearch()'}});
+    const rows = indices.slice(0, FILES.shown).map(i => {
+      const it = FILES.items[i], icon = filesIcon(it);
+      return `
       <div class="files-row${FILES.sel.has(it.path) ? ' sel' : ''}" data-i="${i}">
         <input type="checkbox" ${FILES.sel.has(it.path) ? 'checked' : ''} onchange="filesToggle(${i}, ${filesRequest})"
             aria-label="${esc(it.name)}">
         <button class="files-name" onclick="filesClick(${i}, ${filesRequest})" title="${esc(it.name)}">
-          <svg class="ic"><use href="#i-${it.dir ? 'layers' : FILES_IMG.test(it.name) ? 'image' : 'clipboard'}"/></svg>
+          <svg class="ic files-icon-${icon}" aria-hidden="true"><use href="#i-${icon}"/></svg>
           <span>${esc(it.name)}</span></button>
         <small>${it.dir ? esc(t('files.papka')) : filesSize(it.size)}</small>
-        <small>${esc(it.mtime)}</small>
-      </div>`).join('');
-    const more = FILES.items.length - FILES.shown;
+        <small>${esc(it.mtime || '')}</small>
+      </div>`;
+    }).join('');
+    const more = indices.length - FILES.shown;
     return rows + (more > 0 ? `<button class="sm files-more" onclick="filesMore()">${esc(t('files.eshche', {n: Math.min(more, FILES_PAGE)}))}</button>` : '');
 }
 
 function filesMore() {
     if (FILES.busy || !$('filesList')) return;
+    const list = $('filesList'), next = FILES.shown, top = list.scrollTop;
     FILES.shown += FILES_PAGE;
-    $('filesList').innerHTML = filesRows();
+    list.innerHTML = filesRows();
+    list.scrollTop = top;
+    list.querySelectorAll('.files-name')[next]?.focus();
 }
 
 function filesClick(i, request = filesRequest) {
@@ -174,8 +262,8 @@ function filesToggle(i, request = filesRequest) {
 
 function filesAll() {
     if (FILES.busy) return;
-    const all = FILES.items.length && FILES.sel.size === FILES.items.length;
-    FILES.sel = new Set(all ? [] : FILES.items.map(i => i.path));
+    const matching = FILES.items.filter(filesMatch);
+    FILES.sel = new Set(FILES.sel.size ? [] : matching.map(i => i.path));
     filesSelSync();
 }
 
@@ -197,11 +285,26 @@ function filesSelSync() {
         row.querySelector('input').checked = on;
     });
     const n = FILES.sel.size;
-    if ($('filesAllButton')) setText($('filesAllButton'), n && n === FILES.items.length
-        ? t('files.unselect') : t('files.vybrat_vse'));
+    const all = $('filesAllButton');
+    if (all) {
+        const matches = FILES.items.filter(filesMatch);
+        all.checked = n>0 && n===matches.length;
+        all.indeterminate = n>0 && n<matches.length;
+        all.disabled = unavailable || !matches.length;
+        setText($('filesAllLabel'), n ? t('files.unselect') : t('files.vybrat_vse'));
+        const scope = n ? matches.filter(it=>FILES.sel.has(it.path)) : matches;
+        const files = scope.filter(it=>!it.dir);
+        const size = files.length ? filesSize(files.reduce((sum,it)=>sum+it.size,0)) : '';
+        const count = n ? t('files.selected',{n}) : FILES.query
+            ? t('files.matches',{n:scope.length}) : t('files.total',{n:scope.length});
+        setText($('filesStats'), [count,size && files.length!==scope.length ? t('files.files_only',{size}) : size].filter(Boolean).join(' · '));
+    }
+    if ($('filesNewFolder')) $('filesNewFolder').hidden=!!n;
+    if (upload) upload.parentElement.hidden=!!n;
     const get = $('filesGet'), del = $('filesDel');
     if (filesDeletePrompt && (filesDeletePrompt.btn !== del || filesDeletePrompt.key !== filesSelectionKey(paths))) filesDeleteDisarm();
     if (!get) return;
+    get.hidden=del.hidden=!n;
     setText(get.querySelector('span'), n ? t('files.skachat_n', {n}) : t('files.skachat'));
     setText(del.querySelector('span'), filesDeletePrompt ? t('files.tochno') : n ? t('files.udalit_n', {n}) : t('files.udalit'));
     disableWithReason(get, !n, t('files.vyberite'));
@@ -211,7 +314,7 @@ function filesSelSync() {
 /* Actions may only use paths present in the current folder listing. */
 function filesSelectedPaths() {
     if (FILES.busy || !$('files') || !$('modal').classList.contains('on')) return [];
-    return FILES.items.filter(it => FILES.sel.has(it.path)).map(it => it.path);
+    return FILES.items.filter(it => FILES.sel.has(it.path) && filesMatch(it)).map(it => it.path);
 }
 
 function filesSelectionKey(paths) {

@@ -9,6 +9,7 @@ import difflib
 import hashlib
 import time
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from . import config
 from .ui import scope, tree
@@ -80,6 +81,8 @@ class Hit:
     repair: object | None = None
     # Только для цели, восстановленной последним повторным чтением.
     observation: str | None = None
+    # Position in the declared selector chain. Learned rules have no position here.
+    selector_rank: int | None = None
 
     def __post_init__(self) -> None:
         # geometry.to_pixels() считает долями только строго 0..1: OCR
@@ -89,6 +92,45 @@ class Hit:
         # здесь, в одной точке, покрывает все слои разом.
         object.__setattr__(self, "x", min(max(self.x, 0.0), 1.0))
         object.__setattr__(self, "y", min(max(self.y, 0.0), 1.0))
+
+
+def ambiguous(reason="На экране несколько подходящих элементов. Уточните цель или закройте лишнее окно."):
+    from .context import AmbiguousTarget
+    raise AmbiguousTarget(reason)
+
+
+def checked_element(el, selector=None):
+    """Снимок всех совпадений u2 для одного селектора, без повторного поиска по позиции."""
+    selector = selector if selector is not None else getattr(el, "selector", None)
+    if isinstance(selector, dict) and "instance" in selector:
+        return el
+    try:
+        # Один RPC вместо трёх чтений info для центра, перекрытия и checkable.
+        matches = el.info_list() if hasattr(el, "info_list") else None
+        if isinstance(matches, list):
+            count = len(matches)
+        else:
+            count = getattr(el, "count", None)
+    except Exception:
+        ambiguous("Не удалось проверить однозначность цели. Проверьте экран телефона.")
+    if isinstance(count, int) and count > 1:
+        ambiguous()
+    if count == 0:
+        ambiguous("Цель исчезла перед нажатием. Проверьте экран телефона.")
+    return SimpleNamespace(info=matches[0]) if isinstance(matches, list) else el
+
+
+def require_foreground(nodes, node):
+    modal = tree.modal_root(nodes)
+    if modal and (node is None or (node.modal_root != modal.id and not node.keyboard
+                                   and not (node.package == "com.android.systemui" and node.clickable))):
+        ambiguous("Цель перекрыта окном. Проверьте экран и повторите шаг.")
+
+
+def check_element_window(ctx, el):
+    node, nodes = _node_of_el(ctx, el)
+    require_foreground(nodes, node)
+    return node, nodes
 
 
 def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
@@ -122,18 +164,20 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
     deadline = time.time() + timeout
     while sel or text:   # без этих слоёв круг только жёг бы процессор
         ctx.check_cancel()
-        for s in sel:
+        for rank, s in enumerate(sel, start=1):
             el = ctx.find(timeout=1.0, **s)
             if el is not None:
+                el = checked_element(el, s)
                 center = _center(el, ctx.size)
                 if center:
-                    node, nodes = _node_of_el(ctx, el) if config.TAPCOVER else (None, [])
-                    if node is not None:
-                        center = free_point(nodes, node)
+                    node, nodes = check_element_window(ctx, el)
+                    if node is not None and config.TAPCOVER:
+                        center = free_point(nodes, node, strict=True)
                     return Hit(center[0], center[1], "selector", str(s),
-                               checkable=_el_checkable(el))
+                               checkable=_el_checkable(el), selector_rank=rank)
         learned = _learned_hit(ctx, vlm_key)
         if learned:
+            require_foreground(_read_tree(ctx)[0], None)
             _say(ctx, 'цель найдена локально проверенным селектором из памяти нейросети')
             return learned
         if text:
@@ -143,6 +187,7 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
             hit = _by_tree_text(nodes, text)
             if hit:
                 return hit
+            require_foreground(nodes, None)
         if time.time() >= deadline:
             break
         # Темп круга ничем больше не ограничен: цель без селекторов упирается
@@ -152,6 +197,8 @@ def resolve(ctx, sel=None, text=None, img=None, at=None, timeout: float = 10.0,
         # ожидания растягивались бы до длины паузы.
         time.sleep(min(LOOP_PAUSE, max(0.0, deadline - time.time())))
 
+    if not text and (img or at or sel):
+        require_foreground(_read_tree(ctx)[0], None)
     if text and ocr_mod.backend():
         hit = _by_ocr(ctx, text)
         if hit:
@@ -228,17 +275,21 @@ def _box_center(b):
     return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 
 
-def place_of(nodes, within=None, near=None):
+def place_of(nodes, within=None, near=None, *, strict=False):
     """Где искать по этому дампу: ("within", рамка контейнера, узел) или
-    ("near", центр ориентира, узел); None — их на экране нет. Тот же первый
-    совпавший узел, что берёт scope.pick."""
+    ("near", центр ориентира, узел); None — их на экране нет. Неоднозначный ориентир
+    блокирует также запасные способы поиска."""
     if within:
         found = scope.find(nodes, dict(within))
-        return ("within", tuple(found[0].bounds), found[0]) if found else None
+        if strict and len(found) > 1:
+            ambiguous()
+        return ("within", tuple(found[0].bounds), found[0]) if len(found) == 1 else None
     sel, direction = scope.split_near(near)
     found = scope.find(nodes, dict(sel))
+    if strict and len(found) > 1:
+        ambiguous()
     return (("near", _box_center(found[0].bounds), found[0], direction)
-            if found else None)
+            if len(found) == 1 else None)
 
 
 def point_from(place, rel):
@@ -252,7 +303,8 @@ def point_from(place, rel):
 
 
 def _in_box(x, y, b) -> bool:
-    return b[0] <= x <= b[2] and b[1] <= y <= b[3]
+    # В Android правая и нижняя границы уже относятся к соседнему элементу.
+    return b[0] <= x < b[2] and b[1] <= y < b[3]
 
 
 def _nearest(items, point):
@@ -298,6 +350,8 @@ def _tree_text_scoped(nodes, wanted, place):
     tier = match_tier([it[:3] for it in items], wanted)
     if not tier:
         return None
+    if kind == "within" and len(tier) > 1:
+        ambiguous()
     # match_tier отдаёт тройки; узел нужен для близости по дереву
     for it in items:
         by_item.setdefault(it[:3], nodes[it[3]])
@@ -306,10 +360,12 @@ def _tree_text_scoped(nodes, wanted, place):
         if not ranked:
             return None      # подходящие надписи есть, но не с той стороны
         node = ranked[0]
-        c = free_point(nodes, node)
+        require_foreground(nodes, node)
+        c = free_point(nodes, node, strict=True)
         return Hit(c[0], c[1], "tree-text", (node.text or node.description).strip(),
                    checkable=node.checkable)
     found = match_text(tier, wanted)
+    require_foreground(nodes, by_item[found])
     return Hit(found[1], found[2], "tree-text", found[0])
 
 
@@ -361,6 +417,7 @@ def _recovered_hit(ctx, nodes, stamp, selectors, text, within=None, near=None):
         anchors = scope.find(nodes, anchor)
         if len(anchors) != 1:
             return None
+        require_foreground(nodes, anchors[0])
         if within:
             pool = [n for n in nodes if scope.inside(nodes, n, anchors[0])]
         else:
@@ -378,6 +435,7 @@ def _recovered_hit(ctx, nodes, stamp, selectors, text, within=None, near=None):
     if len(matches) != 1:
         return None
     node = matches[0]
+    require_foreground(nodes, node)
     if text and (node.text or node.description) not in text:
         return None
     if not node.enabled or node.password or not node.area:
@@ -387,7 +445,8 @@ def _recovered_hit(ctx, nodes, stamp, selectors, text, within=None, near=None):
         return None
     _say(ctx, "После сбоя чтения экрана найдена одна точная цель. Перед нажатием сверю экран.")
     return Hit(*point, layer, detail or node.text or node.description,
-               checkable=node.checkable, observation=stamp)
+               checkable=node.checkable, observation=stamp,
+               selector_rank=1 if selectors else None)
 
 
 def _resolve_scoped(ctx, sel, text, img, at_rel, timeout, within, near, blind, why):
@@ -402,14 +461,18 @@ def _resolve_scoped(ctx, sel, text, img, at_rel, timeout, within, near, blind, w
         try:
             if observation:
                 return _recovered_hit(ctx, nodes, observation, sel, text, within, near)
-            place = place_of(nodes, within, near) if nodes else None
+            place = place_of(nodes, within, near, strict=True) if nodes else None
+            require_foreground(nodes, place[2] if place else None)
             if place is not None:
-                for s in sel:
-                    node, _ = scope.pick(nodes, dict(s), within, near)
+                for rank, s in enumerate(sel, start=1):
+                    node, reason = scope.pick(nodes, dict(s), within, near, strict=True)
+                    if reason == "ambiguous":
+                        ambiguous()
                     if node is not None:
-                        c = free_point(nodes, node)
+                        require_foreground(nodes, node)
+                        c = free_point(nodes, node, strict=True)
                         return Hit(c[0], c[1], "selector", str(s),
-                                   checkable=node.checkable)
+                                   checkable=node.checkable, selector_rank=rank)
                 if text:
                     hit = _tree_text_scoped(nodes, text, place)
                     if hit:
@@ -423,32 +486,41 @@ def _resolve_scoped(ctx, sel, text, img, at_rel, timeout, within, near, blind, w
         if why is not None:
             why.append("within" if within else "near")
         return None
+    require_foreground(nodes, None)
     if why is not None:
         why.append("target")
     kind, where = place[0], place[1]
-    # Ожидаемое место цели: от места со смещением шага; у «рядом с» без
-    # смещения — сам ориентир. Зрение дерева не знает, поэтому «ближе» здесь —
-    # по экрану; смещение и решает, чей это лайк — этого поста или соседнего.
+    # Если у ориентира есть своя карточка, соседние исключены и для зрения.
+    row = scope.repeated_row(nodes, place[2], place[3]) if kind == "near" else None
+    region = row.bounds if row else None
     expect = point_from(place, at_rel) if at_rel else None
     if text and ocr_mod.backend():
         hit = (_by_ocr(ctx, text, box=where, point=expect) if kind == "within"
-               else _by_ocr(ctx, text, point=expect or where))
-        if hit:
+               else _by_ocr(ctx, text, box=region, point=expect or where))
+        if hit and (region is None or _in_box(hit.x, hit.y, region)):
             return hit
     if img:
         if kind == "within":
             hit = _by_template(ctx, img, expect, region=where)
         else:
-            hit = _by_template(ctx, img, expect or where)
-        if hit:
+            hit = _by_template(ctx, img, expect or where, region=region)
+        if hit and (region is None or _in_box(hit.x, hit.y, region)):
             return hit
     if at_rel and blind:
-        x, y = point_from(place, at_rel)
+        x, y = expect
+        if row is not None:
+            # Даже внутри строки не жмём вслепую, если сама цель осталась
+            # только в соседних карточках. Локальные слои уже попробованы.
+            if not _in_box(x, y, region) or any(scope.find(nodes, s) for s in sel):
+                return None
+            if text and any((n.text or n.description).strip() in text
+                            and not scope.inside(nodes, n, row) for n in nodes):
+                return None
         return Hit(x, y, "point", "от места поиска")
     return None
 
 
-def free_point(nodes, node):
+def free_point(nodes, node, *, strict=False):
     """Центр узла или, если его перекрыл кликабельный брат, свободная точка рамки.
 
     Перекрытие доказывается только порядком детей одного родителя
@@ -457,6 +529,8 @@ def free_point(nodes, node):
         point = tree.tap_point(node, tree.coverers(nodes, node))
     except Exception:  # noqa: BLE001 — геометрия не должна ронять поиск цели
         point = None
+    if strict and point is None:
+        ambiguous("Цель перекрыта. Закройте лишнее окно и повторите шаг.")
     return point or _box_center(node.bounds)
 
 
@@ -464,13 +538,14 @@ def _node_of_el(ctx, el):
     """Узел дампа, соответствующий элементу uiautomator2 (по рамке), и все
     узлы; (None, []) — не нашли или дамп не снялся."""
     try:
-        w, h = ctx.size
         b = el.info["bounds"]
+        w, h = ctx.size
         nodes = tree.parse(ctx.dump_hierarchy(), w, h)
         want = (b["left"] / w, b["top"] / h, b["right"] / w, b["bottom"] / h)
         for n in nodes:
             if all(abs(n.bounds[i] - want[i]) < 1.5 / max(w, h) for i in range(4)):
                 return n, nodes
+        return None, nodes
     except Exception:  # noqa: BLE001 — перекрытие необязательно, тап пойдёт в центр
         pass
     return None, []
@@ -505,9 +580,12 @@ def _by_tree_text(nodes, wanted):
     found = match_text(items, wanted)
     if not found:
         return None
+    if sum(_norm(item[0]) == _norm(found[0]) for item in items) > 1:
+        ambiguous()
     node = owners.get(found)
+    require_foreground(nodes, node)
     if node is not None and config.TAPCOVER:
-        x, y = free_point(nodes, node)
+        x, y = free_point(nodes, node, strict=True)
         return Hit(x, y, "tree-text", found[0], checkable=node.checkable)
     return Hit(found[1], found[2], "tree-text", found[0])
 
@@ -541,6 +619,8 @@ def _by_ocr(ctx, wanted, box=None, point=None):
         found = _nearest(tier, point) if point is not None else match_text(tier, wanted)
         return Hit(found[1], found[2], "ocr", found[0])
     found = match_text(items, wanted)
+    if found and sum(_norm(item[0]) == _norm(found[0]) for item in items) > 1:
+        ambiguous()
     return Hit(found[1], found[2], "ocr", found[0]) if found else None
 
 

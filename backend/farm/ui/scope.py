@@ -154,6 +154,44 @@ def on_side(node: Node, anchor: Node, direction: str) -> bool:
     return col and ny <= ay1
 
 
+def repeated_row(nodes: list[Node], anchor: Node, direction: str = "") -> Node | None:
+    """Ближайшая карточка в вертикальном списке с однотипными соседями.
+
+    Одного общего класса Layout недостаточно. Нужен также общий id карточек
+    либо список или обёртки однотипных карточек Compose. Направление вроде «ниже» может вести в следующую строку.
+    """
+    if direction:
+        return None
+    def card(n):
+        if n.cls != "android.view.View" or len(n.children) != 1:
+            return False
+        child = nodes[n.children[0]]
+        return child.clickable and bool(child.children)
+
+    x, y = _center(anchor)
+    for i in chain(nodes, anchor)[1:]:
+        row = nodes[i]
+        left, top, right, bottom = row.bounds
+        if not (left <= x < right and top <= y < bottom):
+            continue
+        parent = nodes[row.parent] if row.parent is not None else None
+        anonymous = not row.resource_id and not (
+            row.cls and parent and parent.cls.rsplit(".", 1)[-1] in {"ListView", "RecyclerView", "GridView"})
+        if anonymous and not card(row):
+            continue
+        siblings = ((nodes[j] for j in parent.children) if parent else
+                    (n for n in nodes if n.parent is None))
+        for other in siblings:
+            if (other.id == i or not other.children or not other.area or (anonymous and not card(other))
+                    or other.resource_id != row.resource_id or other.cls != row.cls
+                    or other.package != row.package):
+                continue
+            x1, y1, x2, y2 = other.bounds
+            if left < x2 and x1 < right and (y2 <= top or bottom <= y1):
+                return row
+    return None
+
+
 def closest(nodes: list[Node], candidates: list[Node], anchor: Node,
             direction: str = "") -> list[Node]:
     """Кандидаты по близости к ориентиру: сначала глубже общий предок
@@ -166,6 +204,10 @@ def closest(nodes: list[Node], candidates: list[Node], anchor: Node,
                 if n.id != anchor.id and on_side(n, anchor, direction)]
         return sorted(side, key=lambda n: (_center(n)[0] - ax) ** 2 + (_center(n)[1] - ay) ** 2)
 
+    row = repeated_row(nodes, anchor)
+    if row is not None:
+        candidates = [n for n in candidates if n.id == row.id or inside(nodes, n, row)]
+
     def key(n):
         x, y = _center(n)
         return (-common_depth(nodes, n, anchor), (x - ax) ** 2 + (y - ay) ** 2)
@@ -174,13 +216,15 @@ def closest(nodes: list[Node], candidates: list[Node], anchor: Node,
 
 
 def pick(nodes: list[Node], sel: dict, within: dict | None = None,
-         near: dict | None = None) -> tuple[Node | None, str]:
+         near: dict | None = None, *, strict=False) -> tuple[Node | None, str]:
     """Узел для нажатия и причина промаха: "" — нашли, "within" — нет
     контейнера, "near" — нет ориентира, "target" — нет самой цели."""
     among = None
     if within:
         boxes = find(nodes, within)
-        if not boxes:
+        if strict and len(boxes) > 1:
+            return None, "ambiguous"
+        if len(boxes) != 1:
             return None, "within"
         among = [n for n in nodes if inside(nodes, n, boxes[0])]
     anchor = None
@@ -188,12 +232,24 @@ def pick(nodes: list[Node], sel: dict, within: dict | None = None,
     if near:
         near, direction = split_near(near)
         anchors = find(nodes, near)
-        if not anchors:
+        if strict and len(anchors) > 1:
+            return None, "ambiguous"
+        if len(anchors) != 1:
             return None, "near"
         anchor = anchors[0]
     found = find(nodes, sel, among)
     if anchor is not None:
         found = closest(nodes, found, anchor, direction)
+        if strict and len(found) > 1:
+            ax, ay = _center(anchor)
+            def rank(node):
+                x, y = _center(node)
+                return (0 if direction else common_depth(nodes, node, anchor),
+                        round((ax - x) ** 2 + (ay - y) ** 2, 12))
+            if rank(found[0]) == rank(found[1]):
+                return None, "ambiguous"
+    elif strict and len(found) > 1:
+        return None, "ambiguous"
     if not found:
         return None, "target"
     return found[0], ""

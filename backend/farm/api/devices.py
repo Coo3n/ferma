@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse
 
 from .. import adb, config, control, streaming
 from .. import ui as uitree
-from ..control import preparation, recording_check
+from ..control import preparation, recording_check, run_inspection
 from ..devices.registry import DeviceUnavailable
 from ..devices import net, power, registry
 
@@ -141,7 +141,7 @@ def recover(serial: str):
     return {"ok": True, "message": registry.recover(serial)}
 
 
-def _preparation(serial, profile, action, token=None):
+def _preparation(serial, profile, action, token=None, *, inspect_run=False):
     try:
         with registry.idle_action(serial):
             device = _require_device(serial)
@@ -163,6 +163,9 @@ def _preparation(serial, profile, action, token=None):
                 return result
             if action == 'preview':
                 result = preparation.preview(serial, profile, connection)
+                if inspect_run and profile == 'run':
+                    ensure_connected()
+                    result['inspection'] = run_inspection.read(serial)
                 ensure_connected()
                 return result
             if action == 'restore':
@@ -184,8 +187,8 @@ def check_recording(serial: str):
 
 
 @router.get("/{serial}/preparation")
-def preview_preparation(serial: str, profile: Literal["shoot", "run", "record"]):
-    return _preparation(serial, profile, 'preview')
+def preview_preparation(serial: str, profile: Literal["shoot", "run", "record"], inspect_run: bool = False):
+    return _preparation(serial, profile, 'preview', inspect_run=inspect_run)
 
 
 @router.post("/{serial}/preparation")

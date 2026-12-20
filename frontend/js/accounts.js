@@ -12,9 +12,316 @@ function accPublicItem(item) {
         has_proxy: item.has_proxy ?? !!proxy};
 }
 
+// The native select remains the source of truth for forms, drafts and keyboard fallback.
+let accNetId = 0;
+const ACC_NET_ALIASES = {
+    vk: t('accounts.alias_vk'), inst: t('accounts.alias_inst'), tiktok: t('accounts.alias_tiktok'),
+    tg: t('accounts.alias_tg'), youtube: t('accounts.alias_youtube'), wb: t('accounts.alias_wb'),
+    ozon: t('accounts.alias_ozon'), ok: t('accounts.alias_ok'), rutube: t('accounts.alias_rutube'),
+    max: t('accounts.alias_max'), likee: t('accounts.alias_likee'), yappy: t('accounts.alias_yappy'),
+    vc: t('accounts.alias_vc'), bluesky: t('accounts.alias_bluesky'), discord: t('accounts.alias_discord'),
+    facebook: t('accounts.alias_facebook'), line: t('accounts.alias_line'), linkedin: t('accounts.alias_linkedin'),
+    mastodon: t('accounts.alias_mastodon'), medium: t('accounts.alias_medium'), pinterest: t('accounts.alias_pinterest'),
+    reddit: t('accounts.alias_reddit'), signal: t('accounts.alias_signal'), snapchat: t('accounts.alias_snapchat'),
+    threads: t('accounts.alias_threads'), tumblr: t('accounts.alias_tumblr'), twitch: t('accounts.alias_twitch'),
+    viber: t('accounts.alias_viber'), wechat: t('accounts.alias_wechat'), weibo: t('accounts.alias_weibo'),
+    whatsapp: t('accounts.alias_whatsapp'), x: t('accounts.alias_x'), other: t('accounts.alias_other'),
+};
+
+function accNetMatches(options, query) {
+    const fold = value => value.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu,'');
+    const q = fold(query);
+    const rows = [...options].filter(o => !o.disabled && !o.hidden).map(o => {
+        const key = o.value.split(':')[0], label = o.label;
+        const words = [key, label, ...(ACC_NET_ALIASES[key] || '').split(' ')].map(fold);
+        const rank = !q || words.includes(q) ? 0 : words.some(w => w.startsWith(q)) ? 1
+            : words.some(w => w.includes(q)) ? 2 : 3;
+        return {value:o.value, key, label, rank};
+    });
+    const matches = rows.filter(r => r.rank < 3).sort((a,b) => a.rank-b.rank);
+    // In a creation form, a missing service can be entered by its own name.
+    return matches.length ? matches : rows.filter(r => r.value === 'other');
+}
+
+function accPlatformPicker(select) {
+    if (!select?.showPopover || !select.isConnected) return;
+    if (select._accSync) return select._accSync();
+    const id = 'accNet' + (++accNetId);
+    const title = select.getAttribute('aria-label') || t('accounts.platforma');
+    const btn = document.createElement('button'), panel = document.createElement('div');
+    btn.type = 'button';
+    btn.className = 'acc-net-btn';
+    btn.id = id + 'Button';
+    btn.setAttribute('aria-haspopup','listbox');
+    btn.setAttribute('aria-controls',id);
+    btn.setAttribute('aria-expanded','false');
+    panel.className = 'acc-net-panel';
+    panel.popover = 'auto';
+    panel.innerHTML = `<input type="search" role="combobox" autocomplete="off" spellcheck="false"
+        placeholder="${esc(t('accounts.find_platform'))}" aria-label="${esc(t('accounts.find_platform'))}"
+        aria-autocomplete="list" aria-expanded="true" aria-controls="${id}">
+        <div id="${id}" class="acc-net-list" role="listbox" aria-label="${esc(title)}"></div>
+        <div class="acc-net-empty" role="status" hidden>${esc(t('accounts.net_none'))}</div>`;
+    select.before(btn);
+    (select.closest('label') || select).after(panel);
+    select.hidden = true;
+    select.classList.add('acc-net-native');
+    btn.popoverTargetElement = panel;
+    const field = panel.firstElementChild, list = panel.children[1], empty = panel.lastElementChild;
+    const icon = key => key ? accSocialIcon(key) : '';
+    let rows = [], index = -1, expanded = false;
+    function sync() {
+        const label = select.selectedOptions[0]?.label || title;
+        btn.disabled = select.disabled;
+        btn.setAttribute('aria-label', title + ' · ' + label);
+        setHTML(btn, `${icon(select.value.split(':')[0])}<span class="acc-net-name">${esc(label)}</span>
+            <svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>`);
+        if (panel.matches(':popover-open')) paint();
+    }
+    function position() {
+        const rect = btn.getBoundingClientRect(), viewport = window.visualViewport;
+        const top = viewport?.offsetTop || 0, bottom = top + (viewport?.height || window.innerHeight);
+        const left = viewport?.offsetLeft || 0, width = viewport?.width || window.innerWidth;
+        const w = Math.min(width-16, Math.max(rect.width, select.options.length>8 ? 396 : 280));
+        panel.classList.toggle('net-wide', w>=338 && select.options.length>8);
+        const up = rect.top-top, down = bottom-rect.bottom;
+        const available = Math.max(up, down);
+        const height = Math.min(310, available < 175 ? bottom-top-16 : available-14);
+        const above = available>=175 && up>down && down<324;
+        const y = available < 175 ? top+8 : rect.bottom+6;
+        Object.assign(panel.style,{
+            width:w+'px', maxHeight:height+'px',
+            left:Math.max(left+8,Math.min(rect.left,left+width-w-8))+'px',
+            top:above?'auto':Math.max(top+8, Math.min(y, bottom-height-8))+'px',
+            bottom:above?Math.max(8,window.innerHeight-rect.top+6)+'px':'auto',
+        });
+    }
+    function highlight(i) {
+        list.children[index]?.classList.remove('current');
+        index = i;
+        const item = list.children[index];
+        if (!item) return field.removeAttribute('aria-activedescendant');
+        item.classList.add('current');
+        field.setAttribute('aria-activedescendant',item.id);
+        const y = item.offsetTop, end = y + item.offsetHeight;
+        if (y < list.scrollTop) list.scrollTop = y;
+        else if (end > list.scrollTop + list.clientHeight) list.scrollTop = end - list.clientHeight;
+    }
+    function paint() {
+        rows = accNetMatches(select.options,field.value);
+        if (!expanded && !field.value && rows.length>8) {
+            const count = rows.length;
+            const used = new Set(ACC.items.map(accPlatformKey));
+            const weight = r => r.value===select.value ? 0 : !r.value ? 1 : used.has(r.key) ? 2 : 3;
+            const other = rows.find(r=>r.value==='other' || r.value==='off');
+            rows = rows.filter(r=>r!==other).sort((a,b)=>weight(a)-weight(b)).slice(0,other?7:8);
+            if(other)rows.push(other);
+            rows.push({more:true,label:t('accounts.net_more',{n:count})});
+        }
+        list.classList.toggle('net-query',!!field.value);
+        list.innerHTML = rows.map((r,i) => `<div id="${id}Row${i}" role="option" class="${r.more?'net-more':''}" title="${esc(r.label)}" data-i="${i}" aria-selected="${r.value===select.value}">
+           ${icon(r.key)}<span class="acc-net-name">${esc(r.label)}</span>
+           ${r.value===select.value ? '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : ''}</div>`).join('');
+        empty.hidden = !!rows.length;
+        list.hidden = !rows.length;
+        list.scrollTop = 0;
+        highlight(field.value ? 0 : Math.max(0,rows.findIndex(r=>r.value===select.value)));
+    }
+    function choose(row) {
+        if (!row || select.matches(':disabled')) return;
+        if(row.more){
+            expanded=true; paint(); field.focus({preventScroll:true}); return;
+        }
+        if (![...select.options].some(o => !o.disabled && o.value===row.value)) return paint();
+        panel.hidePopover();
+        btn.focus({preventScroll:true});
+        if (select.value !== row.value) {
+            select.value = row.value;
+            select.dispatchEvent(new Event('input',{bubbles:true}));
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        if (row.value === 'other' && select.isConnected) {
+            const custom = $(select.dataset.edit ? 'accEdit-platform_name' : select.id+'Name');
+            if (custom && !custom.value && field.value && row.rank===3) {
+                custom.value = field.value.trim().slice(0,64);
+                custom.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+            custom?.focus();
+        }
+    }
+    panel.onbeforetoggle = ev => {
+        const open = ev.newState==='open';
+        btn.setAttribute('aria-expanded',String(open));
+        if (open) { expanded=false; field.value=''; position(); paint(); }
+    };
+    panel.ontoggle = () => {
+        if (!panel.matches(':popover-open')) return;
+        field.focus({preventScroll:true});
+        highlight(index);
+    };
+    list.onmousedown = e => e.preventDefault();
+    list.onclick = e => {
+        const option = e.target.closest('[data-i]');
+        if (option) choose(rows[Number(option.dataset.i)]);
+    };
+    btn.onkeydown = e => {
+        if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+        e.preventDefault();
+        panel.showPopover();
+    };
+    field.oninput = e => { e.stopPropagation(); paint(); };
+    field.onchange = e => e.stopPropagation();
+    field.onkeydown = e => {
+        if (e.key === 'Tab') {
+            panel.hidePopover();
+            btn.focus({preventScroll:true});
+            return;
+        }
+        const grid=panel.classList.contains('net-wide') && !field.value;
+        if (e.isComposing || !['Escape','Enter','ArrowDown','ArrowUp'].includes(e.key) &&
+                !(grid && ['ArrowRight','ArrowLeft'].includes(e.key))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { panel.hidePopover(); btn.focus({preventScroll:true}); }
+        else if (e.key === 'Enter') { if (!e.repeat) choose(rows[index]); }
+        else if (rows.length) {
+            const step=grid && (e.key==='ArrowDown'||e.key==='ArrowUp')?2:1;
+            const next=index+(['ArrowDown','ArrowRight'].includes(e.key)?step:-step);
+            highlight(next<0?rows.length-1:next>=rows.length?(index===rows.length-1?0:rows.length-1):next);
+        }
+    };
+    panel.onfocusout = e => {
+        if (e.relatedTarget && !panel.contains(e.relatedTarget) && e.relatedTarget!==btn) panel.hidePopover();
+    };
+    panel._accPosition = position;
+    select._accSync = sync;
+    select.addEventListener('change',sync);
+    sync();
+}
+
+function accPositionPicker(event) {
+    if (event.target?.closest?.('.acc-net-panel')) return;
+    document.querySelectorAll('.acc-net-panel:popover-open').forEach(p => p._accPosition());
+}
+if (window.HTMLElement?.prototype.showPopover) {
+    window.addEventListener('resize',accPositionPicker);
+    window.visualViewport?.addEventListener('resize',accPositionPicker);
+    document.addEventListener('scroll',accPositionPicker,true);
+}
+
+
 function accPlatformOptions() {
     return Object.entries(PLATFORM_NAMES)
-        .map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+        .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')
+        + `<option value="other">${esc(t('accounts.other'))}</option>`;
+}
+
+function accPlatformLabel(item) {
+    return item.platform === 'other' ? item.platform_name || t('accounts.other')
+        : PLATFORM_NAMES[item.platform] || item.platform;
+}
+
+// A custom platform must not match other custom platforms during bulk assignment.
+function accPlatformKey(a) {
+    return a.platform === 'other' ? 'other:' + (a.platform_name || '').trim().toLowerCase() : a.platform;
+}
+
+function accFilterPlatform() {
+    return ACC.platform.startsWith('other:')
+        ? {platform:'other', platform_name:ACC.items.find(a => accPlatformKey(a) === ACC.platform)?.platform_name || ''}
+        : {platform:ACC.platform};
+}
+
+function accFilterPlatforms() {
+    const choices = new Map(ACC.items.map(a => [accPlatformKey(a), accPlatformLabel(a)]));
+    if (ACC.loaded && !choices.has(ACC.platform)) ACC.platform = '';
+    setHTML($('accPlatform'), `<option value="">${t('accounts.vse_platformy')}</option>` +
+        [...choices].sort((a,b) => a[1].localeCompare(b[1], 'ru')).map(([k,v]) =>
+            `<option value="${esc(k)}">${esc(v)}</option>`).join(''));
+    $('accPlatform').value = ACC.platform;
+    accPlatformPicker($('accPlatform'));
+}
+
+function accPhotoSrc(src) {
+    return /^\/api\/accounts\/[a-f0-9]{10}\/avatar\?v=[a-f0-9]{16}$/.test(src)
+        || /^data:image\/jpeg;base64,[a-zA-Z0-9+/]{1,32768}={0,2}$/.test(src) ? src : '';
+}
+
+function accPhoto(a) {
+    const src = accPhotoSrc(a.avatar);
+    return src ? `<img class="acc-social acc-photo" src="${src}" loading="lazy" alt="">` : accSocialIcon(a.platform);
+}
+
+function accPhotoPicker(a, prefix) {
+    const src = accPhotoSrc(a.avatar), label = src ? t('accounts.photo_change') : t('accounts.photo_add');
+    const fresh = prefix === 'accNew';
+    return `<div class="acc-photo-picker" id="${prefix}Picker">
+        <input type="file" id="${prefix}File" accept="image/jpeg,image/png,image/webp" hidden
+           onchange="accReadPhoto(this,'${prefix}')">
+        <button type="button" class="acc-photo-edit ghost" aria-label="${label}" title="${label}"
+            onclick="$('${prefix}File').click()">
+            ${fresh && !src ? '<span class="acc-photo-empty"><svg class="ic"><use href="#i-camera"/></svg></span>' : accPhoto(a)}
+            ${fresh ? esc(label) : '<span class="acc-camera"><svg class="ic"><use href="#i-camera"/></svg></span>'}
+        </button>
+        ${src ? `<button type="button" class="acc-photo-delete ghost danger" aria-label="${t('accounts.photo_remove')}"
+           title="${t('accounts.photo_remove')}" onclick="accSetPhoto('${prefix}', '')"><svg class="ic"><use href="#i-x"/></svg></button>` : ''}
+    </div>`;
+}
+
+function accSetPhoto(prefix, avatar) {
+    const fresh = prefix === 'accNew';
+    if (fresh) {
+        $('accNewAvatar').value = avatar;
+        accRememberNew();
+    } else {
+        accDraftSet('avatar', avatar);
+    }
+    const a = fresh ? {avatar} : {...ACC.items.find(a => a.id === ACC.active), ...ACC.drafts.get(ACC.active)};
+    $(prefix+'Picker').outerHTML = accPhotoPicker(a, prefix);
+    $(prefix+'Picker').querySelector('.acc-photo-edit').focus({preventScroll:true});
+}
+
+async function accPhotoData(file) {
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024)
+        throw Error();
+    const image = await createImageBitmap(file);
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 128;
+        const ctx = canvas.getContext('2d', {alpha:false});
+        const side = Math.min(image.width, image.height);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(image, (image.width-side)/2, (image.height-side)/2, side, side, 0, 0, 128, 128);
+        for (const quality of [.88, .7, .5]) {
+            const src = canvas.toDataURL('image/jpeg',quality);
+            if (src.length <= 32768 + 'data:image/jpeg;base64,'.length && accPhotoSrc(src)) return src;
+        }
+        throw Error();
+    } finally { image.close(); }
+}
+
+async function accReadPhoto(input, prefix) {
+    const file = input.files[0];
+    if (!file || input.disabled) return;
+    const fresh = prefix === 'accNew', id = ACC.active;
+    const refresh = fresh ? accNewFeedback : accEditorFeedback;
+    const active = () => input === $(prefix+'File') && (fresh ? $('modal').classList.contains('on') : ACC.active === id);
+    input.value = '';
+    input.disabled = true;
+    refresh();
+    try {
+        const avatar = await accPhotoData(file);
+        if (!active() || (!fresh && (ACC.saving.has(id) || ACC.binding.has(id) || ACC.bulkBusy))) return;
+        accSetPhoto(prefix, avatar);
+        refresh();
+    } catch {
+        if (active()) toast(t('accounts.photo_error'), 'bad');
+    } finally {
+        if (active()) {
+            input.disabled = false;
+            refresh();
+        }
+    }
 }
 
 const ACC_STATUS = {
@@ -118,10 +425,10 @@ function accDeviceIndex() {
 function accBaseRows(devices = accDeviceIndex()) {
     const terms = ACC.query.toLowerCase().split(/\s+/).filter(Boolean);
     return ACC.items.filter(a => {
-        if (ACC.platform && a.platform !== ACC.platform) return false;
+        if (ACC.platform && accPlatformKey(a) !== ACC.platform) return false;
         if (!terms.length) return true;
         const d = devices.get(a.serial);
-        const words = [a.login,a.phone,a.note,a.serial,PLATFORM_NAMES[a.platform],a.platform,
+        const words = [a.login,a.phone,a.note,a.serial,accPlatformLabel(a),a.platform,
             accDeviceName(a.serial,devices),d?.group,...(d?.tags || [])].join(' ').toLowerCase();
         return terms.every(word => words.includes(word));
     });
@@ -142,6 +449,7 @@ function renderAccFilters(base, rows = accShownRows(base)) {
         <input type="checkbox" id="accSelAll" onchange="accSelAll(this.checked)"
           aria-label="${t('accounts.vybrat_vse_pokazannye')}" ${rows.length && n === rows.length ? 'checked' : ''}>
         <span>${t('accounts.vybrat_vse_pokazannye')} (${rows.length})</span></label>
+        <small id="accReviewCount" hidden></small>
         <span class="acc-result-help"><kbd>Enter</kbd>${t('accounts.open_first')}</span>` : '');
     setHTML($('accStatusFilter'), ACC_FILTERS.map(f => `<option value="${f.key}"${f.key === ACC.status ? ' selected' : ''}${f.key === 'selected' && !ACC.sel.size ? ' disabled' : ''}>${f.label} (${base.filter(f.test).length})</option>`).join(''));
     $('accStatusFilter').value = ACC.status;
@@ -163,13 +471,8 @@ function renderAccounts() {
     const focusedId = document.activeElement?.closest?.('#accList [data-open], #accList [data-sel]')?.closest('.acc-item')?.dataset.id;
     const focusedCheckbox = document.activeElement?.hasAttribute?.('data-sel');
     $('view-accounts').classList.toggle('acc-empty', !!ACC.loaded && !ACC.items.length);
+    accFilterPlatforms();
     disableWithReason($('btnAccAutobind'), !ACC.platform || ACC.bulkBusy, ACC.bulkBusy ? t('accounts.saving') : t('accounts.snachala_platforma'));
-    const sel = $('accPlatform');
-    if (!sel.options.length) {
-        sel.innerHTML = `<option value="">${t('accounts.vse_platformy')}</option>` + accPlatformOptions();
-    }
-    sel.value = ACC.platform;
-
     if (ACC.status === 'selected' && !ACC.sel.size) ACC.status = '';
     const devices = accDeviceIndex();
     const base = accBaseRows(devices);
@@ -216,7 +519,13 @@ function renderAccounts() {
 }
 
 function accSocialIcon(platform) {
-    const known = ['vk', 'inst', 'tiktok', 'tg'].includes(platform) ? platform : 'vk';
+    const logo = typeof window.platformMark === 'function' && window.platformMark(platform);
+    if (logo) return `<span class="acc-social acc-platform-mark" aria-hidden="true">${logo}</span>`;
+    if (!['vk', 'inst', 'tiktok', 'tg'].includes(platform)) {
+        const mark = platform === 'other' ? '+' : (platform === 'wb' ? 'WB' : (PLATFORM_NAMES[platform] || '?').slice(0,2).toUpperCase());
+        return `<span class="acc-social acc-monogram" aria-hidden="true">${esc(mark)}</span>`;
+    }
+    const known = platform;
     return `<span class="acc-social acc-social--${known}" aria-hidden="true"><span></span></span>`;
 }
 
@@ -247,7 +556,7 @@ function accRenderRows(box, rows, devices) {
     const template = document.createElement('template');
     rows.forEach((a,index) => {
         const phone = accDeviceName(a.serial,devices);
-        const key = JSON.stringify([a.login,a.platform,a.status,a.has_proxy,!!a.serial,phone]);
+        const key = JSON.stringify([a.login,a.platform,a.platform_name,a.avatar,a.status,a.has_proxy,!!a.serial,phone]);
         let row = ACC.rows.get(a.id);
         if (!row || row.key !== key) {
             template.innerHTML = accRowHtml(a,index,phone);
@@ -284,8 +593,8 @@ function accRowHtml(a, index, phone = accDeviceName(a.serial)) {
       <label class="acc-check"><input type="checkbox" data-sel="${a.id}" tabindex="${reachable ? 0 : -1}" aria-label="${t('accounts.vybrat')} ${esc(a.login)}"
         ${ACC.sel.has(a.id) ? 'checked' : ''}></label>
       <button class="acc-item-open" data-open="${a.id}" tabindex="${reachable ? 0 : -1}" aria-current="${a.id === ACC.active}" onclick="accOpen('${a.id}', true)">
-        ${accSocialIcon(a.platform)}
-        <span class="acc-identity">${accRowLogin(a.login)}<span class="acc-row-meta">${esc(PLATFORM_NAMES[a.platform] || a.platform)}${a.has_proxy ? ` <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">${t('accounts.proxy_saved')}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
+        ${accPhoto(a)}
+        <span class="acc-identity">${accRowLogin(a.login)}<span class="acc-row-meta"><span class="acc-platform-label" title="${esc(accPlatformLabel(a))}">${esc(accPlatformLabel(a))}</span>${a.has_proxy ? ` <i class="acc-dot" aria-hidden="true"></i><span class="acc-row-proxy">${t('accounts.proxy_saved')}</span>` : ''} <span class="acc-draft-mark" data-draft="${a.id}">${accDraftLabel(a.id)}</span></span>
 </span>
         <span class="acc-row-facts"><span class="acc-status acc-status--${esc(a.status)}">${esc(ACC_STATUS[a.status] || a.status)}</span>
         ${a.serial ? `<span class="acc-row-phone" title="${esc(phone)}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>${esc(phone)}</span></span>` : `<span class="acc-row-phone none">${t('accounts.f_svobodnye')}</span>`}</span>
@@ -328,10 +637,14 @@ function accCloseDetail() {
 function accDraftSet(field, value) {
     const item = ACC.items.find(a => a.id === ACC.active);
     if (!item || ACC.saving.has(item.id) || ACC.binding.has(item.id) || ACC.bulkBusy) return;
+    if (field === 'platform') {
+        $('accEditCustom').hidden = value !== 'other';
+    }
     if (field === 'proxy') ACC.proxyEditRevision++;
     const draft = {...ACC.drafts.get(item.id), [field]: value};
     if (['password', 'proxy'].includes(field) && !value) delete draft[field];
     if (!['password', 'proxy'].includes(field) && value === (item[field] || '')) delete draft[field];
+    if (field === 'platform' && value !== 'other') delete draft.platform_name;
     if (Object.keys(draft).length) ACC.drafts.set(item.id, draft);
     else ACC.drafts.delete(item.id);
     ACC.errors.delete(item.id);
@@ -352,7 +665,8 @@ function accEditorFeedback() {
     $('accSaveState').className = prepareHint && !busy ? 'acc-status-sr' : '';
     setText($('accEditError'), error);
     $('accEditError').hidden = !error;
-    $('accSave').disabled = busy || !dirty;
+    if ($('accEditFile')?.disabled && !busy) setText($('accSaveState'), t('accounts.photo_processing'));
+    $('accSave').disabled = busy || !dirty || !!$('accEditFile')?.disabled;
     $('accSave').title = busy ? t('accounts.saving') : !dirty ? t('accounts.no_changes') : '';
     $('accReset').hidden = !dirty;
     $('accReset').disabled = busy;
@@ -367,7 +681,9 @@ function accPhoneInfo(item, device) {
     if (S.devicesError || !device) return {state:'unknown', label:'', hint:!S.devicesError && !S.devicesLoaded
         ? t('accounts.inventory_pending') : t('accounts.phone_missing')};
     if (!device.online) return {state:'offline', label:t('accounts.phone_offline'), hint:t('accounts.phone_reconnect')};
-    const busy = !!device.busy_job;
+    const reason = accPhoneBlock(device);
+    if (reason && reason !== t('zone.busy')) return {state:'unknown', label:reason, hint:t('accounts.pick_alternative')};
+    const busy = reason === t('zone.busy');
     const state = busy ? 'busy' : 'online';
     const label = busy ? t('accounts.phone_busy') : t('accounts.phone_online');
     const battery = Number.isFinite(device.battery) && device.battery >= 0 && device.battery <= 100
@@ -426,13 +742,13 @@ function renderAccDetail(force = false) {
     box.dataset.account = item.id;
     box.dataset.signature = signature;
     const a = {...accPublicItem(item), ...ACC.drafts.get(item.id)};
-    const extraOpen = ACC.expanded.has(item.id) || ['platform', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
+    const extraOpen = ACC.expanded.has(item.id) || ['platform', 'platform_name', 'phone', 'proxy', 'note'].some(key => key in (ACC.drafts.get(item.id) || {}));
     const input = (key, type = 'text') => `<input id="accEdit-${key}" name="${key}" data-edit="${key}" type="${type}"
         value="${esc(a[key] || '')}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
         ${key === 'login' ? 'required aria-describedby="accEditError"' : key === 'password' ? 'aria-describedby="accPasswordHint"' : key === 'proxy' ? 'aria-describedby="accProxyHint"' : ''}>`;
     box.innerHTML = `<form class="acc-editor" onsubmit="event.preventDefault();accSaveDetail()" novalidate>
       <fieldset id="accEditFields">
-        <header class="acc-detail-head">${accSocialIcon(item.platform)}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(PLATFORM_NAMES[item.platform] || item.platform)}</span></div>
+        <header class="acc-detail-head">${accPhotoPicker(a, 'accEdit')}<div class="acc-detail-identity"><h2>${esc(item.login)}</h2><span>${esc(accPlatformLabel(item))}</span></div>
         <label class="acc-state-field">${t('accounts.status')}<select name="status" data-edit="status">${Object.entries(ACC_STATUS).map(([k,v]) => `<option value="${k}"${k === a.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
           <button type="button" class="ghost acc-close" onclick="accCloseDetail()" aria-label="${t('accounts.close_detail')}"><svg class="ic acc-dismiss" aria-hidden="true"><use href="#i-x"/></svg><svg class="ic acc-back" aria-hidden="true"><use href="#i-back"/></svg><span class="acc-close-label">${t('accounts.back')}</span></button></header>
         <section class="acc-binding" id="accLink">
@@ -459,7 +775,9 @@ function renderAccDetail(force = false) {
         <details class="acc-extra" ${extraOpen ? 'open' : ''} ontoggle="if(this.isConnected) accExtraToggle('${item.id}', this.open)">
           <summary><span>${t('accounts.extra')}</span><small>${t('desk.account_fields')}</small></summary>
           <div class="acc-form-grid">
-          <label>${t('accounts.platforma')}<select name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
+          <label>${t('accounts.platforma')}<select id="accEditPlatform" name="platform" data-edit="platform">${accPlatformOptions().replace(`value="${a.platform}"`, `value="${a.platform}" selected`)}</select></label>
+          <label id="accEditCustom" ${a.platform === 'other' ? '' : 'hidden'}>${t('accounts.custom_name')}
+            <input id="accEdit-platform_name" data-edit="platform_name" maxlength="64" value="${esc(a.platform_name || '')}"></label>
           <label>${t('accounts.phone_number')}${input('phone')}</label>
           <div class="acc-password-field acc-full"><label for="accEdit-proxy">Прокси (необязательно)</label><div class="acc-password-input">
             ${input('proxy', 'password')}<button type="button" class="ghost" aria-pressed="false" aria-label="${t('accounts.show_proxy')}" onclick="accShowProxy(this)"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg></button></div>
@@ -477,6 +795,7 @@ function renderAccDetail(force = false) {
       </footer>
     </form>`;
     accUpdateLink(item);
+    accPlatformPicker($('accEditPlatform'));
     $('accEdit-password').placeholder = item.has_password ? '••••••••' : '';
     $('accEdit-proxy').placeholder = item.has_proxy ? 'Сохранённый прокси скрыт' : '';
     accProxyFeedback();
@@ -576,6 +895,14 @@ async function accSaveDetail() {
         $('accEdit-login').focus();
         return;
     }
+    if ($('accEditFile')?.disabled) return;
+    if ((draft.platform ?? item.platform) === 'other' && !(draft.platform_name ?? item.platform_name ?? '').trim()) {
+        ACC.errors.set(id,t('accounts.custom_missing'));
+        accEditorFeedback();
+        $('accEdit-platform_name').setAttribute('aria-invalid','true');
+        $('accEdit-platform_name').focus();
+        return;
+    }
     const actionFocus = document.activeElement === $('accSave') ? document.activeElement : null;
     ACC.saving.add(id);
     ACC.revision++;
@@ -610,6 +937,8 @@ document.addEventListener('input', ev => {
     if (field) {
         field.removeAttribute('aria-invalid');
         accDraftSet(field.dataset.edit, field.value);
+        if (field.dataset.edit === 'platform' && field.value === 'other')
+            accDraftSet('platform_name', $('accEdit-platform_name').value);
     }
 });
 
@@ -762,8 +1091,9 @@ function accSelectionGroups() {
     const groups = new Map();
     for (const item of ACC.items) {
         if (!ACC.sel.has(item.id) || !item.platform) continue;
-        if (!groups.has(item.platform)) groups.set(item.platform, []);
-        groups.get(item.platform).push(item);
+        const key = accPlatformKey(item);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
     }
     return groups;
 }
@@ -820,12 +1150,12 @@ function renderAccSelBar(rows, devices) {
     const busy = ACC.bulkBusy || ACC.saving.size > 0 || ACC.binding.size > 0;
     const available = platform => !Array.isArray(S.scenarios) || S.scenarios.some(sc =>
         sc.needs_accounts?.length === 1 && sc.needs_accounts[0] === platform);
-    const platformLabel = key => PLATFORM_NAMES[key] || key;
+    const platformLabel = key => accPlatformLabel(groups.get(key)[0]);
     const unsupported = platforms.length > 0 && !platforms.some(available);
     setHTML(bar, `${n ? `<div class="acc-selection-count"><span class="selbar-n">${t('accounts.vybrano', {n})}</span>
       <span>${bound === n ? "Все на телефонах" : `Без телефона · ${n - bound}`}</span>
       ${selected.length ? `<details class="acc-recipients" id="accRecipients"><summary>Кто выбран</summary>
-        <ul>${selected.map(item => `<li>${esc(item.login || item.id)} · ${esc(platformLabel(item.platform))} · ${esc(item.serial ? accDeviceName(item.serial,devices) || item.serial : 'Без телефона')}</li>`).join('')}</ul></details>` : ''}
+        <ul>${selected.map(item => `<li>${esc(item.login || item.id)} · ${esc(accPlatformLabel(item))} · ${esc(item.serial ? accDeviceName(item.serial,devices) || item.serial : 'Без телефона')}</li>`).join('')}</ul></details>` : ''}
       ${hidden ? `<span class="dim">${t('accounts.iz_nih_skryto', {n: hidden})}</span>` : ''}</div>
       <button class="sm ghost acc-selection-clear" id="btnAccClear" onclick="accSelClear()">${t('accounts.snyat_vybor')}</button>
       <div class="acc-selection-actions">
@@ -938,7 +1268,7 @@ async function accCsv() {
             return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
         };
         const lines = [t('accounts.csv_head')].concat(rows.map(a => [
-            PLATFORM_NAMES[a.platform] || a.platform, a.login, proxies[a.id],
+            accPlatformLabel(a), a.login, proxies[a.id],
             ACC_STATUS[a.status] || a.status, accDeviceName(a.serial),
         ].map(cell).join(',')));
         /* BOM — чтобы Excel узнал UTF-8 и не показал кракозябры. */
@@ -989,59 +1319,96 @@ async function accShowPw(id, btn) {
     }
 }
 
-/* Привязка к телефону — общий выбор телефона (devices.js), плюс «отвязать».
-   Телефон, на котором уже есть аккаунт этой платформы, помечен: два VK на
-   одном телефоне — путаница сценариев и риск бана, поэтому такой выбор
-   подтверждается вторым нажатием. */
+// Статус помогает выбрать телефон, но привязка не запускает сценарий.
+function accPhoneBlock(device) {
+    if (S.devicesError) return t('accounts.phone_unknown');
+    if (!device.online) return t('accounts.phone_offline');
+    if (device.lab_state_error) return t('zone.failure');
+    if (device.lab_only) return t('zone.isolated');
+    if (device.busy_job || device.busy_action) return t('zone.busy');
+    if (device.enabled === false || device.available === false || device.start_block_reason ||
+        device.power_observation_error || device.rest) return t('accounts.phone_blocked');
+    return '';
+}
+
+function accPhoneChoices(item) {
+    const platform = accPlatformKey(item);
+    const taken = new Set(ACC.items.filter(a => a.id !== item.id && a.serial &&
+        accPlatformKey(a) === platform).map(a => a.serial));
+    const visible = S.devices.filter(d => !S.hidden.has(d.serial));
+    const names = new Map();
+    for (const d of visible) names.set(d.name, (names.get(d.name) || 0) + 1);
+    return visible.map(d => {
+        const current = d.serial === item.serial, dup = taken.has(d.serial);
+        const reason = accPhoneBlock(d);
+        const rank = current ? 0 : reason ? 3 : dup ? 2 : 1;
+        const name = d.name || d.model || d.serial;
+        const number = (!d.name || names.get(d.name) > 1) && name !== d.serial ? d.serial : '';
+        const search = [name, d.model, d.brand, d.group, d.serial, ...(d.tags || [])]
+            .filter(Boolean).join(' ').toLowerCase();
+        return {d, current, dup, reason, rank, name, number, search};
+    }).sort((a,b) => a.rank - b.rank);
+}
+
 function accPickPhone(id) {
     const item = ACC.items.find(a => a.id === id);
     if (!item) return;
-    if (ACC.drafts.get(id)?.platform && ACC.drafts.get(id).platform !== item.platform) {
+    if (accPlatformKey({...item, ...ACC.drafts.get(id)}) !== accPlatformKey(item)) {
         ACC.errors.set(id, t('accounts.save_platform_first'));
         accEditorFeedback();
         return;
     }
-    const pname = PLATFORM_NAMES[item.platform] || item.platform;
-    const devices = S.devices.filter(d => !S.hidden.has(d.serial));
-    const taken = new Set(ACC.items
-        .filter(a => a.id !== id && a.platform === item.platform && a.serial).map(a => a.serial));
+    const pname = accPlatformLabel(item);
+    const devices = accPhoneChoices(item);
+    const limit = devices.length > 8 ? 5 : devices.length;
     $('mTitle').textContent = `Телефон для ${item.login}`;
     $('mBody').innerHTML = `<div class="acc-phone-dialog">
-      <label class="acc-phone-search" ${devices.length ? '' : 'hidden'}>${t('accounts.phone_search')}<input placeholder="${esc(t('accounts.find_device'))}" id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
+      <label class="acc-phone-search" ${devices.length > 1 ? '' : 'hidden'}>${t('accounts.phone_search')}<input placeholder="${esc(t('accounts.find_device'))}" id="accPhoneSearch" type="search" oninput="accFilterPhones(this.value)" autocomplete="off"></label>
       ${item.serial ? `<div class="acc-phone-context"><span>Сейчас привязан: <b>${esc(accDeviceName(item.serial) || item.serial)}</b></span>
         <button type="button" class="sm ghost" onclick="closeModal();accBind('${id}', '')">Без телефона</button></div>` : ''}
       <p id="accPhoneEmpty" role="status" ${devices.length ? 'hidden' : ''}>${devices.length ? t('accounts.phone_not_found') : 'Нет телефонов для выбора. Подключите устройство или верните скрытый телефон в список.'}</p>
       ${devices.length || item.serial ? `<small class="acc-save-note">${t('accounts.binding_saved')}</small>` : ''}
       <div class="acc-phone-pick">
-      ${devices.map(d => {
-        const dup = taken.has(d.serial), current = d.serial === item.serial;
-        const hint = [d.group, d.busy_job ? 'Занят' : '', dup ? t('accounts.uzhe_est', {p: pname}) : ''].filter(Boolean).join(' · ');
-        const state = d.online ? 'В сети' : 'Не в сети';
-        return `<button type="button" data-phone-search="${esc([d.name,d.group,d.serial,...(d.tags || [])].filter(Boolean).join(' ').toLowerCase())}" aria-pressed="${current}" aria-label="${esc([d.name, state, hint, current ? 'Выбран' : ''].filter(Boolean).join('. '))}" class="${current ? 'on' : ''}${dup ? ' acc-dup' : ''}"
-            onclick="accPickGo(this, '${id}', '${esc(d.serial)}', ${dup})">
-        <span class="dot ${d.online ? 'on' : ''}" title="${state}" aria-hidden="true"></span>
-        <span class="acc-phone-copy"><b>${esc(d.name)}</b><span class="acc-hint">${esc(hint)}</span></span>
+      ${devices.map(({d, current, dup, reason, name, number, search}, i) => {
+        const hint = [reason || t('device.picker_ready'), dup ? t('accounts.uzhe_est', {p: pname}) : '', d.group, number].filter(Boolean).join(' · ');
+        return `<button type="button" data-phone-search="${esc(search)}" data-serial="${esc(d.serial)}" aria-pressed="${current}" ${i >= limit ? 'hidden' : ''} class="${current ? 'on' : ''}${dup ? ' acc-dup' : ''}"
+            onclick="accPickGo(this, '${id}', this.dataset.serial)">
+        <span class="dot ${reason ? '' : 'on'}" aria-hidden="true"></span>
+        <span class="acc-phone-copy"><b>${esc(name)}</b><span class="acc-hint">${esc(hint)}</span></span>
         ${current ? '<span class="acc-phone-selected">Выбран</span>' : ''}</button>`;
-    }).join('')}</div></div>`;
+    }).join('')}</div>
+    ${devices.length > limit ? `<button type="button" class="ghost" id="accPhoneMore" data-limit="${limit}" onclick="accFilterPhones($('accPhoneSearch').value, true)">${t('accounts.show_phones', {n: devices.length})}</button>` : ''}</div>`;
     $('mActs').innerHTML = devices.length ? '' : `<button class="primary" onclick="closeModal();showView('fleet')">К телефонам</button>`;
     if (typeof modalSheet === 'function') modalSheet('acc-phone-sheet');
     openModal();
 }
 
-function accFilterPhones(query) {
+function accFilterPhones(query, expand = false) {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     const buttons = [...document.querySelectorAll('#mBody [data-phone-search]')];
-    buttons.forEach(button => {button.hidden = !terms.every(w => button.dataset.phoneSearch.includes(w));});
-    if (buttons[0]?.parentElement) buttons[0].parentElement.scrollTop = 0;
-    $('accPhoneEmpty').hidden = buttons.some(button => !button.hidden);
+    const more = $('accPhoneMore');
+    const limit = Number(more?.dataset?.limit) || Infinity;
+    const matches = buttons.filter(button => terms.every(w => button.dataset.phoneSearch.includes(w)));
+    const shown = new Set(expand ? matches : matches.slice(0, limit));
+    buttons.forEach(button => {button.hidden = !shown.has(button);});
+    if (more) {
+        more.hidden = shown.size === matches.length;
+        more.textContent = t('accounts.show_phones', {n: matches.length});
+    }
+    if (expand) matches[limit]?.focus();
+    else if (buttons[0]?.parentElement) buttons[0].parentElement.scrollTop = 0;
+    $('accPhoneEmpty').hidden = !!matches.length;
 }
 
-function accPickGo(btn, id, serial, dup) {
-    if (dup && !armConfirm(btn, '')) {
-        const item = ACC.items.find(a => a.id === id);
+function accPickGo(btn, id, serial) {
+    const item = ACC.items.find(a => a.id === id);
+    if (!item || item.serial === serial) return closeModal();
+    const choice = accPhoneChoices(item).find(c => c.d.serial === serial);
+    if (!choice) return accPickPhone(id);
+    if (choice.dup && !armConfirm(btn, '')) {
         const hint = btn.querySelector('.acc-hint');
         const was = hint.textContent;
-        hint.textContent = t('accounts.eshche_raz_dva', {p: PLATFORM_NAMES[item.platform] || item.platform});
+        hint.textContent = t('accounts.eshche_raz_dva', {p: accPlatformLabel(item)});
         setTimeout(() => { hint.textContent = was; }, 4000);
         return;
     }
@@ -1154,8 +1521,9 @@ function accParseLine(line) {
 
 /* Строки вставки с итогом: ok / dup (тот же логин этой платформы уже есть
    или повторился выше) / bad (нет логина или пароля) — как в import_report. */
-function accImportPlan(text, platform) {
-    const known = new Set(ACC.items.filter(a => a.platform === platform)
+function accImportPlan(text, platform, platform_name = '') {
+    const key = accPlatformKey({platform, platform_name});
+    const known = new Set(ACC.items.filter(a => accPlatformKey(a) === key)
         .map(a => (a.login || '').toLowerCase()));
     const rows = [];
     (text || '').split(/\r?\n/).forEach((raw, i) => {
@@ -1204,9 +1572,15 @@ function accImportLocate(n) {
     }
 }
 
+function accImportPayload() {
+    const platform = $('accImpPlatform').value;
+    return {text: $('accImpText').value, platform,
+        ...(platform === 'other' ? {platform_name:$('accImpPlatformName').value.trim()} : {})};
+}
 function accImportPreview() {
-    ACC.importDraft = {text: $('accImpText').value, platform: $('accImpPlatform').value};
-    const rows = accImportPlan($('accImpText').value, $('accImpPlatform').value);
+    ACC.importDraft = accImportPayload();
+    const {text, platform, platform_name} = ACC.importDraft;
+    const rows = accImportPlan(text, platform, platform_name);
     const count = k => rows.filter(r => r.kind === k).length;
     const ok = count('ok');
     const word = {ok: t('accounts.imp_ok'), dup: t('accounts.imp_dup'), bad: t('accounts.imp_bad')};
@@ -1235,17 +1609,24 @@ function accImportPreview() {
         return;
     }
     btn.textContent = ok ? t('accounts.dobavit_n', {n: ok}) : t('accounts.dobavit');
-    disableWithReason(btn, !ok, rows.length ? t('accounts.imp_net_novyh') : t('accounts.imp_vstavte'));
+    const missing = platform === 'other' && !platform_name;
+    disableWithReason(btn, !ok || missing, missing ? t('accounts.custom_missing') : rows.length ? t('accounts.imp_net_novyh') : t('accounts.imp_vstavte'));
 }
 
 function accPlatformField(id) {
     return `<label class="bulk-row acc-platform-field">${t('accounts.platforma')}
       <span class="acc-platform-choice"><span id="accPlatformMark" aria-hidden="true"></span>
-      <select id="${id}" onchange="accPaintPlatform(this)${id === 'accImpPlatform' ? ';accImportPreview()' : ''}">${accPlatformOptions()}</select></span></label>`;
+      <select id="${id}" onchange="accPaintPlatform(this)${id === 'accImpPlatform' ? ';accImportPreview()' : ''}">${accPlatformOptions()}</select></span></label>
+      <label id="${id}Custom" class="bulk-row" hidden>${t('accounts.custom_name')}
+        <input id="${id}Name" type="text" maxlength="64" autocomplete="off" required
+          oninput="this.removeAttribute('aria-invalid');${id === 'accImpPlatform' ? 'accImportPreview()' : "$('accNewError').hidden=true"}"></label>`;
 }
 function accPaintPlatform(select) {
+    const custom = $(select.id + 'Custom');
+    if (custom) custom.hidden = select.value !== 'other';
     const mark = $('accPlatformMark');
     if (mark) mark.innerHTML = accSocialIcon(select.value);
+    accPlatformPicker(select);
 }
 
 function accImport() {
@@ -1265,7 +1646,9 @@ function accImport() {
     <div id="accImpPreview" aria-live="polite"></div>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>
       <button class="primary" id="accImpGo" onclick="accImportGo(this)">${t('accounts.dobavit')}</button>`;
-    $('accImpPlatform').value = ACC.importDraft?.platform || ACC.platform || 'vk';
+    const initial = ACC.importDraft || accFilterPlatform();
+    $('accImpPlatform').value = initial.platform || 'vk';
+    $('accImpPlatformName').value = initial.platform_name || '';
     accPaintPlatform($('accImpPlatform'));
     $('accImpText').value = ACC.importDraft?.text || '';
     openModal();
@@ -1278,16 +1661,17 @@ async function accImportGo(btn) {
     const input = $('accImpText'), platform = $('accImpPlatform'), result = $('accImpResult');
     const text = input.value;
     const submittedDraft = ACC.importDraft;
-    const key = JSON.stringify({text, platform: platform.value});
+    const payload = accImportPayload(), custom = $('accImpPlatformName');
+    if (payload.platform === 'other' && !payload.platform_name) return custom.focus();
+    const key = JSON.stringify(payload);
     if (ACC.importRequests.has(key)) return;
     ACC.importRequests.set(key, 'pending');
     btn.disabled = true;
     btn.dataset.busy = '1';
-    input.disabled = platform.disabled = true;
+    input.disabled = platform.disabled = custom.disabled = true;
+    accPlatformPicker(platform);
     try {
-        const res = await post('/api/accounts/import', {
-            text, platform: platform.value,
-        });
+        const res = await post('/api/accounts/import', payload);
         ACC.revision++;
         ACC.importRequests.set(key, 'done');
         const bad = res.bad_lines || [];
@@ -1296,10 +1680,10 @@ async function accImportGo(btn) {
         if (bad.length) parts.push(t('accounts.imp_bez_parolya_stroki', {list: bad.slice(0, 5).join(', ') + (bad.length > 5 ? '…' : '')}));
         toast(parts.join(', '), bad.length ? 'bad' : 'ok');
         const failed = new Set(bad);
-        const remaining = bad.length ? {text: text.split(/\r?\n/).filter((_, i) => failed.has(i + 1)).join('\n'), platform: platform.value} : null;
+        const remaining = bad.length ? {...payload,text: text.split(/\r?\n/).filter((_, i) => failed.has(i + 1)).join('\n')} : null;
         if (ACC.importDraft === submittedDraft || JSON.stringify(ACC.importDraft) === key) ACC.importDraft = remaining;
         const currentInput = $('accImpText'), currentPlatform = $('accImpPlatform');
-        if (currentInput && currentPlatform && JSON.stringify({text: currentInput.value, platform: currentPlatform.value}) === key) {
+        if (currentInput && currentPlatform && JSON.stringify(accImportPayload()) === key) {
             const currentResult = $('accImpResult');
             if (bad.length) {
                 currentInput.value = remaining.text;
@@ -1318,13 +1702,14 @@ async function accImportGo(btn) {
         toast(e.message, 'bad');
         result.textContent = e.message;
         result.hidden = false;
-        if ($('accImpText') && $('accImpPlatform') && JSON.stringify({text: $('accImpText').value, platform: $('accImpPlatform').value}) === key) {
+        if ($('accImpText') && $('accImpPlatform') && JSON.stringify(accImportPayload()) === key) {
             $('accImpResult').textContent = e.message;
             $('accImpResult').hidden = false;
         }
     } finally {
         delete btn.dataset.busy;
-        input.disabled = platform.disabled = false;
+        input.disabled = platform.disabled = custom.disabled = false;
+        accPlatformPicker(platform);
         if ($('accImpText') === input) {
             accImportPreview();
             if ($('modal').classList.contains('on')) input.focus();
@@ -1337,8 +1722,10 @@ async function accImportGo(btn) {
 /* Сначала форма, потом запись на сервер: раньше «Добавить» сразу
    создавал аккаунт «новый», и отказ оставлял мусор. */
 function accAdd() {
-    $('mTitle').textContent = ACC.newDraft ? t('accounts.continue_new') : t('accounts.novyy');
+    $('mTitle').textContent = ACC.newDraft ? t('accounts.continue_new') : t('accounts.profile_title');
     $('mBody').innerHTML = `<form id="accNewForm" novalidate onsubmit="event.preventDefault();accAddGo($('accNewGo'))" oninput="accRememberNew()" onchange="accRememberNew()">
+      <div class="acc-profile-intro">${accPhotoPicker({avatar:ACC.newDraft?.accNewAvatar}, 'accNew')}
+        <input type="hidden" id="accNewAvatar"><small>${esc(t('accounts.profile_local'))}</small></div>
       ${accPlatformField('accNewPlatform')}
       <label class="bulk-row">${t('accounts.login')} <input id="accNewLogin" name="login" placeholder="${esc(t('accounts.login_placeholder'))}" autocomplete="off" spellcheck="false" required aria-describedby="accNewError" oninput="this.removeAttribute('aria-invalid');$('accNewError').hidden=true"></label>
       <p id="accNewError" class="acc-edit-error" role="alert" hidden></p>
@@ -1351,7 +1738,9 @@ function accAdd() {
       <p id="accNewState" role="status" hidden></p></form>`;
     $('mActs').innerHTML = `<button onclick="closeModal()">${t('accounts.otmena')}</button>
       <button class="primary" id="accNewGo" type="submit" form="accNewForm">${t('accounts.dobavit')}</button>`;
-    $('accNewPlatform').value = ACC.platform || 'vk';
+    const target = accFilterPlatform();
+    $('accNewPlatform').value = target.platform || 'vk';
+    $('accNewPlatformName').value = target.platform_name || '';
     if (ACC.newDraft) for (const [key, value] of Object.entries(ACC.newDraft)) $(key).value = value;
     accPaintPlatform($('accNewPlatform'));
     accNewFeedback();
@@ -1360,20 +1749,28 @@ function accAdd() {
 }
 
 function accRememberNew() {
-    ACC.newDraft = Object.fromEntries(['accNewPlatform', 'accNewLogin', 'accNewPassword', 'accNewProxy'].map(key => [key, $(key).value]));
-    if (!ACC.newDraft.accNewLogin && !ACC.newDraft.accNewPassword && !ACC.newDraft.accNewProxy) ACC.newDraft = null;
+    ACC.newDraft = Object.fromEntries(['accNewPlatform', 'accNewPlatformName', 'accNewAvatar', 'accNewLogin', 'accNewPassword', 'accNewProxy'].map(key => [key, $(key).value]));
+    if (!ACC.newDraft.accNewAvatar && !ACC.newDraft.accNewPlatformName && !ACC.newDraft.accNewLogin && !ACC.newDraft.accNewPassword && !ACC.newDraft.accNewProxy) ACC.newDraft = null;
     accNewFeedback();
 }
 
 function accNewPayload(draft) {
     const value = key => draft ? draft[key] : $(key).value;
-    return {platform: value('accNewPlatform'), login: value('accNewLogin').trim(),
+    const platform = value('accNewPlatform'), avatar = value('accNewAvatar');
+    return {platform, ...(platform === 'other' ? {platform_name: value('accNewPlatformName').trim()} : {}),
+        ...(avatar ? {avatar} : {}), login: value('accNewLogin').trim(),
         password: value('accNewPassword'), proxy: value('accNewProxy')};
 }
 
 function accNewFeedback() {
     if (!$('accNewForm')) return;
     const request = ACC.newRequests.get(JSON.stringify(accNewPayload()));
+    if ($('accNewFile')?.disabled && !request) {
+        $('accNewGo').disabled = true;
+        $('accNewState').textContent = t('accounts.photo_processing');
+        $('accNewState').hidden = false;
+        return;
+    }
     $('accNewGo').disabled = !!request;
     $('accNewState').textContent = request === 'pending' ? t('accounts.saving') : request ? t('accounts.dobavlen') : '';
     $('accNewState').hidden = !request;
@@ -1383,6 +1780,13 @@ async function accAddGo(btn) {
     if (btn.disabled) return;
     const payload = accNewPayload(), key = JSON.stringify(payload);
     if (ACC.newRequests.has(key)) return;
+    if (payload.platform === 'other' && !payload.platform_name) {
+        setText($('accNewError'),t('accounts.custom_missing'));
+        $('accNewError').hidden = false;
+        $('accNewPlatformName').setAttribute('aria-invalid', 'true');
+        $('accNewPlatformName').focus();
+        return;
+    }
     const login = $('accNewLogin').value.trim();
     if (!login) {
         setText($('accNewError'), t('accounts.vpishite_login'));
@@ -1393,7 +1797,7 @@ async function accAddGo(btn) {
     }
     btn.disabled = true;
     const form = $('accNewForm'), error = $('accNewError');
-    const fields = [...form.querySelectorAll('input, select')];
+    const fields = [...form.querySelectorAll('input, select, button')];
     accRememberNew();
     const submittedDraft = ACC.newDraft;
     ACC.newRequests.set(key, 'pending');
@@ -1438,7 +1842,8 @@ async function accAddGo(btn) {
 /* Раздать: каждому телефону без аккаунта этой платформы — свободный. */
 async function accAutobind() {
     if (ACC.bulkBusy || ACC.saving.size || ACC.binding.size) return;
-    const platform = ACC.platform;
+    const target = accFilterPlatform();
+    const platform = target.platform;
     if (!platform) return toast(t('accounts.snachala_platforma'), 'bad');
     /* Только видимые телефоны в сети: офлайн и скрытые — не в работе. */
     const serials = S.devices.filter(d => d.online && !d.lab_only && !d.lab_state_error && !S.hidden.has(d.serial)).map(d => d.serial);
@@ -1450,11 +1855,11 @@ async function accAutobind() {
     ACC.revision++;
     if (ACC.active) accEditorFeedback();
     try {
-        const res = await post('/api/accounts/autobind', {platform, serials});
+        const res = await post('/api/accounts/autobind', {...target, serials});
         ACC.revision++;
-        ACC.bulkResult = {message: res.count ? t('accounts.razdano', {p: PLATFORM_NAMES[platform], n: res.count}) : t('accounts.nekomu', {p: PLATFORM_NAMES[platform]})};
-        toast(res.count ? t('accounts.razdano', {p: PLATFORM_NAMES[platform], n: res.count})
-            : t('accounts.nekomu', {p: PLATFORM_NAMES[platform]}),
+        ACC.bulkResult = {message: res.count ? t('accounts.razdano', {p: accPlatformLabel(target), n: res.count}) : t('accounts.nekomu', {p: accPlatformLabel(target)})};
+        toast(res.count ? t('accounts.razdano', {p: accPlatformLabel(target), n: res.count})
+            : t('accounts.nekomu', {p: accPlatformLabel(target)}),
             res.count ? 'ok' : undefined);
         await loadAccounts();
     } catch (e) {

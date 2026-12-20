@@ -101,6 +101,7 @@ function popRuleRow(r) {
         ${thumb}
         <span class="pop-tx">
           <span class="pop-when">${esc(popWhenText(r))}</span>
+          ${r.anchor ? `<span class="pop-anchor-caption">В окне «${esc(r.anchor.text || r.anchor.description)}»</span>` : ''}
           <span class="pop-act">${recIcon('right')}${esc(popActionText(r.action, r))}</span>
         </span>
         <span class="pop-where">${esc(popWhere(r))}</span>
@@ -122,6 +123,7 @@ function popEditHtml(r) {
     const pkg = r.source === 'global' ? (POP.lastPkg || '') : r.source;
     const pkgArg = r.source === 'global' ? '' : r.source;
     return `<div class="pop-edit">
+      ${r.when?.any?.length === 1 && r.action?.click ? `<button type="button" class="sm" onclick="popReplace(${esc(JSON.stringify(r.name))}, ${esc(JSON.stringify(r.source))})">${recIcon('crosshair')}Выбрать другую кнопку</button>` : ''}
       ${popActSeg(kind, run, 'POP.editAct', 'POP.editRun', 'popRerender()')}
       ${popScopeSeg(scope, pkg, 'POP.editScope', 'popRerender()')}
       <div class="pop-edit-acts"><button class="sm" onclick="popEditToggle(null)">${esc(t('rec.otmena'))}</button>
@@ -196,22 +198,12 @@ async function popDelete(btn, name, package_) {
 /* ---------------------------------------- подсказка по встреченному окну */
 
 /* Встреченное окно с кнопкой «Не сейчас / Позже / Закрыть…» — правило
-   одним нажатием, без обучения. */
+   подсказка для выбора, а не повод записать правило по одному слову. */
 const POP_CLOSE_WORDS = /^(не сейчас|позже|закрыть|пропустить|отмена|нет,? спасибо|понятно|ок|ok|close|skip|not now|later|cancel|no,? thanks|got it|dismiss)$/i;
 
 function popSuggest(o) {
     const word = (o.texts || []).find(x => POP_CLOSE_WORDS.test(String(x).trim()));
     return word ? String(word).trim() : '';
-}
-
-async function popQuickRule(package_, word) {
-    try {
-        await post('/api/detours/rules', {package: package_, name: word, when: [{text: word}], action: {click: {text: word}}});
-        toast(t('pop.sohraneno', {name: word}), 'ok');
-        popRerender();
-    } catch (e) {
-        toast(e.message, 'bad');
-    }
 }
 
 /* ------------------------------------------------------- подвал конструктора */
@@ -230,8 +222,8 @@ function popSideHtml(карта, package_) {
               onerror="this.outerHTML=POP.gapIcon">` : POP.gapIcon}
           <span class="pop-tx"><span class="pop-when">${esc(title)}</span>
             <span class="pop-act dim">${esc(word ? t('pop.pohozhe', {word}) : t('pop.vstrech', {n: o.hits}))}</span></span>
-          ${word ? `<button class="sm primary" onclick="popQuickRule('${esc(o.package || package_ || '')}', ${esc(JSON.stringify(word))})">${esc(t('pop.nazhimat_word', {word}))}</button>` : ''}
-          <button class="sm" onclick="popTeachGap(${esc(JSON.stringify(gaps.indexOf(o)))})" ${o.job ? '' : 'disabled'}>${esc(t('pop.nauchit'))}</button>
+          <button type="button" class="sm" onclick="${o.job ? `popTeachGap(${gaps.indexOf(o)})`
+              : `popNew(${esc(JSON.stringify(o.package || package_ || ''))})`}">${esc(t('pop.nauchit'))}</button>
         </div></li>`;
     };
     return `<div class="pop">
@@ -305,31 +297,139 @@ async function popScenarioToggle(key, off) {
 
 /* --------------------------------------------- «Научить новое окно» */
 
-function popNew(package_, serial) {
-    Object.assign(POP, {pkg: package_ || '', act: 'click', run: '', scope: 'app'});
+/* Сохраняем исходные индексы target и selectorNode в полном снимке.
+   Выбирать кнопку и отличительный текст можно только в верхнем окне. */
+function popWindowNodes(nodes) {
+    const top = nodes.find(n => n.modalRoot != null)?.modalRoot;
+    return top == null ? nodes : nodes.filter(n => n.modalRoot === top);
+}
+
+const POP_COMMON = /^(?:о[кk]|o[kк]|да|нет|закрыть|х|x|×|yes|no|close|cancel|отмена|назад|back|далее|next|готово|done)$/i;
+
+function popTargetOptions(v, node) {
+    if (!node) return [];
+    const all = v.dump.nodes;
+    const source = all[node.selectorNode] || node;
+    const options = [];
+    for (const opt of vpOptions(node, all)) {
+        const sel = repairParseSel(opt.args);
+        // Номер совпадения и частичный текст меняются при появлении новой строки.
+        if (!sel || !Object.keys(sel).every(key => ['text','description','resourceId','className','packageName'].includes(key)
+            && typeof sel[key] === 'string' && sel[key].length <= 300)) continue;
+        const hits = v.popupNodes.filter(n => Object.entries(sel).every(([key, value]) =>
+            (key === 'className' ? n.class : key === 'packageName' ? n.package : n[key]) === value));
+        if (!hits.includes(source)) continue;
+        const unstable = !!(vpShaky(opt) || (sel.resourceId && source.idObfuscated)
+            || (sel.text && source.textDynamic) || (sel.description && source.descriptionDynamic)
+            || !(sel.text || sel.description || sel.resourceId));
+        const rank = (hits.length !== 1 ? 10 : 0) + (unstable ? 4 : 0) + (sel.text ? 0 : sel.description ? 1 : 2);
+        options.push({...opt, n:hits.length, hits, unstable, rank});
+    }
+    return options.sort((a,b) => a.rank - b.rank);
+}
+
+function popAnchorOptions(v, node) {
+    const all = v.dump.nodes, pkg = node.package || v.dump.package || POP.pkg;
+    const rows = v.popupNodes.filter(n => (n.package || v.dump.package || POP.pkg) === pkg);
+    const counts = {text:new Map(), description:new Map()};
+    for (const n of rows) for (const key of Object.keys(counts)) {
+        if (n[key]) counts[key].set(n[key], (counts[key].get(n[key]) || 0) + 1);
+    }
+    const labels = new Set([node.text, node.description]);
+    const choices = [];
+    for (const n of [...rows].sort((a,b) => Number(!!a.clickable) - Number(!!b.clickable))) {
+        if (n === node || n === all[node.selectorNode] || all[n.target] === node
+            || n.keyboard || n.password || n.inputField || n.publicationStamp) continue;
+        for (const key of ['text','description']) {
+            const value = n[key];
+            if (!value?.trim() || value.length > 300 || n[key+'Dynamic'] || labels.has(value)
+                || POP_COMMON.test(value.trim()) || !/\p{L}/u.test(value) || counts[key].get(value) !== 1) continue;
+            choices.push({[key]:value});
+            labels.add(value);
+            break;
+        }
+    }
+    return choices;
+}
+
+function popCheck(v) {
+    const option = v.options?.find(o => o.args === v.choice);
+    const pkg = v.node?.package || v.dump?.package || POP.pkg;
+    const source = v.dump?.nodes?.[v.node?.selectorNode] || v.node;
+    const required = !!option?.unstable || !!v.opts?.original?.anchor ||
+        (v.node?.modalRoot != null && v.popupAnchors?.length > 0 && /^(применить|apply|продолжить|continue|подтвердить|confirm)$/i.test(source?.text || source?.description || '')) || [source?.text, source?.description].some(x => POP_COMMON.test((x || '').trim()));
+    const anchor = v.popupAnchors?.includes(v.popupAnchor) ? v.popupAnchor : null;
+    let reason = '';
+    if (!option || option.n !== 1) reason = 'Выберите способ, который находит только одну кнопку.';
+    else if (!pkg && POP.scope !== 'all') reason = 'Приложение не определено. Обновите снимок или явно выберите все приложения.';
+    else if (required && !anchor) reason = v.popupAnchors?.length
+        ? 'Выберите ещё одну надпись, чтобы не нажать такую же кнопку в другом окне.'
+        : 'Не нашли отличительную надпись. Обновите снимок или выберите другую кнопку.';
+    return {reason, anchor, required, pkg};
+}
+
+function popAnchorChange(index) {
+    if (POP.saving?.token === VP.token) return;
+    VP.popupAnchor = VP.popupAnchors[Number(index)] || null;
+    const note = $('popRuleHint');
+    if (note) note.textContent = popCheck(VP).reason;
+    $('mActs').innerHTML = VP.opts.acts(VP);
+}
+
+function popChooseAgain() {
+    if (POP.saving?.token === VP.token) return;
+    const selected = VP.list.indexOf(VP.node);
+    vpPick(null);
+    const side = $('vpSide');
+    const card = side?.querySelectorAll('.pop-pick-button')[selected];
+    (card || side?.querySelector('input,button'))?.focus();
+}
+
+function popReplace(name, source) {
+    const rule = POP.rules.find(r => r.source === source && r.name === name);
+    if (!rule) return;
+    popNew(source === 'global' ? POP.lastPkg : source, null, rule);
+}
+
+function popNew(package_, serial, original = null) {
+    if (!serial && !S.active) return pickPhone(t('situations.choose_phone'), chosen => popNew(package_, chosen, original));
+    Object.assign(POP, {pkg: package_ || '', act: original ? popActKind(original.action) : 'click',
+        run: original?.action.run || '', scope: original?.source === 'global' ? 'all' : 'app'});
     vpOpen({
-        title: t('pop.novoe'),
-        context: 'popup-rule',
+        title: original ? 'Заменить кнопку правила' : t('pop.novoe'),
+        context: 'popup-rule', original, fromSide: !!document.querySelector('#recSide'),
         serial,
         mode: 'element',
         side: v => popChoiceHtml(v) + (v.choice ? `<div class="pop-form">
             ${popActSeg(POP.act, POP.run, 'POP.act', 'POP.run', 'vpRender()')}
-            ${popScopeSeg(POP.scope, (v.node && v.node.package) || POP.pkg, 'POP.scope', 'vpRender()')}</div>` : ''),
+            ${popScopeSeg(POP.scope, popCheck(v).pkg, 'POP.scope', 'vpRender()')}</div>` : ''),
         acts: v => `<span class="sp"></span><button class="sm" onclick="closeModal()">${esc(t('rec.otmena'))}</button>
-            ${v.choice ? `<button class="primary" onclick="popSave()" ${POP.saving?.token === v.token ? 'disabled' : ''}>${esc(POP.saving?.token === v.token ? t('pult.sohranyayu') : t('pop.sohranit'))}</button>` : ''}`,
+            ${v.choice ? `<button class="primary" onclick="popSave()" aria-describedby="popRuleHint" ${POP.saving?.token === v.token || popCheck(v).reason ? 'disabled' : ''}>${esc(POP.saving?.token === v.token ? t('pult.sohranyayu') : original ? t('pop.sohranit_izm') : t('pop.sohranit'))}</button>` : ''}`,
     });
 }
 
 function popChoiceHtml(v) {
-    if (v.node && v.choice) return '<strong>Как узнать окно</strong>' + vpChoiceHtml(t('pop.uznavat_po'))
-        + (POP.act === 'click' ? `<p>Куда нажать · ${esc(recNodeLabel(v.node))}</p>${v.node.clickable === true ? '' : '<label><input id="popTargetCheck" type="checkbox"> Я проверил на экране, что этот элемент можно нажать</label>'}` : '');
+    if (v.node && v.choice) {
+        const {reason, required} = popCheck(v);
+        const choices = v.popupAnchors || [];
+        return `<div class="pop-target-head"><strong>Как узнать окно</strong>
+          <button type="button" class="sm ghost" onclick="popChooseAgain()">Выбрать другую кнопку</button></div>
+          ${vpChoiceHtml(t('pop.uznavat_po'))}
+          ${POP.act === 'click' && v.node.clickable !== true ? '<label class="kb"><input id="popTargetCheck" type="checkbox"> Я проверил на экране, что этот элемент можно нажать</label>' : ''}
+          ${choices.length ? `<label class="pop-anchor">Как отличить это окно
+            <select id="popAnchor" onchange="popAnchorChange(this.value)" aria-describedby="popRuleHint" ${required ? 'required' : ''}>
+              <option value="-1">${required ? 'Выберите надпись в окне' : 'Только кнопка'}</option>
+              ${choices.map((a,i)=>`<option value="${i}" ${v.popupAnchor === a ? 'selected' : ''}>${esc(a.text || a.description)}</option>`).join('')}
+            </select></label>` : ''}
+          <p id="popRuleHint" role="status">${esc(reason)}</p>`;
+    }
     const art = '<img class="pop-guide-art" src="assets/illustrations/popup-guide.png" width="104" height="104" alt="">';
     if (v.list?.length) return `<div class="pop-pick-guide"><div class="pop-guide-intro">${art}<div>
       <h3>${v.node ? 'Выберите другую кнопку' : 'Выберите кнопку на снимке'}</h3>
       <p>${v.node ? 'Этот элемент не подходит для правила. Нажмите другую кнопку или выберите её ниже.' : 'В списке есть и обычные надписи. Проверьте место нажатия.'}</p>
       </div></div>${v.list.length > 6 ? '<input class="pop-pick-search" type="search" placeholder="Найти кнопку" aria-label="Найти кнопку" oninput="popPickFilter(this.value)">' : ''}
       <div class="pop-pick-buttons" role="group" aria-label="Элементы на экране">${v.list.map((node, i) =>
-        `<button type="button" class="pop-pick-button" onclick="vpPick(VP.list[${i}])">${recIcon('hand')}<span>${esc(recNodeLabel(node) || t('how.element'))}${node.clickable === true ? ' · кнопка' : ' · сверить'}</span>${recIcon('right')}</button>`).join('')}</div>
+        `<button type="button" class="pop-pick-button" onclick="vpPick(VP.list[${i}])">${recIcon('hand')}<span>${esc((node.selectorNode != null ? vpLabel(node, v.dump) : recNodeLabel(node)) || t('how.element'))}${node.clickable === true ? ' · кнопка' : ' · сверить'}</span>${recIcon('right')}</button>`).join('')}</div>
       <p class="pop-pick-none" hidden>Кнопка не найдена. Попробуйте другое название.</p></div>`;
     return `<div class="pop-pick-guide" role="status"><div class="pop-guide-intro">${art}<div><h3>Кнопки пока не найдены</h3>
       <p>Откройте нужное окно на телефоне и обновите снимок.</p></div></div>
@@ -353,34 +453,47 @@ async function popSave() {
         $('popTargetCheck').focus();
         return toast('Проверьте место нажатия и подтвердите выбор.', 'bad');
     }
+    const check = popCheck(VP);
+    if (check.reason) return toast(check.reason, 'bad');
     const when = repairParseSel(VP.choice);
     if (!when) return;
     // Фиксируем выбранное правило до вырезки: за время await picker может смениться.
     const node = VP.node;
-    const name = (recNodeLabel(node) || t('pop.okno')).replace(/^«(.*)»$/, '$1');
+    const name = (vpLabel(node, VP.dump) || t('pop.okno')).replace(/^«(.*)»$/, '$1');
     const run = POP.run || (popRunnable()[0] || {}).key;
     const action = POP.act === 'back' ? {key: 'back'} : POP.act === 'run' ? {run} : {click: when};
-    const pkg = POP.scope === 'all' ? '' : (node?.package || POP.pkg || '');
+    const pkg = POP.scope === 'all' ? '' : check.pkg;
+    const {original, fromSide} = VP.opts;
     const context = {serial: VP.serial, scenario: REC.edit?.key || '', package: pkg};
     const saving = {token};
     POP.saving = saving;
+    const picker = side.closest?.('.vp-popup-rule');
+    if (picker) picker.inert = true;
     vpRender();
     try {
         const img = node ? await vpCrop(node, 1.2) : '';
         if (!current()) return;
-        const r = await post('/api/detours/rules', {package: pkg, name,
-            when: [when], action, img});
+        const body = {when:[when], action, img};
+        const r = original
+            ? await api('/api/detours/rules', {method:'PUT', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({...body, name:original.name, package:original.source === 'global' ? '' : original.source,
+                    to_package:pkg, anchor:check.anchor, expected_when:original.when.any,
+                    expected_action:original.action, expected_anchor:original.anchor || null})})
+            : await post('/api/detours/rules', {...body, package:pkg, name, ...(check.anchor ? {anchor:check.anchor} : {})});
         if (!current()) return;
         POP.context = context;
+        POP.edit = null;
         closeModal();
-        toast(t('pop.sohraneno', {name: r.name}), 'ok');
-        popRerender();
+        toast(original ? t('pop.izmeneno') : t('pop.sohraneno', {name: r.name}), 'ok');
+        if (fromSide && S.view === 'device' && S.active === context.serial) recSideOpen();
+        else popRerender();
     } catch (e) {
         if (current()) toast(e.message, 'bad');
     } finally {
         // Старый ответ не разблокирует и не перерисовывает новое сохранение.
         if (POP.saving === saving) {
             POP.saving = null;
+            if (picker) picker.inert = false;
             if (current()) vpRender();
         }
     }

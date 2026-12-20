@@ -157,6 +157,7 @@ class Job:
     _expected_outcome: dict | None = field(default=None, init=False, repr=False)
     _expected_wait_returned: bool = field(default=False, init=False, repr=False)
     _execution_returned: bool = field(default=False, init=False, repr=False)
+    _verified_situation_uid: str = field(default="", init=False, repr=False)
     origin: str = ""
     _retry_generation: int = field(default=0, init=False, repr=False)
     _retry_scopes: dict = field(default_factory=dict, init=False, repr=False)
@@ -295,6 +296,23 @@ def _step_shot(job: Job, entry: dict) -> None:
         return
     if not job.step_shots or entry.get("status") == "failed" or entry.get("private_screen"):
         return
+    # Не снимать середину свайпа, уходящую клавиатуру или предыдущую карточку.
+    # Даём экрану время на переход только при сборе снимка.
+    recipe = getattr(getattr(job, "_scenario", None), "execution_recipe", None)
+    steps = recipe.get("steps") if isinstance(recipe, dict) else None
+    i = entry["i"]
+    if (isinstance(steps, list) and 0 <= i < len(steps) and isinstance(steps[i], dict)
+            and entry.get("status") != "skipped"):
+        step = steps[i]
+        delay = 0.30 if step.get("kind") == "swipe" else 0
+        if step.get("kind") == "key" and isinstance(step.get("args"), dict):
+            key = step["args"].get("name")
+            if key == "enter":
+                delay = 0.60
+            elif key == "back":
+                delay = 0.35
+        if delay and job._cancel.wait(delay):
+            return
     name = f"step_{entry['i'] + 1:02d}.jpg"
     try:
         data = control.screenshot(job.serial, max_width=STEP_SHOT_WIDTH, quality=STEP_SHOT_QUALITY)
@@ -389,6 +407,31 @@ def _retry_public(job: Job) -> dict | None:
         return out
 
 
+def _note_situation(job: Job, event: dict) -> None:
+    """A rule verifies its own postcondition before the original step finishes."""
+    job.situation_events.append(event)
+    if not job.timeline:
+        return
+    ctx = job._situation_context
+    entry = job.timeline[-1]
+    uid = entry.get("uid")
+    if (not uid or "open" not in entry or entry.get("private_screen")
+            or event.get("scenario") != job.scenario_key or event.get("step_uid") != uid
+            or getattr(ctx, "_situation_leaf", None) is not job._scenario
+            or getattr(ctx, "_stack", ()) or getattr(ctx, "_situation_step_index", None) != entry["i"]):
+        return
+    # Another rule may run in this same step. An unverified attempt is not evidence.
+    job._verified_situation_uid = uid if event.get("outcome") == "verified" else ""
+
+
+def _close_situation(job: Job, entry: dict, *, completed: bool) -> None:
+    uid, job._verified_situation_uid = job._verified_situation_uid, ""
+    if not completed or entry.get("private_screen") or entry.get("status") not in ("ok", "retried"):
+        entry.pop("situation_verified", None)
+    elif uid and uid == entry.get("uid"):
+        entry["situation_verified"] = True
+
+
 def _open_step(job: Job, index: int, labels: list) -> None:
     """Шаг `index` начался: закрыть предыдущий как выполненный, открыть новый."""
     with job._state_lock:
@@ -398,6 +441,7 @@ def _open_step(job: Job, index: int, labels: list) -> None:
     if job.timeline and job.timeline[-1].get("t0") and "open" in job.timeline[-1]:
         last = job.timeline[-1]
         last["secs"] = round(last.get("secs", 0) + now - last.pop("open"), 2)
+        _close_situation(job, last, completed=True)
         _step_shot(job, last)
         now = time.time()   # время снимка — не в счёт следующего шага
     job.step_index = index
@@ -428,6 +472,7 @@ def _note_account_check(job: Job, record: dict) -> None:
     if job.timeline:
         entry = job.timeline[-1]
         entry["private_screen"] = True
+        entry.pop("situation_verified", None)
         entry.setdefault("account_checks", []).append(dict(record))
 
 
@@ -441,6 +486,8 @@ def _mark_step(job: Job, status: str) -> None:
     cur = job.timeline[-1]
     if rank.get(status, 0) >= rank.get(cur["status"], 0):
         cur["status"] = status
+        if status in ("blind", "skipped", "failed"):
+            cur.pop("situation_verified", None)
 
 
 def _note_layer(job: Job, hit) -> None:
@@ -449,16 +496,24 @@ def _note_layer(job: Job, hit) -> None:
     В повторе по кругу шаг один на все проходы: побеждает худший слой —
     один «запасной» проход среди сотни чистых нельзя затирать чистым.
     """
-    if hit.layer != "selector" and "fallback" not in job.review_flags:
+    exact = hit.layer == "selector"
+    if not exact and "fallback" not in job.review_flags:
         job.review_flags.append("fallback")
     if not job.timeline:
         return
     cur = job.timeline[-1]
-    if cur.get("degraded") and hit.layer == "selector":
+    if cur.get("degraded") and exact:
         return
     cur["layer"] = hit.layer
-    cur["detail"] = hit.detail
-    cur["degraded"] = hit.layer != "selector"
+    cur["degraded"] = not exact
+    # Never serialize raw selector values. A declared backup is still an exact match.
+    cur["detail"] = "" if exact else hit.detail
+    if exact:
+        rank = getattr(hit, "selector_rank", None)
+        if type(rank) is int and rank > 0:
+            cur["selector_rank"] = max(cur.get("selector_rank", 0), rank)
+    else:
+        cur.pop("selector_rank", None)
 
 
 def _app_version(job: Job) -> dict | None:
@@ -491,11 +546,13 @@ def _finish_timeline(job: Job, art_dir: Path) -> None:
     last = job.timeline[-1] if job.timeline else {}
     if "open" in last:
         last["secs"] = round(last.get("secs", 0) + time.time() - last.pop("open"), 2)
+        _close_situation(job, last, completed=job.status == PASSED and job._execution_returned)
         if job.status == PASSED and not job.capture_final_shot_before_release:
             _step_shot(job, last)
     job.timeline.sort(key=lambda t: t["i"])   # после повторов — снова по порядку шагов
     try:
         report = {"job": job.id, "scenario": job.scenario_name, "origin": job.origin,
+                  "scenario_key": job.scenario_key if job.origin != "recorder_draft" else "",
                   "execution_revision": getattr(job._scenario, "execution_revision", ""),
                   "execution_bundle_revision": getattr(job._scenario, "execution_bundle_revision", ""),
                   "execution_dependencies": getattr(job._scenario, "execution_dependencies", {}),
@@ -851,13 +908,17 @@ def _mark_failed_step(job: Job, ctx, art_dir: Path | None = None, sc=None) -> No
         return
     last = job.timeline[-1]
     last["status"] = "failed"
+    last.pop("situation_verified", None)
     last["shot"] = "99_failure.jpg"
     # Слепок цели из записи («что ожидали увидеть») — рядом с кадром падения.
+    action = None
     try:
-        if art_dir is not None and sc is not None and getattr(sc, "recorded", False):
+        if sc is not None and getattr(sc, "recorded", False):
             steps = _recipe_for(sc).get("steps", [])
-            crop = steps[last["i"]].get("crop") if 0 <= last["i"] < len(steps) else None
-            if crop:
+            step = steps[last["i"]] if 0 <= last["i"] < len(steps) else {}
+            action = step.get("kind")
+            crop = step.get("crop")
+            if crop and art_dir is not None:
                 if not isinstance(crop, str) or not recorder_save.ASSET_RE.fullmatch(crop):
                     raise ValueError("недопустимое имя снимка цели")
                 assets = Path(sc.path).with_name(Path(sc.path).stem + "_assets")
@@ -866,8 +927,9 @@ def _mark_failed_step(job: Job, ctx, art_dir: Path | None = None, sc=None) -> No
                 last["expected"] = "99_expected.png"
     except Exception as e:  # noqa: BLE001 — отчёт важнее слепка
         job.add_line(f"слепок шага не сохранён: {e}")
+    # A nested call or a situation handler may tap while a non-tap root step is open.
     tap = getattr(ctx, "last_tap", None)
-    if tap:
+    if tap and not last.get("private_screen") and action in {"tap", "double_tap", "long_tap", "click"}:
         last["tap"] = [round(min(1, max(0, tap[0])), 4), round(min(1, max(0, tap[1])), 4)]
 
 
@@ -1095,7 +1157,7 @@ def _execute(job: Job) -> None:
         ctx._situation_owner = job.scenario_key
         job._situation_context = ctx
         job.situation_events = []
-        ctx.situation_note = job.situation_events.append
+        ctx.situation_note = lambda event: _note_situation(job, event)
         ctx.check_cancel()  # Validate accepted accounts before any device operation.
         compatibility_environment.capture_run_environment(job)
         ctx._compatibility_package = lambda package: compatibility_environment.capture_run_environment(job, package)
@@ -1125,6 +1187,8 @@ def _execute(job: Job) -> None:
             if line_map:
                 def open_traced_step(index):
                     _open_step(job, index, labels)
+                    # last_tap is report metadata. A miss before dispatch has no coordinates.
+                    ctx.last_tap = None
                     ctx._situation_enter(sc, index)
                 with stepflow.StepTracer(module.run.__code__, line_map, open_traced_step):
                     module.run(ctx)
@@ -1137,6 +1201,8 @@ def _execute(job: Job) -> None:
             if isinstance(e, BudgetReached) and 'budget_exhausted' not in job.review_flags:
                 job.review_flags.append('budget_exhausted')
             job.add_line(f"сценарий закончен досрочно: {e}")
+        finally:
+            ctx._stop_popup_watcher()
         # Финальный adb-вызов мог вернуться уже после принятой отмены.
         # Проверка и публикация успеха атомарны относительно Runner.cancel.
         with job._state_lock:

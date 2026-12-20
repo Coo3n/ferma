@@ -67,3 +67,67 @@ vm.runInNewContext(fs.readFileSync(process.argv[1],"utf8"),ctx);
 """
     js = Path(__file__).resolve().parents[2] / "frontend/js/prepare-session.js"
     subprocess.run([require_node(), "-e", source, str(js)], check=True, timeout=15)
+
+
+def test_preparation_links_only_eligible_devices():
+    js = Path(__file__).resolve().parents[2] / "frontend/js/prepare-session.js"
+    source = r"""
+const assert=require("node:assert/strict"), fs=require("fs"), vm=require("vm");
+const nodes={}, $=key=>nodes[key]??={parentElement:{},classList:{contains:()=>true,toggle(){}},
+  querySelector:k=>k==='#prepMode'?$('prepMode'):null, querySelectorAll:()=>[]};
+const S={devices:['first','second','lab'].map(serial=>({serial,lab_only:serial==='lab',online:true})),scenarios:['one']};
+const calls=[], ctx={S,$,window:{},t:key=>key,esc:String,recIcon:()=>'',appDistinct:a=>a,appLabel:x=>x,
+ modalSheet(){},openModal(){},closeModal(){},toast(){},openRunDialog:o=>calls.push(o),
+ api:async path=>({rows:[{key:'screen_off_timeout',status:'same',before:60000}],inspection:{
+    current:'test.app',visible:['test.app'],complete:true,versions:path.includes('second')?{}:{'test.app':'102'}}})};
+vm.runInNewContext(fs.readFileSync(process.argv[1],"utf8"),ctx);
+(async()=>{
+ const center={mount(tab){assert.equal(tab,'prepare')},profile:'run'};
+ ctx.prepareSession(['first','second','lab'],{handoff:true,center});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal($('prepApps').value,'test.app');
+ assert.equal(ctx.prepAppState({versions:{}},'test.app'),'no_inventory');
+ assert.equal(ctx.prepAppState({versions:{},complete:true},'test.app'),'not_installed');
+ $('prepNextStep').onclick();
+ assert.deepEqual(Array.from(calls[0].serials),['first']);
+ assert.equal(calls[0].preparedApp.version,'102');
+ assert.deepEqual(Array.from(calls[0].preparedApp.serials),['first']);
+ S.devices.push({serial:'optional',online:true});
+ const preview=ctx.api;
+ ctx.api=async path=>{
+   const info=await preview(path);
+   if(path.includes('optional')){info.rows[0].status='change';info.token='preview';}
+   return info;
+ };
+ ctx.prepareSession(['first','optional','second','lab'],{handoff:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal($('prepNextStep').hidden,false);
+ $('prepNextStep').onclick();
+ assert.deepEqual(Array.from(calls[1].serials),['first','optional']);
+ calls[1].onPrepare();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal($('prepApps').value,'test.app');
+ assert.equal(calls.length,2,'return must not launch');
+
+ // A background poll can observe the preview's own idle_action lease.
+ // The first click after the preview must use the post-lease snapshot.
+ const phone={serial:'optional',online:true};
+ ctx.api=async path=>{
+   S.devices=[{...phone,busy_action:true}];
+   return {...await preview(path),token:'preview',rows:[{key:'screen_off_timeout',status:'change'}]};
+ };
+ for(const [latest,expectedOpens] of [[{},1],[{busy_action:true},0],[{busy_job:'other'},0],[{online:false},0]]){
+   const before=calls.length;
+   S.devices=[phone];
+   ctx.pollDevices=async()=>{S.devices=[{...phone,...latest}]};
+   ctx.prepareSession(['optional'],{handoff:true,center});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal($('prepNextStep').hidden,false);
+   assert.equal(calls.length,before);
+   $('prepNextStep').onclick();
+   assert.equal(calls.length,before+expectedOpens);
+ }
+
+})().catch(err=>{console.error(err);process.exitCode=1});
+"""
+    subprocess.run([require_node(), "-e", source, str(js)], check=True, timeout=15)

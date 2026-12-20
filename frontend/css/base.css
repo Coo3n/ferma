@@ -59,6 +59,15 @@ svg.ic {
 
 /* ------------------------------------------------------------------ кнопки */
 
+/* Only paint existing controls. Mounted rows and freshly fetched data have no entrance effect. */
+:root {
+    --control-feedback: background-color var(--fast) var(--ease),
+        border-color var(--fast) var(--ease),
+        color var(--fast) var(--ease),
+        box-shadow var(--fast) var(--ease),
+        opacity 90ms var(--ease-out);
+}
+
 button, input, select, textarea {
     font: inherit;
     color: inherit
@@ -81,11 +90,7 @@ button {
     white-space: nowrap;
     position: relative;
     overflow: hidden;
-    transition: background var(--fast) var(--ease),
-    border-color var(--fast) var(--ease),
-    color var(--fast) var(--ease),
-    transform var(--fast) var(--spring),
-    filter var(--fast) var(--ease);
+    transition: var(--control-feedback);
 }
 
 /* Тап-цель набирается собственной высотой кнопки, а не невидимым ::after
@@ -117,7 +122,7 @@ a.btn {
     text-decoration: none;
     font-weight: 500;
     min-height: 32px;
-    transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease);
+    transition: var(--control-feedback);
 }
 
 a.btn.sm {
@@ -232,7 +237,7 @@ input[type=time], input[type=date], input[type=url], input[type=email], input[ty
     width: 100%;
     font-family: var(--sans);
     font-size: var(--fs-3);
-    transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+    transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease-out);
 }
 
 /* Плейсхолдер обязан читаться, а не намекать: прежний #525d6d давал 2.9:1. */
@@ -387,6 +392,17 @@ input:focus, select:focus, textarea:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+input:is([type=checkbox],[type=radio]) {
+    transition: accent-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease),
+        opacity 90ms var(--ease-out);
+}
+
+@media (hover:hover) and (pointer:fine) {
+    input:is([type=checkbox],[type=radio]):hover:not(:disabled,:focus-visible) {
+        box-shadow:0 0 0 3px var(--accent-dim);
+    }
 }
 
 input[type=checkbox] {

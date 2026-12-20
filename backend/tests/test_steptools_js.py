@@ -42,6 +42,16 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8')
 const h = ctx.h;
 assert.equal(ctx.jobLabelWords('Нажать «Фото 1» — «Фото 1»'), 'Нажать «Фото 1»');
 assert.equal(ctx.jobLabelWords('Нажать «Фото 1» — «Утро»'), 'Нажать «Фото 1» — «Утро»');
+assert.equal(ctx.jobLabelWords('Клавиша: enter'),'job.key_enter');
+assert.equal(ctx.jobLabelWords('Клавиша: back'),'job.key_back');
+assert.equal(ctx.jobLabelWords('Нажать «searchInputField»'),'job.tap_search_field');
+assert.equal(ctx.jobLabelWords('Нажать «sortButton»'),'job.tap_sort');
+for(const n of [2,3,4,22,123]) assert.equal(ctx.jobLabelWords('Повтор: '+n+' раз'),'job.loop_few');
+for(const n of [1,5,12,13,14,21,111,113]) assert.equal(ctx.jobLabelWords('Повтор: '+n+' раз'),'job.loop_times');
+for(const text of ['Ввести «sortButton»','Ввод: searchInputField','Ввести «Клавиша: enter»',
+                   'Ввод: back','Повтор: 2 раз — подпись','Нажать «sortButton» — «Заметка»']) {
+    assert.equal(ctx.jobLabelWords(text),text);
+}
 const J = x => JSON.parse(JSON.stringify(x));
 const step = (id, kind, args = {}, extra = {}) => ({id, kind, args, param: null, note: '', ...extra});
 

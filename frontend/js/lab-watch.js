@@ -1,7 +1,7 @@
 'use strict';
 
 window.labWatch = (() => {
-    const alerts = {battery:'Мало заряда',temperature:'Достигнут порог температуры',adb_shell_root:'Изменились права ADB',
+    const alerts = {bootloader_locked:'Изменилась блокировка загрузчика',battery:'Мало заряда',temperature:'Достигнут порог температуры',adb_shell_root:'Изменились права ADB',
         su_present:'Изменилось наличие su',release:'Другая версия Android',security_patch:'Другой патч Android'};
     const skipped = {busy:'Телефон занят',offline:'Нет связи',paused:'Проверка на паузе',reconnected:'Изменилось подключение',
         error:'Ошибка чтения',partial:'Неполный замер'};
@@ -81,6 +81,9 @@ window.labWatch = (() => {
             const access=[];
             if(typeof r.report?.adb_shell_root==='boolean')access.push(r.report.adb_shell_root?t('watch.root_yes'):t('watch.root_no'));
             if(typeof r.report?.su_present==='boolean')access.push(r.report.su_present?t('watch.su_yes'):t('watch.su_no'));
+            if(typeof r.report?.bootloader_locked==='boolean')access.push(r.report.bootloader_locked?'Загрузчик заблокирован':'Загрузчик разблокирован');
+            if(r.adb_after_reboot==='unchanged')access.push('После перезагрузки права ADB прежние');
+            if(r.adb_after_reboot==='changed')access.push('После перезагрузки права ADB изменились');
             return `<li><time>${esc(time(r.at||h.at))}</time>
               <span class="${attention(r)?'lab-watch-alert':!status&&retry?'lab-watch-recovered':''}">${esc(status||retry||'Замер сохранён')}</span>
               ${status&&retry?'<small>'+esc(retry)+'</small>':''}

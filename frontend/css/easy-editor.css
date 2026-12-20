@@ -80,7 +80,6 @@
 .selection-sheet .selbar-options select { min-height:40px; width:100%; }
 .selection-sheet .selbar-group > button { padding-inline:var(--s1); }
 .selection-sheet .danger { color:var(--bad); }
-#recMore > .recmore-pop > .rec-options:first-of-type { border-top:0; margin-top:0; }
 .selection-sheet .selbar-options .selbar-pause { flex-wrap:wrap; }
 .row-actions-sheet > div:last-child { border-top:1px solid var(--line); padding-top:var(--s3); margin-top:var(--s1); }
 .selection-sheet > .danger { margin-top:var(--s2); }
@@ -158,15 +157,22 @@
         width:min(340px,calc(100cqw - 24px)); max-width:calc(100cqw - 24px);
         min-width:0; max-height:min(65dvh,520px);
     }
-    #recMore .rec-options > summary { white-space:normal; text-align:left; min-height:44px; }
-    #recMore .rec-options .kb { min-width:0; white-space:normal; }
     #recMore > .recmore-pop > button { text-align:left; justify-content:flex-start; }
     #recMore > .recmore-pop > button > .ic { flex:none; }
 }
 
 /* Keep the phone available while recording, restore the full editor on pause. */
 @media (max-width:900px) {
-    #work:not(.pult-on) > .col.build:has(#btnRecPause:not([hidden])) > #recSteps {
+    /* Пока шагов нет, оставляем место для самого телефона. */
+    #work:not(.pult-on) > .col.build > #recSteps:has(.emptywrap) {
+        height:auto;
+        min-height:0;
+        max-height:none;
+    }
+    #work .build #recSteps .emptywrap { min-height:0; padding:var(--s3); }
+    #work .build #recSteps .emptybig { padding:0; margin:0; }
+    /* При редактировании возвращаем полную высоту списка. */
+    #work:not(.pult-on) > .col.build:has(#btnRecPause:not([hidden])) > #recSteps:not(:has(.rs.open)) {
         height:clamp(100px,16dvh,160px);
         min-height:0;
     }

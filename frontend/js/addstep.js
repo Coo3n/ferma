@@ -28,6 +28,8 @@ function addStepPlan(c) {
        проверка идёт на прогоне. */
     const sub = (s, it) => Object.assign(it, {sub: s});
     const cond = [sub('seen', item('if_seen', deep)), sub('seen', item('if_not', deep))];
+    if (!wrap && c.branchAllowed) cond.push(sub('seen', item('screen_branch', c.phone ? null : 'phone')));
+    if (!wrap && c.forkAllowed) cond.push(sub('seen', item('fork', deep)));
     if (!wrap) cond.push(sub('seen', item('anchor', c.phone ? null : 'phone')),
         sub('seen', item('account_check', c.phone ? null : 'phone')));
     ['phone_app', 'phone_no_app', 'phone_older', 'phone_battery', 'phone_offline', 'phone_space', 'phone_account']
@@ -60,6 +62,8 @@ function addStepItemText(key) {
         case 'if_not': return {icon: 'eye-off', title: t('rec.l_esli_net'), desc: t('rec.l_esli_net_d')};
         case 'account_check': return {icon: 'shield', title: 'Проверить аккаунт на экране',
             desc: 'Сверить логин собственного профиля с аккаунтом этого телефона. Не совпал или не прочитан — остановить запуск.'};
+        case 'screen_branch': return {icon: 'branch', title: t('device.razvilka'), desc: t('device.esli_na_ekrane_to')};
+        case 'fork': return {icon: 'branch', title: 'Если … иначе', desc: 'Два набора действий в зависимости от того, найден ли элемент'};
         case 'anchor': return {icon: 'crosshair', title: t('device.proverka_ekrana'),
             desc: t('device.stsenariy_proverit_chto_doshel')};
         case 'chance': return {icon: 'dices', title: t('rec.dob_chance'), desc: t('rec.dob_chance_d')};
@@ -94,6 +98,8 @@ const ADD_STEP_PRESET_ICON = {
    вертикальной стрелкой и «Тап по краю» с плюсом (запасной значок) читались
    как ошибка. Первый шаг остаётся запасным путём для новых действий. */
 const ADD_STEP_PRESET_KEY_ICON = {
+    back:'left', recent_apps:'layers', next_field:'right', enter:'check',
+    fill_two_fields:'text-input', snapshot_back:'camera', check_installed:'check-square',
     launch_app: 'app', stop_app: 'app-close', restart_app: 'refresh', clear_app: 'trash',
     ensure_app: 'check-square', open_url: 'external', unlock: 'unlock', home: 'home',
     sleep: 'timer', sleep_range: 'timer', screenshot: 'camera',
@@ -143,12 +149,13 @@ const ADD_STEP_RECENT_MAX = 4;
 const ADD_STEP_CHIP_KEY = 'farm.addstep.chip';
 /* Сначала источники шагов, затем недавние и базовые действия. */
 const ADD_STEP_PINNED = ['launch_app', 'capture', 'plain_text', 'sleep'];
-const ADD_STEP_POPULAR = ['capture_video', 'swipe_up', 'home'];
-const ADD_STEP_FREQ_MAX = 6;
+const ADD_STEP_ADVANCED = new Set(['shell','clear_app','new_ip','wifi_off','wifi_on','airplane_on','airplane_off','proxy_account','proxy_off']);
+const ADD_STEP_POPULAR = ['back', 'search_enter', 'scroll_down', 'screenshot', 'capture_video', 'swipe_up', 'home'];
+const ADD_STEP_FREQ_MAX = 8;
 
 /* Разделы вкладки «Действие» — в этом порядке; старый ответ сервера без
    поля group целиком попадает в «Система». */
-const ADD_STEP_SECTIONS = ['apps', 'gestures', 'input', 'wait', 'media', 'feed', 'network', 'system'];
+const ADD_STEP_SECTIONS = ['apps', 'gestures', 'input', 'wait', 'media', 'system', 'feed', 'network', 'advanced'];
 
 function addStepSectionName(key) {
     switch (key) {
@@ -157,6 +164,7 @@ function addStepSectionName(key) {
         case 'gestures': return t('rec.grp_gestures');
         case 'feed': return t('rec.grp_feed');
         case 'input': return t('rec.grp_input');
+        case 'advanced': return t('rec.advanced');
         case 'network': return t('rec.grp_network');
         case 'wait': return t('rec.grp_wait');
         default: return t('rec.grp_system');
@@ -165,11 +173,13 @@ function addStepSectionName(key) {
 
 /* Слова для поиска: названия в интерфейсе одни, а ищут по-разному. */
 const ADD_STEP_KEYWORDS = {
-    loop: 'повторять повтор цикл круг раз минут снова по кругу',
+    loop: 'повторить повторять повтор цикл круг раз минут снова по кругу',
     until: 'повторять пока не найдёшь цикл искать ждать появится крутить',
     break: 'выйти из повтора прервать остановить цикл хватит',
-    if_seen: 'если есть видно виден на экране кнопка надпись условие',
-    if_not: 'если нет не видно пропало отсутствует на экране условие',
+    if_seen: 'ветвление ветка иначе условный переход если есть видно виден на экране кнопка надпись условие',
+    if_not: 'ветвление ветка иначе условный переход если нет не видно пропало отсутствует на экране условие',
+    screen_branch: 'развилка ветка условие выбрать сценарий по экрану',
+    fork: 'развилка ветки если иначе элемент найден нет',
     anchor: 'проверка экрана убедиться тот экран якорь',
     chance: 'иногда шанс вероятность случайно процент не каждый раз',
     phone_app: 'если приложение есть установлено телефон',
@@ -194,7 +204,7 @@ function addStepNorm(text) {
    запроса (подстрокой в названии, пояснении или ключевых словах; короткие — по началу слова), в исходном
    порядке. Пустой запрос — пустой список: вкладки показывает вызывающий. */
 function addStepSearch(query, cards) {
-    const words = addStepNorm(query).split(/\s+/).filter(Boolean);
+    const words = addStepNorm(query).split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
     if (!words.length) return [];
     return (cards || []).filter(c => {
         const hay = addStepNorm([c.title, c.desc, c.words].filter(Boolean).join(' '));
@@ -244,9 +254,17 @@ function addStepBuildCards(plan, presets) {
                     const first = (preset.steps || [])[0];
                     const icon = ADD_STEP_PRESET_KEY_ICON[preset.key]
                         || (first && ADD_STEP_PRESET_ICON[first.kind]) || 'plus';
-                    const sect = ADD_STEP_SECTIONS.includes(preset.group) ? preset.group : 'system';
+                    const sect = ADD_STEP_ADVANCED.has(preset.key) ? 'advanced'
+                        : ADD_STEP_SECTIONS.includes(preset.group) ? preset.group : 'system';
                     out.push({key: 'p:' + preset.key, preset: preset.key, group: sect, tab: 'action', title: preset.title, desc: preset.desc,
-                        words: (preset.keywords || []).join(' '), sec: addStepSectionName(sect),
+                        words: [...(preset.keywords || []), ...({
+                            screenshot:['снимок экрана', 'сделать скрин', 'снять экран'],
+                            snapshot_back:['снимок экрана и назад', 'скриншот и вернуться'],
+                            search_enter:['ввести запрос', 'поиск по тексту', 'найти товар'],
+                            swipe_up:['прокрутить вниз', 'прокрутка вниз', 'листать вниз'],
+                            swipe_down:['прокрутить вверх', 'прокрутка вверх', 'листать вверх'],
+                            enter:['подтвердить ввод', 'ввод с клавиатуры'],
+                        }[preset.key] || [])].join(' '), sec: addStepSectionName(sect),
                         html: sec => addStepCard(`recLibPick(${index})`, icon, preset.title,
                             preset.key === 'type_variants' ? t('rec.variants_short') : preset.desc, null, true, sec)});
                 });
@@ -268,17 +286,53 @@ function addStepBuildCards(plan, presets) {
     return out;
 }
 
+/* Настройки едины в диалоге добавления, готовом поиске и карточке шага. */
+function addStepTextOptions(args, stepId = null) {
+    const edit = stepId != null;
+    const attrs = edit ? `onchange="recSetTypeMode(${stepId}, this.value)"` : 'id="addTextMode"';
+    const route = edit ? `onchange="recSetTypeMethod(${stepId}, this.value)"` : 'id="addTextMethod"';
+    const method = args.method || 'auto';
+    return `<div class="rec-text-choices">
+        <label>Текст в поле
+            <select ${attrs}>
+                <option value="replace"${args.clear ? ' selected' : ''}>Заменить</option>
+                <option value="append"${args.clear ? '' : ' selected'}>Дописать</option>
+            </select>
+        </label>
+        <label>Способ ввода
+            <select ${route} aria-label="Способ ввода шага">
+                ${[['auto','Прямой ввод'],['keyboard','Клавиатура'],['clipboard','Буфер Android']].map(([key,title]) =>
+                    `<option value="${key}"${key === method ? ' selected' : ''}>${title}</option>`).join('')}
+            </select>
+        </label>
+        <small role="status"${edit ? '' : ' id="addTextWarning"'}${method === 'clipboard' ? '' : ' hidden'}>Буфер телефона будет заменён. Android может показать уведомление о вставке.</small>
+    </div>`;
+}
+
+function addStepBindTextOptions() {
+    const method = $('addTextMethod'), warning = $('addTextWarning');
+    if (method && warning) method.onchange = () => { warning.hidden = method.value !== 'clipboard'; };
+}
+
+function addStepReadTextOptions() {
+    const method = $('addTextMethod')?.value;
+    return {clear: $('addTextMode')?.value === 'replace',
+        ...(['keyboard','clipboard'].includes(method) ? {method} : {})};
+}
+
 /* Только шаг сценария. Не отправляем введённый текст на устройство. */
 function addStepTextOpen() {
     const steps = REC.steps, cursor = REC.insertAfter, serial = S.active, edit = REC.edit;
     modalSheet('add-text-sheet');
     $('mTitle').textContent = 'Ввести текст';
     $('mBody').innerHTML = `<label for="addTextValue">Текст для ввода</label>
-        <textarea id="addTextValue" rows="4" placeholder="Например, подпись к фото" aria-describedby="addTextHint"></textarea>
-        <p id="addTextHint">Сначала добавьте шаг с нажатием на поле ввода. Не указывайте пароли и коды.</p>`;
+        <textarea id="addTextValue" rows="4" placeholder="Например, синий термос" aria-describedby="addTextHint"></textarea>
+        ${addStepTextOptions({clear:false})}
+        <p id="addTextHint">Перед этим шагом нажмите на поле ввода. Не указывайте пароли и коды.</p>`;
     $('mActs').innerHTML = `<button type="button" class="sm ghost" onclick="recLibOpen()">${recIcon('left')}Назад</button>
         <button type="button" class="primary" id="addTextApply" disabled>Добавить шаг</button>`;
     const input=$('addTextValue'), apply=$('addTextApply');
+    addStepBindTextOptions();
     input.oninput=()=>{ apply.disabled=!input.value.trim(); };
     apply.onclick=()=>{
         if (input!==$('addTextValue') || !input.value.trim()) return;
@@ -286,7 +340,7 @@ function addStepTextOpen() {
             toast('Редактор изменился. Откройте добавление шага заново.', 'bad');
             return;
         }
-        recLibAdd({key:'plain_text', title:'Ввести текст', steps:[{kind:'type', args:{value:input.value, clear:false}}]}, {});
+        recLibAdd({key:'plain_text', title:'Ввести текст', steps:[{kind:'type', args:{value:input.value, ...addStepReadTextOptions()}}]}, {});
     };
     openModal();
 }
@@ -295,7 +349,7 @@ function addStepFrequent(mine) {
     const out = [];
     for (const k of [...ADD_STEP_PINNED, ...addStepRecentKeys().slice(0, ADD_STEP_RECENT_MAX), ...ADD_STEP_POPULAR]) {
         const c = mine.find(x => x.preset === k);
-        if (c && !out.includes(c) && out.length < ADD_STEP_FREQ_MAX) out.push(c);
+        if (c && !ADD_STEP_ADVANCED.has(k) && !out.includes(c) && out.length < ADD_STEP_FREQ_MAX) out.push(c);
     }
     return out;
 }
@@ -315,6 +369,7 @@ function addStepActionLists(cards) {
 
 function addStepActiveList(lists, fresh) {
     const saved = window.store && !fresh ? store.get(ADD_STEP_CHIP_KEY, '') : '';
+    if (saved === 'advanced') return lists[0]?.key;
     return lists.some(l => l.key === saved) ? saved : lists[0]?.key;
 }
 
@@ -494,6 +549,6 @@ function addStepSearchKey(ev) {
         addStepSearchReset();
     } else if (ev.key === 'Enter') {
         const first = document.querySelector('#addFound .addpick-card:not(:disabled)');
-        if (first) { ev.preventDefault(); first.click(); }
+        if (first && !ev.isComposing && !ev.repeat) { ev.preventDefault(); first.click(); }
     }
 }

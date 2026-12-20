@@ -24,6 +24,10 @@ MAX_CLICK_AREA = 0.25
 PRIORITY = ("resourceId", "description", "text")
 
 
+def _editable(node: Node) -> bool:
+    return node.cls.endswith(("EditText", "AutoCompleteTextView"))
+
+
 def _labeled(node: Node) -> bool:
     return bool(node.resource_id or node.description or node.text)
 
@@ -35,19 +39,33 @@ def resolve_target(nodes: list[Node], node: Node):
     ищется у потомков (`resolve_down`), а тап по центру предка — это тап по
     самой кнопке, что точнее тапа по случайному дочернему View.
     """
-    if node.clickable:
+    # В Compose правая радиокнопка часто не имеет подписи. Нажатие на неё
+    # эквивалентно нажатию на всю строку с единственным вариантом.
+    if (node.modal_root is not None and node.checkable and node.parent is not None
+            and node.cls == "android.widget.RadioButton" and not _labeled(node)):
+        row = nodes[node.parent]
+        if (row.modal_root == node.modal_root and row.clickable and row.area <= MAX_CLICK_AREA
+                and len(row.children) == 2):
+            label = nodes[next(i for i in row.children if i != node.id)]
+            if (not label.clickable and not label.password and not _editable(label)
+                    and label.text and not is_dynamic(label.text)
+                    and sum(n.text == label.text for n in nodes) == 1):
+                return row, 1
+    if node.clickable or _editable(node):
         return node, 0
     current = node
     for level in range(1, MAX_LIFT_LEVELS + 1):
         if current.parent is None:
             break
         parent = nodes[current.parent]
+        if parent.modal_root != node.modal_root:
+            break
         if parent.area > node.area * MAX_LIFT_AREA_RATIO:
             break
         if parent.area >= ROOT_AREA:
             break
         current = parent
-        if current.clickable:
+        if current.clickable or _editable(current):
             return current, level
     return node, 0
 
@@ -68,9 +86,20 @@ def resolve_down(nodes: list[Node], node: Node) -> Node | None:
     found: list[Node] = []
     while queue:
         child = nodes[queue.pop(0)]
+        # У вложенной кнопки своё действие: нельзя заимствовать его для
+        # целой карточки. Введённый текст тоже не служит её подписью.
+        if child.password or _editable(child) or (node.clickable and child.clickable):
+            continue
         queue.extend(child.children)
         if _labeled(child):
             found.append(child)
+    # Декоративная иконка с коротким id часто предшествует тексту кнопки.
+    # Сначала пробуем только признаки, переживающие смену таких id.
+    for key in PRIORITY:
+        for child in found:
+            value = _attr(child, key)
+            if value and not (is_obfuscated_id(value) if key == "resourceId" else is_dynamic(value)):
+                return child
     for key in PRIORITY:
         for child in found:
             if _attr(child, key):
@@ -86,6 +115,14 @@ def _attr(node: Node, key: str) -> str:
     return node.text
 
 
+def _selector_value(node: Node, key: str) -> str:
+    # Текущий запрос (или пароль) не идентифицирует само поле.
+    value = _attr(node, key)
+    if key != "resourceId" and value == node.text and _editable(node):
+        return ""
+    return value
+
+
 def _literal(value: str) -> str:
     # Тот же литерал, что вставляет кодоген: подпись из нескольких строк с
     # сырым переводом строки давала .py, который не компилируется.
@@ -95,9 +132,24 @@ def _literal(value: str) -> str:
 # Хвост из цифр, скобок и пунктуации: «Корзина (3)» → «Корзина». Селектор по
 # основе текста переживает смену счётчика, точный text= — нет.
 _TAIL_RE = re.compile(r"[\s\d().,:;!«»%+·-]+$")
+# У короткого кода карточки «QA003» ведущий ноль и цифры — часть имени.
+# Не распространяем исключение на даты, суммы, «Заказ 123» и коды входа.
+_PADDED_CODE = re.compile(r"(?!(?:OTP|PIN|SMS|СМС|ПИН|КОД)0)[A-ZА-ЯЁ]{2,6}0[0-9]{2,5}")
+
+
+_PUBLICATION_STAMP = re.compile(
+    r"(?:0?[1-9]|[12]\d|3[01])\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|"
+    r"сентября|октября|ноября|декабря)(?:\s+\d{4})?,?\s+(?:[01]?\d|2[0-3]):[0-5]\d", re.I)
+
+
+def publication_stamp(value: str) -> bool:
+    """Абсолютное время записи годится для уточнения карточки, но не как основной селектор."""
+    return bool(_PUBLICATION_STAMP.fullmatch(value or ""))
 
 
 def text_stem(value: str) -> str:
+    if _PADDED_CODE.fullmatch(value.strip()):
+        return value
     return _TAIL_RE.sub("", value)
 
 
@@ -165,24 +217,33 @@ def is_obfuscated_class(cls: str) -> bool:
 def _single(nodes: list[Node], node: Node) -> list[dict]:
     out = []
     for key in PRIORITY:
-        value = _attr(node, key)
+        value = _selector_value(node, key)
         if not value:
             continue
+        matching = [n for n in nodes if _attr(n, key) == value]
         out.append({
             "call": "click",
             "args": f"{key}={_literal(value)}",
-            "matches": sum(1 for n in nodes if _attr(n, key) == value),
+            "matches": len(matching),
             "fragile": False,
             "dynamic": (key != "resourceId" and is_dynamic(value))
             or (key == "resourceId" and is_obfuscated_id(value)),
             "obfuscated": key == "resourceId" and is_obfuscated_id(value),
         })
-    stem = text_stem(node.text)
-    if len(stem) >= 2 and stem != node.text:
+        # Кнопка «Поиск» есть и в приложении, и на открытой клавиатуре.
+        if node.package and len(matching) > 1 and sum(n.package == node.package for n in matching) == 1:
+            out.append({**out[-1], "args": out[-1]["args"] + f", packageName={_literal(node.package)}",
+                        "matches": 1})
+    # Icon buttons often expose a counter only through content-desc.
+    for key in ("text", "description"):
+        value = _selector_value(node, key)
+        stem = text_stem(value)
+        if len(stem) < 2 or stem == value:
+            continue
         out.append({
             "call": "click",
-            "args": f"textContains={_literal(stem)}",
-            "matches": sum(1 for n in nodes if stem in n.text),
+            "args": f"{key}Contains={_literal(stem)}",
+            "matches": sum(1 for n in nodes if stem in _attr(n, key)),
             "fragile": False,
             "dynamic": is_dynamic(stem),
         })
@@ -200,7 +261,7 @@ def _nth(nodes: list[Node], node: Node) -> list[dict]:
     """
     out = []
     for key in PRIORITY:
-        value = _attr(node, key)
+        value = _selector_value(node, key)
         if not value or (key != "resourceId" and is_dynamic(value)):
             continue
         same = [n.id for n in nodes if _attr(n, key) == value]
@@ -222,7 +283,7 @@ def _nth(nodes: list[Node], node: Node) -> list[dict]:
 def _combined(nodes: list[Node], node: Node) -> list[dict]:
     out = _nth(nodes, node)
     for key in PRIORITY:
-        value = _attr(node, key)
+        value = _selector_value(node, key)
         if not value:
             continue
         matches = sum(1 for n in nodes if _attr(n, key) == value and n.cls == node.cls)
@@ -246,10 +307,18 @@ def _combined(nodes: list[Node], node: Node) -> list[dict]:
 
 
 def _instance(nodes: list[Node], node: Node) -> dict:
-    same_class = [n.id for n in nodes if n.cls == node.cls]
+    # Поле приложения не меняет номер при появлении поля самой клавиатуры.
+    field = _editable(node)
+    package = node.package if field and not node.keyboard else ""
+    same_class = [n.id for n in nodes if n.cls == node.cls and (not package or package == n.package)]
+    args = f"className={_literal(node.cls)}"
+    if package:
+        args += f", packageName={_literal(package)}"
+    if not field or len(same_class) > 1:
+        args += f", instance={same_class.index(node.id)}"
     return {
         "call": "click",
-        "args": f"className={_literal(node.cls)}, instance={same_class.index(node.id)}",
+        "args": args,
         "matches": 1,
         "fragile": True,
         "dynamic": is_obfuscated_class(node.cls),
@@ -278,7 +347,9 @@ def _mark_oversized(candidates: list[dict], node: Node) -> list[dict]:
     рекордер по нему не пишет click вслепую. Координатный кандидат бьёт ровно
     в центр узла и от размера цели не страдает — его не помечаем.
     """
-    oversized = node.area > MAX_CLICK_AREA
+    # «Закрыть лист» — самостоятельная кнопка на всей области над панелью.
+    # Подпись принадлежит ей самой, не заимствована у вложенного элемента.
+    oversized = node.area > MAX_CLICK_AREA and not (node.modal_root is not None and node.dismiss_control)
     for c in candidates:
         c["oversized"] = bool(oversized and c["call"] != "tap")
     # Пометить мало — надо и переранжировать: to_payload зовёт эту функцию уже
@@ -299,6 +370,17 @@ def build_selectors(nodes: list[Node], node: Node) -> list[dict]:
     `matches` — сколько узлов дампа удовлетворяют селектору при точном
     сравнении строк, как это делает uiautomator2.
     """
+    if node.keyboard:
+        # После закрытия клавиатуры не подменять клавишу кнопкой приложения.
+        out = _candidates([n for n in nodes if n.package == node.package], node)
+        for candidate in out:
+            if candidate["call"] == "click":
+                candidate["args"] += f", packageName={_literal(node.package)}"
+        return out
+    return _candidates(nodes, node)
+
+
+def _candidates(nodes: list[Node], node: Node) -> list[dict]:
     out = _single(nodes, node)
     # Уникальная, но меняющаяся подпись («125») — не повод не предложить
     # устойчивый номер среди одинаковых.
@@ -319,8 +401,10 @@ def to_payload(nodes: list[Node]) -> list[dict]:
     out = []
     for node in nodes:
         target, lift = resolve_target(nodes, node)
+        field = _editable(node)
         sel_node = target
-        if not _labeled(target):
+        if (not _editable(target) and not target.password and not target.text and not target.description
+                and (not target.resource_id or is_obfuscated_id(target.resource_id))):
             sel_node = resolve_down(nodes, target) or target
         out.append({
             "id": node.id,
@@ -335,10 +419,15 @@ def to_payload(nodes: list[Node]) -> list[dict]:
             "focused": node.focused,
             "hint": node.hint,
             "package": node.package,
+            **({"keyboard": True} if node.keyboard else {}),
+            **({"modalRoot": node.modal_root} if node.modal_root is not None else {}),
+            **({"inputField": True} if field else {}),
             "idObfuscated": is_obfuscated_id(node.resource_id),
-            "textDynamic": is_dynamic(node.text),
-            "descriptionDynamic": is_dynamic(node.description),
+            "textDynamic": field or is_dynamic(node.text),
+            **({"publicationStamp": True} if not field and publication_stamp(node.text) else {}),
+            "descriptionDynamic": (field and node.description == node.text) or is_dynamic(node.description),
             "target": target.id,
+            **({"selectorNode": sel_node.id} if sel_node is not target else {}),
             "lift": lift,
             "selectors": _mark_oversized(build_selectors(nodes, sel_node), target),
         })

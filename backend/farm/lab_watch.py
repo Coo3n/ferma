@@ -51,8 +51,8 @@ def _events(row, past):
     data = row["report"]
     reports = [r for r in past if isinstance(r.get("report"), dict)]
     confirmed = []
-    for key in ("adb_shell_root", "su_present"):
-        if not isinstance(data[key], bool):
+    for key in ("adb_shell_root", "su_present", "bootloader_locked"):
+        if not isinstance(data.get(key), bool):
             continue
         prior = next((r for r in reports if isinstance(r["report"].get(key), bool)), None)
         if prior is None:
@@ -84,6 +84,11 @@ def _events(row, past):
         if previous is not None and total is not None and total > previous:
             issues.append("oom")
             row["oom_delta"] = total - previous
+    if "reboot" in issues and reports and past[0] is reports[0]:
+        prior = reports[0]["report"].get("adb_shell_root")
+        current = data.get("adb_shell_root")
+        if type(prior) is bool and type(current) is bool:
+            row["adb_after_reboot"] = "unchanged" if prior == current else "changed"
     return row
 
 
@@ -107,6 +112,9 @@ def _observe(devices, probe, serial, settings, previous):
             # Persist just the measurements. No app inventory, accounts or raw shell output.
             data = {k: report.get(k) if isinstance(report.get(k), bool) else None
                     for k in ("adb_shell_root", "su_present")}
+            locked = (report.get("boot") or {}).get("bootloader_locked")
+            if type(locked) is bool:
+                data["bootloader_locked"] = locked
             runtime = report.get("runtime") or {}
             data["runtime"] = {key: _counter(runtime.get(key))
                                for key in ("boot_count", "uptime_s", "oom_kill")}

@@ -114,6 +114,8 @@ def add_rule(payload: dict = Body(...)):
         raw = {"name": name, "when": {"any": payload.get("when") or []},
                "action": payload.get("action") or {},
                "max_fires": int(payload.get("max_fires") or guards.DEFAULT_MAX_FIRES)}
+        if payload.get("anchor") is not None:
+            raw["anchor"] = payload["anchor"]
         # Маленькая картинка окна для списка правил — человеку легче узнать окно
         # по виду, чем по «элемент post header…». Стражи её не читают.
         img = payload.get("img")
@@ -160,7 +162,7 @@ def scenario_rules(key: str):
                 continue
             seen.add((g.source, g.name))
             rules.append({"name": g.name, "when": {"any": g.when}, "action": g.action,
-                          "source": g.source, "img": _rule_img(g)})
+                          "source": g.source, "img": _rule_img(g), **({"anchor": g.anchor} if g.anchor else {})})
     return {"off": key in guards.scenarios_off(), "packages": пакеты, "rules": rules}
 
 
@@ -183,6 +185,22 @@ def edit_rule(payload: dict = Body(...)):
         if found is None:
             raise HTTPException(404, f"правила «{name}» нет")
         new = dict(found)
+        if "when" in payload or "anchor" in payload:
+            if not {"expected_when", "expected_action", "expected_anchor", "when",
+                    "action", "anchor"} <= payload.keys():
+                raise HTTPException(400, "Для замены откройте правило заново.")
+            if (found.get("when") != {"any": payload["expected_when"]}
+                    or found.get("action") != payload["expected_action"]
+                    or found.get("anchor") != payload["expected_anchor"]):
+                raise HTTPException(409, "Правило уже изменилось. Откройте его заново.")
+            new["when"] = {"any": payload["when"]}
+            new.pop("anchor", None)
+            if payload["anchor"] is not None:
+                new["anchor"] = payload["anchor"]
+            new.pop("img", None)
+            img = payload.get("img")
+            if isinstance(img, str) and img.startswith("data:image/") and len(img) < 60_000:
+                new["img"] = img
         if "action" in payload:
             new["action"] = payload["action"]
         try:
@@ -308,7 +326,7 @@ def detour_map(package: str = ""):
         # Guard.when — это уже развёрнутый список, и разные формы одного поля
         # в API и на диске путали бы и фронт, и расчёт непокрытых преград.
         {"name": g.name, "when": {"any": g.when},
-         "action": g.action, "source": g.source, "img": _rule_img(g)}
+         "action": g.action, "source": g.source, "img": _rule_img(g), **({"anchor": g.anchor} if g.anchor else {})}
         for g in guards.load(package)
     ]
     ignored = _ignored()

@@ -31,7 +31,7 @@ def test_alerts_scoped_searchable_and_race_safe():
 const assert=require('node:assert/strict'), vm=require('vm'), fs=require('fs');
 let calls=0,selected,resolve;
 const data={valid_for:80,devices:{a:{issues:['temperature']},b:{status:'offline'},c:{issues:['back_online']}}};
-const ctx={S:{devices:[]},esc:s=>s.replaceAll('<','&lt;'),t:s=>s,closeModal(){},shiftWorkspace(...a){selected=a},
+const ctx={S:{devices:[]},esc:s=>s.replaceAll('<','&lt;'),t:s=>s,closeModal(){},phoneCenterOpen(...a){selected=JSON.parse(JSON.stringify(a))},
            syncAlertBadge(){},api:async()=>{calls++;return data}};
 ctx.window=ctx;
 for(const name of ['lab-watch','lab-alerts'])
@@ -46,8 +46,8 @@ for(const name of ['lab-watch','lab-alerts'])
     assert.equal(w.html(['missing']),'');
     ctx.S.devices[1].lab_only=true;
     assert.equal(w.count(),2);
-    w.open('');assert.deepEqual(selected,['lab',null,true]);
-    w.open('a');assert.deepEqual(selected,['lab','a',false]);
+    w.open('');assert.deepEqual(selected,['lab',[],true]);
+    w.open('a');assert.deepEqual(selected,['lab',['a'],false]);
     ctx.S.devices[1].lab_state_error=true;
     assert.equal(w.count(),1);
     ctx.api=()=>new Promise(r=>resolve=r);

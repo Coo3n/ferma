@@ -72,7 +72,7 @@ def _uncovered(package: str, scan_cache: dict) -> int | None:
         return None
     if package not in scan_cache:
         scan_cache[package] = scan_obstacles(package)
-    rules = [{"when": {"any": g.when}} for g in guards.load(package)]
+    rules = [{"when": {"any": g.when}, "anchor": g.anchor} for g in guards.load(package)]
     return len(obstacle.uncovered(scan_cache[package], rules))
 
 

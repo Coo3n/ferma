@@ -145,3 +145,88 @@ job.error_info={kind:'operation_uncertain',title:'Unknown'};
 assert(!stRunResult(job).includes('recRunFrom('));
 REC.run.stale=true;assert(!stRunResult(job).includes('recRunShow('));
 ''')
+
+
+def test_trial_preselects_after_whole_block_without_dispatch_and_preserves_choice():
+    run_js(['recorder.js', 'blocks.js', 'steptools.js'], RUN_PANEL_SETUP + r'''
+REC.steps[1]={id:2,kind:'loop',args:{times:3}};
+REC.steps[2].parent=2;REC.steps[3].parent=2;
+recRunOpen();$('runFrom').value='1';$('runOnly').checked=true;
+const run=REC.run={job:{id:'result',status:'passed',timeline:[{i:1,status:'ok'}]},from:1,only:true};
+assert.equal(stRunRange(1,true).label,'шаги 2–4');
+stRunAdvance(run);assert.equal($('runFrom').value,'4');assert.equal(calls.length,0);
+$('runFrom').value='0';stRunAdvance(run);assert.equal($('runFrom').value,'0');
+$('runFrom').value='1';recRunClose();stRunAdvance(run);recRunOpen();
+assert.equal($('runFrom').value,'4');assert.equal(calls.length,0);
+assert.ok(stTrialReturnLink(run.job).includes('шаги 2–4'));
+assert.equal(stTrialReturnLink({id:'another'}),'');
+S.active='another';assert.equal(stTrialReturnLink(run.job),'');
+''')
+
+
+def test_partial_or_stale_trial_never_moves_the_cursor():
+    run_js(['recorder.js', 'blocks.js', 'steptools.js'], RUN_PANEL_SETUP + r'''
+recRunOpen();$('runOnly').checked=true;
+for (const status of ['skipped','blind','failed']) {
+    const run=REC.run={from:0,only:true,job:{status:'passed',timeline:[{i:0,status}]}};
+    stRunAdvance(run);assert.equal($('runFrom').value,'0');
+}
+stRunAdvance({from:0,only:true,stale:true,job:{status:'passed'}});
+assert.equal($('runFrom').value,'0');assert.equal(calls.length,0);
+''')
+
+
+@pytest.mark.parametrize('kind', ['operation_uncertain','operation_unavailable','account_screen_check'])
+def test_unconfirmed_operation_requires_review_even_from_step_menu(kind):
+    run_js(['recorder.js', 'blocks.js', 'steptools.js'], RUN_PANEL_SETUP + r'''
+recRunOpen();
+const run=REC.run={from:0,only:true,job:{status:'failed',error_info:{kind:KIND}}};
+await recRunGo();recRunStep(0);await flushRun();
+assert.equal(calls.length,0);
+stRunReviewed();assert.equal(calls.length,0);
+const pending=recRunGo();release({ok:true,errors:[],warnings:[]});await pending;
+assert.equal(calls.filter(c=>c.url==='/api/run').length,1);
+'''.replace('KIND',json.dumps(kind)))
+
+
+def test_walkthrough_counts_only_verified_steps_and_closes_without_dispatch():
+    run_js(['recorder.js', 'blocks.js', 'steptools.js'], RUN_PANEL_SETUP + r'''
+REC.steps.length=3;stOpenWalkthrough();assert.equal($('runOnly').checked,true);
+const result=(from,previous,status='ok')=>({from,only:true,previous,
+    job:{status:'passed',timeline:[{i:from,status}]}});
+const one=stTrialPassed(result(0));
+assert.deepEqual([...one],[0]);
+assert.deepEqual([...stTrialPassed(result(1,one,'skipped'))],[0]);
+const two=stTrialPassed(result(1,one));
+assert.deepEqual([...two],[0,1]);
+assert.deepEqual([...stTrialPassed(result(1,two,'blind'))],[0]);
+assert.deepEqual([...stTrialPassed(result(2))],[2]);
+REC.run=result(2,two);$('runFrom').value='2';
+assert.equal(stTrialFinished(),true);
+assert.deepEqual([...stTrialPassed(REC.run)],[0,1,2]);
+const serial=S.active;S.active='another';
+assert.equal(stTrialPassed(REC.run).size,0);
+assert.equal(stTrialFinished(),false);
+S.active=serial;stTrialPrimary();assert.equal(REC.runOpen,false);
+assert.equal(calls.length,0);
+''')
+
+
+def test_preview_only_highlights_a_unique_target_and_requires_a_unique_anchor():
+    run_js(['recorder.js', 'blocks.js', 'steptools.js','vpick.js'], RUN_PANEL_SETUP + r'''
+const nodes=[
+ {id:0,parent:null,text:'',bounds:[0,0,1,1]},
+ {id:1,parent:0,text:'QA003',bounds:[0,0,1,.4]},
+ {id:2,parent:1,text:'Открыть',bounds:[0,0,.2,.1]},
+ {id:3,parent:0,text:'QA004',bounds:[0,.5,1,1]},
+ {id:4,parent:3,text:'Открыть',bounds:[0,.6,.2,.7]}];
+const step={selector:{args:'text="Открыть"'}};
+assert.equal(vpPreviewTarget(step,nodes),null);
+step.within='text="QA003"';
+assert.equal(vpPreviewTarget(step,nodes).id,2);
+nodes[3].text='QA003';
+assert.equal(vpPreviewTarget(step,nodes),null);
+nodes[3].text='QA004';nodes[2].text='';
+assert.equal(vpPreviewTarget(step,nodes),null);
+assert.equal(calls.length,0);
+''')

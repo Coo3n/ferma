@@ -326,7 +326,9 @@ window.recSync = function () {
    вопроса «сохранён ли сценарий»; история начинается с него. */
 const stOrigEdit = window.editScenario;
 window.editScenario = async function (key) {
+    const previous = REC.edit;
     await stOrigEdit.apply(this, arguments);
+    if (REC.edit !== previous && REC.edit?.key === key && (REC.run || REC.runOpen || REC.runSettings)) stRunReset();
     if (REC.edit && REC.edit.key === key) {
         REC.base = stSnap();
         REC.savedSig = stCurSig();
@@ -689,7 +691,7 @@ function recSelDelete(confirmed = null) {
 
 /* -------------------------------------------------- превью жеста на экране */
 
-function stGestureSvg(step, width, height) {
+function stGestureSvg(step, width, height, editable = false) {
     const a = step.args || {};
     const px = (x, y) => [x * width, y * height];
     const num = v => Number.isFinite(Number(v)) ? Number(v) : null;
@@ -698,21 +700,22 @@ function stGestureSvg(step, width, height) {
         if (v.some(x => x === null)) return '';
         const [x1, y1] = px(v[0], v[1]);
         const [x2, y2] = px(v[2], v[3]);
-        /* Живой режим гнёт свайп: показываем лёгкую дугу, а не линейку. */
-        const dx = x2 - x1, dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const cx = (x1 + x2) / 2 - dy / len * len * 0.06;
-        const cy = (y1 + y2) / 2 + dx / len * len * 0.06;
+        const via = Array.isArray(a.path) ? a.path.filter(pair => Array.isArray(pair)
+            && pair.length === 2 && pair.every(v => Number.isFinite(v) && v >= 0 && v <= 1))
+            .slice(0,16).map(p => px(...p)) : [];
+        const [cx, cy] = via.at(-1) || [x1, y1];
+        const line = [...via,[x2,y2]].map(([x,y]) => 'L' + x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
         const ang = Math.atan2(y2 - cy, x2 - cx);
         const head = [[0, 0], [-14, -7], [-14, 7]].map(([hx, hy]) =>
             `${(x2 + hx * Math.cos(ang) - hy * Math.sin(ang)).toFixed(1)},`
             + `${(y2 + hx * Math.sin(ang) + hy * Math.cos(ang)).toFixed(1)}`).join(' ');
         const secs = num(a.duration) || 0.25;
         return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
-      <path class="g-line" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}"
+      <path class="g-line" d="M${x1.toFixed(1)},${y1.toFixed(1)} ${line}"
             pathLength="1" style="animation-duration:${Math.max(0.5, secs * 2.5)}s"/>
       <circle class="g-dot" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="9"/>
       <polygon class="g-head" points="${head}"/>
+      ${editable ? via.map(([x,y]) => `<circle class="g-bend" cx="${x}" cy="${y}" r="6"/>`).join('') : ''}
       <text class="g-txt" x="${((x1 + x2) / 2 + 12).toFixed(1)}" y="${((y1 + y2) / 2).toFixed(1)}">${secs} с</text></svg>`;
     }
     let point = null, long = false;
@@ -925,6 +928,16 @@ function stRunSettingsCurrent(settings = REC.runSettings) {
         && settings.request === REC.editRequest && settings.serial === S.active;
 }
 
+// The toolbar starts in single-step mode. Never change a restored choice or
+// a pending command just because the user came back from another section.
+function stOpenWalkthrough() {
+    const fresh = !stRunSettingsCurrent();
+    recRunOpen();
+    if (!REC.runOpen || !fresh || REC.runStarting || REC.run?.active || !$('runOnly')) return;
+    $('runOnly').checked = true;
+    stRunNote(true);
+}
+
 function recRunOpen() {
     if ($('recValidation')) $('recValidation').hidden = true;
     if (!S.active) {
@@ -935,6 +948,7 @@ function recRunOpen() {
         toast('ещё нет ни одного шага', 'bad');
         return;
     }
+    if (REC.run && !stRunSettingsCurrent()) stRunReset();
     if (!REC.runOpen || !stRunSettingsCurrent()) {
         REC.runOpen = true;
         stRunBuild();
@@ -962,6 +976,7 @@ function recRunClose() {
             expanded: !!$('runSettings')?.open};
     }
     REC.runOpen = false;
+    stMarkTrialTarget();
     if (typeof recStepControlsSync === 'function') recStepControlsSync();
     const box = $('recRun');
     if (box) {
@@ -984,22 +999,23 @@ function stRunBuild() {
     <div class="run-main">
       <div id="runStatus" role="status" aria-live="polite"></div>
       <div class="run-ctl">
+        <label class="run-from"><span class="run-lbl">С шага</span>
+          <select id="runFrom" onchange="stRunNote(true)"></select></label>
+        <label class="inline-check run-single">
+          <input type="checkbox" id="runOnly" onchange="stRunNote(true)"> По шагам</label>
+        <button class="primary" id="btnRunGo" title="Запустить без сохранения сценария" onclick="stTrialPrimary()" aria-describedby="runNote"></button>
         <div class="run-note" id="runNote" hidden></div>
-        <button class="sm run-validate" onclick="recValidate(true)">${recIcon('check')} Проверить без запуска</button>
-        <button class="primary" id="btnRunGo" onclick="recRunGo()" aria-describedby="runNote"
-                aria-label="Запустить на телефоне · ${esc((S.devices || []).find(d => d.serial === S.active)?.name || S.active)}"
-                title="Выполнить действия на телефоне без сохранения сценария">${recIcon('play')} Запустить на телефоне</button>
       </div>
       <button class="sm ghost run-close" onclick="recRunClose()" aria-label="Закрыть панель пробы">${recIcon('x')}</button>
     </div>
     <div id="runIssues" role="status"></div>
+    <div class="run-tools">
+      <button class="sm ghost" id="runInspect" hidden onclick="stInspectTarget()">${recIcon('crosshair')} ${esc(t('trial.inspect'))}</button>
+      <button class="sm ghost run-validate" onclick="recValidate(true)">${recIcon('check')} Проверить без запуска</button>
     <details class="run-settings" id="runSettings" ${settings?.expanded ? 'open' : ''}>
-      <summary>Настройки пробы</summary>
+      <summary>Настройки</summary>
       <div class="run-settings-body">
-      <label class="run-opt run-from"><span class="run-lbl">Начать с</span>
-        <select id="runFrom" onchange="stRunNote()"></select></label>
-      <label class="run-opt inline-check run-single" title="Только этот шаг — с текущего экрана">
-        <input type="checkbox" id="runOnly" onchange="stRunNote()"> Остановиться после этого шага</label>
+      <button class="sm" id="runRepeatLast" hidden onclick="recRunGo()">${esc(t('trial.repeat_last'))}</button>
       <label class="run-opt inline-check run-shots" title="${esc(t('rec.snimki_shagov_title'))}">
         <input type="checkbox" id="runShots" ${store.get(ST_SHOTS_KEY, true) ? 'checked' : ''}
                onchange="store.set(ST_SHOTS_KEY, this.checked);stRunNote()"> ${esc(t('rec.snimki_shagov'))}</label>
@@ -1008,7 +1024,7 @@ function stRunBuild() {
         `<button type="button" class="${REC.runSpeed === v ? 'on' : ''}" aria-pressed="${REC.runSpeed === v}"
           data-speed="${v}" onclick="stSetSpeed('${v}')" title="${esc(t)}">${v}×</button>`).join('')}</span></span>
       </div>
-    </details>`;
+    </details></div>`;
     stRunSyncOptions();
     if (settings) {
         const index = REC.steps.findIndex(step => String(step.id) === String(settings.stepId));
@@ -1039,35 +1055,144 @@ function stRunRepeatHeadAt(index) {
     return blockRepeatHead(head) || (head && child && blockRepeatHead(child) === head ? head : null);
 }
 
-/* Подсказка появляется только когда она нужна: запуск не с начала. */
-function stRunNote() {
-    const note = $('runNote'), from = Number(($('runFrom') || {}).value) || 0;
-    const only = ($('runOnly') || {}).checked;
-    if (!note) return;
-    const missing = $('runFrom')?.value === '';
-    const go = $('btnRunGo');
-    if (go) go.disabled = !!(missing || REC.runStarting || REC.run?.active);
-    if (missing) {
-        note.hidden = false;
-        note.textContent = 'Предыдущий шаг удалён. Выберите шаг в настройках пробы.';
-        return;
+/* Заголовок выполняется как единое целое. Номер следующей пробы
+   должен совпадать с границей блока, включая парную ветку «Иначе». */
+function stRunRange(index, only) {
+    const repeat = only && stRunRepeatHeadAt(index);
+    const start = repeat ? REC.steps.indexOf(repeat) : index;
+    const first = REC.steps[start];
+    const group = only && blockIsHead(first)
+        ? (first.args?.pair_id && !first.args.otherwise ? blockPairGroup(first) : blockOf(first)) : [first];
+    const end = only ? start + group.length : REC.steps.length;
+    return {start, end, repeat, label: end === start + 1 ? `шаг ${end}` : `шаги ${start + 1}–${end}`};
+}
+
+function stRunUncertain(job) {
+    return ['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(job?.error_info?.kind);
+}
+
+function stMarkTrialTarget(index, follow = false) {
+    const list = $('recSteps');
+    if (!list?.querySelector) return;
+    const prev = list.querySelector('.trial-target');
+    const step = REC.steps[index];
+    const row = step && list.querySelector(`.rs[data-id="${step.id}"]`);
+    if (prev !== row) {
+        prev?.classList.remove('trial-target');
+        row?.classList.add('trial-target');
     }
+    if (follow && row && S.view === 'device' && REC.builder) {
+        const bounds = list.getBoundingClientRect(), item = row.getBoundingClientRect();
+        if (item.top < bounds.top || item.bottom > bounds.bottom) list.scrollTop += item.top - bounds.top;
+    }
+}
+
+function stInspectTarget() {
+    const index = $('runFrom')?.value;
+    if (index == null || index === '' || !stRunSettingsCurrent() || REC.runStarting || REC.run?.active) return;
+    const step = REC.steps[Number(index)];
+    if (step?.kind === 'click') howPick(step.id, 'button', true);
+}
+
+// Only real successful entries count. Never infer that a skipped branch,
+// a blind gesture, or an entire loop passed from the final index alone.
+function stTrialPassed(run) {
+    if (!run?.only || !Number.isInteger(run.from) || run.stale || !stRunSettingsCurrent()) return new Set();
+    const seen = new Set(run.previous || []);
+    const {end} = stRunRange(run.from, true);
+    for (let i=run.from; i<end; i++) seen.delete(i);
+    if (!run.active && run.job?.status === 'passed') {
+        for (const entry of run.job.timeline || []) {
+            if (entry.status === 'ok' && Number.isInteger(entry.i) && entry.i >= run.from && entry.i < end) seen.add(entry.i);
+        }
+    }
+    return seen;
+}
+
+function stTrialFinished() {
+    const run = REC.run;
+    return !!(stRunSettingsCurrent() && run?.only && !run.active && !run.stale && !REC.runStarting && run.job?.status === 'passed'
+        && $('runOnly')?.checked && $('runFrom')?.value === String(run.from)
+        && stRunRange(run.from, true).end === REC.steps.length
+        && !run.job.timeline?.some(t => ['blind', 'skipped', 'failed'].includes(t.status)));
+}
+
+function stTrialPrimary() {
+    if (!stTrialFinished()) return recRunGo();
+    recRunClose();
+    $('btnRecRun')?.focus();
+}
+
+function stRunNote(follow = false) {
+    const note = $('runNote'), go = $('btnRunGo');
+    const select = $('runFrom'), only = !!$('runOnly')?.checked;
+    if (!select || !note) return;
+    const run = REC.run;
+    const busy = !!(REC.runStarting || run?.active);
+    const missing = select.value === '' || !REC.steps[Number(select.value || 0)];
+    if (go) {
+        go.hidden = busy || (stRunUncertain(run?.job) && !run.reviewed);
+        go.disabled = go.hidden || missing;
+    }
+    if (busy || missing || go?.hidden) stMarkTrialTarget();
     const parts = [];
-    const repeat = only && stRunRepeatHeadAt(from);
-    if (repeat) parts.push(`Повторить команду ${repeat.args.times} раз · с текущего экрана`);
-    else if (only) parts.push(`Только шаг ${from + 1} · с текущего экрана`);
-    else if (from) parts.push(`С шага ${from + 1} · с текущего экрана`);
-    if ((only || from) && REC.steps.length > 1 && typeof recLabel === 'function') {
-        const first = REC.steps[from];
-        const unit = only && first && blockIsHead(first) ? (first.args?.pair_id && !first.args.otherwise ? blockPairGroup(first) : blockOf(first)) : [first];
-        const last = only ? unit.at(-1) : REC.steps.at(-1);
-        if (last && last !== first) parts.push('До шага ' + (REC.steps.indexOf(last) + 1) + ' включительно');
+    let label = 'Выберите шаг';
+    if (missing) parts.push('Шаг удалён. Выберите другой.');
+    else {
+        const {start, end, repeat, label: range} = stRunRange(Number(select.value || 0), only);
+        if (!busy && !go?.hidden) stMarkTrialTarget(start, follow);
+        const same = run && !run.stale && run.from === start && run.only === only;
+        label = (same ? 'Повторить ' : 'Запустить ') + range;
+        if (repeat) parts.push(`Повторить команду ${repeat.args.times} раз`);
+        else if (only && REC.steps[start].kind === 'loop') {
+            label = (same ? 'Повторить' : 'Пройти') + ` ${start + 1}–${end} один раз`;
+        }
+        else if (only && end > start + 1) parts.push('Проверка блока целиком');
+        if (only || start) parts.push('С текущего экрана телефона');
+        else if (REC.steps[0].kind === 'launch_app') parts.push('Приложение может открыться на последнем экране');
+        else if (!['stop_app', 'open_url'].includes(REC.steps[0].kind)) {
+            parts.push('Старт с текущего экрана. Откройте экран первого шага');
+        }
+        if (only && end < REC.steps.length) parts.push('Затем пауза');
+        if (REC.runSpeed !== '1') parts.push(`Скорость ${REC.runSpeed}×`);
+        if ($('runShots') && !$('runShots').checked) parts.push('Без снимков');
     }
-    if (!from && !only) parts.push(REC.steps.length === 1 ? 'Один шаг' : `Шаги 1–${REC.steps.length}`);
-    if (REC.runSpeed !== '1') parts.push(`Скорость ${REC.runSpeed}×`);
-    if ($('runShots') && !$('runShots').checked) parts.push('Без снимков');
     note.hidden = !parts.length;
     note.textContent = parts.join(' · ');
+    const finished = stTrialFinished();
+    if ($('runRepeatLast')) $('runRepeatLast').hidden = !finished;
+    if ($('runInspect')) $('runInspect').hidden = busy || missing || finished || !only
+        || REC.steps[Number(select.value)]?.kind !== 'click';
+    if (!go) return;
+    if (finished) {
+        label = t('trial.back');
+        note.hidden = true;
+        stMarkTrialTarget();
+    }
+    const phone = (S.devices || []).find(d => d.serial === S.active)?.name || S.active;
+    go.setAttribute?.('aria-label', finished ? label : label + ' · ' + phone);
+    go.removeAttribute?.('title');
+    setHTML(go, recIcon(finished ? 'check' : 'play') + esc(label));
+}
+
+/* Меняем только выбор. Опрос, возврат из отчёта и повторное открытие
+   панели никогда не отправляют команду на телефон. */
+function stRunAdvance(run) {
+    if (!run.only || run.stale || run.job.status !== 'passed' || !stRunSettingsCurrent()
+        || run.job.timeline?.some(t => ['blind', 'skipped', 'failed'].includes(t.status))) return;
+    const {end} = stRunRange(run.from, true);
+    if (!REC.steps[end]) return;
+    const select = $('runFrom');
+    if (REC.runOpen && select) {
+        if (!$('runOnly')?.checked || select.value === '' || stRunRange(Number(select.value), true).start !== run.from) return;
+        select.value = String(end);
+        stMarkTrialTarget(end, true);
+    } else {
+        const settings = REC.runSettings;
+        const index = REC.steps.findIndex(step => step.id === settings.stepId);
+        if (!settings.only || index < 0 || stRunRange(index, true).start !== run.from) return;
+        settings.stepId = REC.steps[end].id;
+    }
 }
 
 function stRunMissingStep(select, id) {
@@ -1173,6 +1298,10 @@ function stRenderIssues(target = 'runIssues') {
     }
     const title = errors.length ? 'Исправьте перед запуском' : 'Можно запустить с замечаниями';
     const counts = [errors.length ? 'Ошибок · ' + errors.length : '', warnings.length ? 'Замечаний · ' + warnings.length : ''].filter(Boolean).join('  /  ');
+    if (!errors.length && target === 'runIssues' && REC.runOpen) {
+        box.innerHTML = `<details class="run-feedback run-warnings"><summary>${recIcon('info')} ${counts}</summary>${rows.join('')}</details>`;
+        return;
+    }
     const more = rows.length > 1 ? `<details><summary>${counts}</summary>${rows.slice(1).join('')}</details>` : '';
     box.innerHTML = `<div class="run-feedback ${errors.length ? 'blocking' : ''}">
         <strong>${recIcon(errors.length ? 'alert' : 'info')} ${title}</strong>${rows[0]}${more}</div>`;
@@ -1249,7 +1378,7 @@ async function recStayAfterSave(key, meta, wasEdit) {
     recSync();
     recRender();
     await loadScenarios(true);
-    toast(wasEdit ? 'изменения сохранены' : 'сценарий сохранён, конструктор остался открытым', 'ok');
+    toast(wasEdit ? 'изменения сохранены' : meta.command ? 'Команда сохранена на пульте' : 'сценарий сохранён, конструктор остался открытым', 'ok');
     if (recRunAfterPending()) {
         REC.runAfterAt = 0;
         recRunOpen();
@@ -1322,6 +1451,11 @@ async function recRunGo() {
         toast('сначала откройте телефон', 'bad');
         return;
     }
+    if (stRunUncertain(REC.run?.job) && !REC.run.reviewed && !stRunPendingCommand()) {
+        recRunOpen();
+        toast('Сначала сверьте результат на телефоне и подтвердите проверку.', 'bad');
+        return;
+    }
     REC.runStarting = true;
     stRunRenderStatus();
     try {
@@ -1362,7 +1496,7 @@ async function recRunStart() {
         return;
     }
     const draftRecipe = JSON.parse(JSON.stringify(recPayload(REC.edit?.meta || {
-        name: 'Проверка черновика', command: !!REC.command, watch_popups: true, human: true,
+        name: 'Проверка черновика', command: !!REC.command, watch_popups: true, human: false,
     })));
     const edit = REC.edit, teach = REC.teach, serial = S.active, request = REC.editRequest;
     const hSig = stHist.lastSig;
@@ -1407,7 +1541,8 @@ async function recRunStart() {
         return;
     }
     const job = result.jobs[0];
-    REC.run = {id: job.id, job: job, active: true, stale: !editorCurrent(), from: start, only: only,
+    const previous = only && start > 0 ? stTrialPassed(REC.run) : new Set();
+    REC.run = {id: job.id, job: job, previous, active: true, stale: !editorCurrent(), from: start, only: only,
         hSig: hSig, timer: null};
     stRunRenderStatus();
     stRunPoll();
@@ -1432,6 +1567,7 @@ function stRunPoll() {
             return;
         }
         run.active = isActive(run.job.status);
+        if (!run.active) stRunAdvance(run);
         if (window.syncInteractive) syncInteractive();
         stRunRenderStatus();
         stRunPaint();
@@ -1468,6 +1604,7 @@ function stRunPaint() {
     }
     const run = REC.run;
     if (!run || run.stale || !run.job) return;
+    for (const i of stTrialPassed(run)) mark(i, 'run-ok');
     const timeline = run.job.timeline || [];
     timeline.forEach((entry, k) => {
         const current = run.active && k === timeline.length - 1;
@@ -1494,24 +1631,21 @@ function stRunRenderStatus() {
     const box = $('runStatus');
     if (!box) return;
     const run = REC.run;
-    const go = $('btnRunGo');
-    if (go) {
-        go.hidden = !!(REC.runStarting || run?.active);
-        go.disabled = go.hidden || $('runFrom')?.value === '';
-    }
+    stRunNote();
     if (REC.runStarting && !run?.active) {
         setHTML(box, '<span class="run-step">Подготовка пробы…</span>');
         return;
     }
     if (!run) {
-        if (go) go.classList.toggle('primary', true);
         setHTML(box, '');
         return;
     }
     const job = run.job;
     const total = job.step_total || REC.steps.length;
     const done = Math.max(0, Number(job.step_index) || 0);
-    const pct = job.status === 'passed' ? 100 : total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    const completed = stTrialPassed(run);
+    const pct = run.only && !run.stale && REC.steps.length && stRunSettingsCurrent()
+        ? Math.round(completed.size / REC.steps.length * 100) : job.status === 'passed' ? 100 : total ? Math.min(100, Math.round(done / total * 100)) : 0;
     const stale = run.stale
         ? '<div class="run-note">Сценарий изменён после запуска — подсветка шагов скрыта.</div>' : '';
     let head = '';
@@ -1519,8 +1653,8 @@ function stRunRenderStatus() {
         /* Кнопки решения — только в полосе над рабочим местом
            (#deviceHeldBar, decisionBar): второй набор здесь же давал два
            разных блока с разными кнопками на одну задачу. */
-        head = `<span class="run-step held-note"><svg class="ic"><use href="#i-alert"/></svg>
-      ждёт вашего решения — полоса вверху</span>`;
+        head = `<span class="run-step held-note">Пауза · ${esc(job.step_label || 'Нужна проверка экрана')}</span>
+          <button class="sm" onclick="stRunFocusDecision()">К выбору действия</button>`;
     } else if (run.active) {
         head = `<span class="run-step">${job.step_index >= 0 && !run.stale
             ? `шаг ${job.step_index + 1}/${total} · ${esc(job.step_label)}` : 'запуск…'}</span>
@@ -1533,9 +1667,15 @@ function stRunRenderStatus() {
     setHTML(box, `${stale}<div class="runprog ${run.active ? 'on' : job.status}">
       <div class="runprog-bar"><i style="width:${pct}%"></i></div>
       <div class="runprog-row">${head}</div>${typeof jobRetryHtml === 'function' ? jobRetryHtml(job) : ''}${stRunChips(run)}</div>`);
-    /* Одна главная кнопка на панель: когда в итоге уже есть «Повторить…» или
-       «Следующий шаг», «Запустить на телефоне» становится обычной. */
-    if (go) go.classList.toggle('primary', !box.querySelector('.primary'));
+}
+
+function stRunFocusDecision() {
+    const bar = $('deviceHeldBar');
+    if (bar?.childElementCount && heldJobHere()?.id === REC.run?.job.id) {
+        bar.tabIndex = -1;
+        bar.scrollIntoView({block:'nearest'});
+        bar.focus({preventScroll:true});
+    } else if (REC.run?.job.status === 'held') stOpenTrialReport();
 }
 
 /* Ленты шагов: видно весь ход одним взглядом, клик — к шагу. */
@@ -1557,29 +1697,27 @@ function stRunResult(job) {
     const extra = [skipped ? `пропущено: ${skipped}` : '', retried ? `с повторами: ${retried}` : '',
         blind ? `вслепую: ${blind}` : '']
         .filter(Boolean).join(' · ');
-    if (job.status === 'passed' && blind) {
-        return `<div class="run-fail-box"><b class="warnb">Дошёл до конца, но ${blind} ${declOfNum(blind, ['шаг', 'шага', 'шагов'])} — без проверки экрана</b>
-      <p>Эти шаги (жёлтый пунктир) засчитаны, даже если экран не тот — уточните, что искать.</p>
-      <div class="runprog-acts"><span>${extra}</span> ${stReportLink(job)}</div></div>`;
-    }
-    /* Шаг за шагом: проверили один шаг — сразу предлагаем следующий, не
-       заставляя искать его в списке. Так сюжет проходят с паузой после
-       каждого шага, как отладчик. */
     const run = REC.run;
-    const fromStep = run && REC.steps[run.from];
-    /* Проверка заголовка блока прогоняет и шаги внутри — «следующий» идёт
-       за блоком, а не внутрь него (иначе те же шаги шли бы второй раз). */
-    const next = run ? run.from + (fromStep && blockIsHead(fromStep) ? (fromStep.args?.pair_id && !fromStep.args.otherwise ? blockPairGroup(fromStep) : blockOf(fromStep)).length : 1) : 0;
-    if (job.status === 'passed' && run && run.only && !run.stale && next < REC.steps.length) {
-        return `<span class="run-ok-txt">✓ шаг ${run.from + 1} прошёл</span>
-      <button class="sm primary" onclick="recRunStep(${next})">Следующий шаг: ${esc(recLabel(REC.steps[next]))}</button>`;
+    if (job.status === 'passed' && (blind || skipped)) {
+        const issue = timeline.find(t => t.status === 'blind' || t.status === 'skipped');
+        const open = !run?.stale && Number.isInteger(issue.i) && REC.steps[issue.i]
+            ? `<button class="sm" onclick="recRunShow(${issue.i})">К шагу ${issue.i+1}</button>` : '';
+        return `<div class="run-fail-box"><b class="warnb">Проверьте экран · ${extra}</b>
+          <div class="runprog-acts">${open}${stReportLink(job)}</div></div>`;
     }
     if (job.status === 'passed') {
-        return `<span class="run-ok-txt">✓ прошёл за ${job.duration} с${extra ? ' · ' + extra : ''}</span>
-      ${stReportLink(job)}`;
+        const done = run && !run.stale && REC.steps[run.from] ? stRunRange(run.from, run.only).label : 'проба';
+        const completed = stTrialPassed(run).size;
+        if (completed) {
+            const progress = completed === REC.steps.length ? t('trial.complete')
+                : t('trial.count', {n:completed,total:REC.steps.length});
+            return `<span class="run-ok-txt">✓ ${esc(progress)} · ${done}</span> ${stReportLink(job)}`;
+        }
+        return `<span class="run-ok-txt">✓ Выполнено · ${done}${job.duration != null ? ' · ' + esc(String(job.duration)) + ' с' : ''}${extra ? ' · ' + extra : ''}</span>
+          ${stReportLink(job)}`;
     }
     if (job.status === 'cancelled') return '<span>остановлен</span>';
-    const info = job.error_info || {};
+    const info = typeof jobFailureInfo === 'function' ? jobFailureInfo(job) : job.error_info || {};
     /* Журнал отсортирован по номеру шага (повторы в цикле сведены), поэтому
        «последний» — это самый дальний шаг, а не упавший. Ищем упавший. После
        правки списка номера из запуска уже не те — кнопки не показываем. */
@@ -1589,23 +1727,108 @@ function stRunResult(job) {
     const step = Number.isInteger(last?.i) && REC.steps[last.i] ? last.i : null;
     const shot = (job.artifacts || []).includes('99_failure.jpg')
         ? `<a target="_blank" rel="noopener" href="/api/jobs/${encodeURIComponent(job.id)}/artifacts/99_failure.jpg">Снимок</a>` : '';
-    const uncertain = ['operation_uncertain', 'operation_unavailable', 'account_screen_check'].includes(info.kind);
-    const edit = step == null ? '' : `<button class="sm primary" onclick="recRunShow(${step})">Открыть шаг ${step + 1}</button>`;
+    const uncertain = stRunUncertain(job);
+    const review = uncertain && !run?.reviewed
+        ? '<button class="sm primary" onclick="stRunReviewed()">Я проверил экран</button>' : '';
+    const edit = step == null ? '' : `<button class="sm ${uncertain ? 'ghost' : 'primary'}" onclick="recRunShow(${step})">Открыть шаг ${step + 1}</button>`;
     const retry = step == null || uncertain ? '' : run?.only
         ? `<button class="sm ghost" onclick="recRunStep(${run.from})">Повторить пробу шага</button>`
         : `<button class="sm ghost" onclick="recRunFrom(${step})">Повторить с шага ${step+1}</button>`;
-    const hint = info.hint || (uncertain ? 'Сначала проверьте результат действия на телефоне.'
-        : step != null ? 'Сверьте шаг с экраном телефона.' : '');
-    return `<div class="run-fail-box${edit ? ' can-edit' : ''}">
+    const hint = uncertain && run?.reviewed ? 'Сверьте выбранный шаг перед запуском.'
+        : info.hint || (uncertain ? 'Проверьте результат через «К телефону». Вернуться можно кнопкой «К пробе».'
+            : step != null ? 'Другой экран? Откройте «К телефону», затем вернитесь к пробе.' : '');
+    return `<div class="run-fail-box${edit && !uncertain ? ' can-edit' : ''}">
       <b>${info.timeout ? 'Время ожидания истекло' : 'Сбой'}${step != null ? ` на шаге ${step+1}` : ''} · ${esc(info.title || job.error || 'Проба не завершена')}</b>
       ${hint ? `<p>${esc(hint)}</p>` : ''}
-      <div class="runprog-acts">${edit}${retry}${shot} ${stReportLink(job)}</div></div>`;
+      <div class="runprog-acts">${review}${edit}${retry}${shot} ${stReportLink(job)}</div></div>`;
+}
+
+function stRunReviewed() {
+    if (!stRunUncertain(REC.run?.job) || !stRunSettingsCurrent()) return;
+    REC.run.reviewed = true;
+    stRunRenderStatus();
+}
+
+// Для сверки показываем только реальные соседние кадры этого запуска.
+function stGesturePairs(job) {
+    if (!job?.id || job.status !== 'passed' || REC.run?.stale || !Array.isArray(job.timeline)) return [];
+    const byIndex = new Map(job.timeline.filter(item =>
+        Number.isInteger(item.i) && item.status === 'ok' && !item.private_screen &&
+        /^step_\d+\.jpg$/.test(item.shot)).map(item => [item.i,item]));
+    return [...byIndex.values()].filter(item => REC.steps[item.i]?.kind === 'swipe' && byIndex.has(item.i - 1))
+        .map(item => [byIndex.get(item.i - 1), item]);
 }
 
 function stReportLink(job) {
-    /* Не сырой JSON, а карточка запуска: там шаги, снимок и точка нажатия. */
-    return (job.artifacts || []).includes('report.json')
-        ? `<a href="#" onclick="showView('jobs');pickJob('${job.id}');return false">Отчёт</a>` : '';
+    if (!job.id) return '';
+    const frames = stGesturePairs(job).length
+        ? '<button class="sm ghost" onclick="stCompareGesture()">Сверить свайпы</button>' : '';
+    return frames + '<button class="sm ghost" onclick="stOpenTrialReport()">Отчёт</button>';
+}
+
+function stCompareGesture() {
+    const run = REC.run, pairs = stGesturePairs(run?.job);
+    if (!pairs.length || !stRunSettingsCurrent()) return;
+    const current = () => REC.run === run && !run.stale && stRunSettingsCurrent();
+    $('mTitle').textContent = 'Результат свайпа';
+    $('mBody').innerHTML = (pairs.length === 1 ? '' :
+        '<select id="swipePair" aria-label="Сравнить шаг">' + pairs.map(([,step],k) =>
+            `<option value="${k}">${step.i + 1}. ${esc(recLabel(REC.steps[step.i]))}</option>`).join('') + '</select>')
+        + '<div class="trial-frames" id="swipeFrames"></div>';
+    $('mActs').innerHTML = '<button type="button" class="ghost" onclick="closeModal()">Закрыть</button>'
+        + '<button type="button" id="swipeJump" class="primary">К шагу</button>';
+    const pick = $('swipePair'), jump = $('swipeJump');
+    const paint = () => {
+        if (!current()) return closeModal();
+        const pair = pairs[Number(pick?.value || 0)];
+        const index = pair[1].i;
+        $('swipeFrames').innerHTML = pair.map(frame => {
+            const url = '/api/jobs/' + encodeURIComponent(run.job.id) + '/artifacts/' + encodeURIComponent(frame.shot);
+            const label = 'После шага ' + (frame.i + 1) + (frame.n > 1 ? ' · повтор ' + frame.n : '');
+            return `<figure><figcaption>${label}</figcaption><a href="${url}" target="_blank" rel="noopener">
+              <img src="${url}" alt="Экран после шага ${frame.i + 1}"></a></figure>`;
+        }).join('');
+        jump.textContent = 'К шагу ' + (index + 1);
+        jump.onclick = () => { closeModal(); if (current()) recRunShow(index); };
+    };
+    if (pick) pick.onchange = paint;
+    paint();
+    modalSheet('wide','swipe-compare');
+    openModal();
+}
+
+function stOpenTrialReport() {
+    const run = REC.run;
+    if (!run?.job?.id || !stRunSettingsCurrent()) return;
+    const origin = history.state?.builder;
+    showView('jobs');
+    if (origin) history.replaceState({...history.state, trialOrigin: origin}, '', location.href);
+    pickJob(run.job.id);
+}
+
+function stTrialReturnLink(job) {
+    const run = REC.run;
+    if (!run?.job || run.job.id !== job.id || !stRunSettingsCurrent() || !REC.steps.length) return '';
+    const target = run.job.timeline?.find(t => t.status === 'failed')?.i ?? run.from;
+    const label = !run.stale && REC.steps[target]
+        ? 'К пробе · ' + stRunRange(target, run.only || run.job.status === 'failed').label : 'К сценарию';
+    return `<button type="button" class="sm trial-return" onclick="stReturnToTrial()">${recIcon('left')} ${label}</button>`;
+}
+
+function stReturnToTrial() {
+    if (!S.job || !stTrialReturnLink({id:S.job})) return;
+    if (history.state?.trialOrigin && typeof builderEntry !== 'undefined'
+        && builderEntry?.id === history.state.trialOrigin && REC.runOpen) {
+        history.back();
+        return;
+    }
+    REC.builder = true;
+    showView('device');
+    recRunOpen();
+    const box = $('recRun');
+    box.tabIndex = -1;
+    box.scrollIntoView({block:'nearest'});
+    box.focus({preventScroll:true});
 }
 
 /* ------------------------------------------------- журнал задач (jobs.js) */
@@ -1641,6 +1864,17 @@ const ST_SHOTS_KEY = 'farm.rec.shots';
 function jobLabelWords(label) {
     // Older recorded runs may have saved the same caption as both label and note.
     label = String(label || '').replace(/^Нажать («[^»]+») — \1$/, 'Нажать $1');
+    // Match complete generated actions only. User-entered text keeps its original spelling.
+    if (/^Клавиша: enter$/i.test(label)) return t('job.key_enter');
+    if (/^Клавиша: back$/i.test(label)) return t('job.key_back');
+    if (label === 'Нажать «searchInputField»') return t('job.tap_search_field');
+    if (label === 'Нажать «sortButton»') return t('job.tap_sort');
+    const loop = /^Повтор: (\d+) раз(?:а)?$/.exec(label);
+    if (loop) {
+        const n = Number(loop[1]);
+        const few = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14);
+        return few ? t('job.loop_few',{n}) : t('job.loop_times',{n});
+    }
     /* Старая серверная подпись «Тап по элементу: pkg:id/iv_likes — «iv_likes»»
        → «Нажать «iv_likes»»: человеку не нужен ни пакет, ни слово «элемент». */
     const tap = /^Тап по элементу(?::\s*(?:[\w.]+:id\/)?([^\s—]+))?(?:\s+—\s+«?([^»]+)»?)?$/.exec(String(label || ''));
@@ -1757,8 +1991,126 @@ function recNewKindEditor(step) {
             + `<option value="off" ${cur === 'off' ? 'selected' : ''}>${esc(t('rec.proxy_snyat'))}</option>`;
         return `<div class="blk-ed"><div class="blk-ed-row">
             <span class="blk-ed-k">${esc(t('rec.proxy_net'))}</span>
-            <select aria-label="${esc(t('rec.proxy_net'))}" onchange="recNewSet(${step.id}, 'proxy', this.value)">${opts}</select>
+            <select data-platform-picker aria-label="${esc(t('rec.proxy_net'))}" onchange="recNewSet(${step.id}, 'proxy', this.value)">${opts}</select>
           </div></div>`;
     }
     return '';
+}
+
+/* Редактируем копию жеста. На этом макете не вызывается act(). */
+function recSwipeEditor(step) {
+    return `<button type="button" class="sm rec-swipe-edit" onclick="recDrawSwipe(${step.id})">
+        ${recIcon('swipe')}${esc(t('gesture.editor'))}</button>`;
+}
+
+// Измеряем расстояния в пикселях макета, чтобы не искажать выбор на высоком экране.
+function recToggleBend(draft, [x, y], {width, height}) {
+    const path = [...(draft.path || [])];
+    const offsets = [[draft.x1,draft.y1], ...path, [draft.x2,draft.y2]]
+        .map(([px,py]) => [(px-x)*width, (py-y)*height]);
+    const distances = offsets.map(([dx,dy]) => Math.hypot(dx,dy));
+    const nearest = Math.min(...distances.slice(1,-1));
+    if (nearest <= 10) {
+        if (path.length === 1 && draft.x1 === draft.x2 && draft.y1 === draft.y2) return t('gesture.loop');
+        path.splice(distances.indexOf(nearest,1)-1, 1);
+    } else {
+        if (distances[0] <= 8 || distances.at(-1) <= 8) return t('gesture.short');
+        if (path.length >= 16) return t('gesture.full');
+        let best = Infinity, at = 0;
+        for (let i=0; i<offsets.length-1; i++) {
+            const [a,b] = offsets[i], [c,d] = offsets[i+1];
+            const dx = c-a, dy = d-b;
+            const u = Math.max(0, Math.min(1, -(a*dx+b*dy) / (dx*dx+dy*dy || 1)));
+            const distance = Math.hypot(a+u*dx,b+u*dy);
+            if (distance < best) { best = distance; at = i; }
+        }
+        path.splice(at,0,[x,y]);
+    }
+    if (path.length) draft.path = path;
+    else delete draft.path;
+    return '';
+}
+
+function recDrawSwipe(id) {
+    const step = recFind(id);
+    if (step?.kind !== 'swipe') return;
+    const original = JSON.stringify(step.args), serial = S.active;
+    let draft = {...step.args}, points = [], pointer = null, bounds;
+    $('mTitle').textContent = t('gesture.editor');
+    $('mBody').innerHTML = `<div class="gesture-layout">
+        <div id="gesturePad" role="img" aria-label="${esc(t('gesture.field'))}"></div>
+        <div class="gesture-options"><p>${esc(t('gesture.draw'))}</p>
+        <label>${esc(t('gesture.duration'))}<input id="gestureTime" type="number" step="any" min="0.1" max="10" required></label>
+        <button id="gestureLine" type="button">${recIcon('swipe')}${esc(t('gesture.straight'))}</button>
+        <button id="gestureUndo" type="button" class="ghost">${recIcon('refresh')}${esc(t('gesture.reset'))}</button>
+        <p role="status" id="gestureHint"></p></div></div>`;
+    $('mActs').innerHTML = `<button onclick="closeModal()">${esc(t('rec.otmena'))}</button>
+        <button class="primary" id="gestureApply">${esc(t('gesture.apply'))}</button>`;
+    modalSheet('wide','gesture-sheet');
+    openModal();
+    const pad = $('gesturePad'), time = $('gestureTime'), hint = $('gestureHint'), apply = $('gestureApply');
+    const line = $('gestureLine'), reset = $('gestureUndo');
+    const paint = () => {
+        pad.innerHTML = stGestureSvg({kind:'swipe',args:draft},180,360,true);
+        line.disabled = !draft.path?.length || (draft.x1 === draft.x2 && draft.y1 === draft.y2);
+    };
+    reset.onclick = () => {
+        draft = JSON.parse(original);
+        time.value = draft.duration ?? .25;
+        hint.textContent = '';
+        paint();
+    };
+    reset.onclick();
+    time.oninput = () => {
+        if (hint.textContent === t('gesture.invalid') && time.validity.valid) hint.textContent = '';
+    };
+    line.onclick = () => { delete draft.path; hint.textContent = ''; paint(); };
+    const clamp = n => Math.round(Math.max(0,Math.min(1,n))*10000)/10000;
+    const sample = e => [clamp((e.clientX-bounds.left)/bounds.width),clamp((e.clientY-bounds.top)/bounds.height)];
+    const cancel = () => { pointer = null; points = []; apply.disabled = false; paint(); };
+    pad.onpointerdown = e => {
+        if (pointer != null || !e.isPrimary || e.button !== 0) return;
+        e.preventDefault();
+        bounds = pad.getBoundingClientRect();
+        pad.setPointerCapture(e.pointerId);
+        pointer = e.pointerId;
+        points = [sample(e)];
+        hint.textContent = '';
+        apply.disabled = true;
+    };
+    pad.onpointermove = e => {
+        if (pointer !== e.pointerId || points.length >= 2048) return;
+        points.push(sample(e));
+        if (!pad.querySelector('polyline')) {
+            const [x,y] = points.at(-1), [x1,y1] = points[0];
+            if (Math.hypot((x-x1)*bounds.width,(y-y1)*bounds.height) < 8) return;
+            pad.innerHTML = '<svg viewBox="0 0 180 360"><polyline class="g-line"/></svg>';
+        }
+        pad.querySelector('polyline')?.setAttribute('points', points.map(([x,y])=>x*180+','+y*360).join(' '));
+    };
+    pad.onlostpointercapture = pad.onpointercancel = e => { if (pointer === e.pointerId) cancel(); };
+    pad.onpointerup = e => {
+        if (pointer !== e.pointerId) return;
+        const [x1,y1] = points[0], [x2,y2] = sample(e);
+        points.push([x2,y2]);
+        if (points.some(([x,y]) => Math.hypot((x-x1)*bounds.width,(y-y1)*bounds.height) >= 8)) {
+            const path = window.simplifySwipePath(points,bounds.width,bounds.height);
+            draft = {...draft,x1,y1,x2,y2};
+            if (path.length) draft.path = path;
+            else delete draft.path;
+        } else hint.textContent = recToggleBend(draft, points[0], bounds);
+        cancel();
+    };
+    apply.onclick = () => {
+        if (apply.disabled || $('gesturePad') !== pad) return;
+        const duration = Number(time.value);
+        if (!Number.isFinite(duration) || duration < .1 || duration > 10) {
+            hint.textContent = t('gesture.invalid'); time.focus(); return;
+        }
+        if (serial !== S.active || recFind(id) !== step || JSON.stringify(step.args) !== original) {
+            return toast(t('gesture.missing'), 'bad');
+        }
+        step.args = {...draft,duration};
+        closeModal(); recRender(); recSave();
+    };
 }

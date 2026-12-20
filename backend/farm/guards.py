@@ -33,6 +33,7 @@ class Guard:
     action: dict        # {"click": селектор} | {"key": имя клавиши}
     max_fires: int
     source: str
+    anchor: dict | None = None
 
 
 class GuardError(ValueError):
@@ -45,7 +46,8 @@ def _parse_guard(raw, source: str) -> Guard:
     name = raw.get("name")
     if not name or not isinstance(name, str):
         raise GuardError(f"{source}: у стража нет имени")
-    when = (raw.get("when") or {}).get("any")
+    condition = raw.get("when")
+    when = condition.get("any") if isinstance(condition, dict) else None
     if (not isinstance(when, list) or not when
             or not all(isinstance(s, dict) and s for s in when)):
         raise GuardError(f"{source}/{name}: when.any — непустой список селекторов")
@@ -62,7 +64,25 @@ def _parse_guard(raw, source: str) -> Guard:
     max_fires = raw.get("max_fires", DEFAULT_MAX_FIRES)
     if not isinstance(max_fires, int) or isinstance(max_fires, bool) or max_fires < 1:
         raise GuardError(f"{source}/{name}: max_fires — целое ≥ 1")
-    return Guard(name=name, when=when, action=action,
+    anchor = raw.get("anchor")
+    if anchor is not None:
+        def label(value):
+            return isinstance(value, str) and bool(value.strip()) and len(value) <= 300
+
+        if (not isinstance(anchor, dict) or len(anchor) != 1
+                or not anchor.keys() <= {"text", "description"}
+                or not label(next(iter(anchor.values())))):
+            raise GuardError("Укажите текст или подпись окна до 300 символов.")
+        for sel in when + ([action["click"]] if "click" in action else []):
+            if (not sel.keys() & {"text", "resourceId", "description"}
+                    or not sel.keys() <= {"text", "resourceId", "description", "className",
+                                          "packageName", "clickable"}
+                    or not all(isinstance(v, bool) if k == "clickable" else label(v)
+                               for k, v in sel.items())):
+                raise GuardError("Выберите кнопку по точному тексту, подписи или ID.")
+            if anchor.items() <= sel.items():
+                raise GuardError("Выберите отдельный признак окна, например его заголовок.")
+    return Guard(name=name, when=when, action=action, anchor=anchor,
                  max_fires=max_fires, source=source)
 
 
@@ -169,6 +189,59 @@ def set_scenario_off(key: str, off: bool) -> None:
         write_list(_off_path(), sorted(keys))
 
 
+def _window_match(ctx, package, guard):
+    """Все признаки из одного кадра. Подложка и другая ветка окна не подходят."""
+    from . import resolve
+    from .ui import scope, selectors, tree
+
+    if not package:
+        return None
+    nodes, xml, size = resolve._read_tree(ctx)
+    if not nodes:
+        return None
+    modal = tree.modal_root(nodes)
+    pool = [n for n in nodes if n.package == package and n.area > 0
+            and (modal is None or n.modal_root == modal.id)]
+
+    def unique(selector):
+        hits = scope.find(nodes, selector, among=pool)
+        if len(hits) == 1 and hits[0].enabled:
+            return hits[0]
+
+    title = unique(guard.anchor)
+    if not title:
+        return None
+    parents = scope.chain(nodes, title)
+    title_owner, _ = selectors.resolve_target(nodes, title)
+
+    def separate(selector):
+        node = unique(selector)
+        if node is None or node.id in parents:
+            return None
+        chain = scope.chain(nodes, node)
+        if title.id in chain or parents[-1] != chain[-1]:
+            return None
+        # У Compose сама панель часто кликабельна. Сравниваем именно
+        # владельцев подписей, как при выборе на снимке.
+        owner, _ = selectors.resolve_target(nodes, node)
+        if owner.id == title_owner.id:
+            return None  # две подписи одной кнопки
+        return node
+
+    if not any(separate(sel) for sel in guard.when):
+        return None
+    stamp = resolve._stamp(xml, size)
+    if "click" not in guard.action:
+        return stamp
+    target = separate(guard.action["click"])
+    if not target or (target.area > selectors.MAX_CLICK_AREA and not target.dismiss_control):
+        return None
+    point = tree.tap_point(target, tree.coverers(nodes, target))
+    if point is None:
+        return None
+    return resolve.Hit(*point, "window", observation=stamp)
+
+
 class GuardEngine:
     """Счётчики срабатываний. Живёт один прогон задачи — внутри ctx."""
 
@@ -186,19 +259,35 @@ class GuardEngine:
             identity = (guard.source, guard.name)
             if self._fired.get(identity, 0) >= guard.max_fires:
                 continue
-            if not any(ctx.exists(timeout=PROBE_TIMEOUT, **sel) for sel in guard.when):
+            match = None
+            if guard.anchor:
+                match = _window_match(ctx, package, guard)
+                if match is None:
+                    continue
+            elif not any(ctx.exists(timeout=PROBE_TIMEOUT, **sel) for sel in guard.when):
                 continue
             # Счётчик — это попытка (when совпал), а не успех: страж с битым
             # action иначе не исчерпает max_fires никогда и будет проверяться
             # на каждом _rescue() — 2 с впустую на каждом промахе шага.
             self._fired[identity] = self._fired.get(identity, 0) + 1
-            if self._apply(ctx, guard):
+            if self._apply(ctx, guard, match):
                 fired.append(guard.name)
                 ctx.log(f"страж «{guard.name}» сработал")
         return fired
 
     @staticmethod
-    def _apply(ctx, guard) -> bool:
+    def _apply(ctx, guard, match=None) -> bool:
+        if guard.anchor:
+            from . import resolve
+            if match is None:
+                return False
+            if "click" in guard.action:
+                # Повторно сверяем кадр перед касанием. Глобальный поиск
+                # по той же подписи мог бы нажать кнопку за диалогом.
+                ctx._tap_recovered(match)
+                return True
+            if not resolve.observation_valid(ctx, match):
+                return False
         if "click" in guard.action:
             return bool(ctx.click_if_exists(timeout=ACTION_TIMEOUT,
                                             **guard.action["click"]))

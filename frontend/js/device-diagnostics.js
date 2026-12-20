@@ -80,7 +80,7 @@ function ddFilter(control){
 }
 function ddDownload(index) {
     const box=$('devCapabilityReport');
-    if(!box||box.hidden||box._serial!==S.active||!$('modal').classList.contains('on'))return;
+    if(!box||box.hidden||(box._serial!==S.active && !(DD_VIEW?.scoped && ddViewCurrent(DD_VIEW) && box._serial===DD_VIEW.serial))||!$('modal').classList.contains('on'))return;
     const report=box._diagnosticReports?.[index];if(!report)return;
     const exported={checked_at:report.checked_at,status:report.status,checks:report.checks,summary:report.summary};
     const url=URL.createObjectURL(new Blob([JSON.stringify(exported,null,2)],{type:'application/json'}));
@@ -114,11 +114,12 @@ function showDeviceDiagnosticHistory(){return ddRequest(true);}
 
 let DD_VIEW=null;
 const DD_TABS={overview:['Обзор','system'],session:['Сессия','input'],history:['История','history'],lab:['Device Lab','lab']};
-function ddViewCurrent(view){return DD_VIEW===view && view?.serial===S.active && view.root===$('ddRoot') && $('modal').classList.contains('on');}
-function deviceDiagnosticsOpen(){
-    if(!S.active){toast('Сначала откройте телефон','bad');return;}
-    const device=(S.devices||[]).find(d=>d.serial===S.active);
-    const view=DD_VIEW={serial:S.active,name:device?.name||'Телефон',root:null,tab:'overview',report:null,items:[],busy:false,loading:true,error:'',retryAction:'history',sequence:0,labResult:null,labNotice:'',labError:'',outcomeReport:null,outcomeLoading:false,outcomeBusy:false,outcomeError:'',outcomeSequence:0,outcomeDraft:{outcome:'allow',decided_at:ddOutcomeLocalNow()}};
+function ddViewCurrent(view){return !!view && DD_VIEW===view && (view.scoped || view.serial===S.active) && view.root===$('ddRoot') && $('modal').classList.contains('on');}
+function deviceDiagnosticsOpen(target=null){
+    const serial=target || S.active;
+    if(!serial){toast('Сначала откройте телефон','bad');return;}
+    const device=(S.devices||[]).find(d=>d.serial===serial);
+    const view=DD_VIEW={serial,scoped:!!target,name:device?.name||'Телефон',root:null,tab:'overview',report:null,items:[],busy:false,loading:true,error:'',retryAction:'history',sequence:0,labResult:null,labNotice:'',labError:'',outcomeReport:null,outcomeLoading:false,outcomeBusy:false,outcomeError:'',outcomeSequence:0,outcomeDraft:{outcome:'allow',decided_at:ddOutcomeLocalNow()}};
     $('mTitle').textContent='Диагностика устройства';$('mBody').innerHTML='<div id="ddRoot"></div>';$('mActs').innerHTML='';
     view.root=$('ddRoot');modalSheet('wide','device-diagnostics-sheet');openModal();ddViewRender(view);return ddViewHistory(view);
 }

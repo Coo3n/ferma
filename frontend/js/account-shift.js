@@ -4,7 +4,7 @@
 function shiftSnapshot(accounts,devices,dirty,observations){
     const phones=new Map(devices.map(d=>[d.serial,d]));
     const targets=new Set(), bindings=new Map();
-    const binding=a=>JSON.stringify([a.platform,a.serial]);
+    const binding=a=>JSON.stringify([a.platform,(a.platform_name || '').toLowerCase(),a.serial]);
     for(const a of accounts)if(a.serial)bindings.set(binding(a),(bindings.get(binding(a))||0)+1);
     const rows=accounts.map(a=>{
         const phone=phones.get(a.serial), notes=[];
@@ -29,7 +29,7 @@ function shiftSnapshot(accounts,devices,dirty,observations){
         else if(info?.adb_shell_root===false&&info?.su_present===false)adb='Обычная сессия ADB';
         else if(observations&&targets.has(a.serial))adb='Права ADB неизвестны';
         if(lab || (observations && targets.has(a.serial) && !(info?.adb_shell_root===false && info?.su_present===false)))notes.push(adb);
-        return {id:a.id,login:a.login,platform:a.platform,device:phone?.name||a.serial||'',serial:a.serial,notes,lab,adb};
+        return {id:a.id,login:a.login,platform:a.platform,platform_name:a.platform_name,avatar:a.avatar,device:phone?.name||a.serial||'',serial:a.serial,notes,lab,adb};
     });
     rows.sort((a,b)=>Number(!!b.notes.length)-Number(!!a.notes.length));
     return {rows,targets:[...targets]};
@@ -60,14 +60,14 @@ function accountShiftOpen(){
         if(!snapshot||pending)return;
         const terms=query.value.toLowerCase().trim().split(/\s+/);
         const rows=snapshot.rows.filter(r=>(!net.value||r.platform===net.value)&&terms.every(q=>
-            [r.login,r.device,...r.notes,r.adb,PLATFORM_NAMES[r.platform],r.serial].join(' ').toLowerCase().includes(q)));
+            [r.login,r.device,...r.notes,r.adb,accPlatformLabel(r),r.serial].join(' ').toLowerCase().includes(q)));
         const shown=rows.filter(filters[mode][1]);
         stats.innerHTML=Object.entries(filters).map(([k,[name,f]])=>`<button type="button" class="ghost" data-kind="${k}" aria-pressed="${k===mode}"
             ${k==='lab'&&!observations?'disabled':''}>
             <strong>${k==='lab'&&!observations?'—':rows.filter(f).length}</strong>${esc(name)}</button>`).join('');
         info.textContent=stamp;
         list.innerHTML=shown.map((r,i)=>`<button type="button" class="ghost shift-record" data-row="${i}">
-          ${accSocialIcon(r.platform)}<span><b>${esc(r.login)}</b><small>${esc([PLATFORM_NAMES[r.platform]||r.platform,r.device].filter(Boolean).join(' · '))}</small></span>
+          ${accPhoto(r)}<span><b>${esc(r.login)}</b><small>${esc([accPlatformLabel(r),r.device].filter(Boolean).join(' · '))}</small></span>
           <span class="shift-work">${esc(r.serial||'')}</span>
           <span class="shift-why" data-attention="${!!r.notes.length}">${esc(r.notes.join(' · ')||r.adb||'Есть привязка')}</span>${recIcon('right')}</button>`).join('') || `<p>${esc(t('shift.noresults'))}</p>`;
         list.scrollTop=0;
@@ -140,6 +140,7 @@ function accountShiftOpen(){
         mode=b.dataset.kind;draw();stats.querySelector('[aria-pressed=true]').focus({preventScroll:true});
     };
     query.oninput=net.onchange=draw;
+    accPlatformPicker(net);
     query.onkeydown=ev=>{if(ev.key==='Enter')list.querySelector('[data-row]')?.click();};
     $('shiftRefresh').onclick=()=>refresh();
     probe.onclick=()=>refresh(true);

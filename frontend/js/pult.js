@@ -47,7 +47,6 @@ function pultSections() {
     if (!body) return;
     if (!body.classList.contains('grouped')) {
         body.classList.add('grouped');
-        body.append($('pultCmdSect'));
         for (const section of body.querySelectorAll('.pult-sect')) {
             if (section.querySelector('#pultAppsSeg')) continue;
             const heading = section.querySelector('h4');
@@ -57,6 +56,10 @@ function pultSections() {
             control.setAttribute('aria-expanded', 'false');
             for (const node of [...heading.childNodes]) {
                 if (node.nodeName !== 'BUTTON') control.append(node);
+            }
+            if (section.id === 'pultCmdSect') {
+                control.setAttribute('aria-controls', 'pultCmds');
+                if (PULT.hasCommands) control.setAttribute('aria-expanded', 'true');
             }
             heading.prepend(control);
             section.classList.add('pult-fold');
@@ -95,14 +98,31 @@ function pultPlace(on) {
     if (on) pultSections();
 }
 
+function pultResumeBuilder() {
+    REC.builder = true;
+    window.syncViewHistory?.('device');
+    pultSync();
+}
+
 /* «Записать сценарий»: новый сценарий и сразу запись. Если recNew открыл
    диалог (восстановить черновик, выбрать телефон) — запись не начинаем:
    кликать по экрану под диалогом нельзя, человек нажмёт «Запись» сам. */
 function recBegin(command) {
-    if (!command && (REC.edit || REC.teach)) {   // вернуться к начатой правке, а не начинать новую
-        REC.builder = true;
-        pultSync();
-        return;
+    if (!command && (REC.edit || REC.teach || REC.steps.length)) {   // вернуться к начатой правке, а не начинать новую
+        return pultResumeBuilder();
+    }
+    if (command) {
+        if (REC.situationSession || REC.situationRuleEdit) return situationPending();
+        const dirty = REC.edit ? !REC.savedSig || stCurSig() !== REC.savedSig
+            : REC.steps.length || Object.keys(REC.params || {}).length || REC.situations?.length;
+        if (dirty || REC.teach || REC.on || REC.runStarting || REC.run?.active || REC.runPending) {
+            return confirmModal(t('cmd.draft_title'), `<p>${esc(t('cmd.draft_hint'))}</p>`,
+                t('cmd.draft_return'), pultResumeBuilder);
+        }
+        // «Не сейчас» не разрешает затереть отложенный черновик новой командой.
+        if (typeof REC_DRAFT_KEY !== 'undefined' && recDraftSnoozed(REC_DRAFT_KEY)) {
+            REC_DRAFT_SNOOZED.delete(REC_DRAFT_KEY);
+        }
     }
     recNew(!!command);
     if (REC.builder && S.view === 'device' && !$('modal').classList.contains('on')) recStart();
@@ -114,6 +134,7 @@ function pultBack() {
     if (REC.on) recPause();
     REC.builder = false;
     pultSync();
+    window.returnToPhoneHistory?.();
 }
 
 /* ------------------------------------------------------------ содержимое */
@@ -158,9 +179,16 @@ function pultRender() {
     pultTagsRender(device);
 
     const continues = REC.steps.length;
-    setText($('btnRecBegin').querySelector('span'), REC.edit ? t('pult.prodolzhit_pravku')
-        : continues ? t('pult.prodolzhit_zapis', {n: continues}) : t('pult.zapisat_stsenariy'));
-    $('btnRecBegin').title = REC.edit ? t('pult.prodolzhit_pravku_title', {name: REC.edit.meta.name || REC.edit.key}) : '';
+    const trial = REC.runOpen && typeof stRunSettingsCurrent === 'function' && stRunSettingsCurrent();
+    const resume = trial || REC.edit || REC.teach || continues;
+    const begin = $('btnRecBegin');
+    const label = trial ? 'К пробе' : resume ? 'К сценарию' : t('pult.zapisat_stsenariy');
+    setText(begin.querySelector('span'), label);
+    begin.title = resume ? 'Вернуться без запуска записи' : '';
+    const icon = begin.querySelector('svg');
+    icon?.classList.toggle('dotrec', !resume);
+    const use = icon?.querySelector('use'), href = resume ? '#i-left' : '#i-record';
+    if (use && use.getAttribute('href') !== href) use.setAttribute('href', href);
 
     if (!device.online && PULT.appsFor === device.serial) {
         PULT.appsFor = '';
@@ -219,7 +247,7 @@ function pultTagRemove(tag) {
 
 /* Приложения: сперва быстрый список по именам пакетов, потом сервер
    подтягивает настоящие названия (как на экране телефона). */
-const PULT_APP_SEARCH_FROM = 12;
+const PULT_APP_SEARCH_FROM = 8;
 const PULT_BRAND_PKG = /^(com|org)\.(samsung|sec|google|miui|xiaomi|huawei|oppo|coloros|oplus|vivo|realme|oneplus|motorola|sonymobile|lge|qualcomm|mediatek)\b/;
 
 function pultRefreshApps() {
@@ -304,14 +332,14 @@ function pultAppsRender(serial) {
     const all = PULT.apps[serial] || [];
     const own = (PULT.own || {})[serial];
     const rows = all.map(pkg => ({pkg, name: pultAppName(serial, pkg)}));
-    /* Одинаковые названия различаем хвостом пакета: «Заметки · samsung.notes». */
-    const count = {};
-    rows.forEach(r => { count[r.name.toLowerCase()] = (count[r.name.toLowerCase()] || 0) + 1; });
+    // Как в выборе приложения для шага, различаем даже одинаковые окончания пакетов.
+    const distinct = typeof appDistinct === 'function'
+        ? appDistinct(rows.map(r => ({label:r.name, package:r.pkg}))) : null;
     /* «Свои» — поставленные человеком (pm list -3), «Системные» — остальные
        со значком: Настройки, Камера, Галерея. Раньше системные прятались за
        строкой «ещё системных: 31» в самом низу прокрутки — её не находили. */
-    rows.forEach(r => {
-        r.dup = count[r.name.toLowerCase()] > 1;
+    rows.forEach((r, i) => {
+        r.suffix = distinct?.[i].label.slice(r.name.length);
         r.sys = own ? !own.has(r.pkg) : PULT_BRAND_PKG.test(r.pkg);
     });
     const nOwn = rows.filter(r => !r.sys).length;
@@ -325,6 +353,7 @@ function pultAppsRender(serial) {
         const q = box.querySelector('.pult-app-q');
         q.addEventListener('input', () => {
             PULT.query = q.value;
+            box.querySelector('.pult-app-list').scrollTop = 0;
             pultAppsRender(S.active);
         });
     }
@@ -339,11 +368,16 @@ function pultAppsRender(serial) {
     q.setAttribute('aria-label', t('pult.poisk_prilozheniya'));
     if (q.value !== (PULT.query || '')) q.value = PULT.query || '';
 
-    const needle = (PULT.query || '').trim().toLowerCase();
-    const match = r => !needle || r.name.toLowerCase().includes(needle) || r.pkg.toLowerCase().includes(needle);
+    const normalize = text => text.toLowerCase().replaceAll('ё','е');
+    const needle = normalize((PULT.query || '').trim());
+    const words = needle.split(/\s+/);
+    const match = r => {
+        const haystack = normalize(r.name + ' ' + r.pkg);
+        return words.every(word => haystack.includes(word));
+    };
     const shown = tabRows.filter(match);
-    const chip = r => `<button class="chip" data-live data-pkg="${esc(r.pkg)}" title="${esc(r.pkg)}">${pultAvatar(r.name, r.pkg)}${esc(r.name)}${
-        r.dup ? ` <small class="dim">${esc(appTail(r.pkg))}</small>` : ''}</button>`;
+    const chip = r => `<button class="chip" data-live data-pkg="${esc(r.pkg)}" title="${esc(r.pkg)}">${pultAvatar(r.name, r.pkg)}<span>${esc(r.name)}${
+        r.suffix ? `<small class="dim">${esc(r.suffix)}</small>` : ''}</span></button>`;
     let html = shown.map(chip).join('');
     if (!shown.length && (own || all.length)) {
         const label = needle ? t('pult.nichego_ne_nashlos') : PULT.tab === 'sys'
@@ -352,6 +386,11 @@ function pultAppsRender(serial) {
     }
     const list = box.querySelector('.pult-app-list');
     const activePackage = list.querySelector?.('button:focus')?.dataset.pkg;
+    if (list._appsHtml === html) {
+        if (window.syncInteractive) syncInteractive();
+        return;
+    }
+    list._appsHtml = html;
     list.innerHTML = html;
     if (activePackage) {
         const match = [...list.querySelectorAll('button')].find(btn => btn.dataset.pkg === activePackage);
@@ -367,12 +406,16 @@ function pultAppsRender(serial) {
     if (window.syncInteractive) syncInteractive();
 }
 
-/* Кружок с буквой вместо иконки приложения: иконок сервер не отдаёт, а
-   ряд одинаковых серых слов не различался глазом. Цвет — из токенов
-   состояний по хешу пакета, у одного приложения всегда один. */
+/* Only a display hint. The package and binding used by commands never come from the label. */
 const PULT_AV_TONES = ['accent', 'busy', 'warn', 'bad', 'text2'];
 
 function pultAvatar(name, pkg) {
+    const known = typeof REC_PLATFORM_PKG==='object' && REC_PLATFORM_PKG[pkg];
+    const wb = ['com.wildberries.ru.dev','com.wildberries.ru'].includes(pkg);
+    const key = wb?'wb':known || Object.keys(window.PLATFORM_NAMES || {}).find(id=>
+        window.PLATFORM_NAMES[id].toLowerCase()===String(name).toLowerCase());
+    const icon = key && window.platformMark?.(key);
+    if(icon)return `<i class="av av-platform" aria-hidden="true">${icon}</i>`;
     let h = 0;
     for (const ch of pkg) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const letter = (String(name).trim()[0] || '?').toUpperCase();
@@ -396,8 +439,12 @@ function pultAppsTabKey(event) {
 function pultAppsTab(kind) {
     const open = kind === 'open';
     if (!open) {
+        if (PULT.tab !== kind) {
+            PULT.query = '';
+            const list = $('pultApps').querySelector('.pult-app-list');
+            if (list) list.scrollTop = 0;
+        }
         PULT.tab = kind;
-        PULT.query = '';
         if (S.active && PULT.apps[S.active]) pultAppsRender(S.active);
     }
     document.querySelectorAll('#pultAppsSeg button').forEach(b => {
@@ -487,21 +534,37 @@ function pultCommands() {
     if (sig === PULT.cmdSig) return;
     PULT.cmdSig = sig;
     const box = $('pultCmds');
+    const count = $('pultCmdCount');
+    if (count) count.textContent = String(cmds.length);
+    // Первую команду видно сразу. Обновления статуса не раскрывают закрытый пользователем список.
+    if (pending || (cmds.length && !PULT.hasCommands)) {
+        $('pultCmdSect')?.querySelector?.('.pult-expand')?.setAttribute('aria-expanded','true');
+    }
+    PULT.hasCommands = !!(cmds.length || pending);
     if (pending) box.innerHTML = `<button class="chip cmd" data-recover ${PULT.cmdBusy ? 'disabled' : ''}>
         ${PULT.cmdBusy ? 'Проверяю отправленный запуск…' : 'Проверить отправленный запуск'}</button>`;
     else if (!cmds.length) box.innerHTML = `<span class="pult-hint">${t('cmd.pusto')}</span>`;
-    else box.innerHTML = cmds.map(s => `<button class="chip cmd" ${PULT.cmdBusy ? 'disabled' : 'data-live'} data-cmd="${esc(s.key)}"
-        title="${esc(s.description || '')}"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg>${esc(s.name)}</button>`).join('');
-    if (!pending && cmds.length > 8) {
-        box.insertAdjacentHTML('afterbegin', '<input class="pult-command-search" type="search" aria-label="Поиск по командам" placeholder="Найти команду"><span class="pult-hint" role="status" hidden>Команды не найдены</span>');
+    else box.innerHTML = cmds.map(s => {
+        const description = /^Записано конструктором фермы \d{2}\.\d{2}\.\d{4}\.?$/.test(s.description) ? '' : s.description;
+        return `<button class="chip cmd" ${PULT.cmdBusy ? 'disabled' : 'data-live'} data-cmd="${esc(s.key)}"
+            title="${esc(description || '')}"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg><span>${esc(s.name || s.key)}${description ? `<small>${esc(description)}</small>` : ''}</span></button>`;
+    }).join('');
+    if (!pending && cmds.length > 3 && box.insertAdjacentHTML) {
+        box.insertAdjacentHTML('afterbegin', `<input class="pult-command-search" type="search" aria-label="${esc(t('cmd.search'))}" placeholder="${esc(t('cmd.search'))}"><span class="pult-hint" role="status" hidden>${esc(t('cmd.not_found'))}</span>`);
         const query = box.querySelector('input');
         const hint = box.querySelector('[role="status"]');
         const buttons = [...box.querySelectorAll('[data-cmd]')];
+        const normalize = value => value.toLowerCase().replaceAll('ё','е');
+        const labels = cmds.map(s => normalize([s.name, s.description].join(' ')));
+        query.value = PULT.cmdSearch?.serial === S.active ? PULT.cmdSearch.value : '';
         query.oninput = () => {
-            const needle = query.value.trim().toLowerCase();
-            for (const item of buttons) item.hidden = !item.textContent.toLowerCase().includes(needle);
+            PULT.cmdSearch = {serial:S.active, value:query.value};
+            const words = normalize(query.value.trim()).split(/\s+/);
+            buttons.forEach((button, i) => { button.hidden = !words.every(word => labels[i].includes(word)); });
             hint.hidden = buttons.some(item => !item.hidden);
+            box.scrollTop = 0;
         };
+        if (query.value) query.oninput();
     }
     box.onclick = ev => {
         const button = ev.target.closest('button');
@@ -576,21 +639,30 @@ async function pultRotate() {
     if (r) toast(r.landscape ? t('pult.povernut_albomnyy') : t('pult.povernut_knizhnyy'));
 }
 
-/* Буфер обмена компьютера → поле на телефоне. Браузер спросит разрешение. */
+/* Читаем только по нажатию. Отправка на телефон — отдельное подтверждение. */
+let pasteRequest = 0;
 async function pultPaste() {
-    const serial = S.active;
-    if (!serial) return;
-    let value = '';
+    const field = $('textInput'), serial = S.active, request = ++pasteRequest;
+    if (!field || !serial || field.disabled || textSendPending) return;
+    const original = field.value, start = field.selectionStart, end = field.selectionEnd;
+    const current = () => request === pasteRequest && S.view === 'device' && S.active === serial
+        && $('textInput') === field && field.value === original && !field.disabled && !textSendPending;
+    let value;
     try {
         value = await navigator.clipboard.readText();
     } catch (e) {
-        toast(t('pult.bufer_nedostupen'), 'bad');
+        if (current()) {
+            field.focus();
+            toast(t('pult.bufer_nedostupen'), 'bad');
+        }
         return;
     }
-    if (S.active !== serial) return;
+    if (!current()) return;
     if (!value) return toast(t('pult.bufer_pust'), 'bad');
-    await act({type: 'text', value});
-    toast(t('pult.vstavleno'));
+    if (/[\r\n]/.test(value)) return toast('Вставьте одну строку. Переносы могут отправить форму.', 'bad');
+    field.setRangeText(value, start, end, 'end');
+    field.focus();
+    syncTextControls();
 }
 
 function pultDownload(url) {
@@ -648,7 +720,7 @@ function pultCaptureSaved(recent, interrupted, size) {
             if (device.enabled === false) return toast(t('run.device_disabled'));
             if (S.hidden.has(device.serial)) return toast(t('fleet.hidden_hint'));
             if (!REC.builder) {
-                if (REC.edit || REC.steps.length) { REC.builder = true; pultSync(); }
+                if (REC.edit || REC.steps.length) pultResumeBuilder();
                 else recNew(false);
             }
             if (REC.builder && S.active === recent.serial && !$('modal').classList.contains('on'))

@@ -1,0 +1,37 @@
+/* Only fade the persistent dialog shell when it gains a box. A replacement
+   body, a poll or a tab change must not move the sheet or replay its entrance.
+   Close immediately so focus returns without an overlay intercepting clicks. */
+@media (prefers-reduced-motion: no-preference) {
+    #modal.on:not(:has(:focus-visible)) {
+        transition: opacity 125ms var(--ease);
+    }
+    #modal.on:not(:has(:focus-visible)) > .sheet {
+        transition: opacity 165ms var(--ease-out);
+    }
+    @starting-style {
+        #modal.on { opacity: .14; }
+        #modal.on > .sheet { opacity: .66; }
+    }
+
+    /* sections.css and the individual controls own rotation and placement. */
+    details > summary:not(:has(.chev))::after,
+    details > summary :is(.ic.chev, .rec-side-chevron, .queue-disclosure-chevron) {
+        transition: transform 145ms var(--ease-out);
+        transform-origin: center;
+    }
+    details > summary:focus-visible::after,
+    details > summary:focus-visible :is(.ic.chev, .rec-side-chevron, .queue-disclosure-chevron) {
+        transition: none;
+    }
+
+    /* Native layout and scroll anchoring stay immediate. Transition only an
+       existing closed disclosure. A newly rendered open row starts fully opaque. */
+    @supports selector(details::details-content) {
+        details:not(.recmore, [data-runs-menu], [role="menu"]):not([open])::details-content {
+            opacity: 0;
+        }
+        details[open]:not(.recmore, [data-runs-menu], [role="menu"]):not(:has(> summary:focus-visible))::details-content {
+            transition: opacity 125ms var(--ease-out);
+        }
+    }
+}

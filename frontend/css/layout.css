@@ -410,8 +410,7 @@ main {
     display: grid;
     place-content: center;
     cursor: pointer;
-    transition: background var(--fast) var(--ease),
-    border-color var(--fast) var(--ease);
+    transition: var(--control-feedback);
 }
 
 .kb:hover input[type="checkbox"]:not(:checked) {
@@ -423,20 +422,19 @@ main {
     border-color: var(--accent);
 }
 
-/* Галочка — ::before со scale(0): при переключении она вырастает, а не
-   возникает рывком, и видно, что это ответ на клик. */
+/* Маркер остаётся на месте и меняет только прозрачность. */
 .kb input[type="checkbox"]::before {
     content: "";
     width: 9px;
     height: 9px;
-    transform: scale(0);
-    transition: transform var(--fast) var(--ease);
+    opacity: 0;
+    transition: opacity 90ms var(--ease-out);
     background: var(--accent-ink);
     clip-path: polygon(14% 45%, 0 60%, 39% 100%, 100% 22%, 85% 8%, 38% 71%);
 }
 
 .kb input[type="checkbox"]:checked::before {
-    transform: scale(1);
+    opacity: 1;
 }
 
 /* Радиокнопка — там же, где галка: выбор ветки отвода и селектора цели
@@ -456,7 +454,7 @@ main {
     display: grid;
     place-content: center;
     cursor: pointer;
-    transition: border-color var(--fast) var(--ease);
+    transition: var(--control-feedback);
 }
 
 .kb input[type="radio"]:checked,
@@ -471,13 +469,13 @@ main {
     height: 7px;
     border-radius: 50%;
     background: var(--accent-fill);
-    transform: scale(0);
-    transition: transform var(--fast) var(--ease);
+    opacity: 0;
+    transition: opacity 90ms var(--ease-out);
 }
 
 .kb input[type="radio"]:checked::before,
 .rs-alts input[type="radio"]:checked::before {
-    transform: scale(1);
+    opacity: 1;
 }
 
 /* Фокус с клавиатуры обязан быть виден: без этого таб-обход упирается в

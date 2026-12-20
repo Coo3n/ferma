@@ -67,6 +67,10 @@ async function situationTeach(jobId, heldAt) {
     if (!job) return situationError(new Error(t('situations.stale_hold')));
     const seq = ++SITUATION.seq, originalPhone = S.active, originalSteps = REC.steps;
     const originalDraft = situationDraftStamp(), originalView = S.view;
+    const originalJob = S.job, returnBatch = originalView === 'jobs' ? (S.runBatch || '') : null;
+    const stillHere = () => seq === SITUATION.seq && S.view === originalView && S.active === originalPhone
+        && REC.steps === originalSteps && situationDraftStamp() === originalDraft
+        && (returnBatch === null || (S.job === originalJob && (S.runBatch || '') === returnBatch));
     const episode = jobId + '|' + heldAt;
     let begin = SITUATION.begin;
     if (!begin) { try { begin = JSON.parse(localStorage.getItem(SITUATION_BEGIN_KEY) || 'null'); } catch (e) { /* no saved command */ } }
@@ -79,11 +83,10 @@ async function situationTeach(jobId, heldAt) {
         const session = created = await post('/api/situations/teaching', {job_id: jobId, held_at: heldAt, command_id: begin.command_id});
         SITUATION.begin = null;
         try { localStorage.removeItem(SITUATION_BEGIN_KEY); } catch (e) { /* storage disabled */ }
-        if (seq !== SITUATION.seq || S.view !== originalView || S.active !== originalPhone || REC.steps !== originalSteps
-            || situationDraftStamp() !== originalDraft) { await situationAbandon(session); return; }
+        if (!stillHere()) { await situationAbandon(session); return; }
         recSave(); recStash();
         SITUATION.session = session; SITUATION.rule = null; SITUATION.editor = null;
-        SITUATION.returnBatch = originalView === 'jobs' ? (S.runBatch || '') : null;
+        SITUATION.returnBatch = returnBatch;
         SITUATION.phase = 'recording'; SITUATION.error = '';
         SITUATION.pendingAction = null; SITUATION.finishCommand = null; SITUATION.continueCommand = null;
         SITUATION.form = {scope: 'scenario', name: '', when: situationPredicate(session.before), expected: null, bindings: {}};
@@ -97,12 +100,10 @@ async function situationTeach(jobId, heldAt) {
         situationRemember(); situationPanel();
     } catch (e) {
         if (created && SITUATION.session?.id === created.id) { await situationAbandon(created); situationRelease(); }
-        if (!created && e.status === 409 && seq === SITUATION.seq && S.active === originalPhone
-            && REC.steps === originalSteps && situationDraftStamp() === originalDraft) {
+        if (!created && e.status === 409 && stillHere()) {
             try {
                 const result = await api('/api/situations/teaching/active?job_id=' + encodeURIComponent(jobId) + '&held_at=' + heldAt);
-                if (seq === SITUATION.seq && S.active === originalPhone && REC.steps === originalSteps
-                    && situationDraftStamp() === originalDraft && result.session && !situationActive()) {
+                if (stillHere() && result.session && !situationActive()) {
                     situationRemote(result.session); return;
                 }
             } catch (ignored) { /* Keep the original error if recovery lookup fails. */ }
@@ -316,12 +317,9 @@ function situationPending() {
     modalSheet('wide', 'situations-sheet'); openModal();
 }
 async function situationPendingAction(action) {
-    if (!$('situationPending') || $('situationPending')._owner !== (SITUATION.session || SITUATION.editor)) return;
-    if (action === 'cancel') {
-        await situationCancel();
-        if (!situationActive() && !SITUATION.editor) closeModal();
-        return;
-    }
+    const pending = $('situationPending');
+    if (!pending || pending._owner !== (SITUATION.session || SITUATION.editor)) return;
+    if (action === 'cancel') return situationCancel(pending);
     if (action !== 'return') return;
     closeModal();
     if (SITUATION.session) openDevice(SITUATION.session.serial);
@@ -503,27 +501,35 @@ async function situationContinue() {
         const result = await post(situationUrl('continue'), {command_id: SITUATION.continueCommand});
         if (SITUATION.session !== session) return;
         if (!result.continued) throw new Error(t('situations.not_continued'));
-        const batch = SITUATION.returnBatch;
-        situationRelease(); toast(t('situations.remembered_continued'), 'ok');
-        if (typeof batch === 'string' && S.view === 'device' && S.active === session.serial
-            && !$('modal')?.classList.contains('on')) showRuns(batch, session.job_id);
+        situationReturnToJob(session);
+        toast(t('situations.remembered_continued'), 'ok');
     } catch (e) { if (SITUATION.session === session) situationError(e); }
     finally { SITUATION.busy = false; situationPanel(); }
 }
 
-async function situationCancel() {
+function situationReturnToJob(session) {
+    // An empty batch means the full job list. A null batch means we started elsewhere.
+    const batch = SITUATION.returnBatch;
+    situationRelease();
+    if (typeof batch === 'string' && S.view === 'device' && S.active === session.serial
+        && !$('modal')?.classList.contains('on')) showRuns(batch, session.job_id);
+}
+
+async function situationCancel(pending) {
     if (SITUATION.busy) return;
-    if (SITUATION.editor) { situationRelease(); return; }
-    if (!SITUATION.session) return;
-    SITUATION.busy = true;
-    try { await post(situationUrl('cancel'), {command_id: situationCommand()}); situationRelease(); }
-    catch (e) {
-        const session = SITUATION.session;
-        SITUATION.orphanSession = session;
-        try { localStorage.setItem(SITUATION_KEY, JSON.stringify({id:session.id, abandoned:true})); } catch (ignored) {}
-        situationRelease(); toast(t('situations.cancel_local'));
+    if (SITUATION.editor) {
+        situationRelease();
+        if (pending) closeModal();
+        return;
     }
-    finally { SITUATION.busy = false; situationPanel(); }
+    const session = SITUATION.session;
+    if (!session) return;
+    SITUATION.busy = true;
+    const cancelled = await situationAbandon(session);
+    if (SITUATION.session !== session) return;
+    if (pending && $('situationPending') === pending) closeModal();
+    situationReturnToJob(session);
+    if (!cancelled) toast(t('situations.cancel_local'));
 }
 
 function situationRelease() {

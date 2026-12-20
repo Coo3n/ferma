@@ -506,3 +506,27 @@
     #modal .sch-summary small {display:none}
     #modal:has(#schForm) #mActs {grid-template-columns:minmax(0,1fr) minmax(100px,32%);gap:var(--s2)}
 }
+
+/* Weekly load doubles as a shortcut to the matching schedules. */
+#view-schedule .sch-week li { min-width:0; }
+#view-schedule .sch-day-filter {
+    display:grid; grid-template-columns:minmax(0,1fr); justify-items:stretch;
+    width:100%; min-width:0; height:auto; min-height:44px; gap:var(--s1);
+    padding:var(--s1) 0; font-size:var(--fs-1); text-align:center;
+    border:0; border-radius:var(--r1); color:var(--text2); background:transparent;
+}
+#view-schedule .sch-day-filter :is(i,b) { pointer-events:none; }
+#view-schedule .sch-day-filter:is(:hover,:focus-visible):not(:disabled) {
+    background:var(--hover-surface); color:var(--accent-hi); outline:1px solid var(--accent-line);
+}
+#view-schedule .sch-day-filter:is(:hover,:focus-visible) i::before { background:var(--accent); }
+#view-schedule .sch-overview-attention { gap:var(--s2); }
+#view-schedule .sch-overview-attention p { margin:0; color:inherit; }
+#view-schedule .sch-overview-attention button { margin-left:auto; }
+#view-schedule .sch-card:has(.sch-card-open:is(:hover,:focus-visible)) { border-color:var(--hover-line); }
+#view-schedule .sch-card .sch-card-open[aria-expanded=true] { background:var(--busy-dim); }
+#view-schedule .sch-card .sch-plan:not([hidden]) { margin-top:var(--s1); }
+@media(max-width:480px) {
+    #view-schedule .sch-week { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s1); }
+    #view-schedule .sch-week > span { max-width:none; }
+}

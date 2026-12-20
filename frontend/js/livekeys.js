@@ -25,7 +25,8 @@ function liveKeyOp(ev) {
 /* Добавить действие в очередь: соседний текст склеивается, повтор одной
    клавиши (удержанный Backspace) — в счётчик. */
 function liveKeyMerge(queue, op) {
-    const last = queue[queue.length - 1];
+    const tail = queue[queue.length - 1];
+    const last = tail && tail.serial === op.serial && tail.method === op.method ? tail : null;
     if (last && op.k === 'text' && last.k === 'text') last.v += op.v;
     else if (last && op.k === 'key' && last.k === 'key' && last.name === op.name
         && last.n < LIVE_KEY_MAX_REPEAT) last.n += op.n || 1;
@@ -36,7 +37,7 @@ function liveKeyMerge(queue, op) {
 /* Очередь → тела запросов к /action. */
 function liveKeyActions(queue) {
     return queue.map(op => op.k === 'text'
-        ? {type: 'text', value: op.v}
+        ? {type: 'text', value: op.v, ...(op.method ? {method: op.method} : {})}
         : (op.n > 1 ? {type: 'key', name: op.name, count: op.n} : {type: 'key', name: op.name}));
 }
 

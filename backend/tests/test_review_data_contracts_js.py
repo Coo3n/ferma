@@ -15,7 +15,7 @@ def test_account_patch_preserves_every_omitted_field_after_restart(tmp_path, mon
     monkeypatch.setattr(accounts, '_items', None)
     original = dict(platform='tg', login='review-user', password=' secret ',
                     phone='+1234', proxy='host:8080:user:pw', note='original note',
-                    serial='review-phone', status='active')
+                    serial='review-phone', status='active', platform_name='', avatar='')
     created = api.create_account(original)
     updated = api.update_account(created['id'], {'note': 'edited note'})
     assert 'password' not in updated

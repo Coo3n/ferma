@@ -5,7 +5,11 @@
 """
 from __future__ import annotations
 
+import heapq
+import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Optional
 
@@ -13,7 +17,6 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from .. import config
-import json
 from ..devices.runner import runner
 
 router = APIRouter(prefix="/api/jobs")
@@ -160,6 +163,70 @@ def step_metrics(ids: str):
     return {"jobs": records}
 
 
+_REPORT_LIMIT = 64
+_REPORT_BYTES = 256 * 1024
+
+
+def _report_candidates(root: Path):
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if not JOB_ID_RE.fullmatch(entry.name):
+                continue
+            try:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                directory = root / entry.name
+                info = (directory / "report.json").lstat()
+                if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                        and 0 < info.st_size <= _REPORT_BYTES):
+                    yield info.st_mtime_ns, directory
+            except OSError:
+                continue
+
+
+@router.get("/reports")
+def saved_reports():
+    """Краткий индекс с диска. Не возвращаем шаги, ошибки, серийники и снимки."""
+    from ..failure_replay import _json
+    root = Path(config.ARTIFACTS_DIR)
+    if root.is_symlink() or not root.is_dir():
+        return []
+    try:
+        candidates = heapq.nlargest(_REPORT_LIMIT, _report_candidates(root.resolve()))
+    except OSError:
+        raise HTTPException(503, "Не удалось прочитать папку отчётов") from None
+    reports = []
+    for _, directory in candidates:
+        try:
+            report = _json(directory, "report.json", limit=_REPORT_BYTES)
+            scenario = report.get("scenario")
+            finished = report.get("finished_at")
+            status = report.get("status")
+            steps = report.get("steps")
+            if (report.get("job") != directory.name
+                    or not isinstance(scenario, str) or not scenario.strip()
+                    or type(finished) not in (int, float) or not 0 < finished < 4102444800
+                    or status not in ("passed", "failed", "cancelled")
+                    or not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps)):
+                continue
+            scenario = scenario.strip()[:200]
+            scenario.encode("utf-8")  # Surrogates in corrupted JSON break response serialization.
+            summary = {"id": directory.name, "scenario": scenario, "status": status,
+                       "finished_at": finished, "step_count": len(steps)}
+            key = report.get("scenario_key")
+            if isinstance(key, str) and 0 < len(key) <= 240 and report.get("origin") != "recorder_draft":
+                key.encode("utf-8")
+                summary["scenario_key"] = key
+            if status == "failed":
+                failed = next((step.get("i") for step in steps if step.get("status") == "failed"), None)
+                if type(failed) is int and 0 <= failed < 1_000_000:
+                    summary["failed_index"] = failed
+            reports.append(summary)
+        except (OSError, ValueError, RuntimeError, OverflowError):
+            continue
+    return sorted(reports, key=lambda report: report["finished_at"], reverse=True)
+
+
 @router.get("/{job_id}")
 def get_job(job_id: str):
     job = runner.get(job_id)
@@ -221,14 +288,19 @@ def load_report(job_id: str, job: dict | None = None) -> dict:
 def load_shots(job_id: str, report: dict) -> dict[str, bytes]:
     shots = {}
     base = Path(config.ARTIFACTS_DIR) / job_id
+    if base.is_symlink():
+        return shots
     for st in report.get("steps") or []:
         for key in ("shot", "expected"):
             name = st.get(key)
             # Имя из файла отчёта, но путь собираем сами: только базовое имя.
-            if name and name == Path(name).name and (base / name).is_file():
+            if isinstance(name, str) and name and name == Path(name).name:
                 try:
-                    shots[name] = (base / name).read_bytes()
-                except OSError:
+                    path = base / name
+                    info = path.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                        shots[name] = path.read_bytes()
+                except (OSError, ValueError):
                     pass
     return shots
 
@@ -237,13 +309,16 @@ def load_shots(job_id: str, report: dict) -> dict[str, bytes]:
 def job_report(job_id: str, download: int = 0):
     """Самодостаточная страница отчёта; download=1 — как файл для пересылки."""
     from .. import report as report_html
-    if not JOB_ID_RE.match(job_id):
+    if not JOB_ID_RE.fullmatch(job_id):
         raise HTTPException(400, "недопустимый идентификатор задачи")
     job = runner.get(job_id)
     jd = runner.job_dict(job) if job else None
-    if jd is None and not (Path(config.ARTIFACTS_DIR) / job_id / "report.json").is_file():
+    path = Path(config.ARTIFACTS_DIR) / job_id / "report.json"
+    if path.parent.is_symlink() or path.is_symlink() or (jd is None and not path.is_file()):
         raise HTTPException(404, "отчёта нет: задача не найдена")
     rep = load_report(job_id, jd)
+    if jd is None and (not isinstance(rep, dict) or rep.get("job") != job_id):
+        raise HTTPException(404, "отчёт не соответствует запуску")
     headers = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
     if download:
         headers["Content-Disposition"] = f'attachment; filename="report-{job_id}.html"'

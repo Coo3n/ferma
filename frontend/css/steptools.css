@@ -388,7 +388,7 @@ button.jchip:hover { filter: brightness(1.25); }
 .recbar:has(#recRun:not([hidden])) > :not(#recRun) { flex-shrink: 0; }
 #recRun .run-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: start; }
 #recRun #runStatus, #recRun .run-ctl { grid-column: 1; min-width: 0; }
-#recRun #runStatus:empty, #recRun .run-ctl:has(#btnRunGo[hidden]) { display: none; }
+#recRun #runStatus:empty, #recRun .run-main .run-ctl:has(#btnRunGo[hidden]) { display: none; }
 #recRun .run-close { grid-column: 2; grid-row: 1; }
 #recRun [hidden] { display: none; }
 #recRun .run-settings { min-width: 0; margin-top: var(--s2); }
@@ -576,3 +576,133 @@ button.jchip:hover { filter: brightness(1.25); }
     #recRun .run-fail-box .runprog-acts a { margin-left:0; padding-inline:var(--s2); }
     #recRun .run-fail-box .runprog-acts { margin-top:var(--s2); gap:var(--s1); }
 }
+
+/* Режим и границы пробы видны до запуска. */
+#recRun .run-ctl .run-from {
+    display:flex; flex:1 1 200px; min-width:0; gap:var(--s2); align-items:center;
+}
+#recRun #runFrom { min-height:40px; text-overflow:ellipsis; }
+#recRun .run-ctl .run-single {
+    display:flex; align-items:center; gap:var(--s2); min-height:40px;
+    padding-inline:var(--s2); border-radius:var(--r2); cursor:pointer;
+}
+#recRun .run-single:has(:checked) { background:var(--accent-dim); color:var(--accent-hi); }
+#recRun .run-ctl #runNote { flex-basis:100%; font-weight:400; color:var(--text2); }
+#recRun .run-tools {
+    display:flex; gap:var(--s2); align-items:baseline; flex-wrap:wrap;
+    margin-top:var(--s2); border-top:1px solid var(--line); padding-top:var(--s1);
+}
+#recRun .run-tools .run-settings { flex:1; margin:0; border:0; padding:0; }
+#recRun .run-tools .run-settings[open] { flex-basis:100%; }
+#recRun .run-validate { min-height:36px; }
+#recRun:has(#btnRunGo[hidden]) .run-tools { display:none; }
+#recRun .runprog-row { margin:0; }
+#jobSummary .trial-return { margin-bottom:var(--s2); min-height:40px; }
+@container build (max-width:620px) {
+    #recRun .run-main .run-ctl {
+        display:grid; grid-column:1/-1; grid-template-columns:auto minmax(0,1fr);
+        gap:var(--s1) var(--s2);
+    }
+    #recRun .run-ctl .run-from { grid-column:1/-1; }
+    #recRun .run-main:has(#runStatus:empty) .run-from { margin-right:48px; }
+    #recRun .run-ctl #runNote { grid-column:1/-1; padding:0; min-height:0; }
+    #recRun .run-tools .run-settings { flex-basis:auto; }
+    #recRun .run-tools { gap:0 var(--s2); }
+    #recRun .run-ctl .run-single { padding-inline:var(--s1); }
+    #recRun .run-ctl #btnRunGo, #recRun #runFrom, #recRun .run-ctl .run-single { min-height:44px; }
+}
+#runIssues .run-warnings { margin:0; }
+#runIssues .run-warnings > summary { color:var(--warn); padding:var(--s2) 0; }
+#recSteps .rs.trial-target > .rs-head {
+    background:var(--accent-dim); box-shadow:inset 3px 0 var(--accent-hi);
+}
+@container build (max-width:620px) {
+    .col.build #btnPultBack { width:auto; }
+    .col.build .recbar-top:has(#btnRecRun[hidden]) #btnPultBack > span { display:inline; }
+    .col.build #recMore .rec-title-menu #recTitle { overflow-wrap:normal; }
+    #recRun .run-tools .run-validate { padding-inline:var(--s1); }
+}
+
+/* В широкой колонке устройство, запись и сохранение образуют одну строку.
+   Размер колонки меняется при перетаскивании разделителя телефона. */
+@container build (min-width:1040px) {
+    .col.build .recbar-top:has(#btnRecSave:not([hidden])) {
+        display:grid;
+        grid-template-columns:minmax(0,1fr) auto auto;
+        gap:var(--s2);
+    }
+    .col.build .recbar-top .recbar-row { grid-column:2; grid-row:1; }
+    .col.build .recbar-top .recbar-actions { grid-column:3; grid-row:1; }
+    .col.build .recbar-top #btnSwitchPhone { max-width:180px; }
+    .col.build .recbar-top :is(#btnSwitchPhone,#btnRecStart,#btnRecRun,#btnPultBack) { min-height:40px; }
+}
+@container build (min-width:740px) {
+    /* Главная кнопка в режиме проверки выполняет выбранный шаг. */
+    .recbar:has(#recRun:not([hidden])) #btnRecSave {
+        color:var(--accent-hi); background:var(--accent-dim); border-color:var(--accent-line);
+    }
+    .recbar:has(#recRun:not([hidden])) #btnRecSave:hover:not(:disabled) {
+        background:var(--panel3); border-color:var(--accent);
+    }
+    #recRun { margin-inline:0; gap:0; }
+    #recRun .runprog { margin-top:0; }
+    #recRun .run-ctl #btnRunGo { min-width:190px; }
+    #recRun .run-ctl #btnRunGo .ic { margin:0; flex:none; }
+    #recRun .run-close { min-width:40px; min-height:40px; }
+    #recRun .run-tools { align-items:center; }
+    #recRun .run-tools > :is(#runInspect,.run-validate) { min-height:36px; }
+    #recRun .run-tools .run-settings:not([open]) { flex:0 1 auto; margin-left:auto; }
+    #recRun .run-tools .run-settings > summary { gap:var(--s2); min-height:36px; padding-inline:var(--s2); }
+    #recRun .run-settings-body #runRepeatLast { justify-self:start; min-height:36px; }
+}
+
+@container build (max-width:620px) {
+    .recbar-top #btnSwitchPhone #scrTitle {
+        display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+}
+.vp .vp-empty { overflow-wrap:anywhere; }
+@media (min-width:761px) {
+    .vp .vp-shot:has(.vp-source):has(.vp-list) .rp-shot {
+        max-height:clamp(220px, 100dvh - 460px, 52dvh);
+    }
+}
+.vp-more > summary { cursor:pointer; padding:var(--s2); color:var(--text2); }
+.vp-more > summary:hover { background:var(--panel3); border-radius:var(--r2); }
+.vp-more > .vp-opt { margin-block:var(--s1); }
+
+.rec-swipe-edit { margin-block:var(--s2); }
+#modal .sheet.gesture-sheet { width:min(520px,96vw); }
+.gesture-layout { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:var(--s5); }
+#gesturePad {
+    width:clamp(112px,min(32vw,23dvh),180px); aspect-ratio:1/2; position:relative;
+    border-radius:var(--r3); cursor:crosshair; touch-action:none; user-select:none;
+    background:radial-gradient(var(--line) 1px,transparent 1.5px) center/16px 16px var(--well);
+    box-shadow:inset 0 0 0 1px var(--line-hover); overflow:hidden;
+}
+#gesturePad svg { display:block; width:100%; height:100%; pointer-events:none; }
+#gesturePad .g-line { fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; stroke-linejoin:round; }
+#gesturePad .g-dot { fill:var(--panel); stroke:var(--accent); stroke-width:3; }
+#gesturePad .g-bend { fill:var(--accent); stroke:var(--well); stroke-width:2; }
+#gesturePad .g-head { fill:var(--accent); }
+#gesturePad .g-txt { display:none; }
+.gesture-options, .gesture-options label { min-width:0; display:grid; gap:var(--s3); }
+.gesture-options label { gap:var(--s1); }
+#modal .gesture-options :is(input,button) { width:100%; min-width:0; white-space:normal; margin:0; }
+#modal .gesture-options p, #modal .lib-plan { color:var(--text2); line-height:1.45; margin:0; }
+#modal .lib-plan { margin-bottom:var(--s4); max-width:55ch; }
+#modal #gestureHint { color:var(--warn); }
+#gestureHint:empty { display:none; }
+@media(max-width:480px) {
+    .gesture-layout { gap:var(--s3); }
+    .gesture-options { font-size:var(--fs-2); gap:var(--s2); }
+    .gesture-options button .ic { display:none; }
+    #modal .gesture-options button { min-height:44px; padding-inline:var(--s1); }
+}
+
+.sheet.swipe-compare { width:min(660px,96vw); }
+.swipe-compare #swipePair { width:100%; margin-bottom:var(--s3); }
+.trial-frames { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s3); }
+.trial-frames figure { min-width:0; margin:0; text-align:center; }
+.trial-frames figcaption { margin-bottom:var(--s2); color:var(--dim); font-size:var(--fs-2); }
+.trial-frames img { max-width:100%; max-height:56dvh; border-radius:12px; }

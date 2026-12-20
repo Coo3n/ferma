@@ -19,7 +19,7 @@ JOB_STATUS_RU = {"passed": "прошёл", "failed": "упал", "cancelled": "�
                  "cancelling": "отменяется"}
 LAYER_RU = {"selector": "по селектору", "tree-text": "по тексту в дереве экрана",
             "ocr": "по распознанному тексту", "template": "по картинке",
-            "point": "по координатам (вслепую)"}
+            "point": "по координатам (вслепую)", "vlm": "с помощью ИИ"}
 # Цвет статуса — не единственный признак: слово рядом всегда есть.
 _COLOR = {"ok": "#1a7f37", "retried": "#9a6700", "blind": "#bc4c00",
           "skipped": "#6e7781", "failed": "#cf222e"}
@@ -116,17 +116,40 @@ def _time_by_reason(tbr) -> str:
             + "".join(rows) + "</ul></div>")
 
 
+def _alternate_selector(s: dict) -> bool:
+    rank = s.get("selector_rank")
+    return (s.get("layer") == "selector" and type(rank) is int and 1 < rank < 2**53
+            and not s.get("degraded") and not s.get("private_screen"))
+
+
 def _layer_text(s: dict) -> str:
     layer = s.get("layer")
-    if not layer:
+    if not isinstance(layer, str) or not layer or s.get("private_screen"):
         return ""
+    if _alternate_selector(s):
+        return f"Селектор №{s['selector_rank']} · запасной"
     txt = LAYER_RU.get(layer, layer)
     if s.get("detail"):
         txt += f" — {s['detail']}"
     return txt
 
 
-def _expected_outcome_html(outcome) -> str:
+def _fallback_hint(report: dict, steps: list) -> str:
+    outcome = report.get("expected_outcome")
+    resume = report.get("resume")
+    if (not isinstance(outcome, dict) or outcome.get("state") != "not_confirmed"
+            or outcome.get("scope") != "screen" or report.get("status") not in ("passed", "failed", "cancelled")
+            or (isinstance(resume, dict) and resume.get("enabled"))):
+        return ""
+    step = next((s for s in steps if s.get("degraded") is True), None)
+    if not step and "fallback" not in (report.get("review_flags") or []):
+        return ""
+    i = step.get("i") if step and not step.get("private_screen") else None
+    lead = f"На шаге {i + 1} использован" if type(i) is int and i >= 0 else "Использован"
+    return f"{lead} запасной способ. Проверьте итоговый экран."
+
+
+def _expected_outcome_html(outcome, hint="") -> str:
     outcome = outcome if isinstance(outcome, dict) else {}
     labels = {"confirmed": "Ожидаемый экран подтверждён",
               "not_confirmed": "Ожидаемый экран не подтверждён",
@@ -135,6 +158,8 @@ def _expected_outcome_html(outcome) -> str:
     label = labels.get(outcome.get("state"), labels["unknown"])
     detail = (f'<p>{_e(outcome.get("text"))} · {_e(outcome.get("package"))}</p>'
               if outcome.get("text") else "")
+    if hint:
+        detail += f'<p style="color:#9a6700">{_e(hint)}</p>'
     return ('<div class="card"><b>' + label + '</b>' + detail
             + '<p class="muted">Проверка экрана не подтверждает результат операции на сервере.</p></div>')
 
@@ -177,6 +202,7 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
     steps = report.get("steps") or []
     status = report.get("status") or ""
     fb = fallback_count(steps)
+    alternates = sum(_alternate_selector(s) for s in steps)
     revision = report.get("execution_bundle_revision") or report.get("execution_revision")
     info = report.get("error_info") or {}
     parts = [
@@ -190,7 +216,9 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
         f'<div><b>Версия приложения</b>{_e(_version(report.get("app_version")))}</div>',
         ('<div><b>Найдено запасным способом</b>Есть попадания; шаги не записывались</div>'
          if not steps and "fallback" in (report.get("review_flags") or [])
-         else f'<div><b>Найдено запасным способом</b>{fb} из {len(steps)} шагов</div>'),
+         else f'<div><b>Найдено запасным способом</b>{fb} из {len(steps)} шагов</div>'
+         if fb or not alternates else ""),
+        (f'<div><b>Запасной селектор</b>{alternates} из {len(steps)} шагов</div>' if alternates else ""),
         ('<div><b>Версия запуска</b><details><summary>'
          + _e(revision[:12])
          + '</summary><code style="overflow-wrap:anywhere">'
@@ -199,9 +227,10 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
         _time_by_reason(report.get("time_by_reason")),
         '</div>',
     ]
-    parts.append(_expected_outcome_html(report.get("expected_outcome")))
+    hint = _fallback_hint(report, steps)
+    parts.append(_expected_outcome_html(report.get("expected_outcome"), hint))
     parts.append(_operations_html(report.get("operations")))
-    flags = report.get("review_flags") or []
+    flags = [f for f in (report.get("review_flags") or []) if not (hint and f == "fallback")]
     if flags:
         labels = {"fallback": "Цель найдена запасным способом",
                   "skipped": "Есть пропущенные шаги", "blind": "Был поиск по сохранённой точке"}
@@ -236,17 +265,23 @@ def render_html(report: dict, shots: dict[str, bytes]) -> str:
         st = s.get("status") or "ok"
         layer = _layer_text(s)
         meta = [f'проходов: {_e(s.get("n", 1))}', _e(_secs(s.get("secs")))]
+        if s.get("situation_verified") is True:
+            meta.append('<span class="badge" style="color:#0969da" '
+                        'title="На этом шаге ферма проверила результат правила.">Правило помогло</span>')
         shot = _img(shots.get(s.get("shot") or ""), f'Кадр шага {number}')
         exp = _img(shots.get(s.get("expected") or ""), "Что ожидали увидеть")
-        warn = (' <span class="badge" style="color:#9a6700">запасной способ</span>'
-                if s.get("degraded") else "")
+        method = f'<span class="muted">{_e(layer)}</span>' if layer else ""
+        if s.get("degraded") and not s.get("private_screen"):
+            method = '<span class="badge" style="color:#9a6700">Запасной способ</span> ' + method
+        elif layer and not _alternate_selector(s):
+            method = "Способ поиска: " + method
         parts.append(
             f'<div class="card step"{anchor}><div style="flex:1;min-width:220px">'
             f'<b>Шаг {_e(number)}.</b> {_e(s.get("label"))}<br>'
             f'<span class="badge" style="color:{_COLOR.get(st, "#1f2328")}">'
             f'{_e(STATUS_RU.get(st, st))}</span> · '
             f'<span class="muted">{" · ".join(meta)}</span>'
-            + (f'<br><span class="muted">Цель найдена: {_e(layer)}</span>{warn}' if layer else "")
+            + (f'<br>{method}' if method else "")
             + _account_checks_html(s.get('account_checks'))
             + f'</div>{shot}{exp}</div>')
     if not steps:

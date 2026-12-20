@@ -20,8 +20,10 @@ from . import (accounts, adb, apklib, budget as budget_store, config, control,
                deviations as dv, guards, netproxy, obstacle, phrases, resolve)
 from .adb import AdbError
 from .control import facts as phone_facts
+from .control.path import validate_swipe
 from .devices import pool as u2pool
 from .operations import OperationsMixin
+from .text_methods import AccountValue, check_method
 from . import fingerprint as fprint
 from .ui import scope, tree
 from .vision import diff as vdiff
@@ -120,6 +122,15 @@ class TapUncertain(StepFailed):
     """Тап мог дойти до устройства. Не пропускать и не отправлять повторно."""
 
 
+class AmbiguousTarget(StepFailed):
+    """Нажатия не было. Только человек может выбрать цель или повторить шаг."""
+    failure_kind = "ambiguous_target"
+
+
+class LaunchNotConfirmed(StepFailed):
+    """Запуск уже отправлен. Следующий жест может попасть в чужое приложение."""
+
+
 class AccountScreenCheckFailed(StepFailed):
     """Terminal gate: never retry/skip or collect account-screen artifacts."""
     failure_kind = "account_screen_check"
@@ -127,7 +138,7 @@ class AccountScreenCheckFailed(StepFailed):
 
 
 # Neither optional steps nor guard/solution handlers can absorb these outcomes.
-TERMINAL_STEP_ERRORS = (Cancelled, AccountScreenCheckFailed, TapUncertain)
+TERMINAL_STEP_ERRORS = (Cancelled, AccountScreenCheckFailed, TapUncertain, AmbiguousTarget, LaunchNotConfirmed)
 
 
 def _takes_miss(fn) -> bool:
@@ -355,6 +366,8 @@ class DeviceContext(OperationsMixin):
             account_platforms: list[str] | None = None,
     ) -> None:
         self.serial = serial
+        self._popup_watcher = None
+        self._popup_texts: set[str] = set()
         # None preserves ad-hoc contexts; runner always supplies an accepted snapshot.
         self._account_bindings = ([dict(a) for a in account_bindings]
                                   if account_bindings is not None else None)
@@ -653,11 +666,17 @@ class DeviceContext(OperationsMixin):
         self.recent_scroll = False
         self._dispatch_click(control.long_tap, self.serial, x, y, duration)
 
-    def swipe(self, x1: float, y1: float, x2: float, y2: float, duration: float = 0.25) -> None:
+    def swipe(self, x1: float, y1: float, x2: float, y2: float, duration: float = 0.25,
+              path: list[list[float]] | None = None) -> None:
         self.check_cancel()
+        if path is not None:
+            validate_swipe(x1, y1, x2, y2, duration, path)
         self._pre_action()
         self.recent_scroll = True
-        if self.human:
+        if path is not None:
+            # Записанную кривую не меняем. После потери ответа жест не повторяем.
+            self._dispatch_click(lambda: control.swipe(self.serial, x1, y1, x2, y2, duration, path=path))
+        elif self.human:
             control.humanize.swipe(self.serial, x1, y1, x2, y2, duration)
         else:
             control.swipe(self.serial, x1, y1, x2, y2, duration)
@@ -672,11 +691,14 @@ class DeviceContext(OperationsMixin):
             self.swipe(0.5, 0.3, 0.5, 0.75, 0.25)
             self.sleep(0.3)
 
-    def type(self, value: str, clear: bool = False) -> None:
+    def type(self, value: str, clear: bool = False, method: str = "auto") -> None:
+        check_method(method, account=isinstance(value, AccountValue))
         self.check_cancel()
         self._settle()
         self._pre_action()
-        if self.human:
+        if method != "auto":
+            control.text(self.serial, value, clear=clear, method=method)
+        elif self.human:
             control.humanize.send_text(self.serial, value, clear=clear)
         else:
             control.text(self.serial, value, clear=clear)
@@ -840,15 +862,22 @@ class DeviceContext(OperationsMixin):
                 raise
             except Exception:  # noqa: BLE001 — дамп не снялся, следующий круг
                 nodes = []
+            if nodes and tree.modal_root(nodes) is not None:
+                place = resolve.place_of(nodes, within, near, strict=True)
+                resolve.require_foreground(nodes, place[2] if place else None)
             for sel in selectors:
                 try:
-                    node, why = scope.pick(nodes, dict(sel), within, near)
+                    node, why = scope.pick(nodes, dict(sel), within, near, strict=True)
+                    if why == "ambiguous":
+                        resolve.ambiguous()
                 except scope.ScopeError as e:
                     self.fail(str(e))
                 if node is not None:
+                    resolve.require_foreground(nodes, node)
                     return node, ""
                 if why != "target":
                     причина = why
+            resolve.require_foreground(nodes, None)
             if time.time() >= end:
                 return None, причина
             time.sleep(min(LOOP_PAUSE_SCOPED, max(0.0, end - time.time())))
@@ -984,9 +1013,11 @@ class DeviceContext(OperationsMixin):
     def _click_el(self, el) -> None:
         """Нажать найденный элемент. В человечном режиме — не в центр."""
         self._pre_action()
+        snapshot = resolve.checked_element(el)
+        resolve.check_element_window(self, snapshot)
         if self.human:
             try:
-                b = el.info["bounds"]
+                b = snapshot.info["bounds"]
                 w, h = self.size
                 x, y = control.humanize.point_in(
                     b["left"] / w, b["top"] / h, b["right"] / w, b["bottom"] / h)
@@ -1023,6 +1054,7 @@ class DeviceContext(OperationsMixin):
         el = self.find(timeout=timeout, **selector)
         if el is None:
             return False
+        resolve.check_element_window(self, resolve.checked_element(el, selector))
         self._dispatch_click(el.click)
         return True
 
@@ -1133,15 +1165,21 @@ class DeviceContext(OperationsMixin):
                     timeout=timeout if first else min(timeout, SCROLL_LOOK), **место)
 
             имя = (text[0] if text else sel_name((sel or [{}])[0])) if (text or sel) else "цель"
-            hit = self._seek(look, scroll_until,
-                             seek_what(str(имя), место.get("within"), место.get("near")))
-            for _situation_attempt in range(10):
-                if hit is not None or not self._rescue():
-                    break
-                why.clear()
-                hit = resolve.resolve(self, sel=sel, text=text, img=img, at=at,
-                                      timeout=5, why=why, blind=вслепую, **место)
-            if hit is None and why:
+            blocked = None
+            try:
+                hit = self._seek(look, scroll_until,
+                                 seek_what(str(имя), место.get("within"), место.get("near")))
+                for _situation_attempt in range(10):
+                    if hit is not None or not self._rescue():
+                        break
+                    why.clear()
+                    hit = resolve.resolve(self, sel=sel, text=text, img=img, at=at,
+                                          timeout=5, why=why, blind=вслепую, **место)
+            except AmbiguousTarget as exc:
+                # Это не промах. Не листаем, не применяем правила окон или точку.
+                self._stop_popup_watcher()
+                blocked, hit, беда = exc, None, str(exc)
+            if not blocked and hit is None and why:
                 беда = _беда(why[-1])
             if hit is not None and hit.layer == "point":
                 # Ни один слой, кроме сохранённых координат, цель не нашёл:
@@ -1163,10 +1201,11 @@ class DeviceContext(OperationsMixin):
             if hit is not None:
                 break
             miss = _miss_json(sel, text, img, at)
-            if resolve.screen_secure(self):
+            if not blocked and resolve.screen_secure(self):
                 беда = self._secure_cause(беда)
             решение = self._stuck(беда, miss)
             if решение == HOLD_RETRY:
+                беда = _беда()
                 патч = self._take_target_patch() if self._take_target_patch else None
                 if патч:
                     sel = патч.get("sel", sel)
@@ -1183,6 +1222,9 @@ class DeviceContext(OperationsMixin):
                 continue
             if решение == HOLD_SKIP:
                 return
+            if blocked:
+                blocked.miss = miss
+                raise blocked
             self.fail(беда, miss)
         if self.layer_note:
             try:
@@ -1616,8 +1658,9 @@ class DeviceContext(OperationsMixin):
 
         `wait` — потолок ожидания появления пакета, а не слепая пауза:
         быстрый телефон продолжит через секунду, медленный получит время.
-        Если пакет так и не вышел на экран, сценарий идёт дальше — упадёт
-        первый же click с внятным сообщением, а не сам запуск.
+        В конструкторе требуем подтверждения пакета до следующего жеста.
+        Ручные сценарии могут сами ждать нужный экран, а явный запуск
+        activity может перенаправить в другое приложение.
         """
         self.check_cancel()
         observer = getattr(self, "_compatibility_package", None)
@@ -1627,7 +1670,21 @@ class DeviceContext(OperationsMixin):
         self.log(f"запуск {package}")
         control.launch_app(self.serial, package, activity, stop_first=stop_first)
         if wait:
-            self.wait_app(package, timeout=wait)
+            require_app = not activity and getattr(getattr(self, "_situation_leaf", None), "recorded", False)
+            try:
+                opened = self.wait_app(package, timeout=wait)
+            except (OSError, RuntimeError) as exc:
+                if not require_app:
+                    raise
+                raise LaunchNotConfirmed(
+                    "Телефон не подтвердил открытие приложения. Проверьте подключение и экран."
+                ) from exc
+            if require_app:
+                self.check_cancel()
+                if not opened:
+                    raise LaunchNotConfirmed(
+                        f"Приложение {package} не появилось на экране. Проверьте, что открыто на телефоне."
+                    )
             self.sleep(1.0)  # приложение на экране, дать дорисоваться
 
     def stop_app(self, package: str) -> None:
@@ -1681,7 +1738,8 @@ class DeviceContext(OperationsMixin):
         if acc is None:
             where = f" для «{platform}»" if platform else ""
             raise StepFailed(f"к телефону не привязан аккаунт{where} — привяжите в разделе «Аккаунты»")
-        return acc
+        return {key: AccountValue(value) if key in ("login", "phone", "password") and isinstance(value, str)
+                else value for key, value in acc.items()}
 
     def check_account_screen(self, platform: str, *, package: str, resource_id: str,
                              timeout: float = 10, step_id: str = "") -> dict:
@@ -1828,20 +1886,68 @@ class DeviceContext(OperationsMixin):
 
     # ------------------------------------------------------------------ устойчивость
     def watch_popups(self, *texts: str) -> None:
-        """Автоматически закрывать всплывающие диалоги в фоне (u2 watchers)."""
-        d = self.d
-        if d is None:
-            return
-        defaults = ("ALLOW", "Allow", "Разрешить", "OK", "ОК", "Хорошо", "Принять", "While using the app")
+        """Закрывать диалоги до конца этого запуска, включая вложенные блоки."""
+        watcher = self._popup_watcher
+        if watcher is None:
+            d = self.d
+            if d is None:
+                return
+            # Клиент живёт в пуле дольше задачи. Его d.watcher может принадлежать
+            # другому коду, поэтому не запускаем и не сбрасываем общий список.
+            from uiautomator2.watcher import Watcher
+            watcher = self._popup_watcher = Watcher(d)
+
+        def click(selector, source=None):
+            if self._popup_watcher is not watcher or self._cancel_check():
+                return
+            # Используем тот же снимок, на котором сработало правило.
+            if hasattr(selector, "all"):
+                matches = selector.all(source)
+                if len(matches) != 1:
+                    return
+                button = matches[0]
+            else:
+                button = selector.get_last_match()
+            if not texts:
+                # Подпись сама по себе не доказывает системный запрос разрешений.
+                from .situation_runtime import SYSTEM_WINDOW_PACKAGES
+                attrs = getattr(button, "attrib", {})
+                package = attrs.get("package")
+                if package not in SYSTEM_WINDOW_PACKAGES or package == "android":
+                    return
+                if attrs.get("resource-id") not in {
+                    f"{package}:id/permission_allow_button",
+                    f"{package}:id/permission_allow_foreground_only_button",
+                    f"{package}:id/permission_allow_one_time_button",
+                }:
+                    return
+            if self._popup_watcher is watcher and not self._cancel_check():
+                button.click()
+
+        defaults = ("ALLOW", "Allow", "Разрешить", "While using the app")
         for t in (texts or defaults):
+            if t in self._popup_texts:
+                continue
             try:
-                d.watcher.when(t).click()
+                watcher.when(t).call(click)
+                self._popup_texts.add(t)
             except Exception:  # noqa: BLE001
-                pass
+                log.debug("Не удалось добавить правило диалога", exc_info=True)
+        if self._popup_texts and not watcher.running():
+            try:
+                watcher.start()
+            except Exception:  # noqa: BLE001
+                log.warning("Не удалось включить обработку диалогов на %s", self.serial)
+
+    def _stop_popup_watcher(self) -> None:
+        watcher, self._popup_watcher = self._popup_watcher, None
+        if watcher is None:
+            return
+        self._popup_texts.clear()
         try:
-            d.watcher.start()
-        except Exception:  # noqa: BLE001
-            pass
+            watcher.reset()
+        except Exception:  # noqa: BLE001 — сохраняем исходный результат сценария
+            log.warning("Не удалось остановить обработку диалогов на %s", self.serial)
 
     def escape(self, ok: Callable[[], bool]) -> bool:
         """Выбраться с незнакомого экрана, не зная, что это за экран.

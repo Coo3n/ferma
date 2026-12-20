@@ -88,3 +88,108 @@
 #prepSession .prep-mode { display:flex; gap:var(--s3); align-items:center; font-weight:550; }
 #prepSession #prepMode { flex:1; min-width:0; min-height:40px; font-size:var(--fs-3); }
 #modal .prep-sheet #mActs > #prepApply { min-height:40px; height:auto; }
+
+#prepSession .prep-fields {display:flex;align-items:end;gap:var(--s3)}
+#prepSession .prep-mode {flex:1;min-width:0}
+#prepSession.prep-run .prep-mode {flex-direction:column;align-items:stretch;gap:var(--s1);font-size:var(--fs-2);color:var(--text2)}
+#prepSession.prep-run .prep-mode:first-child {flex:.6}
+#prepSession.prep-run select {width:100%;min-width:0;min-height:40px;color:var(--text);font-size:var(--fs-3);font-weight:500}
+#prepSession #prepOverview:empty {display:none}
+#prepSession :is(#prepPackage,#prepNoApps){grid-row:2;margin-top:calc(-1 * var(--s2));font-size:var(--fs-1);text-align:end}
+#prepSession #prepNoApps {color:var(--warn)}
+#prepSession .prep-snapshot {background:var(--panel2);border-radius:var(--r2);padding:var(--s1);min-width:0}
+#prepSession .prep-line {display:grid;grid-template-columns:20px auto minmax(0,1fr) 16px;align-items:center;text-align:start;
+  width:100%;min-height:46px;height:auto;gap:var(--s2);padding:var(--s2) var(--s3);color:var(--text);background:transparent;
+  font-size:var(--fs-3);font-weight:500;white-space:normal;border:0;border-radius:var(--r1)}
+#prepSession .prep-line+.prep-line {border-top:1px solid var(--line-soft)}
+#prepSession .prep-line .ic {color:var(--text2);width:16px;height:16px}
+#prepSession .prep-line .ic:first-child {color:var(--accent-hi)}
+#prepSession .prep-line small {font-weight:400;text-align:end}
+#prepSession .prep-line.prep-warn small {color:var(--warn)}
+#prepSession button.prep-line:is(:hover,:focus-visible) {background:var(--panel3)}
+#prepSession .prep-diagnosis {padding:var(--s2) var(--s3);font-size:var(--fs-2)}
+#prepSession .prep-diagnosis .dd-groups {margin-top:var(--s2);max-height:32vh;overflow:auto;overscroll-behavior:contain}
+#prepSession.prep-run #prepRows details[data-prep-key] > summary::after {margin-left:auto}
+#prepSession.prep-run #prepRows .prep-field {grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);border-top:1px solid var(--line-soft)}
+#prepSession.prep-run #prepRows .prep-field:not([data-status=change]) small {grid-column:2}
+#prepSession.prep-run #prepRows .prep-field[data-status=same] small {display:none}
+#prepSession.prep-run #prepRows .prep-field span:nth-child(2) {grid-row:auto;text-align:end}
+#prepSession.prep-run #prepRows .prep-field[data-status=same] span {color:var(--text2)}
+#prepSession.prep-run #prepRows summary:focus-visible {outline-offset:-2px}
+#modal .prep-context {display:flex;gap:var(--s2);align-items:center;font-size:var(--fs-2);color:var(--text2);overflow-wrap:anywhere}
+#modal .prep-context .ic {color:var(--accent-hi)}
+@media(max-width:540px){
+    #prepSession .prep-fields {flex-wrap:wrap;gap:var(--s2)}
+    #prepSession.prep-run .prep-mode {flex-basis:100%}
+    #prepSession .prep-line {grid-template-columns:18px minmax(0,1fr) 16px;gap:var(--s1) var(--s2);padding:var(--s2)}
+    #prepSession .prep-line .ic {grid-row:1/3}
+    #prepSession .prep-line .ic:last-child {grid-column:3}
+    #prepSession .prep-line small {grid-column:2;text-align:start}
+    #prepSession #prepPackage {text-align:start}
+    #zonePanel .zone-tabs button:first-child:nth-last-child(3){grid-column:1/-1}
+}
+#prepSession button.prep-line:active { background:var(--hover-surface); transform:none; }
+#prepSession .prep-line:focus-visible { outline-offset:-2px; }
+@media (max-width:540px) {
+    #prepSession.prep-run .prep-fields .prep-mode {flex:1 1 100%}
+    #modal .prep-sheet #mActs:has(#prepNextStep.ghost:not([hidden])) > button:not([hidden]){
+        flex:1 1 100%;min-height:40px;height:auto;white-space:normal;
+    }
+    #modal .prep-context {margin-bottom:var(--s2);line-height:var(--lh)}
+}
+
+/* Same section switcher and sheet width across phone operations. */
+#modal .sheet:has(.phone-sections) { width:min(820px,96vw); }
+#modal .sheet:has(.phone-sections) #mTitle { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#modal .phone-sections {
+  display:flex; gap:var(--s1); align-items:stretch; padding:var(--s1); min-width:0; background:var(--well);
+  border-radius:var(--r2); margin:0 0 var(--s4);
+}
+#modal .phone-sections button {
+  flex:1 1 0; min-width:0; min-height:40px; height:auto; border:0; border-radius:var(--r1);
+  font-size:var(--fs-3); padding:var(--s2); color:var(--text2); justify-content:center;
+}
+#modal .phone-sections button[aria-pressed=true] { background:var(--panel3); color:var(--accent-hi); font-weight:600; }
+#modal .phone-sections button:focus-visible { outline-offset:-2px; }
+#modal .phone-sections button:not([aria-pressed=true]):hover { background:var(--hover-surface); color:var(--text); }
+#modal .center-diag-scope { display:flex; gap:var(--s2); margin-bottom:var(--s3); }
+#modal .center-diag-scope select { min-width:0; flex:1; height:40px; }
+#modal .center-diag-scope + #ddRoot :is(.dd-device-header,.dd-view-tabs) { display:none; }
+#modal .center-choose h3 { margin:0 0 var(--s2); font-size:var(--fs-3); }
+#centerSearch { width:100%; }
+#centerPhones { margin-top:var(--s2); }
+#centerPhones button { width:100%; min-height:48px; text-align:left; height:auto; white-space:normal; padding:var(--s3); }
+#centerPhones button span { flex:1; min-width:0; overflow-wrap:anywhere; }
+#centerPhones small { display:block; font-size:var(--fs-2); color:var(--text2); }
+#modal #prepSession .center-status { padding:var(--s1) var(--s2); background:var(--well); }
+#prepSession .center-status .prep-line { grid-template-columns:20px auto minmax(0,1fr); }
+#modal .prep-sheet:has(.phone-sections) #prepPackage { display:none; }
+#modal .prep-sheet:has(.phone-sections) #prepUndoHint { font-size:var(--fs-1); }
+#modal .prep-sheet:has(.phone-sections) #prepRows summary { gap:var(--s2); }
+#modal .prep-sheet:has(.phone-sections) #prepRows summary small { margin-left:auto; }
+#modal .prep-sheet:has(.phone-sections) #prepRows summary:has(small)::after { margin-left:0; }
+#modal .prep-sheet:has(.phone-sections) #mActs { gap:var(--s2); }
+@media (max-width:540px) {
+  #modal .phone-sections { gap:2px; margin-bottom:var(--s3); }
+  #modal .phone-sections button { font-size:var(--fs-1); min-height:44px; padding:var(--s1) 2px; }
+  #modal .center-diag-scope { flex-wrap:wrap; }
+  #modal .center-diag-scope select { flex-basis:100%; }
+  #prepSession .center-status .prep-line { grid-template-columns:18px minmax(0,1fr); }
+  #modal .prep-sheet:has(.phone-sections) #prepRows summary small { text-align:end; }
+  #modal .prep-sheet:has(.phone-sections) #mActs button { flex:1 1 auto; height:auto; min-height:44px; white-space:normal; }
+}
+#modal .sheet.phone-center-sheet:has(.phone-sections) #mTitle { white-space:normal; overflow-wrap:anywhere; line-height:1.3; }
+#modal .phone-center-sheet #zonePanel .phone-sections { margin-bottom:var(--s1); }
+#modal .phone-center-sheet #zonePanel .lab-no-plans { display:block; padding:var(--s1) var(--s3); font-size:var(--fs-2); color:var(--text2); }
+#modal .phone-center-sheet #zonePanel .zone-mode .ic { flex:none; }
+#modal .phone-center-sheet #zonePanel .zone-transition small { line-height:1.45; }
+#modal .phone-center-sheet .center-status .prep-line { border-radius:0; }
+#modal .phone-center-sheet .center-status button.prep-line { border-radius:var(--r1); grid-template-columns:20px auto minmax(0,1fr) 16px; }
+@media(max-width:540px) {
+    #modal .sheet.phone-center-sheet { width:calc(100vw - 24px); }
+    #modal .phone-center-sheet #prepRows details > summary:has(small) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s1); }
+    #modal .sheet.phone-center-sheet #prepSession #prepRows details > summary:has(small) small { grid-column:1; text-align:start; margin:0; }
+    #modal .phone-center-sheet #prepRows details > summary:has(small)::after { grid-area:1/2/3/3; }
+    #modal .phone-center-sheet .center-status button.prep-line { grid-template-columns:18px minmax(0,1fr) 16px; }
+    #modal .phone-center-sheet #mTitle { font-size:var(--fs-3); }
+}

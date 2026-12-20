@@ -2,7 +2,7 @@
 .recbar-top { flex-wrap:wrap; gap:var(--s2); }
 .recbar-top .recbar-heading { flex:1 1 190px; min-width:0; max-width:100%; }
 #recMore { flex:1 1 0; min-width:0; }
-#recMore > .rec-title-menu { width:100%; justify-content:flex-start; overflow:hidden; }
+#recMore > .rec-title-menu { width:fit-content; max-width:100%; justify-content:flex-start; overflow:hidden; }
 #recTitle { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .recbar-top .recbar-row,.recbar-run { flex-wrap:wrap; max-width:100%; }
 .recbar-top .recbar-device { max-width:100%; }
@@ -129,3 +129,8 @@
     .step-selection > button.sm { flex-shrink:0; }
 }
 body:has(#modal.on) #toast .stage-undo-notice { display:none; }
+
+.stage-transfer, .stage-transfer label:not([hidden]) { display:grid; min-width:0; gap:var(--s2); }
+.stage-transfer { gap:var(--s4); }
+.stage-transfer :is(select,input) { width:100%; min-width:0; text-overflow:ellipsis; }
+.stage-transfer small { color:var(--text2); line-height:var(--lh); }

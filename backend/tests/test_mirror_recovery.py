@@ -116,3 +116,25 @@ emit('down');emit('up',83,94);assert.equal(actions[0].type,'tap');assert.equal(a
 emit('down');emit('up',80,104);assert.equal(actions[1].type,'swipe');
 """
     subprocess.run([require_node(), "-e", script, str(js)], check=True, timeout=10)
+
+
+def test_each_jpeg_includes_next_part_headers_even_on_a_stationary_screen(monkeypatch):
+    src = frames.FrameSource("static-screen")
+    monkeypatch.setattr(frames, "_sources", {src.serial: src})
+    monkeypatch.setattr(src, "_ensure_running", lambda: None)
+    captures = iter([(b"still", 1), (b"still", 1), (b"changed", 2)])
+
+    def capture(last_seq, timeout):
+        src.alive_at = time.time() + 1
+        return next(captures)
+
+    monkeypatch.setattr(src, "wait_frame", capture)
+    stream = frames.mjpeg(src.serial)
+    header = b"--" + frames.BOUNDARY.encode() + b"\r\nContent-Type: image/jpeg\r\n\r\n"
+    try:
+        # A bare multipart boundary is insufficient to fire Chrome's image.onload.
+        assert next(stream) == header + b"still\r\n" + header
+        # Repeated captures remain suppressed, with no empty multipart sections.
+        assert next(stream) == b"changed\r\n" + header
+    finally:
+        stream.close()

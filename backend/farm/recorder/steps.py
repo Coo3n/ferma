@@ -13,6 +13,7 @@ import re
 import uuid
 
 from .. import phrases
+from ..text_methods import TEXT_METHODS, check_method
 
 PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
@@ -24,8 +25,8 @@ ARGS = {
     # Двойной тап (лайк по двойному касанию): точка в долях экрана, как у tap.
     "double_tap": (("x", "y"), ()),
     "long_tap": (("x", "y"), ("duration",)),
-    "swipe": (("x1", "y1", "x2", "y2"), ("duration",)),
-    "type": (("value",), ("clear", "account", "field")),
+    "swipe": (("x1", "y1", "x2", "y2"), ("duration", "path")),
+    "type": (("value",), ("clear", "account", "field", "method")),
     "key": (("name",), ()),
     "unlock": ((), ()),
     "launch_app": (("package",), ()),
@@ -179,6 +180,9 @@ def label_of(step: dict) -> str:
     elif kind == "sleep" and args.get("seconds_max") is not None:
         tail = f'{_minutes_text(args.get("seconds"))}–{_minutes_text(args["seconds_max"])} с'
     elif kind in ("wait", "wait_gone"):
+        # A recorded description is clearer than an opaque Android view ID.
+        if step.get("note") and len(step.get("any") or []) == 1 and step["any"][0].startswith('resourceId="'):
+            return f"{base}: {step['note']}"
         m = re.search(r'="([^"]{1,40})"', ((step.get("any") or [""])[0]))
         tail = m.group(1) if m else ""
     elif kind == "proxy":
@@ -497,7 +501,8 @@ def _scope(kind: str, raw, field: str) -> str | None:
             raise StepError(f"{что}: «{key}» должно быть непустой строкой")
         if len(value) > SCOPE_VALUE_MAX:
             raise StepError(f"{что}: «{key}» длиннее {SCOPE_VALUE_MAX} символов")
-        if key in _SCOPE_TEXT_KEYS and selectors.is_dynamic(value):
+        if (key in _SCOPE_TEXT_KEYS and selectors.is_dynamic(value)
+                and not (field == "near" and key == "text" and selectors.publication_stamp(value))):
             raise StepError(f"{что}: надпись «{value}» меняется сама (время, счётчик, "
                             f"ник) — выберите постоянную")
     return raw
@@ -586,7 +591,20 @@ def _args(kind: str, raw) -> dict:
                 raise StepError(f"шагу {kind} не хватает аргумента «{name}»")
             continue
         value = raw[name]
-        if name == "pair_id":
+        if kind == "swipe" and name == "path":
+            from ..control.path import validate_swipe
+            try:
+                value = validate_swipe(out["x1"], out["y1"], out["x2"], out["y2"],
+                                       out.get("duration", 0.25), value)[1:-1]
+            except ValueError as exc:
+                raise StepError(str(exc)) from None
+        elif kind == "type" and name == "method":
+            try:
+                check_method(value, account=raw.get("account") or raw.get("field"),
+                             password=raw.get("password"))
+            except ValueError as exc:
+                raise StepError(str(exc)) from None
+        elif name == "pair_id":
             if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
                 raise StepError("Недопустимый идентификатор пары условий.")
         elif name == "otherwise":
@@ -714,6 +732,9 @@ def normalize_step(raw) -> dict:
     if scroll:
         step["scroll"] = scroll
     _check_account(kind, step["args"])
+    if kind == "type" and step["args"].get("method") == "clipboard" and step["param"] in (
+            "login", "phone", "password", "passwd", "pin"):
+        raise StepError("Для паролей и данных аккаунта буфер Android недоступен.")
     if kind == "account_check":
         from ..account_screen import validate_target
         if set(raw.get("args") or {}) - {"platform", "package", "resource_id", "timeout"}:
@@ -1077,6 +1098,7 @@ def schema() -> dict:
         "parametrizable": sorted(PARAMETRIZABLE),
         "flexible": sorted(FLEXIBLE),
         "account_fields": sorted(ACCOUNT_FIELDS),
+        "text_methods": list(TEXT_METHODS),
         # Необязательные поля click: строка селектора контейнера/ориентира.
         "click_scope": {"within": "искать цель только внутри этого элемента",
                         "near": "среди одинаковых нажать ближайший к этому элементу",

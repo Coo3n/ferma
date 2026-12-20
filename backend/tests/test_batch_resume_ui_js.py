@@ -147,15 +147,17 @@ def test_selected_batch_has_only_one_recovery_action():
 const assert=require('assert'),fs=require('fs'),vm=require('vm');
 const root=process.argv[1],source=fs.readFileSync(root+'/frontend/js/jobs.js','utf8');
 const resume=fs.readFileSync(root+'/frontend/js/resume-ui.js','utf8');
-function fn(name){const at=source.indexOf('function '+name+'(');return source.slice(at,source.indexOf('\n}',at)+2)}
-const jobs=['a','b'].map(id=>({id,serial:id,status:'failed',scenario_key:'scenario',scenario_name:'Проверка',resume:{enabled:true}}));
+const jobs=['a','b'].map(id=>({id,batch:'batch',serial:id,status:'failed',scenario_key:'scenario',scenario_name:'Проверка',resume:{enabled:true}}));
 const bar={hidden:false,innerHTML:''};
-const c={Set,Map,console,window:{},S:{runBatch:'batch',job:'a'},esc:v=>String(v),t:v=>v,
- $:()=>bar,setHTML:(node,html)=>node.innerHTML=html,declOfNum:()=> 'телефона',isActive:()=>false,
- jobCard:()=>'<article></article>'};
-vm.createContext(c);vm.runInContext(resume+'\nconst RUNS_OPEN=new Set();\n'+
- ['rerunFailedPlan','rerunFailedButton','runGroupHtml','renderBatchBar'].map(fn).join('\n'),c);
+const c={console,document:{},S:{runBatch:'batch',job:'a',jobs},esc:String,t:v=>v,
+ $:id=>id==='jobBatch'?bar:null,setHTML:(node,html)=>node.innerHTML=html,
+ declOfNum:()=> 'телефона',jobStatusWord:String};
+c.window=c;vm.createContext(c);
+// Load both scripts in page order, including the batch counters and real job cards.
+vm.runInContext(source,c,{filename:'jobs.js'});
+vm.runInContext(resume,c,{filename:'resume-ui.js'});
 const group={batch:'batch',jobs};const selected=c.runGroupHtml(group);c.renderBatchBar(jobs);
+assert(!bar.hidden && bar.innerHTML.includes('jobBatchResumeOpen'),'selected batch must offer continuation in the top bar');
 assert.equal((selected+bar.innerHTML).split('jobBatchResumeOpen').length-1,1,
  'selected batch repeats the same recovery action in group and top bar');
 c.S.runBatch='';const ordinary=c.runGroupHtml(group);

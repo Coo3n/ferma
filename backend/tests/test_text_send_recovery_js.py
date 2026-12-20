@@ -8,13 +8,14 @@ from _node import require_node
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("case", ["success", "error", "negative", "edited", "switched", "duplicate", "blocked", "sync-failure", "sync-missing-lead"])
+@pytest.mark.parametrize("case", ["success", "keyboard", "clipboard", "error", "negative", "edited", "switched", "duplicate", "blocked", "sync-failure", "sync-missing-lead"])
 def test_text_send_acknowledgement(case):
     script = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const mode=process.argv[1],root=process.argv[2],requests=[],messages=[];
 const field={value:'draft',focus(){}};
 const buttons={textInput:field,btnTextSend:{},btnTextReplace:{}};
+const method=['keyboard','clipboard'].includes(mode)?{method:mode}:{};buttons.textMethod={value:method.method||'auto'};
 const c={console,Set,Map,Date,Promise,addEventListener(){},location:{search:''},performance:{now:()=>0},
  S:{active:'a',view:'device',liveControl:true,devices:[{serial:'a',online:true},{serial:'b',online:true}],jobs:[]},
  document:{addEventListener(){},querySelector:()=>({addEventListener(){}}),querySelectorAll:()=>[]},
@@ -44,7 +45,7 @@ vm.runInContext(fs.readFileSync(root+'/frontend/js/screen.js','utf8'),c);
  assert.equal(field.value,'draft','text must remain until acknowledgement');
  assert.equal(requests.length,1);
  assert.equal(requests[0].url,'/api/devices/a/action');
- assert.deepEqual(JSON.parse(requests[0].options.body),{type:'text',value:'draft',clear:true});
+ assert.deepEqual(JSON.parse(requests[0].options.body),{type:'text',value:'draft',clear:true,...method});
  assert.equal(buttons.btnTextSend.disabled,true,'pending send must be disabled');
  if(mode==='edited')field.value='new draft';
  if(mode==='switched')c.S.active='b';
